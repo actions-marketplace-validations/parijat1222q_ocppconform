@@ -270,6 +270,25 @@ and the fallback are both exercised over TLS.
 Nothing is silently skipped: a case is either implemented, or listed with the
 reason it is not.
 
+## Certification profiles
+
+Part 6 is the catalogue of test cases. Part 5 is the document a certification
+claim cites: it says, profile by profile, which of those cases a charge point has
+to pass. `docs/COVERAGE-PART5.md` joins the two on the case id and shows the
+Charging Station column of the Edition 4 matrix against what this suite runs:
+
+| Profile | Mandatory cases | Implemented |
+| --- | --- | --- |
+| Core | 103 | 103 |
+| Advanced Security | 5 | 5 |
+| Smart Charging | 33 | 0 |
+| ISO 15118 Support | 54 | 0 |
+
+So the suite covers all of the Core and Advanced Security mandatory cases and
+none of the two optional profiles yet: Smart Charging is block K, and the ISO
+15118 mandatory cases sit in blocks A, C, E, K and M. That is the honest
+certification picture, and it is generated from the matrix rather than typed.
+
 ## Limitations, stated plainly
 
 - **The reference charge point is not a product.** It implements the behaviour the
@@ -287,6 +306,12 @@ reason it is not.
   (retry back-off, meter value intervals, connection timeouts) are configured to
   seconds in the cases. The messages and their order are what is checked.
 - **One connection at a time.** The mock CSMS serves a single charge point per run.
+- **The charge-point lane has no open alternative to compare against.** Checked
+  in the tools' own sources (2026-12-16), not assumed: tzi-OCTT is an OCPP CSMS
+  test suite, its cases are the `_CSMS` ones, and nine distinct charge-point case
+  ids appear anywhere in its repository; juherr's open-ocpp-tck states its scope
+  as role CSMS in `OCA-201-SELECTION.md`. The open tooling that exists tests the
+  CSMS side.
 
 ## Contributing
 
