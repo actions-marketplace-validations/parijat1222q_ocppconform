@@ -188,3 +188,62 @@ async def tc_m_14_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_16_cs(ctx: CaseContext) -> None:
     await _list_after_memory_state(ctx, "M16", "MORootCertificate", "mo-root.pem")
+
+
+async def _renew_v2g_certificate(ctx: CaseContext) -> None:
+    """Memory state RenewV2GChargingStationCertificate: the station holds a V2G chain."""
+    await common.booted(ctx)
+    await _install(ctx, "V2GRootCertificate", "root-ca-1.pem")
+    trigger = await ctx.send("TriggerMessage", {"requestedMessage": "SignV2GCertificate"})
+    ctx.check_equal("setup: TriggerMessageResponse.status is Accepted", trigger.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    signed = await ctx.send(
+        "CertificateSigned",
+        {"certificateChain": _pem("chain-valid.pem"), "certificateType": "V2GCertificate"},
+    )
+    ctx.check_equal("setup: CertificateSignedResponse.status is Accepted", signed.get("status"), "Accepted")
+
+
+async def run_m_15_cs(ctx: CaseContext) -> None:
+    """The station reports an installed V2G chain, with the certificates under the leaf."""
+    await _renew_v2g_certificate(ctx)
+    listing = await _installed(ctx, "V2GCertificateChain")
+    ctx.check_equal("M15: GetInstalledCertificateIdsResponse status is Accepted", listing.get("status"), "Accepted")
+    chain = _chain_for(listing, "V2GCertificateChain")
+    ctx.check(
+        "M15: the listing names certificateType V2GCertificateChain",
+        chain is not None,
+        f"types={[c.get('certificateType') for c in listing.get('certificateHashDataChain') or []]}",
+    )
+    if chain is None:
+        return
+    children = chain.get("childCertificateHashData") or []
+    ctx.check(
+        "M15: the chain lists the certificates below the leaf in childCertificateHashData",
+        bool(children) and all((child or {}).get("serialNumber") for child in children),
+        f"childCertificateHashData={children}",
+    )
+
+
+@case(
+    id="TC_M_15_CS",
+    block=BLOCK,
+    title="Retrieve certificates from Charging Station - V2GCertificateChain",
+    part6=f"{DOC}, TC_M_15_CS",
+    purpose="A station holding a V2G certificate chain reports the leaf and the certificates under it.",
+    requirements="M03.FR.01, M03.FR.03, M03.FR.04, M03.FR.05",
+    preconditions="RenewV2GChargingStationCertificate",
+    assertions=(
+        "GetInstalledCertificateIdsResponse status is Accepted",
+        "the listing names certificateType V2GCertificateChain",
+        "the chain lists the certificates below the leaf in childCertificateHashData",
+    ),
+    fault=FaultSpec(
+        name="v2g_chain_listed_without_children",
+        description="Reports a V2G chain as a bare leaf, with no childCertificateHashData.",
+        expected_case="TC_M_15_CS",
+        expected_check="M15: the chain lists the certificates below the leaf in childCertificateHashData",
+    ),
+)
+async def tc_m_15_cs(ctx: CaseContext) -> None:
+    await run_m_15_cs(ctx)

@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, K, M are in progress; blocks D, F
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 151 implemented, 0 excluded, 427 not implemented.
+578 charge-point cases in the document: 152 implemented, 0 excluded, 426 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -437,7 +437,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_M_12_CS | Retrieve certificates from Charging Station - CSMSRootCertificate | not_implemented |  |
 | TC_M_13_CS | Retrieve certificates from Charging Station - | not_implemented |  |
 | TC_M_14_CS | Retrieve certificates from Charging Station - V2GRootCertificate | implemented |  |
-| TC_M_15_CS | Retrieve certificates from Charging Station - V2GCertificateChain | not_implemented |  |
+| TC_M_15_CS | Retrieve certificates from Charging Station - V2GCertificateChain | implemented |  |
 | TC_M_16_CS | Retrieve certificates from Charging Station - MORootCertificate | implemented |  |
 | TC_M_17_CS | Retrieve certificates from Charging Station - CSMSRootCertificate & | not_implemented |  |
 | TC_M_18_CS | Retrieve certificates from Charging Station - All certificateTypes | not_implemented |  |

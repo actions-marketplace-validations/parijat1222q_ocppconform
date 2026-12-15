@@ -302,6 +302,8 @@ class ReferenceChargePoint:
         }
         #: Certificate store: certificateType -> list of x509.Certificate.
         self.installed: dict[str, list[x509.Certificate]] = {}
+        #: Certificate chains, as ISO 15118 installs them: leaf first, then the sub-CAs.
+        self.installed_chains: dict[str, list[list[x509.Certificate]]] = {}
         for name in ("CSMSRootCertificate", "ManufacturerRootCertificate"):
             self.installed.setdefault(name, [])
         self.roots: list[x509.Certificate] = []
@@ -3259,6 +3261,8 @@ class ReferenceChargePoint:
             return {"status": "Rejected"}
         if certificate_type == "V2GCertificate":
             self.installed.setdefault("V2GCertificate", []).append(chain[0])
+            # The chain is what ISO 15118 installed: the leaf and everything under it.
+            self.installed_chains.setdefault("V2GCertificateChain", []).append(chain)
         else:
             self.installed.setdefault("ChargingStationCertificate", []).append(chain[0])
             self.own_certificate = chain[0]
@@ -3314,6 +3318,29 @@ class ReferenceChargePoint:
             for key in list(sources):
                 if key != "CSMSRootCertificate":
                     sources.pop(key, None)
+        if not requested or requested == "V2GCertificateChain":
+            for chain in self.installed_chains.get("V2GCertificateChain", []):
+                leaf, children = chain[0], chain[1:]
+                entry: dict = {
+                    "certificateType": "V2GCertificateChain",
+                    "certificateHashData": {
+                        "hashAlgorithm": "SHA256",
+                        "issuerNameHash": _sha256_hex(leaf.issuer.get("2.5.4.3", "")),
+                        "issuerKeyHash": _sha256_hex(leaf.issuer.get("2.5.4.3", "") + "key"),
+                        "serialNumber": leaf.serial.upper(),
+                    },
+                }
+                if children and not self.faults.on("v2g_chain_listed_without_children"):
+                    entry["childCertificateHashData"] = [
+                        {
+                            "hashAlgorithm": "SHA256",
+                            "issuerNameHash": _sha256_hex(child.issuer.get("2.5.4.3", "")),
+                            "issuerKeyHash": _sha256_hex(child.issuer.get("2.5.4.3", "") + "key"),
+                            "serialNumber": child.serial.upper(),
+                        }
+                        for child in children
+                    ]
+                chains.append(entry)
         for certificate_type, certs in sources.items():
             if requested and certificate_type != requested:
                 continue

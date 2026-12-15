@@ -8,7 +8,7 @@ identity and its own fault names.
 from __future__ import annotations
 
 from ..case import CaseContext
-from ..cases.m_edition4 import _install_then_list, _list_after_memory_state
+from ..cases.m_edition4 import _install_then_list, _list_after_memory_state, run_m_15_cs
 from ..faults import FaultSpec
 from . import case21
 
@@ -108,3 +108,27 @@ async def tc_m_14_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_16_cs(ctx: CaseContext) -> None:
     await _list_after_memory_state(ctx, "M16", "MORootCertificate", "mo-root.pem")
+
+
+@case21(
+    id="TC_M_15_CS",
+    block=BLOCK,
+    title="Retrieve certificates from Charging Station - V2GCertificateChain",
+    purpose="A station holding a V2G certificate chain reports the leaf and the certificates under it.",
+    requirements="M03.FR.01, M03.FR.03, M03.FR.04, M03.FR.05",
+    preconditions="RenewV2GChargingStationCertificate",
+    assertions=(
+        "GetInstalledCertificateIdsResponse status is Accepted",
+        "the listing names certificateType V2GCertificateChain",
+        "the chain lists the certificates below the leaf in childCertificateHashData",
+    ),
+    fault=FaultSpec(
+        name="v2g_chain_listed_without_children_21",
+        description="Reports a V2G chain as a bare leaf, with no childCertificateHashData.",
+        expected_case="TC_M_15_CS",
+        expected_check="M15: the chain lists the certificates below the leaf in childCertificateHashData",
+        station_switch="v2g_chain_listed_without_children",
+    ),
+)
+async def tc_m_15_cs(ctx: CaseContext) -> None:
+    await run_m_15_cs(ctx)
