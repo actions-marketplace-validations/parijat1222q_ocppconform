@@ -1,0 +1,239 @@
+"""Helpers shared by the cases: the reusable states of Part 6 section 2.18.
+
+The Part 6 document factors the setup of many cases into *reusable states* -
+Booted, EVConnectedPreSession, Authorized, EnergyTransferStarted and so on - and
+lists the validations each of them implies.  Implementing them once here means a
+case reads like the document ("execute reusable state EnergyTransferStarted")
+and the setup assertions are recorded in the report under the state's name.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+
+from ..case import CaseAborted, CaseContext
+
+SECURITY_STARTUP_EVENTS = ("StartupOfTheDevice", "ResetOrReboot")
+
+
+def parse_timestamp(value) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def tx_events(ctx: CaseContext, since: int = 0) -> list[dict]:
+    return [f.payload or {} for f in ctx.cp_calls("TransactionEvent")][since:]
+
+
+def last_tx_event(ctx: CaseContext) -> dict:
+    events = tx_events(ctx)
+    return events[-1] if events else {}
+
+
+def seq_nos(events: list[dict]) -> list:
+    return [event.get("seqNo") for event in events]
+
+
+async def drain(ctx: CaseContext) -> None:
+    for action in (
+        "BootNotification",
+        "StatusNotification",
+        "Heartbeat",
+        "Authorize",
+        "TransactionEvent",
+        "NotifyReport",
+        "NotifyEvent",
+        "SecurityEventNotification",
+        "MeterValues",
+        "SignCertificate",
+        "LogStatusNotification",
+        "FirmwareStatusNotification",
+    ):
+        ctx.csms.drain(action)
+
+
+# ---------------------------------------------------------------------------
+# Booted
+# ---------------------------------------------------------------------------
+async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Accepted") -> dict:
+    """Execute reusable state Booted: the station boots and reports its connectors."""
+    await ctx.cp.boot(reason)
+    calls = ctx.cp_calls("BootNotification")
+    if not calls:
+        ctx.fail("Booted: BootNotificationRequest was sent", "no BootNotificationRequest on the wire")
+        raise CaseAborted("charge point did not send a BootNotificationRequest")
+    first = calls[-1]
+    ctx.check_schema(
+        "BootNotificationRequest", first.payload or {}, label="Booted: BootNotificationRequest matches the 2.0.1 schema"
+    )
+    ctx.check_equal("Booted: BootNotificationResponse status is Accepted", ctx.cp.registration_status, expect)
+    if expect != "Accepted" or ctx.cp.registration_status != "Accepted":
+        return {"status": ctx.cp.registration_status}
+    status_calls = ctx.cp_calls("StatusNotification")
+    ctx.check(
+        "Booted: every connector is reported Available",
+        len(status_calls) >= len(ctx.cp.cfg.connectors)
+        and all((f.payload or {}).get("connectorStatus") == "Available" for f in status_calls),
+        f"{len(status_calls)} StatusNotificationRequest(s) for {len(ctx.cp.cfg.connectors)} connector(s)",
+    )
+    events = [f.payload or {} for f in ctx.cp_calls("NotifyEvent")]
+    availability = [
+        event
+        for frame in events
+        for event in frame.get("eventData") or []
+        if event.get("variable", {}).get("name") == "AvailabilityState"
+        and event.get("actualValue") == "Available"
+    ]
+    ctx.check(
+        "Booted: NotifyEventRequest reports the connector AvailabilityState as Available",
+        bool(availability),
+        "no NotifyEvent with variable AvailabilityState=Available",
+    )
+    security_types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+    ctx.check(
+        "Booted: SecurityEventNotification type is StartupOfTheDevice or ResetOrReboot",
+        any(kind in SECURITY_STARTUP_EVENTS for kind in security_types),
+        f"types={security_types}",
+    )
+    await drain(ctx)
+    return {"status": ctx.cp.registration_status}
+
+
+async def booted(ctx: CaseContext) -> None:
+    await boot(ctx)
+
+
+# ---------------------------------------------------------------------------
+# Transaction states
+# ---------------------------------------------------------------------------
+async def ev_connected_pre_session(ctx: CaseContext) -> None:
+    """Reusable state EVConnectedPreSession: the cable is plugged in."""
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    status = ctx.cp_calls("StatusNotification")
+    occupied = [f for f in status if (f.payload or {}).get("connectorStatus") == "Occupied"]
+    ctx.check(
+        "EVConnectedPreSession: StatusNotificationRequest reports the connector Occupied",
+        bool(occupied),
+        f"statuses={[ (f.payload or {}).get('connectorStatus') for f in status ]}",
+    )
+    events = [f.payload or {} for f in ctx.cp_calls("NotifyEvent")]
+    ctx.check(
+        "EVConnectedPreSession: NotifyEventRequest reports AvailabilityState Occupied",
+        any(
+            event.get("actualValue") == "Occupied"
+            and event.get("variable", {}).get("name") == "AvailabilityState"
+            for frame in events
+            for event in frame.get("eventData") or []
+        ),
+        "no NotifyEvent with actualValue Occupied",
+    )
+
+
+async def authorized(ctx: CaseContext, token: str | None = None) -> str | None:
+    """Reusable state Authorized: a valid idToken is presented and accepted."""
+    token = token or ctx.cp.cfg.valid_id_token
+    status = await ctx.cp.present_token(token)
+    authorize = ctx.cp_calls("Authorize")
+    ctx.check(
+        "Authorized: AuthorizeRequest carries the configured idToken",
+        bool(authorize)
+        and (authorize[-1].payload or {}).get("idToken", {}).get("idToken") == token,
+        f"AuthorizeRequest={ (authorize[-1].payload if authorize else None) }",
+    )
+    ctx.check_equal("Authorized: the CSMS accepted the idToken", status, "Accepted")
+    return status
+
+
+async def energy_transfer_started(ctx: CaseContext) -> None:
+    """Reusable state EnergyTransferStarted: cable in, authorized, charging."""
+    if not ctx.cp_calls("StatusNotification"):
+        await booted(ctx)
+    if not ctx.cp.ev.connected:
+        await ev_connected_pre_session(ctx)
+    if ctx.cp.auth_status != "Accepted":
+        await authorized(ctx)
+    await ctx.cp.start_energy_transfer()
+    events = tx_events(ctx)
+    ctx.check(
+        "EnergyTransferStarted: the transaction reports chargingState Charging",
+        any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events),
+        f"chargingStates={[ (e.get('transactionInfo') or {}).get('chargingState') for e in events ]}",
+    )
+
+
+async def stop_authorized(ctx: CaseContext, token: str | None = None) -> None:
+    """Reusable state StopAuthorized: the same idToken stops the transaction."""
+    token = token or ctx.cp.cfg.valid_id_token
+    await ctx.cp.present_token(token)
+    events = tx_events(ctx)
+    stopped = [e for e in events if e.get("triggerReason") == "StopAuthorized"]
+    ctx.check(
+        "StopAuthorized: a TransactionEventRequest carries triggerReason StopAuthorized",
+        bool(stopped),
+        f"triggerReasons={[e.get('triggerReason') for e in events]}",
+    )
+
+
+async def ev_disconnected(ctx: CaseContext) -> None:
+    """Reusable state EVDisconnected: the cable is removed."""
+    await ctx.cp.unplug()
+    status = ctx.cp_calls("StatusNotification")
+    ctx.check(
+        "EVDisconnected: StatusNotificationRequest reports the connector Available",
+        bool(status) and (status[-1].payload or {}).get("connectorStatus") == "Available",
+        f"last status={(status[-1].payload if status else None)}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Configuration helpers
+# ---------------------------------------------------------------------------
+async def set_variables(ctx: CaseContext, entries: list[tuple[str, str, str]]) -> list[dict]:
+    """SetVariables for (component, variable, value) triples; returns the results."""
+    request = {
+        "setVariableData": [
+            {"component": {"name": component}, "variable": {"name": variable}, "attributeValue": value}
+            for component, variable, value in entries
+        ]
+    }
+    response = await ctx.send("SetVariables", request)
+    return response.get("setVariableResult") or []
+
+
+async def get_variable(ctx: CaseContext, component: str, variable: str, attribute_type: str = "Actual") -> dict:
+    request = {
+        "getVariableData": [
+            {"component": {"name": component}, "variable": {"name": variable}, "attributeType": attribute_type}
+        ]
+    }
+    response = await ctx.send("GetVariables", request)
+    results = response.get("getVariableResult") or []
+    return results[0] if results else {}
+
+
+async def configure(ctx: CaseContext, entries: list[tuple[str, str, str]]) -> None:
+    """Apply configuration through SetVariables, as a test lab would before a case."""
+    results = await set_variables(ctx, entries)
+    for (component, variable, value), result in zip(entries, results):
+        ctx.check(
+            f"setup: {component}.{variable} is {value}",
+            result.get("attributeStatus") in ("Accepted", "RebootRequired"),
+            f"attributeStatus={result.get('attributeStatus')}",
+        )
+
+
+async def wait_for_tx_end(ctx: CaseContext, timeout: float = 3.0) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while loop.time() < deadline and ctx.cp.transaction is not None:
+        await asyncio.sleep(0.02)
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -1,0 +1,121 @@
+"""The run header, the automatic concurrency default, and what a declaration records."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from ocppconform import config
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_ci(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+    return subprocess.run(
+        [sys.executable, "-m", "ocppconform", "ci", "--quiet", *args],
+        cwd=str(cwd or ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+
+
+class HeaderTest(unittest.TestCase):
+    def test_header_reports_defaults_when_no_file_exists(self) -> None:
+        empty = Path(tempfile.mkdtemp())
+        cfg = config.load(config.discover(empty))
+        line = config.header(cfg)
+        self.assertIn("defaults only", line)
+        self.assertIn("station CP001", line)
+        self.assertIn("concurrency", line)
+
+    def test_header_reports_the_path_when_a_file_exists(self) -> None:
+        directory = Path(tempfile.mkdtemp())
+        path = directory / "ocppconform.toml"
+        path.write_text('[station]\nidentity = "CP55"\n\n[run]\nconcurrency = 3\n', encoding="utf-8")
+        cfg = config.load(config.discover(directory))
+        line = config.header(cfg)
+        self.assertIn(str(path), line)
+        self.assertIn("station CP55", line)
+        self.assertIn("concurrency 3", line)
+
+    def test_auto_concurrency_is_the_cpu_count_capped(self) -> None:
+        # The rule, not the value: this must hold on a 1-core box and a 64-core one.
+        expected = max(1, min(os.cpu_count() or 1, config.AUTO_CONCURRENCY_CAP))
+        cfg = config.load(None)
+        self.assertEqual(cfg.get("run", "concurrency"), expected)
+        self.assertLessEqual(expected, config.AUTO_CONCURRENCY_CAP)
+        self.assertGreaterEqual(expected, 1)
+
+    def test_explicit_concurrency_still_wins(self) -> None:
+        cfg = config.load(None, overrides={"run.concurrency": 5})
+        self.assertEqual(cfg.get("run", "concurrency"), 5)
+
+    def test_run_prints_the_header(self) -> None:
+        out = Path(tempfile.mkdtemp())
+        completed = run_ci("--case", "TC_A_01_CS", "--out", str(out))
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("configuration:", completed.stdout)
+
+
+class DeclarationReportTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp())
+        self.out = self.dir / "reports"
+        self.pics = self.dir / "pics.toml"
+        # Core only, so the two data-transfer cases are left out.
+        self.pics.write_text("[features]\ncore = true\ndata_transfer = false\n", encoding="utf-8")
+
+    def test_declaration_and_not_run_are_recorded(self) -> None:
+        completed = run_ci(
+            "--case", "TC_P_01_CS", "--case", "TC_A_01_CS",
+            "--pics", str(self.pics), "--out", str(self.out),
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        report = json.loads((self.out / "suite.json").read_text())
+        self.assertIsNotNone(report["declaration"])
+        self.assertEqual(report["declaration"]["path"], str(self.pics))
+        self.assertEqual(len(report["declaration"]["sha256"]), 64)
+        self.assertFalse(report["declaration"]["capabilities"]["data_transfer"])
+        self.assertTrue(report["declaration"]["capabilities"]["core"])
+        self.assertEqual([row["id"] for row in report["not_run"]], ["TC_P_01_CS"])
+        self.assertEqual(report["not_run"][0]["needs"], "data_transfer")
+        self.assertEqual(report["not_run"][0]["outcome"], "report")
+        self.assertEqual([case["id"] for case in report["cases"]], ["TC_A_01_CS"])
+
+        junit = ET.parse(self.out / "junit.xml").getroot()
+        suites = {suite.get("name"): suite for suite in junit.findall("testsuite")}
+        self.assertIn("not_run", suites)
+        skipped = suites["not_run"].findall("testcase")
+        self.assertEqual([case.get("name") for case in skipped], ["TC_P_01_CS"])
+        self.assertEqual(skipped[0].find("skipped").get("message"), "needs data_transfer")
+        # The total counts the case that was left out, so the gap is visible.
+        self.assertEqual(junit.get("tests"), "2")
+        self.assertEqual(junit.get("skipped"), "1")
+        self.assertIn("left out by the declaration", completed.stdout)
+
+    def test_compare_reports_a_case_that_became_testable(self) -> None:
+        first = self.dir / "first"
+        second = self.dir / "second"
+        run_ci("--case", "TC_P_01_CS", "--pics", str(self.pics), "--out", str(first))
+        run_ci("--case", "TC_P_01_CS", "--out", str(second))
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+        completed = subprocess.run(
+            [sys.executable, "-m", "ocppconform", "compare",
+             str(first / "suite.json"), str(second / "suite.json")],
+            cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=120,
+        )
+        self.assertIn("newly testable: 1", completed.stdout)
+        self.assertIn("TC_P_01_CS", completed.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

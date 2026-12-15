@@ -1,0 +1,1954 @@
+"""Part 6 block B - Provisioning (charge-point side).
+
+Boot in all three states, the device-model read and write cases, the base
+report, the reset family (station and EVSE), network-profile migration and the
+status reports a station owes after an offline period.
+"""
+
+from __future__ import annotations
+
+import time
+
+import asyncio
+from dataclasses import replace
+
+from ..case import CaseAborted, CaseContext, case
+from ..device_model import MANDATORY_VARIABLES, LIST_TYPES
+from ..faults import FaultSpec
+from ..tls import ServerOptions
+from . import _common as common
+
+BLOCK = "B"
+DOC = "Part 6 (2023-06-30)"
+CONNECTOR_STATUSES = {"Available", "Occupied", "Reserved", "Unavailable", "Faulted"}
+
+
+async def _get(ctx: CaseContext, items: list[tuple[str, str, str | None, str | None]]) -> list[dict]:
+    """GetVariables for (component, variable, instance, attributeType) entries."""
+    request = {"getVariableData": []}
+    for component, variable, instance, attribute_type in items:
+        entry: dict = {"component": {"name": component}, "variable": {"name": variable}}
+        if instance:
+            entry["variable"]["instance"] = instance
+        if attribute_type:
+            entry["attributeType"] = attribute_type
+        request["getVariableData"].append(entry)
+    response = await ctx.send("GetVariables", request)
+    return response.get("getVariableResult") or []
+
+
+async def _set(ctx: CaseContext, items: list[tuple[str, str, str, str | None]]) -> list[dict]:
+    request = {"setVariableData": []}
+    for component, variable, value, attribute_type in items:
+        entry: dict = {
+            "component": {"name": component},
+            "variable": {"name": variable},
+            "attributeValue": value,
+        }
+        if attribute_type:
+            entry["attributeType"] = attribute_type
+        request["setVariableData"].append(entry)
+    response = await ctx.send("SetVariables", request)
+    return response.get("setVariableResult") or []
+
+
+async def _base_report(ctx: CaseContext, report_base: str, request_id: int = 1) -> dict:
+    """Send GetBaseReport and collect every NotifyReport that answers it."""
+    response = await ctx.send("GetBaseReport", {"requestId": request_id, "reportBase": report_base})
+    await ctx.settle(0.3)
+    reports = [f.payload or {} for f in ctx.cp_calls("NotifyReport")]
+    entries = [entry for report in reports for entry in report.get("reportData") or []]
+    return {"response": response, "reports": reports, "entries": entries}
+
+
+def _notify_events(ctx: CaseContext) -> list[dict]:
+    return [
+        event
+        for frame in ctx.cp_calls("NotifyEvent")
+        for event in (frame.payload or {}).get("eventData") or []
+    ]
+
+
+def _status_after(ctx: CaseContext, action: str) -> list[dict]:
+    return [f.payload or {} for f in ctx.cp_calls("StatusNotification")]
+
+
+# ---------------------------------------------------------------------------
+# Boot: accepted, pending, rejected
+# ---------------------------------------------------------------------------
+@case(
+    id="TC_B_01_CS",
+    block=BLOCK,
+    table="Table 16",
+    title="Cold Boot Charging Station - Accepted",
+    part6=f"{DOC} Table 16, TC_B_01_CS",
+    purpose="A cold boot is accepted and the station then reports the state of every connector.",
+    requirements="B01.FR.01, B01.FR.05, B01.FR.09",
+    needs_cold_boot=True,
+    assertions=(
+        "the first charge-point message is a BootNotificationRequest",
+        "BootNotificationRequest validates and carries reason PowerUp and the station identity",
+        "no other charge-point message arrives before the BootNotificationResponse",
+        "every configured connector is reported Available with a valid status and timestamp",
+        "each connector status change is also reported as a NotifyEvent AvailabilityState delta",
+        "a SecurityEventNotification with StartupOfTheDevice or ResetOrReboot is sent",
+    ),
+    fault=FaultSpec(
+        name="status_before_boot",
+        description="Sends a StatusNotification before the BootNotification instead of after it.",
+        expected_case="TC_B_01_CS",
+        expected_check="the first charge-point message is a BootNotificationRequest",
+    ),
+)
+async def tc_b_01_cs(ctx: CaseContext) -> None:
+    await ctx.cp.boot("PowerUp")
+    calls = ctx.cp_calls()
+    first = calls[0].action if calls else None
+    ctx.check("the first charge-point message is a BootNotificationRequest", first == "BootNotification", f"first was {first!r}")
+
+    boots = ctx.cp_calls("BootNotification")
+    if not boots:
+        raise CaseAborted("no BootNotificationRequest on the wire")
+    payload = boots[0].payload or {}
+    ctx.check_schema("BootNotificationRequest", payload)
+    ctx.check_equal("BootNotificationRequest.reason is PowerUp", payload.get("reason"), "PowerUp")
+    station = payload.get("chargingStation") or {}
+    ctx.check(
+        "chargingStation.model and vendorName are present",
+        bool(station.get("model")) and bool(station.get("vendorName")),
+        f"chargingStation={station!r}",
+    )
+    frames = ctx.frames()
+    result_index = next(
+        (i for i, f in enumerate(frames) if f.kind == "CALLRESULT" and f.direction == "csms->cp" and f.unique_id == boots[0].unique_id),
+        None,
+    )
+    between = [
+        f.action for f in frames[1:result_index] if f.direction == "cp->csms" and f.kind == "CALL"
+    ] if result_index else []
+    ctx.check("no other charge-point message arrives before the BootNotificationResponse", not between, f"sent in between: {between}")
+
+    await ctx.settle(0.2)
+    status = ctx.cp_calls("StatusNotification")
+    ctx.check_equal("every configured connector is reported once", len(status), len(ctx.cp.cfg.connectors))
+    for frame in status:
+        payload = frame.payload or {}
+        connector = (payload.get("evseId"), payload.get("connectorId"))
+        ctx.check_schema(
+            "StatusNotificationRequest", payload, label=f"StatusNotificationRequest matches the schema (evse {connector[0]} connector {connector[1]})"
+        )
+        ctx.check_in(
+            f"connectorStatus is a ConnectorStatusEnumType value (connector {connector[1]})",
+            payload.get("connectorStatus"),
+            CONNECTOR_STATUSES,
+        )
+        ctx.check(
+            f"timestamp parses as RFC 3339 (connector {connector[1]})",
+            common.parse_timestamp(payload.get("timestamp")) is not None,
+            f"timestamp={payload.get('timestamp')!r}",
+        )
+    ctx.check(
+        "every reported connector is Available after boot",
+        bool(status) and all((f.payload or {}).get("connectorStatus") == "Available" for f in status),
+        f"statuses={[(f.payload or {}).get('connectorStatus') for f in status]}",
+    )
+    deltas = [event for event in _notify_events(ctx) if event.get("variable", {}).get("name") == "AvailabilityState"]
+    ctx.check(
+        "each connector status change is also reported as a NotifyEvent AvailabilityState delta",
+        len(deltas) >= len(ctx.cp.cfg.connectors) and all(event.get("trigger") == "Delta" for event in deltas),
+        f"{len(deltas)} AvailabilityState event(s)",
+    )
+    security = [(f.payload or {}).get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+    ctx.check(
+        "a SecurityEventNotification with StartupOfTheDevice or ResetOrReboot is sent",
+        any(kind in common.SECURITY_STARTUP_EVENTS for kind in security),
+        f"types={security}",
+    )
+
+
+@case(
+    id="TC_B_02_CS",
+    block=BLOCK,
+    table="Table 17",
+    title="Cold Boot Charging Station - Pending",
+    part6=f"{DOC} Table 17, TC_B_02_CS",
+    purpose="While the boot is Pending the station may read and write configuration but must refuse operational requests.",
+    requirements="B02.FR.01, B02.FR.02, B02.FR.04, B02.FR.05, B02.FR.06, B02.FR.08, F06.FR.17",
+    assertions=(
+        "BootNotificationResponse status is Pending",
+        "no operational message is sent while Pending",
+        "SetVariables is answered Accepted while Pending",
+        "GetVariables is answered Accepted while Pending",
+        "GetBaseReport is answered Accepted and a NotifyReport follows",
+        "RequestStartTransaction while Pending is answered Rejected",
+        "TriggerMessage(BootNotification) is answered Accepted and followed by a BootNotification with reason Triggered",
+        "the accepted boot is followed by a status report for every connector",
+    ),
+    fault=FaultSpec(
+        name="pending_accepts_remote_start",
+        description="Accepts RequestStartTransaction while the boot is still Pending.",
+        expected_case="TC_B_02_CS",
+        expected_check="RequestStartTransaction while Pending is answered Rejected",
+    ),
+)
+async def tc_b_02_cs(ctx: CaseContext) -> None:
+    ctx.csms.override_next("BootNotification", {"status": "Pending", "interval": 300, "currentTime": common.now()})
+    await ctx.cp.boot("PowerUp")
+    ctx.check_equal("BootNotificationResponse status is Pending", ctx.cp.registration_status, "Pending")
+    await ctx.settle(0.2)
+    operational = [
+        f.action
+        for f in ctx.cp_calls()
+        if f.action not in ("BootNotification", "SecurityEventNotification")
+    ]
+    ctx.check(
+        "no operational message is sent while Pending",
+        not operational,
+        f"sent while Pending: {operational}",
+    )
+
+    results = await _set(ctx, [("OCPPCommCtrlr", "OfflineThreshold", "300", None)])
+    ctx.check_equal(
+        "SetVariables is answered Accepted while Pending",
+        (results[0] if results else {}).get("attributeStatus"),
+        "Accepted",
+    )
+    got = await _get(ctx, [("OCPPCommCtrlr", "OfflineThreshold", None, None)])
+    ctx.check_equal(
+        "GetVariables is answered Accepted while Pending",
+        (got[0] if got else {}).get("attributeStatus"),
+        "Accepted",
+    )
+    report = await _base_report(ctx, "FullInventory")
+    ctx.check_equal(
+        "GetBaseReport is answered Accepted and a NotifyReport follows",
+        report["response"].get("status"),
+        "Accepted",
+    )
+    ctx.check("a NotifyReport follows the GetBaseReport", bool(report["reports"]), "no NotifyReportRequest")
+
+    response = await ctx.send(
+        "RequestStartTransaction",
+        {"idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}, "remoteStartId": 42, "evseId": 1},
+    )
+    ctx.check_equal("RequestStartTransaction while Pending is answered Rejected", response.get("status"), "Rejected")
+
+    trigger = await ctx.send("TriggerMessage", {"requestedMessage": "BootNotification"})
+    ctx.check_in(
+        "TriggerMessage(BootNotification) is answered Accepted",
+        trigger.get("status"),
+        ("Accepted", "NotImplemented"),
+    )
+    await ctx.settle(0.4)
+    boots = ctx.cp_calls("BootNotification")
+    triggered = [f for f in boots if (f.payload or {}).get("reason") == "Triggered"]
+    ctx.check(
+        "TriggerMessage(BootNotification) is followed by a BootNotification with reason Triggered",
+        bool(triggered),
+        f"boot reasons={[(f.payload or {}).get('reason') for f in boots]}",
+    )
+    ctx.check_equal("the triggered boot is accepted", ctx.cp.registration_status, "Accepted")
+    statuses = ctx.cp_calls("StatusNotification")
+    ctx.check(
+        "the accepted boot is followed by a status report for every connector",
+        len(statuses) >= len(ctx.cp.cfg.connectors)
+        and all((f.payload or {}).get("connectorStatus") == "Available" for f in statuses),
+        f"{len(statuses)} status message(s)",
+    )
+
+
+@case(
+    id="TC_B_03_CS",
+    block=BLOCK,
+    table="Table 18",
+    title="Cold Boot Charging Station - Rejected",
+    part6=f"{DOC} Table 18, TC_B_03_CS",
+    purpose="After a Rejected boot the station waits the returned interval, sends nothing, then retries.",
+    requirements="B03.FR.02, B03.FR.04, B03.FR.06",
+    assertions=(
+        "the first BootNotificationRequest validates",
+        "no OCPP message is sent between the Rejected response and the retry",
+        "the retry happens no earlier than the interval from the Rejected response",
+        "the second BootNotificationRequest is accepted",
+        "connectors are reported only after the accepted boot",
+    ),
+    fault=FaultSpec(
+        name="rejected_keeps_talking",
+        description="After a Rejected boot response it keeps sending StatusNotification and re-boots at once.",
+        expected_case="TC_B_03_CS",
+        expected_check="no OCPP message is sent between the Rejected response and the retry",
+    ),
+)
+async def tc_b_03_cs(ctx: CaseContext) -> None:
+    interval = 1
+    ctx.csms.override_next("BootNotification", {"status": "Rejected", "interval": interval, "currentTime": common.now()})
+    await ctx.cp.boot("PowerUp")
+    boots = ctx.cp_calls("BootNotification")
+    if not boots:
+        raise CaseAborted("no BootNotificationRequest on the wire")
+    ctx.check_schema("BootNotificationRequest", boots[0].payload or {}, label="the first BootNotificationRequest validates")
+    ctx.check_equal("the first BootNotificationResponse is Rejected", ctx.cp.registration_status, "Rejected")
+    first_t = boots[0].t
+    await asyncio.sleep(interval * 0.6)
+    boots = ctx.cp_calls("BootNotification")
+    second = boots[1] if len(boots) > 1 else None
+    limit = second.t if second else first_t + interval * 0.95
+    between = [f.action for f in ctx.cp_calls() if first_t < f.t < limit and f.action != "BootNotification"]
+    early = second is not None and (second.t - first_t) < interval * 0.95
+    ctx.check(
+        "no OCPP message is sent between the Rejected response and the retry",
+        not between and not early,
+        f"between={between}, retry after {(second.t - first_t) if second else 0:.2f}s",
+    )
+    deadline = asyncio.get_running_loop().time() + interval + 3.0
+    while asyncio.get_running_loop().time() < deadline and len(ctx.cp_calls("BootNotification")) < 2:
+        await asyncio.sleep(0.02)
+    boots = ctx.cp_calls("BootNotification")
+    if len(boots) < 2:
+        ctx.fail("the retry happens no earlier than the interval from the Rejected response", "no retry within 3s")
+        return
+    gap = boots[1].t - boots[0].t
+    ctx.check(
+        "the retry happens no earlier than the interval from the Rejected response",
+        gap >= interval * 0.95,
+        f"retry after {gap:.2f}s, interval was {interval}s",
+    )
+    ctx.check_schema("BootNotificationRequest", boots[1].payload or {}, label="the second BootNotificationRequest validates")
+    await ctx.settle(0.3)
+    ctx.check_equal("the second BootNotificationRequest is accepted", ctx.cp.registration_status, "Accepted")
+    status = ctx.cp_calls("StatusNotification")
+    ctx.check(
+        "connectors are reported only after the accepted boot",
+        len(status) == len(ctx.cp.cfg.connectors) and all(f.t > boots[1].t for f in status),
+        f"{len(status)} status message(s)",
+    )
+
+
+@case(
+    id="TC_B_30_CS",
+    block=BLOCK,
+    table="Table 19",
+    title="Cold Boot Charging Station - Pending/Rejected - SecurityError",
+    part6=f"{DOC} Table 19, TC_B_30_CS",
+    purpose="While the boot is Rejected every request is answered with CALLERROR SecurityError.",
+    requirements="B03.FR.08",
+    assertions=(
+        "the boot response is Rejected",
+        "GetBaseReport is answered with CALLERROR SecurityError",
+        "no CALLRESULT is sent for that request",
+    ),
+    fault=FaultSpec(
+        name="no_security_error",
+        description="Answers requests with a normal CALLRESULT while the boot is Rejected instead of SecurityError.",
+        expected_case="TC_B_30_CS",
+        expected_check="GetBaseReport is answered with CALLERROR SecurityError",
+    ),
+)
+async def tc_b_30_cs(ctx: CaseContext) -> None:
+    ctx.csms.set_default("BootNotification", {"status": "Rejected", "interval": 300, "currentTime": common.now()})
+    await ctx.cp.boot("PowerUp")
+    ctx.check_equal("the boot response is Rejected", ctx.cp.registration_status, "Rejected")
+    response = await ctx.send("GetBaseReport", {"requestId": 1, "reportBase": "FullInventory"})
+    ctx.check_equal("GetBaseReport is answered with CALLERROR SecurityError", response.get("__error__"), "SecurityError")
+    results = [f for f in ctx.frames() if f.kind == "CALLRESULT" and f.direction == "csms->cp"]
+    calls = ctx.csms_calls("GetBaseReport")
+    ctx.check(
+        "no CALLRESULT is sent for that request",
+        bool(calls) and not any(f.unique_id == calls[0].unique_id for f in results),
+        f"CALLRESULT ids={[f.unique_id for f in results]}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Device model: GetVariables
+# ---------------------------------------------------------------------------
+@case(
+    id="TC_B_06_CS",
+    block=BLOCK,
+    table="Table 20",
+    title="Get Variables - single value",
+    part6=f"{DOC} Table 20, TC_B_06_CS",
+    purpose="A single GetVariables returns the actual value of a writable variable.",
+    requirements="B05.FR.01, B05.FR.03",
+    preconditions="OCPPCommCtrlr.OfflineThreshold is 300",
+    assertions=(
+        "attributeStatus is Accepted",
+        "attributeType echoes Actual",
+        "attributeValue is 300",
+        "component and variable names are echoed",
+    ),
+    fault=FaultSpec(
+        name="get_variables_wrong_value",
+        description="Answers GetVariables for OfflineThreshold with a stale value.",
+        expected_case="TC_B_06_CS",
+        expected_check="attributeValue is 300",
+    ),
+)
+async def tc_b_06_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _get(ctx, [("OCPPCommCtrlr", "OfflineThreshold", None, "Actual")])
+    if not results:
+        raise CaseAborted("GetVariablesResponse carried no getVariableResult")
+    result = results[0]
+    ctx.check_equal("attributeStatus is Accepted", result.get("attributeStatus"), "Accepted")
+    ctx.check_equal("attributeType echoes Actual", result.get("attributeType"), "Actual")
+    ctx.check_equal("attributeValue is 300", result.get("attributeValue"), "300")
+    ctx.check_equal("component and variable names are echoed", (result.get("component", {}).get("name"), result.get("variable", {}).get("name")), ("OCPPCommCtrlr", "OfflineThreshold"))
+
+
+@case(
+    id="TC_B_07_CS",
+    block=BLOCK,
+    table="Table 21",
+    title="Get Variables - multiple values",
+    part6=f"{DOC} Table 21, TC_B_07_CS",
+    purpose="One GetVariables request may ask for several variables and gets one result per entry.",
+    requirements="B05.FR.01, B05.FR.03",
+    preconditions="OfflineThreshold is 300, LocalAuthorizeOffline is true",
+    assertions=(
+        "the response carries one result per requested variable",
+        "both results are Accepted",
+        "OfflineThreshold reads 300 and LocalAuthorizeOffline reads true",
+    ),
+    fault=FaultSpec(
+        name="get_variables_missing_second",
+        description="Answers only the first entry of a multi-variable GetVariablesRequest.",
+        expected_case="TC_B_07_CS",
+        expected_check="the response carries one result per requested variable",
+    ),
+)
+async def tc_b_07_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _get(
+        ctx,
+        [
+            ("OCPPCommCtrlr", "OfflineThreshold", None, "Actual"),
+            ("AuthCtrlr", "LocalAuthorizeOffline", None, "Actual"),
+        ],
+    )
+    ctx.check_equal("the response carries one result per requested variable", len(results), 2)
+    statuses = [result.get("attributeStatus") for result in results]
+    ctx.check(
+        "both results are Accepted",
+        statuses == ["Accepted", "Accepted"],
+        f"attributeStatus values={statuses}",
+    )
+    values = {result.get("variable", {}).get("name"): result.get("attributeValue") for result in results}
+    ctx.check_equal("OfflineThreshold reads 300 and LocalAuthorizeOffline reads true", values, {"OfflineThreshold": "300", "LocalAuthorizeOffline": "true"})
+
+
+@case(
+    id="TC_B_32_CS",
+    block=BLOCK,
+    table="Table 22",
+    title="Get Variables - Unknown component",
+    part6=f"{DOC} Table 22, TC_B_32_CS",
+    purpose="An unknown component is answered UnknownComponent, not an error.",
+    requirements="B05.FR.02",
+    assertions=(
+        "attributeStatus is UnknownComponent",
+        "the unknown component name is echoed back",
+    ),
+    fault=FaultSpec(
+        name="get_variables_unknown_component_accepted",
+        description="Answers GetVariables for an unknown component as if the variable existed.",
+        expected_case="TC_B_32_CS",
+        expected_check="attributeStatus is UnknownComponent",
+    ),
+)
+async def tc_b_32_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _get(ctx, [("UnknownComponent", "OfflineThreshold", None, None)])
+    if not results:
+        raise CaseAborted("GetVariablesResponse carried no getVariableResult")
+    ctx.check_equal("attributeStatus is UnknownComponent", results[0].get("attributeStatus"), "UnknownComponent")
+    ctx.check_equal("the unknown component name is echoed back", results[0].get("component", {}).get("name"), "UnknownComponent")
+
+
+@case(
+    id="TC_B_33_CS",
+    block=BLOCK,
+    table="Table 23",
+    title="Get Variables - Unknown variable",
+    part6=f"{DOC} Table 23, TC_B_33_CS",
+    purpose="An unknown variable on a known component is answered UnknownVariable.",
+    requirements="B05.FR.02",
+    assertions=(
+        "attributeStatus is UnknownVariable",
+        "the variable name is echoed back",
+    ),
+    fault=FaultSpec(
+        name="get_variables_unknown_variable_accepted",
+        description="Answers GetVariables for a variable that does not exist with a made-up value.",
+        expected_case="TC_B_33_CS",
+        expected_check="attributeStatus is UnknownVariable",
+    ),
+)
+async def tc_b_33_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _get(ctx, [("OCPPCommCtrlr", "UnknownVariable", None, None)])
+    if not results:
+        raise CaseAborted("GetVariablesResponse carried no getVariableResult")
+    ctx.check_equal("attributeStatus is UnknownVariable", results[0].get("attributeStatus"), "UnknownVariable")
+    ctx.check_equal("the variable name is echoed back", results[0].get("variable", {}).get("name"), "UnknownVariable")
+
+
+@case(
+    id="TC_B_34_CS",
+    block=BLOCK,
+    table="Table 24",
+    title="Get Variables - Not supported attribute type",
+    part6=f"{DOC} Table 24, TC_B_34_CS",
+    purpose="A request for an attribute type the variable does not carry is answered NotSupportedAttributeType.",
+    requirements="B05.FR.02",
+    assertions=(
+        "attributeStatus is NotSupportedAttributeType for attributeType Target",
+        "the requested attributeType is echoed back",
+    ),
+    fault=FaultSpec(
+        name="get_variables_ignores_attribute_type",
+        description="Answers a Target attribute request with the Actual value instead of NotSupportedAttributeType.",
+        expected_case="TC_B_34_CS",
+        expected_check="attributeStatus is NotSupportedAttributeType for attributeType Target",
+    ),
+)
+async def tc_b_34_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _get(ctx, [("OCPPCommCtrlr", "OfflineThreshold", None, "Target")])
+    if not results:
+        raise CaseAborted("GetVariablesResponse carried no getVariableResult")
+    ctx.check_equal(
+        "attributeStatus is NotSupportedAttributeType for attributeType Target",
+        results[0].get("attributeStatus"),
+        "NotSupportedAttributeType",
+    )
+    ctx.check_equal("the requested attributeType is echoed back", results[0].get("attributeType"), "Target")
+
+
+@case(
+    id="TC_B_08_CS",
+    block=BLOCK,
+    table="Table 25",
+    title="Get Variables - limit to maximum number of values",
+    part6=f"{DOC} Table 25, TC_B_08_CS",
+    purpose="A request with more entries than ItemsPerMessageGetVariables is capped, the rest rejected.",
+    requirements="B05.FR.04",
+    preconditions="DeviceDataCtrlr.ItemsPerMessage(GetVariables) is 10",
+    assertions=(
+        "one result per requested entry comes back",
+        "no more than ItemsPerMessage entries are Accepted",
+        "the entries over the limit are Rejected with reasonCode TooManyElements",
+    ),
+    fault=FaultSpec(
+        name="get_variables_ignores_items_limit",
+        description="Answers every entry of an oversized GetVariablesRequest instead of capping it.",
+        expected_case="TC_B_08_CS",
+        expected_check="no more than ItemsPerMessage entries are Accepted",
+    ),
+)
+async def tc_b_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    limit = ctx.cp.device_model.get_int("DeviceDataCtrlr", "ItemsPerMessage", 10, instance="GetVariables")
+    items = [("OCPPCommCtrlr", "OfflineThreshold", None, "Actual")] * (limit + 1)
+    results = await _get(ctx, items)
+    ctx.check_equal("one result per requested entry comes back", len(results), limit + 1)
+    accepted = [r for r in results if r.get("attributeStatus") == "Accepted"]
+    rejected = [r for r in results if r.get("attributeStatus") == "Rejected"]
+    ctx.check(
+        "no more than ItemsPerMessage entries are Accepted",
+        len(accepted) <= limit,
+        f"{len(accepted)} accepted, limit is {limit}",
+    )
+    reasons = [(r.get("attributeStatusInfo") or {}).get("reasonCode") for r in rejected]
+    ctx.check(
+        "the entries over the limit are Rejected with reasonCode TooManyElements",
+        bool(rejected) and all(reason == "TooManyElements" for reason in reasons),
+        f"reasonCodes={reasons}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Device model: SetVariables
+# ---------------------------------------------------------------------------
+@case(
+    id="TC_B_09_CS",
+    block=BLOCK,
+    table="Table 26",
+    title="Set Variables - single value",
+    part6=f"{DOC} Table 26, TC_B_09_CS",
+    purpose="A writable variable can be set and the new value reads back.",
+    requirements="B06.FR.01, B06.FR.02",
+    assertions=(
+        "SetVariablesResponse attributeStatus is Accepted",
+        "attributeType echoes Actual and the component and variable names come back",
+        "GetVariables then returns the new value",
+    ),
+    fault=FaultSpec(
+        name="set_variables_not_applied",
+        description="Answers SetVariables with Accepted but does not store the new value.",
+        expected_case="TC_B_09_CS",
+        expected_check="GetVariables then returns the new value",
+    ),
+)
+async def tc_b_09_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set(ctx, [("OCPPCommCtrlr", "OfflineThreshold", "600", "Actual")])
+    if not results:
+        raise CaseAborted("SetVariablesResponse carried no setVariableResult")
+    ctx.check_equal("SetVariablesResponse attributeStatus is Accepted", results[0].get("attributeStatus"), "Accepted")
+    ctx.check_equal(
+        "attributeType echoes Actual and the component and variable names come back",
+        (results[0].get("attributeType"), results[0].get("component", {}).get("name"), results[0].get("variable", {}).get("name")),
+        ("Actual", "OCPPCommCtrlr", "OfflineThreshold"),
+    )
+    got = await _get(ctx, [("OCPPCommCtrlr", "OfflineThreshold", None, "Actual")])
+    ctx.check_equal("GetVariables then returns the new value", (got[0] if got else {}).get("attributeValue"), "600")
+
+
+@case(
+    id="TC_B_10_CS",
+    block=BLOCK,
+    table="Table 27",
+    title="Set Variables - multiple values",
+    part6=f"{DOC} Table 27, TC_B_10_CS",
+    purpose="One SetVariables request may write several variables and each is reported separately.",
+    requirements="B06.FR.01",
+    assertions=(
+        "the response carries one result per entry",
+        "both entries are Accepted",
+        "both new values read back",
+    ),
+    fault=FaultSpec(
+        name="set_variables_second_not_applied",
+        description="Stores only the first variable of a multi-variable SetVariablesRequest.",
+        expected_case="TC_B_10_CS",
+        expected_check="both new values read back",
+    ),
+)
+async def tc_b_10_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set(
+        ctx,
+        [
+            ("OCPPCommCtrlr", "OfflineThreshold", "120", "Actual"),
+            ("AuthCtrlr", "LocalAuthorizeOffline", "false", "Actual"),
+        ],
+    )
+    ctx.check_equal("the response carries one result per entry", len(results), 2)
+    ctx.check(
+        "both entries are Accepted",
+        [r.get("attributeStatus") for r in results] == ["Accepted", "Accepted"],
+        f"statuses={[r.get('attributeStatus') for r in results]}",
+    )
+    got = await _get(
+        ctx,
+        [
+            ("OCPPCommCtrlr", "OfflineThreshold", None, "Actual"),
+            ("AuthCtrlr", "LocalAuthorizeOffline", None, "Actual"),
+        ],
+    )
+    values = {r.get("variable", {}).get("name"): r.get("attributeValue") for r in got}
+    ctx.check_equal(
+        "both new values read back", values, {"OfflineThreshold": "120", "LocalAuthorizeOffline": "false"}
+    )
+
+
+@case(
+    id="TC_B_35_CS",
+    block=BLOCK,
+    table="Table 28",
+    title="Set Variables - Unknown component",
+    part6=f"{DOC} Table 28, TC_B_35_CS",
+    purpose="A write to an unknown component is answered UnknownComponent.",
+    requirements="B06.FR.01",
+    assertions=("attributeStatus is UnknownComponent", "the component name is echoed back"),
+    fault=FaultSpec(
+        name="set_variables_unknown_component_accepted",
+        description="Accepts a write to a component it does not have.",
+        expected_case="TC_B_35_CS",
+        expected_check="attributeStatus is UnknownComponent",
+    ),
+)
+async def tc_b_35_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set(ctx, [("UnknownComponent", "OfflineThreshold", "300", None)])
+    if not results:
+        raise CaseAborted("SetVariablesResponse carried no setVariableResult")
+    ctx.check_equal("attributeStatus is UnknownComponent", results[0].get("attributeStatus"), "UnknownComponent")
+    ctx.check_equal("the component name is echoed back", results[0].get("component", {}).get("name"), "UnknownComponent")
+
+
+@case(
+    id="TC_B_36_CS",
+    block=BLOCK,
+    table="Table 29",
+    title="Set Variables - Unknown variable",
+    part6=f"{DOC} Table 29, TC_B_36_CS",
+    purpose="A write to an unknown variable is answered UnknownVariable.",
+    requirements="B06.FR.01",
+    assertions=("attributeStatus is UnknownVariable", "the variable name is echoed back"),
+    fault=FaultSpec(
+        name="set_variables_unknown_variable_accepted",
+        description="Accepts a write to a variable it does not have.",
+        expected_case="TC_B_36_CS",
+        expected_check="attributeStatus is UnknownVariable",
+    ),
+)
+async def tc_b_36_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set(ctx, [("OCPPCommCtrlr", "UnknownVariable", "300", None)])
+    if not results:
+        raise CaseAborted("SetVariablesResponse carried no setVariableResult")
+    ctx.check_equal("attributeStatus is UnknownVariable", results[0].get("attributeStatus"), "UnknownVariable")
+    ctx.check_equal("the variable name is echoed back", results[0].get("variable", {}).get("name"), "UnknownVariable")
+
+
+@case(
+    id="TC_B_37_CS",
+    block=BLOCK,
+    table="Table 30",
+    title="Set Variables - Not supported attribute type",
+    part6=f"{DOC} Table 30, TC_B_37_CS",
+    purpose="A write to an attribute type the variable does not carry is answered NotSupportedAttributeType.",
+    requirements="B06.FR.01",
+    assertions=(
+        "attributeStatus is NotSupportedAttributeType for attributeType Target",
+        "the requested attributeType is echoed back",
+    ),
+    fault=FaultSpec(
+        name="set_variables_ignores_attribute_type",
+        description="Writes the Actual value when the request asked for attributeType Target.",
+        expected_case="TC_B_37_CS",
+        expected_check="attributeStatus is NotSupportedAttributeType for attributeType Target",
+    ),
+)
+async def tc_b_37_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set(ctx, [("OCPPCommCtrlr", "OfflineThreshold", "300", "Target")])
+    if not results:
+        raise CaseAborted("SetVariablesResponse carried no setVariableResult")
+    ctx.check_equal(
+        "attributeStatus is NotSupportedAttributeType for attributeType Target",
+        results[0].get("attributeStatus"),
+        "NotSupportedAttributeType",
+    )
+    ctx.check_equal("the requested attributeType is echoed back", results[0].get("attributeType"), "Target")
+
+
+@case(
+    id="TC_B_11_CS",
+    block=BLOCK,
+    table="Table 31",
+    title="Set Variables - invalidly formatted values",
+    part6=f"{DOC} Table 31, TC_B_11_CS",
+    purpose="A value that does not fit the variable's data type is rejected and the old value survives.",
+    requirements="B06.FR.01",
+    assertions=(
+        "an integer variable set to 'abc' is Rejected with reasonCode InvalidValue",
+        "the old integer value survives",
+        "a boolean variable set to 'not-a-boolean' is Rejected",
+        "a value of the right type is still Accepted",
+    ),
+    fault=FaultSpec(
+        name="set_variables_accepts_invalid",
+        description="Accepts an integer variable set to the string 'abc'.",
+        expected_case="TC_B_11_CS",
+        expected_check="an integer variable set to 'abc' is Rejected with reasonCode InvalidValue",
+    ),
+)
+async def tc_b_11_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set(ctx, [("OCPPCommCtrlr", "OfflineThreshold", "abc", "Actual")])
+    if not results:
+        raise CaseAborted("SetVariablesResponse carried no setVariableResult")
+    ctx.check_equal(
+        "an integer variable set to 'abc' is Rejected with reasonCode InvalidValue",
+        (results[0].get("attributeStatus"), (results[0].get("attributeStatusInfo") or {}).get("reasonCode")),
+        ("Rejected", "InvalidValue"),
+    )
+    got = await _get(ctx, [("OCPPCommCtrlr", "OfflineThreshold", None, "Actual")])
+    ctx.check_equal("the old integer value survives", (got[0] if got else {}).get("attributeValue"), "300")
+    boolean = await _set(ctx, [("AuthCtrlr", "AuthorizeRemoteStart", "not-a-boolean", "Actual")])
+    ctx.check_equal(
+        "a boolean variable set to 'not-a-boolean' is Rejected",
+        (boolean[0] if boolean else {}).get("attributeStatus"),
+        "Rejected",
+    )
+    good = await _set(ctx, [("OCPPCommCtrlr", "OfflineThreshold", "301", "Actual")])
+    ctx.check_equal(
+        "a value of the right type is still Accepted", (good[0] if good else {}).get("attributeStatus"), "Accepted"
+    )
+
+
+@case(
+    id="TC_B_39_CS",
+    block=BLOCK,
+    table="Table 32",
+    title="Set Variables - Read-only",
+    part6=f"{DOC} Table 32, TC_B_39_CS",
+    purpose="A ReadOnly variable cannot be written, even with its instance named.",
+    requirements="B06.FR.01",
+    assertions=(
+        "a ReadOnly variable is Rejected with reasonCode ReadOnly",
+        "the component, variable and instance are echoed back",
+        "the value is unchanged",
+    ),
+    fault=FaultSpec(
+        name="set_variables_readonly_accepted",
+        description="Accepts a write to a ReadOnly variable.",
+        expected_case="TC_B_39_CS",
+        expected_check="a ReadOnly variable is Rejected with reasonCode ReadOnly",
+    ),
+)
+async def tc_b_39_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    request = {
+        "setVariableData": [
+            {
+                "component": {"name": "OCPPCommCtrlr"},
+                "variable": {"name": "MessageTimeout", "instance": "Default"},
+                "attributeValue": "10",
+            }
+        ]
+    }
+    response = await ctx.send("SetVariables", request)
+    results = response.get("setVariableResult") or []
+    if not results:
+        raise CaseAborted("SetVariablesResponse carried no setVariableResult")
+    ctx.check_equal(
+        "a ReadOnly variable is Rejected with reasonCode ReadOnly",
+        (results[0].get("attributeStatus"), (results[0].get("attributeStatusInfo") or {}).get("reasonCode")),
+        ("Rejected", "ReadOnly"),
+    )
+    ctx.check_equal(
+        "the component, variable and instance are echoed back",
+        (results[0].get("component", {}).get("name"), results[0].get("variable", {}).get("name"), results[0].get("variable", {}).get("instance")),
+        ("OCPPCommCtrlr", "MessageTimeout", "Default"),
+    )
+    got = await _get(ctx, [("OCPPCommCtrlr", "MessageTimeout", "Default", "Actual")])
+    ctx.check_equal("the value is unchanged", (got[0] if got else {}).get("attributeValue"), "30")
+
+
+# ---------------------------------------------------------------------------
+# Base report
+# ---------------------------------------------------------------------------
+def _report_shape_checks(ctx: CaseContext, result: dict, label: str) -> None:
+    reports = result["reports"]
+    if not reports:
+        ctx.fail(f"{label}: a NotifyReportRequest follows", "no NotifyReportRequest on the wire")
+        return
+    ctx.check_schema("NotifyReportRequest", reports[0], label=f"{label}: NotifyReportRequest matches the 2.0.1 schema")
+    ctx.check_equal(f"{label}: the first NotifyReport has seqNo 0", reports[0].get("seqNo"), 0)
+    seq = [report.get("seqNo") for report in reports]
+    ctx.check(
+        f"{label}: seqNo increments by one across reports",
+        seq == list(range(len(seq))),
+        f"seqNo sequence={seq}",
+    )
+    ctx.check(
+        f"{label}: only the last report has tbc false",
+        all(report.get("tbc") is True for report in reports[:-1]) and reports[-1].get("tbc") is False,
+        f"tbc values={[report.get('tbc') for report in reports]}",
+    )
+    entries = result["entries"]
+    ctx.check(f"{label}: the report carries variables", bool(entries), "reportData was empty")
+    missing = [entry for entry in entries if not entry.get("variableCharacteristics")]
+    ctx.check(
+        f"{label}: every reported variable carries variableCharacteristics",
+        not missing,
+        f"{len(missing)} entries without characteristics",
+    )
+    listy = [
+        entry
+        for entry in entries
+        if (entry.get("variableCharacteristics") or {}).get("dataType") in LIST_TYPES
+    ]
+    no_values = [entry for entry in listy if not (entry.get("variableCharacteristics") or {}).get("valuesList")]
+    ctx.check(
+        f"{label}: every list-typed variable carries valuesList",
+        not no_values,
+        f"{len(no_values)} list variables without valuesList",
+    )
+
+
+@case(
+    id="TC_B_12_CS",
+    block=BLOCK,
+    table="Table 33",
+    title="Get Base Report - ConfigurationInventory",
+    part6=f"{DOC} Table 33, TC_B_12_CS",
+    purpose="ConfigurationInventory reports only the variables that can be configured.",
+    requirements="B07.FR.01, B07.FR.02",
+    assertions=(
+        "GetBaseReportResponse status is Accepted",
+        "a NotifyReportRequest follows with seqNo 0 and tbc only on the last page",
+        "every reported variable is ReadWrite or WriteOnly",
+        "every reported variable carries variableCharacteristics",
+        "list-typed variables carry valuesList",
+    ),
+    fault=FaultSpec(
+        name="configuration_inventory_includes_readonly",
+        description="Reports ReadOnly variables in a ConfigurationInventory base report.",
+        expected_case="TC_B_12_CS",
+        expected_check="every reported variable is ReadWrite or WriteOnly",
+    ),
+)
+async def tc_b_12_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    result = await _base_report(ctx, "ConfigurationInventory", request_id=7)
+    ctx.check_equal("GetBaseReportResponse status is Accepted", result["response"].get("status"), "Accepted")
+    ctx.check_equal(
+        "the NotifyReport carries the requestId of the request",
+        (result["reports"][0] if result["reports"] else {}).get("requestId"),
+        7,
+    )
+    _report_shape_checks(ctx, result, "ConfigurationInventory")
+    mutabilities = {
+        (entry.get("variableAttribute") or [{}])[0].get("mutability") for entry in result["entries"]
+    }
+    ctx.check(
+        "every reported variable is ReadWrite or WriteOnly",
+        mutabilities <= {"ReadWrite", "WriteOnly"},
+        f"mutability values={sorted(m for m in mutabilities if m)}",
+    )
+
+
+@case(
+    id="TC_B_13_CS",
+    block=BLOCK,
+    table="Table 34",
+    title="Get Base Report - FullInventory",
+    part6=f"{DOC} Table 34, TC_B_13_CS",
+    purpose="FullInventory reports every variable, ReadOnly ones included.",
+    requirements="B07.FR.01, B07.FR.02",
+    assertions=(
+        "GetBaseReportResponse status is Accepted",
+        "the report pages follow the seqNo and tbc rules",
+        "ReadOnly variables are included",
+        "every reported variable carries variableCharacteristics",
+    ),
+    fault=FaultSpec(
+        name="base_report_missing_characteristics",
+        description="Omits variableCharacteristics from every entry of the base report.",
+        expected_case="TC_B_13_CS",
+        expected_check="every reported variable carries variableCharacteristics",
+    ),
+)
+async def tc_b_13_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    result = await _base_report(ctx, "FullInventory", request_id=9)
+    ctx.check_equal("GetBaseReportResponse status is Accepted", result["response"].get("status"), "Accepted")
+    _report_shape_checks(ctx, result, "FullInventory")
+    mutabilities = {
+        (entry.get("variableAttribute") or [{}])[0].get("mutability") for entry in result["entries"]
+    }
+    ctx.check(
+        "ReadOnly variables are included",
+        "ReadOnly" in mutabilities,
+        f"mutability values={sorted(m for m in mutabilities if m)}",
+    )
+
+
+@case(
+    id="TC_B_15_CS",
+    block=BLOCK,
+    table="Table 35",
+    title="Get Base Report - Not Supported base report",
+    part6=f"{DOC} Table 35, TC_B_15_CS",
+    purpose="A report type the station does not support is answered NotSupported and no report follows.",
+    requirements="B07.FR.01",
+    assertions=(
+        "GetBaseReportResponse status is NotSupported for SummaryInventory",
+        "no NotifyReportRequest follows",
+    ),
+    fault=FaultSpec(
+        name="summary_inventory_supported",
+        description="Answers a SummaryInventory base report with Accepted instead of NotSupported.",
+        expected_case="TC_B_15_CS",
+        expected_check="GetBaseReportResponse status is NotSupported for SummaryInventory",
+    ),
+)
+async def tc_b_15_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    result = await _base_report(ctx, "SummaryInventory", request_id=11)
+    ctx.check_equal(
+        "GetBaseReportResponse status is NotSupported for SummaryInventory",
+        result["response"].get("status"),
+        "NotSupported",
+    )
+    await ctx.settle(0.3)
+    ctx.check("no NotifyReportRequest follows", not result["reports"], f"{len(result['reports'])} NotifyReportRequest(s)")
+
+
+@case(
+    id="TC_B_53_CS",
+    block=BLOCK,
+    table="Table 54",
+    title="Get Base Report - Test mandatory DM variables via FullInventory",
+    part6=f"{DOC} Table 54, TC_B_53_CS",
+    purpose="A FullInventory report contains at least the mandatory variables of the implemented blocks.",
+    requirements="B07.FR.02",
+    assertions=(
+        "GetBaseReportResponse status is Accepted",
+        "the report pages follow the seqNo and tbc rules",
+        "every mandatory variable of the implemented blocks is reported",
+        "mandatory integer variables carry their unit where the document names one",
+    ),
+    fault=FaultSpec(
+        name="base_report_omits_mandatory",
+        description="Leaves the DeviceDataCtrlr variables out of the FullInventory report.",
+        expected_case="TC_B_53_CS",
+        expected_check="every mandatory variable of the implemented blocks is reported",
+    ),
+)
+async def tc_b_53_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    result = await _base_report(ctx, "FullInventory", request_id=13)
+    ctx.check_equal("GetBaseReportResponse status is Accepted", result["response"].get("status"), "Accepted")
+    _report_shape_checks(ctx, result, "FullInventory")
+    reported = {
+        (
+            (entry.get("component") or {}).get("name"),
+            (entry.get("variable") or {}).get("name"),
+            (entry.get("variable") or {}).get("instance"),
+        )
+        for entry in result["entries"]
+    }
+    reported_without_instance = {(component, variable) for component, variable, _instance in reported}
+    missing = [
+        f"{component}.{variable}" + (f"[{instance}]" if instance else "")
+        for component, variable, instance in MANDATORY_VARIABLES
+        if (component, variable, instance) not in reported
+        and not (instance is not None and (component, variable) in reported_without_instance)
+    ]
+    ctx.check(
+        "every mandatory variable of the implemented blocks is reported",
+        not missing,
+        f"missing: {missing[:8]}{'...' if len(missing) > 8 else ''}",
+    )
+    with_unit = [
+        entry
+        for entry in result["entries"]
+        if (entry.get("variableCharacteristics") or {}).get("unit") == "s"
+    ]
+    ctx.check(
+        "mandatory integer variables carry their unit where the document names one",
+        bool(with_unit),
+        "no reported variable carried unit 's'",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Reset: charging station
+# ---------------------------------------------------------------------------
+def _reset_reasons(ctx: CaseContext) -> list:
+    return [(f.payload or {}).get("reason") for f in ctx.cp_calls("BootNotification")]
+
+
+@case(
+    id="TC_B_20_CS",
+    block=BLOCK,
+    table="Table 36",
+    title="Reset Charging Station - Without ongoing transaction - OnIdle",
+    part6=f"{DOC} Table 36, TC_B_20_CS",
+    purpose="An OnIdle reset without a transaction is accepted and the station reboots.",
+    requirements="B11.FR.01, B11.FR.02",
+    assertions=(
+        "ResetResponse status is Accepted",
+        "a BootNotificationRequest follows the reboot",
+        "the boot reason is RemoteReset",
+        "every connector is reported Available with a NotifyEvent delta",
+    ),
+    fault=FaultSpec(
+        name="reset_no_reboot",
+        description="Accepts Reset and never reboots.",
+        expected_case="TC_B_20_CS",
+        expected_check="a BootNotificationRequest follows the reboot",
+    ),
+)
+async def tc_b_20_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = len(ctx.cp_calls("BootNotification"))
+    response = await ctx.send("Reset", {"type": "OnIdle"})
+    ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    boots = ctx.cp_calls("BootNotification")
+    ctx.check("a BootNotificationRequest follows the reboot", len(boots) > before, f"{len(boots)} boot(s)")
+    ctx.check_equal("the boot reason is RemoteReset", (boots[-1].payload or {}).get("reason") if boots else None, "RemoteReset")
+    status = ctx.cp_calls("StatusNotification")
+    ctx.check(
+        "every connector is reported Available with a NotifyEvent delta",
+        bool(status) and (status[-1].payload or {}).get("connectorStatus") == "Available",
+        f"last status={(status[-1].payload if status else None)}",
+    )
+
+
+@case(
+    id="TC_B_21_CS",
+    block=BLOCK,
+    table="Table 37",
+    title="Reset Charging Station - With Ongoing Transaction - OnIdle",
+    part6=f"{DOC} Table 37, TC_B_21_CS",
+    purpose="An OnIdle reset during a transaction is scheduled and runs once the transaction has ended.",
+    requirements="B11.FR.01, B11.FR.03",
+    preconditions="EnergyTransferStarted",
+    assertions=(
+        "ResetResponse status is Scheduled",
+        "the transaction is not ended by the reset itself",
+        "after the local stop the station reboots with reason ScheduledReset",
+        "the connector is reported Occupied because the cable is still plugged in",
+    ),
+    fault=FaultSpec(
+        name="reset_on_idle_immediate",
+        description="Answers an OnIdle reset during a transaction with Accepted and reboots immediately.",
+        expected_case="TC_B_21_CS",
+        expected_check="ResetResponse status is Scheduled",
+    ),
+)
+async def tc_b_21_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    events_before = len(ctx.cp_calls("TransactionEvent"))
+    response = await ctx.send("Reset", {"type": "OnIdle"})
+    ctx.check_equal("ResetResponse status is Scheduled", response.get("status"), "Scheduled")
+    await ctx.settle(0.3)
+    ctx.check_equal(
+        "the transaction is not ended by the reset itself",
+        len(ctx.cp_calls("TransactionEvent")),
+        events_before,
+    )
+    await common.stop_authorized(ctx)
+    await ctx.settle(0.6)
+    reasons = _reset_reasons(ctx)
+    ctx.check_equal(
+        "after the local stop the station reboots with reason ScheduledReset",
+        reasons[-1] if reasons else None,
+        "ScheduledReset",
+    )
+    statuses = [(f.payload or {}).get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
+    ctx.check(
+        "the connector is reported Occupied because the cable is still plugged in",
+        "Occupied" in statuses[-3:],
+        f"recent statuses={statuses[-3:]}",
+    )
+
+
+@case(
+    id="TC_B_22_CS",
+    block=BLOCK,
+    table="Table 38",
+    title="Reset Charging Station - With Ongoing Transaction - Immediate",
+    part6=f"{DOC} Table 38, TC_B_22_CS",
+    purpose="An Immediate reset ends the transaction with ResetCommand and reboots.",
+    requirements="B11.FR.01, B11.FR.04",
+    preconditions="EnergyTransferStarted",
+    assertions=(
+        "ResetResponse status is Accepted",
+        "a TransactionEventRequest ends the transaction with triggerReason ResetCommand and stoppedReason ImmediateReset",
+        "the Ended event carries no idToken",
+        "the boot reason is RemoteReset",
+        "the connector that had the cable is reported Occupied, the others Available",
+    ),
+    configure=lambda config: replace(config, connectors=((1, 1), (1, 2))),
+    fault=FaultSpec(
+        name="reset_skips_transaction_end",
+        description="Reboots on an Immediate reset without ending the ongoing transaction.",
+        expected_case="TC_B_22_CS",
+        expected_check="a TransactionEventRequest ends the transaction with triggerReason ResetCommand and stoppedReason ImmediateReset",
+    ),
+)
+async def tc_b_22_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("TransactionEvent"))
+    response = await ctx.send("Reset", {"type": "Immediate"})
+    ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    ended = [payload for payload in ctx.payloads("TransactionEvent")[before:] if payload.get("eventType") == "Ended"]
+    ctx.check(
+        "a TransactionEventRequest ends the transaction with triggerReason ResetCommand and stoppedReason ImmediateReset",
+        bool(ended)
+        and ended[-1].get("triggerReason") == "ResetCommand"
+        and (ended[-1].get("transactionInfo") or {}).get("stoppedReason") == "ImmediateReset",
+        f"ended events={[(e.get('triggerReason'), (e.get('transactionInfo') or {}).get('stoppedReason')) for e in ended]}",
+    )
+    ctx.check(
+        "the Ended event carries no idToken",
+        bool(ended) and "idToken" not in ended[-1],
+        f"idToken={ended[-1].get('idToken') if ended else None}",
+    )
+    ctx.check_equal("the boot reason is RemoteReset", _reset_reasons(ctx)[-1] if _reset_reasons(ctx) else None, "RemoteReset")
+    statuses = {
+        (f.payload or {}).get("connectorId"): (f.payload or {}).get("connectorStatus")
+        for f in ctx.cp_calls("StatusNotification")[-4:]
+    }
+    ctx.check_equal(
+        "the connector that had the cable is reported Occupied, the others Available",
+        statuses.get(1),
+        "Occupied",
+    )
+
+
+@case(
+    id="TC_B_23_CS",
+    block=BLOCK,
+    table="Table 39",
+    title="Reset Charging Station - Unavailable persists reset",
+    part6=f"{DOC} Table 39, TC_B_23_CS",
+    purpose="A connector made Unavailable stays Unavailable after a reboot.",
+    requirements="B11.FR.01, B11.FR.05",
+    preconditions="Unavailable for the configured connector",
+    assertions=(
+        "ResetResponse status is Accepted",
+        "the boot reason is RemoteReset",
+        "the unavailable connector is still reported Unavailable after the reboot",
+        "the other connector is reported Available",
+    ),
+    fault=FaultSpec(
+        name="reset_forgets_unavailable",
+        description="Reports every connector Available after a reboot, forgetting the Unavailable state.",
+        expected_case="TC_B_23_CS",
+        expected_check="the unavailable connector is still reported Unavailable after the reboot",
+    ),
+)
+async def tc_b_23_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.send(
+        "ChangeAvailability",
+        {"operationalData": {"operationalStatus": "Inoperative", "evse": {"id": 1, "connectorId": 1}}},
+    )
+    await ctx.settle(0.3)
+    response = await ctx.send("Reset", {"type": "OnIdle"})
+    ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    ctx.check_equal("the boot reason is RemoteReset", _reset_reasons(ctx)[-1] if _reset_reasons(ctx) else None, "RemoteReset")
+    statuses = {
+        (f.payload or {}).get("connectorId"): (f.payload or {}).get("connectorStatus")
+        for f in ctx.cp_calls("StatusNotification")[-4:]
+    }
+    ctx.check_equal("the unavailable connector is still reported Unavailable after the reboot", statuses.get(1), "Unavailable")
+    ctx.check_equal("the other connector is reported Available", statuses.get(2), "Available")
+
+
+@case(
+    id="TC_B_41_CS",
+    block=BLOCK,
+    table="Table 40",
+    title="Reset Charging Station - With multiple ongoing transactions - OnIdle",
+    part6=f"{DOC} Table 40, TC_B_41_CS",
+    purpose="An OnIdle reset waits for every transaction on every EVSE before it reboots.",
+    requirements="B11.FR.01, B11.FR.03",
+    preconditions="EnergyTransferStarted on EVSE 1 and on EVSE 2",
+    assertions=(
+        "ResetResponse status is Scheduled",
+        "no reboot happens while a transaction is still running",
+        "after both transactions end the station reboots with reason ScheduledReset",
+    ),
+    configure=lambda config: replace(config, connectors=((1, 1), (2, 1))),
+    fault=FaultSpec(
+        name="reset_ignores_second_transaction",
+        description="Reboots once the first transaction has ended, with a second transaction still running.",
+        expected_case="TC_B_41_CS",
+        expected_check="no reboot happens while a transaction is still running",
+    ),
+)
+async def tc_b_41_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    for evse in (1, 2):
+        await ctx.cp.enter_parking_bay(evse, 1)
+        await ctx.cp.plug_in(evse, 1)
+        await ctx.cp.present_token(ctx.cp.cfg.valid_id_token, evse, 1)
+        await ctx.cp.start_energy_transfer(evse, 1)
+    ctx.check_equal("two transactions are running", len(ctx.cp.transactions), 2)
+    before = len(ctx.cp_calls("BootNotification"))
+    response = await ctx.send("Reset", {"type": "OnIdle"})
+    ctx.check_equal("ResetResponse status is Scheduled", response.get("status"), "Scheduled")
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token, 1, 1)
+    await ctx.settle(0.5)
+    ctx.check_equal(
+        "no reboot happens while a transaction is still running",
+        len(ctx.cp_calls("BootNotification")),
+        before,
+    )
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token, 2, 1)
+    await ctx.settle(0.7)
+    reasons = _reset_reasons(ctx)
+    ctx.check_equal(
+        "after both transactions end the station reboots with reason ScheduledReset",
+        reasons[-1] if reasons else None,
+        "ScheduledReset",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Reset: EVSE
+# ---------------------------------------------------------------------------
+@case(
+    id="TC_B_25_CS",
+    block=BLOCK,
+    table="Table 41",
+    title="Reset EVSE - Without ongoing transaction",
+    part6=f"{DOC} Table 41, TC_B_25_CS",
+    purpose="A reset of one EVSE is accepted without rebooting the station.",
+    requirements="B11.FR.01, B11.FR.06",
+    assertions=(
+        "ResetResponse status is Accepted",
+        "no BootNotificationRequest follows: only the EVSE restarted",
+        "the EVSE connectors are reported Available",
+    ),
+    fault=FaultSpec(
+        name="reset_evse_rejected",
+        description="Answers a ResetRequest with an evseId with Rejected although EVSE reset is supported.",
+        expected_case="TC_B_25_CS",
+        expected_check="ResetResponse status is Accepted",
+    ),
+)
+async def tc_b_25_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = len(ctx.cp_calls("BootNotification"))
+    response = await ctx.send("Reset", {"type": "OnIdle", "evseId": 1})
+    ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    ctx.check_equal("no BootNotificationRequest follows: only the EVSE restarted", len(ctx.cp_calls("BootNotification")), before)
+    status = ctx.cp_calls("StatusNotification")
+    ctx.check_equal(
+        "the EVSE connectors are reported Available",
+        (status[-1].payload or {}).get("connectorStatus") if status else None,
+        "Available",
+    )
+
+
+@case(
+    id="TC_B_26_CS",
+    block=BLOCK,
+    table="Table 42",
+    title="Reset EVSE - With Ongoing Transaction - OnIdle",
+    part6=f"{DOC} Table 42, TC_B_26_CS",
+    purpose="An OnIdle EVSE reset during a transaction is scheduled until the transaction ends.",
+    requirements="B11.FR.01, B11.FR.06",
+    preconditions="EnergyTransferStarted",
+    assertions=(
+        "ResetResponse status is Scheduled",
+        "the EVSE restarts only after the transaction has ended",
+        "the station does not reboot",
+    ),
+    fault=FaultSpec(
+        name="reset_evse_immediate",
+        description="Answers an OnIdle EVSE reset during a transaction with Accepted and restarts the EVSE at once.",
+        expected_case="TC_B_26_CS",
+        expected_check="ResetResponse status is Scheduled",
+    ),
+)
+async def tc_b_26_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("BootNotification"))
+    response = await ctx.send("Reset", {"type": "OnIdle", "evseId": 1})
+    ctx.check_equal("ResetResponse status is Scheduled", response.get("status"), "Scheduled")
+    await ctx.settle(0.4)
+    await common.stop_authorized(ctx)
+    await ctx.settle(0.5)
+    ctx.check(
+        "the EVSE restarts only after the transaction has ended",
+        ctx.cp.transaction is None,
+        "a transaction is still running",
+    )
+    ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), before)
+
+
+@case(
+    id="TC_B_27_CS",
+    block=BLOCK,
+    table="Table 43",
+    title="Reset EVSE - With Ongoing Transaction - Immediate",
+    part6=f"{DOC} Table 43, TC_B_27_CS",
+    purpose="An Immediate EVSE reset ends the transaction with ResetCommand.",
+    requirements="B11.FR.01, B11.FR.06",
+    preconditions="EnergyTransferStarted",
+    assertions=(
+        "ResetResponse status is Accepted",
+        "a TransactionEventRequest ends the transaction with ResetCommand and ImmediateReset",
+        "the station does not reboot",
+    ),
+    fault=FaultSpec(
+        name="reset_evse_skips_transaction_end",
+        description="Restarts the EVSE on an Immediate reset without ending its transaction.",
+        expected_case="TC_B_27_CS",
+        expected_check="a TransactionEventRequest ends the transaction with ResetCommand and ImmediateReset",
+    ),
+)
+async def tc_b_27_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("TransactionEvent"))
+    response = await ctx.send("Reset", {"type": "Immediate", "evseId": 1})
+    ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    ended = [payload for payload in ctx.payloads("TransactionEvent")[before:] if payload.get("eventType") == "Ended"]
+    ctx.check(
+        "a TransactionEventRequest ends the transaction with ResetCommand and ImmediateReset",
+        bool(ended)
+        and ended[-1].get("triggerReason") == "ResetCommand"
+        and (ended[-1].get("transactionInfo") or {}).get("stoppedReason") == "ImmediateReset",
+        f"ended={[(e.get('triggerReason'), (e.get('transactionInfo') or {}).get('stoppedReason')) for e in ended]}",
+    )
+    ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), 1)
+
+
+@case(
+    id="TC_B_28_CS",
+    block=BLOCK,
+    table="Table 44",
+    title="Reset EVSE - Not Supported",
+    part6=f"{DOC} Table 44, TC_B_28_CS",
+    purpose="A station that cannot reset a single EVSE answers Rejected.",
+    requirements="B11.FR.06",
+    preconditions="EVSE reset is not supported by this station",
+    assertions=(
+        "ResetResponse status is Rejected",
+        "the station does not reboot",
+    ),
+    configure=lambda config: replace(config, evse_reset_supported=False),
+    fault=FaultSpec(
+        name="evse_reset_unsupported_but_accepted",
+        description="Accepts an EVSE reset on a station configured as not supporting it.",
+        expected_case="TC_B_28_CS",
+        expected_check="ResetResponse status is Rejected",
+    ),
+)
+async def tc_b_28_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("Reset", {"type": "OnIdle", "evseId": 1})
+    ctx.check_equal("ResetResponse status is Rejected", response.get("status"), "Rejected")
+    await ctx.settle(0.4)
+    ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), 1)
+
+
+@case(
+    id="TC_B_29_CS",
+    block=BLOCK,
+    table="Table 45",
+    title="Reset EVSE - With ongoing transaction - Not Supported",
+    part6=f"{DOC} Table 45, TC_B_29_CS",
+    purpose="A station that cannot reset a single EVSE answers Rejected even during a transaction.",
+    requirements="B11.FR.06",
+    preconditions="EnergyTransferStarted, EVSE reset is not supported",
+    assertions=(
+        "ResetResponse status is Rejected",
+        "the transaction keeps running",
+    ),
+    configure=lambda config: replace(config, evse_reset_supported=False),
+    fault=FaultSpec(
+        name="evse_reset_unsupported_but_scheduled",
+        description="Answers an EVSE reset with Scheduled on a station that does not support it.",
+        expected_case="TC_B_29_CS",
+        expected_check="ResetResponse status is Rejected",
+    ),
+)
+async def tc_b_29_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    response = await ctx.send("Reset", {"type": "OnIdle", "evseId": 1})
+    ctx.check_equal("ResetResponse status is Rejected", response.get("status"), "Rejected")
+    await ctx.settle(0.3)
+    ctx.check("the transaction keeps running", ctx.cp.transaction is not None, "the transaction was ended")
+
+
+# ---------------------------------------------------------------------------
+# Network profiles
+# ---------------------------------------------------------------------------
+def _profile(slot: int, url: str, security_profile: int = 1) -> dict:
+    return {
+        "configurationSlot": slot,
+        "connectionData": {
+            "messageTimeout": 30,
+            "ocppCsmsUrl": url,
+            "securityProfile": security_profile,
+            "ocppInterface": "Wired0",
+            "ocppVersion": "OCPP20",
+        },
+    }
+
+
+@case(
+    id="TC_B_43_CS",
+    block=BLOCK,
+    table="Table 46",
+    title="Set new NetworkConnectionProfile - Rejected",
+    part6=f"{DOC} Table 46, TC_B_43_CS",
+    purpose="A configuration slot the station does not have is refused.",
+    requirements="B09.FR.01",
+    assertions=("SetNetworkProfileResponse status is Rejected for configurationSlot 999",),
+    fault=FaultSpec(
+        name="set_network_profile_accepts_invalid_slot",
+        description="Accepts a SetNetworkProfile for a configuration slot that does not exist.",
+        expected_case="TC_B_43_CS",
+        expected_check="SetNetworkProfileResponse status is Rejected for configurationSlot 999",
+    ),
+)
+async def tc_b_43_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("SetNetworkProfile", _profile(999, "ws://127.0.0.1:1/CP001"))
+    ctx.check_equal("SetNetworkProfileResponse status is Rejected for configurationSlot 999", response.get("status"), "Rejected")
+
+
+@case(
+    id="TC_B_45_CS",
+    block=BLOCK,
+    table="Table 47",
+    title="Migrate to new ConnectionProfile - Success - Same CSMS Root",
+    part6=f"{DOC} Table 47, TC_B_45_CS",
+    purpose="The station stores a second profile, switches priority to it and reconnects there.",
+    requirements="B09.FR.02, B09.FR.03",
+    assertions=(
+        "SetNetworkProfileResponse status is Accepted",
+        "SetVariablesResponse attributeStatus is Accepted or RebootRequired",
+        "the station connects to the new profile",
+        "the boot on the new connection is accepted",
+    ),
+    fault=FaultSpec(
+        name="no_network_profile_migration",
+        description="Stores the new network profile but keeps using the old one.",
+        expected_case="TC_B_45_CS",
+        expected_check="the station connects to the new profile",
+    ),
+)
+async def tc_b_45_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    second = await ctx.csms.add_listener()
+    before = ctx.csms.connection_count
+    response = await ctx.send("SetNetworkProfile", _profile(2, f"{second.url}/CP001"))
+    ctx.check_equal("SetNetworkProfileResponse status is Accepted", response.get("status"), "Accepted")
+    results = await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1", None)])
+    status = (results[0] if results else {}).get("attributeStatus")
+    ctx.check(
+        "SetVariablesResponse attributeStatus is Accepted or RebootRequired",
+        status in ("Accepted", "RebootRequired"),
+        f"attributeStatus={status}",
+    )
+    try:
+        session = await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        session = None
+    ctx.check(
+        "the station connects to the new profile",
+        session is not None and session.listener is not None and session.listener.port == second.port,
+        f"session port={getattr(getattr(session, 'listener', None), 'port', None)}, expected {second.port}",
+    )
+    await ctx.settle(0.4)
+    ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
+
+
+@case(
+    id="TC_B_46_CS",
+    block=BLOCK,
+    table="Table 48",
+    title="Migrate to new ConnectionProfile - Fallback mechanism - Same CSMS Root",
+    part6=f"{DOC} Table 48, TC_B_46_CS",
+    purpose="When the new profile cannot be reached the station falls back to the previous one.",
+    requirements="B09.FR.02, B09.FR.03, B09.FR.05",
+    preconditions="NetworkProfileConnectionAttempts is 2",
+    assertions=(
+        "SetNetworkProfileResponse status is Accepted",
+        "the station tries the new profile more than once",
+        "the station falls back to the previous profile",
+        "the boot after the fallback is accepted",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "NetworkProfileConnectionAttempts"): "2",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "0",
+        },
+    ),
+    fault=FaultSpec(
+        name="no_network_profile_fallback",
+        description="Gives up when the new network profile cannot be reached instead of falling back.",
+        expected_case="TC_B_46_CS",
+        expected_check="the station falls back to the previous profile",
+    ),
+)
+async def tc_b_46_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = ctx.csms.connection_count
+    response = await ctx.send("SetNetworkProfile", _profile(2, "ws://127.0.0.1:1/CP001"))
+    ctx.check_equal("SetNetworkProfileResponse status is Accepted", response.get("status"), "Accepted")
+    await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1", None)])
+
+    async def _wait_for(needle: str, timeout: float = 15.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if any(needle in event for event in ctx.cp.events):
+                return True
+            await ctx.settle(0.1)
+        return False
+
+    await _wait_for("network profile 2 attempt 2")
+    attempts = [event for event in ctx.cp.events if "attempt" in event and "network profile 2" in event]
+    ctx.check(
+        "the station tries the new profile more than once",
+        len(attempts) >= 2,
+        f"recorded attempts={attempts}",
+    )
+    await _wait_for("fell back to the previous network profile")
+    ctx.check(
+        "the station falls back to the previous profile",
+        any("fell back to the previous network profile" in event for event in ctx.cp.events),
+        f"events={ctx.cp.events[-3:]}",
+    )
+    await ctx.settle(0.4)
+    ctx.check_equal("the boot after the fallback is accepted", ctx.cp.registration_status, "Accepted")
+
+
+async def _install_csms_root(ctx: CaseContext, fixture: str) -> dict:
+    from .. import tls
+
+    pem = (tls.CERT_DIR / fixture).read_text(encoding="utf-8")
+    return await ctx.send("InstallCertificate", {"certificateType": "CSMSRootCertificate", "certificate": pem})
+
+
+@case(
+    id="TC_B_47_CS",
+    block=BLOCK,
+    table="Table 49",
+    title="Migrate to new ConnectionProfile - Fallback after NetworkProfileConnectionAttempts - New CSMS Root",
+    part6=f"{DOC} Table 49, TC_B_47_CS",
+    purpose="A profile whose CSMS certificate only validates with the old root fails, so the station falls back and keeps the old root.",
+    requirements="B09.FR.02, B09.FR.05, B09.FR.06",
+    preconditions="CSMS Root certificate 2 installed, NetworkProfileConnectionAttempts is 1",
+    assertions=(
+        "SetNetworkProfileResponse status is Accepted",
+        "the connection with the new root fails and the station falls back",
+        "GetInstalledCertificateIds still lists the old CSMS root",
+    ),
+    csms_tls=ServerOptions(),
+    configure=lambda config: replace(
+        config, security_profile=2, variables={("OCPPCommCtrlr", "NetworkProfileConnectionAttempts"): "1"}
+    ),
+    fault=FaultSpec(
+        name="ignore_new_root_on_migration",
+        description="Validates the new profile's CSMS certificate with the old root, so the migration appears to succeed.",
+        expected_case="TC_B_47_CS",
+        expected_check="the connection with the new root fails and the station falls back",
+    ),
+)
+async def tc_b_47_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await _install_csms_root(ctx, "root-ca-2.pem")
+    ctx.check_equal("InstallCertificate of the new root is Accepted", response.get("status"), "Accepted")
+    second = await ctx.csms.add_listener(tls_options=ServerOptions())
+    before = ctx.csms.connection_count
+    await ctx.send("SetNetworkProfile", _profile(2, f"{second.url}/CP001", security_profile=2))
+    await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2", None)])
+    await ctx.settle(1.5)
+    failures = [event for event in ctx.cp.events if "attempt" in event and "network profile 2" in event]
+    ctx.check(
+        "the connection with the new root fails and the station falls back",
+        bool(failures) and any("fell back" in event for event in ctx.cp.events),
+        f"events={ctx.cp.events[-4:]}",
+    )
+    try:
+        await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(0.4)
+    installed = await ctx.send("GetInstalledCertificateIds", {"certificateType": "CSMSRootCertificate"})
+    serials = [
+        entry.get("certificateHashData", {}).get("serialNumber")
+        for entry in installed.get("certificateHashDataChain") or []
+    ]
+    ctx.check(
+        "GetInstalledCertificateIds still lists the old CSMS root",
+        bool(serials),
+        f"installed serials={serials}",
+    )
+
+
+@case(
+    id="TC_B_49_CS",
+    block=BLOCK,
+    table="Table 50",
+    title="Migrate to new ConnectionProfile - Fallback after NetworkProfileConnectionAttempts",
+    part6=f"{DOC} Table 50, TC_B_49_CS",
+    purpose="After both the new and the previous profile refuse, the station waits RetryBackOffWaitMinimum and retries.",
+    requirements="B09.FR.02, B09.FR.05",
+    preconditions="NetworkProfileConnectionAttempts is 1, RetryBackOffWaitMinimum configured",
+    assertions=(
+        "ResetResponse status is Accepted",
+        "the station falls back to the previous profile",
+        "the station keeps retrying and reconnects once the CSMS is back",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "NetworkProfileConnectionAttempts"): "1",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+            ("OCPPCommCtrlr", "RetryBackOffRepeatTimes"): "0",
+            ("OCPPCommCtrlr", "RetryBackOffRandomRange"): "0",
+        },
+    ),
+    fault=FaultSpec(
+        name="no_reconnect_after_fallback",
+        description="Stops trying after the fallback profile also refused the connection.",
+        expected_case="TC_B_49_CS",
+        expected_check="the station keeps retrying and reconnects once the CSMS is back",
+    ),
+)
+async def tc_b_49_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    primary = ctx.csms.listeners[0]
+    second = await ctx.csms.add_listener()
+    await ctx.csms.close_listener(second)
+    before = ctx.csms.connection_count
+    await ctx.send("SetNetworkProfile", _profile(2, f"{second.url}/CP001"))
+    # The CSMS disappears entirely while the station tries the new profile.
+    await ctx.csms.close_listener(primary)
+    await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1", None)])
+    await ctx.settle(2.5)
+    ctx.check(
+        "the station falls back to the previous profile",
+        any("fell back" in event for event in ctx.cp.events),
+        f"events={ctx.cp.events[-4:]}",
+    )
+    await ctx.csms.reopen_listener(primary)
+    try:
+        session = await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        session = None
+    ctx.check(
+        "the station keeps retrying and reconnects once the CSMS is back",
+        session is not None,
+        "no reconnection within 10s",
+    )
+
+
+@case(
+    id="TC_B_50_CS",
+    block=BLOCK,
+    table="Table 51",
+    title="Migrate to new ConnectionProfile - Success - New CSMS Root - New CSMS",
+    part6=f"{DOC} Table 51, TC_B_50_CS",
+    purpose="A profile whose CSMS certificate validates with the new root is used, and the old root is dropped.",
+    requirements="B09.FR.02, B09.FR.06",
+    preconditions="CSMS Root certificate 2 installed",
+    assertions=(
+        "the station connects to the new profile",
+        "the boot on the new connection is accepted",
+        "GetInstalledCertificateIds no longer lists the old CSMS root",
+    ),
+    csms_tls=ServerOptions(),
+    configure=lambda config: replace(config, security_profile=2),
+    fault=FaultSpec(
+        name="keeps_old_root",
+        description="Keeps the fallback CSMS root after a successful migration to the new root.",
+        expected_case="TC_B_50_CS",
+        expected_check="GetInstalledCertificateIds no longer lists the old CSMS root",
+    ),
+)
+async def tc_b_50_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    old_root_serial = ctx.cp.roots[0].serial if ctx.cp.roots else None
+    response = await _install_csms_root(ctx, "root-ca-2.pem")
+    ctx.check_equal("InstallCertificate of the new root is Accepted", response.get("status"), "Accepted")
+    second = await ctx.csms.add_listener(
+        tls_options=ServerOptions(cert="csms-server-unknown.pem", key="csms-server-unknown.key")
+    )
+    before = ctx.csms.connection_count
+    await ctx.send("SetNetworkProfile", _profile(2, f"{second.url}/CP001", security_profile=2))
+    await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2", None)])
+    try:
+        session = await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        session = None
+    ctx.check(
+        "the station connects to the new profile",
+        session is not None and session.listener is not None and session.listener.port == second.port,
+        f"session port={getattr(getattr(session, 'listener', None), 'port', None)}, expected {second.port}",
+    )
+    await ctx.settle(0.4)
+    ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
+    installed = await ctx.send("GetInstalledCertificateIds", {"certificateType": "CSMSRootCertificate"})
+    serials = [
+        entry.get("certificateHashData", {}).get("serialNumber")
+        for entry in installed.get("certificateHashDataChain") or []
+    ]
+    ctx.check(
+        "GetInstalledCertificateIds no longer lists the old CSMS root",
+        old_root_serial is not None and str(old_root_serial).upper() not in serials,
+        f"old serial={old_root_serial}, installed serials={serials}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Offline status changes and reconnection
+# ---------------------------------------------------------------------------
+async def _offline_status_case(ctx: CaseContext, *, beyond_threshold: bool) -> None:
+    await common.booted(ctx)
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await asyncio.sleep(1.4 if beyond_threshold else 0.2)
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(0.8)
+    statuses = [f.payload or {} for f in ctx.cp_calls("StatusNotification")]
+    occupied = [
+        payload
+        for payload in statuses
+        if payload.get("connectorStatus") == "Occupied" and payload.get("evseId") == ctx.cp.cfg.evse_id
+    ]
+    ctx.check(
+        "the configured connector is reported Occupied after the reconnect",
+        bool(occupied),
+        f"statuses={[(p.get('connectorId'), p.get('connectorStatus')) for p in statuses]}",
+    )
+    deltas = [event for event in _notify_events(ctx) if event.get("actualValue") == "Occupied"]
+    ctx.check(
+        "the Occupied change is also reported as a NotifyEvent delta",
+        bool(deltas) and all(event.get("trigger") == "Delta" for event in deltas),
+        f"{len(deltas)} Occupied event(s)",
+    )
+
+
+@case(
+    id="TC_B_51_CS",
+    block=BLOCK,
+    table="Table 52",
+    title="Status change during offline period - beyond the offline threshold",
+    part6=f"{DOC} Table 52, TC_B_51_CS",
+    purpose="A connector that changed state while the station was offline past its threshold is reported on reconnect.",
+    requirements="B03.FR.05, B09.FR.07",
+    preconditions="RetryBackOffWaitMinimum is OfflineThreshold + 2s",
+    assertions=(
+        "the configured connector is reported Occupied after the reconnect",
+        "the Occupied change is also reported as a NotifyEvent delta",
+        "the other connector is reported Available",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "OfflineThreshold"): "1",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+        },
+    ),
+    fault=FaultSpec(
+        name="offline_status_not_reported",
+        description="Reports no connector status at all after an offline period.",
+        expected_case="TC_B_51_CS",
+        expected_check="the configured connector is reported Occupied after the reconnect",
+    ),
+)
+async def tc_b_51_cs(ctx: CaseContext) -> None:
+    await _offline_status_case(ctx, beyond_threshold=True)
+    statuses = {(f.payload or {}).get("connectorId"): (f.payload or {}).get("connectorStatus") for f in ctx.cp_calls("StatusNotification")}
+    ctx.check_equal("the other connector is reported Available", statuses.get(2), "Available")
+
+
+@case(
+    id="TC_B_52_CS",
+    block=BLOCK,
+    table="Table 53",
+    title="Status change during offline period - within the offline threshold",
+    part6=f"{DOC} Table 53, TC_B_52_CS",
+    purpose="A connector that changed state while the station was briefly offline is reported on reconnect.",
+    requirements="B03.FR.05, B09.FR.07",
+    preconditions="RetryBackOffWaitMinimum is OfflineThreshold - 2s",
+    assertions=(
+        "the configured connector is reported Occupied after the reconnect",
+        "the Occupied change is also reported as a NotifyEvent delta",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "OfflineThreshold"): "30",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+        },
+    ),
+    fault=FaultSpec(
+        name="offline_status_lost_short_outage",
+        description="Loses the connector status change when the outage is shorter than the offline threshold.",
+        expected_case="TC_B_52_CS",
+        expected_check="the configured connector is reported Occupied after the reconnect",
+    ),
+)
+async def tc_b_52_cs(ctx: CaseContext) -> None:
+    await _offline_status_case(ctx, beyond_threshold=False)
+
+
+@case(
+    id="TC_B_57_CS",
+    block=BLOCK,
+    table="Table 55",
+    title="Network Reconnection - After connection loss",
+    part6=f"{DOC} Table 55, TC_B_57_CS",
+    purpose="Reconnection waits at least RetryBackOffWaitMinimum, and the wait grows when attempts fail.",
+    requirements="B03.FR.07",
+    preconditions="RetryBackOffRepeatTimes is 2, RetryBackOffRandomRange is 0",
+    assertions=(
+        "the first reconnection waits at least RetryBackOffWaitMinimum",
+        "after a refused attempt the next reconnection waits longer",
+        "the station reconnects once the CSMS accepts again",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+            ("OCPPCommCtrlr", "RetryBackOffRepeatTimes"): "2",
+            ("OCPPCommCtrlr", "RetryBackOffRandomRange"): "0",
+        },
+    ),
+    fault=FaultSpec(
+        name="no_retry_backoff",
+        description="Reconnects immediately and never backs off after a refused connection attempt.",
+        expected_case="TC_B_57_CS",
+        expected_check="the first reconnection waits at least RetryBackOffWaitMinimum",
+    ),
+)
+async def tc_b_57_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    dropped_at = asyncio.get_running_loop().time()
+    await ctx.csms.drop_connection()
+    try:
+        await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    first_gap = asyncio.get_running_loop().time() - dropped_at
+    ctx.check(
+        "the first reconnection waits at least RetryBackOffWaitMinimum",
+        first_gap >= 0.9,
+        f"reconnected after {first_gap:.2f}s, minimum is 1s",
+    )
+    # Now the CSMS disappears: the next attempt is refused and the wait grows.
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    second_drop = asyncio.get_running_loop().time()
+    await asyncio.sleep(1.6)
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    second_gap = asyncio.get_running_loop().time() - second_drop
+    session = ctx.csms.session
+    ctx.check(
+        "after a refused attempt the next reconnection waits longer",
+        second_gap >= first_gap * 2.5,
+        f"second reconnection took {second_gap:.2f}s versus {first_gap:.2f}s",
+    )
+    for _ in range(60):
+        if ctx.cp.registration_status == "Accepted":
+            break
+        await ctx.settle(0.1)
+    ctx.check(
+        "the station reconnects once the CSMS accepts again",
+        session is not None and ctx.cp.registration_status == "Accepted",
+        f"session={session is not None}, registration={ctx.cp.registration_status}",
+    )

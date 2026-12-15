@@ -1,0 +1,200 @@
+# ocppconform - design
+
+## Shape
+
+```
+      case (cases/*.py)
+            |  drives                 asserts on
+            v                            ^
+   reference charge point  <--WS-->  mock CSMS
+        (cp.py)                     (csms.py)
+            |                            |
+            +-------- trace.py ----------+   every frame, both directions
+                                             |
+                                        report.py -> JSON / Markdown / HTML
+```
+
+Two modes share the same cases:
+
+* **simulated** (default): one case, one run. The runner starts a fresh
+  `MockCSMS` on an ephemeral port and a fresh `ReferenceChargePoint`, lets the
+  charge point connect, runs the case, and tears both down. Cases cannot leak
+  state into each other, and a case that hangs costs one timeout, not the run.
+* **external**: the suite binds the mock CSMS to a known address, waits for a
+  charge point to dial in, and runs the cases in sequence over that one
+  connection. There is no isolation, so the runner re-registers the charge point
+  between cases, drops scripted responses and drains queues, and the report says
+  which mode ran.
+
+## Layers
+
+**`ws.py` - transport.** RFC 6455 implemented on asyncio streams, standard library
+only. Server and client handshakes with subprotocol negotiation, text frames,
+fragmentation, ping/pong, the closing handshake, and the framing rules that matter
+for conformance: client frames must be masked, server frames must not be, control
+frames must be unfragmented and at most 125 bytes. Violations close the connection
+with the right code. Keeping this in-tree means the suite has no dependency to
+install, and the transport rules are testable rather than assumed.
+
+**`rpc.py` - message layer.** OCPP-J CALL / CALLRESULT / CALLERROR, unique-id
+correlation, per-request timeouts, the twelve Part 4 error codes, and a `RpcPeer`
+that both the mock CSMS and the reference charge point use. Unknown actions are
+answered `NotImplemented`, malformed frames are refused.
+
+**`schema.py` - payload validation.** A draft-06 subset validator over the
+vendored OCPP 2.0.1 schemas (128 files, unmodified). Every request the charge
+point sends is validated against its official schema, so "the payload is wrong"
+is caught by the spec's own definition of wrong, not by a hand-written checklist.
+
+**`csms.py` - the driver.** A WebSocket server with one session per charge point.
+Inbound CALLs are answered from three places, in order: a one-shot override
+(`override_next`), a persistent default (`set_default`), or the policy for that
+action. Cases use overrides to script a scenario ("answer this boot with
+Rejected") and the policy for everything incidental. Every frame is written to the
+trace as it passes.
+
+**`cp.py` - the system under test.** A charge-point state machine: boot and the
+rejected-retry path, connector status, heartbeat scheduling, authorization,
+transactions with seqNo, and inbound handling for TriggerMessage,
+RequestStartTransaction, RequestStopTransaction, GetBaseReport, Get/SetVariables
+and Reset. While the boot is Rejected it refuses everything else with
+`SecurityError`, which is what TC_B_30_CS tests.
+
+**`case.py` - the framework.** A case is a coroutine with metadata (id, Part 6
+reference, purpose, the list of assertions it makes). It records checks through
+the context, which also offers frame queries (`cp_calls`, `csms_calls`,
+`call_errors`), waits (`wait_call`), silence windows (`check_no_message`) and
+schema checks. A case that cannot continue raises `CaseAborted`, which the runner
+reports as a failure with the reason.
+
+**`external.py` - the outside world.** `ExternalChargePoint` implements the same
+surface the cases use, but only with what a CSMS can do: boot by asking for a
+BootNotification, heartbeat and status through TriggerMessage. Physical actions
+raise `ActionUnavailable`, and cases that need them are skipped up front through
+`Case.needs_physical_action` / `Case.needs_cold_boot` rather than failing
+misleadingly. `ensure_registered()` brings a charge point that a previous case
+left Rejected back to a registered state between cases, which the specification
+only allows by waiting for its own retry.
+
+**`runner.py` - isolation and results.** Fresh CSMS and charge point per case,
+per-case timeout, status derivation: any failed check means `fail`, an exception or
+timeout means `error`, a case with no checks is an `error` rather than a silent
+pass.
+
+**`cp16.py`, `csms16.py`, `case16.py`, `runner16.py` - the 1.6 side.** A second
+reference charge point (flat 1.6 message set, connector state machine, the 1.6
+configuration keys as real state), a scriptable 1.6 CSMS peer, a case context with
+the same check helpers, and a runner that gives each case a fresh pair. The
+transport, the report, the JUnit writer and the fault catalogue are shared with
+2.0.1, which is why a 1.6 case is a `Case` with `protocol = "1.6"` and lands in the
+same coverage and regression machinery.
+
+**`config.py` - every fact the specification leaves open.** One table of settings
+(section, key, type, default, one line of help) drives the generated configuration
+file, the provenance printout and the typed views the runner consumes. Nothing that
+could differ between two charge points is compiled in. TOML comes from `tomllib` on
+3.11+ or the `tomli` backport on 3.10; JSON needs neither.
+
+**`pics.py` - what the product claims.** Capabilities, the rule that attaches one to
+a case (its block, then keywords in its own text), and the split between the cases a
+declaration owes and the cases it leaves untestable. The official PICS is a
+spreadsheet converted per OCTT instance, so this is our own declaration with the
+same purpose, and `pics explain` prints the mapping so it can be audited.
+
+**`ci.py` - results a pipeline can use.** JUnit XML (one testsuite per block, the
+failed assertion as the failure message, and a `not_run` testsuite for the cases a
+capability declaration left out), and the diff between two runs: regressions, fixes,
+added and removed cases, assertion-count changes, and cases that became newly
+untestable or newly testable.
+
+**Supporting modules.** `device_model.py` holds the OCPP device model (variables,
+mutability, instances) that the configuration cases read and write.
+`authstore.py` holds the local authorization list and the authorization cache.
+`outbox.py` queues messages while the station is offline and remembers which
+transaction they belong to. `tls.py` and `x509.py` provide the TLS profiles and a
+minimal DER/PEM certificate parser, so the security cases need no third-party
+crypto. `faults.py` is the fault catalogue and the payload mutations.
+`coverage.py` reconciles the Part 6 case inventory (`part6_inventory.json`)
+against the cases that are registered. `cases/` holds one module per block.
+
+**`report.py` - the evidence.** JSON is the machine-readable record (case, status,
+every check with its detail, every frame). Markdown is for reading in a terminal or
+a diff. HTML is self-contained, no external assets, one card per case with the
+assertions, the check table and the wire trace behind a disclosure.
+
+## Fault injection
+
+A fault is a named, single deviation in the reference charge point plus a
+contract: which case must catch it and which assertion must be the one that
+fails. `fault-matrix` runs the affected case once per fault and reports `caught`
+only when that specific check failed. That distinction matters: without it, "the
+run went red" could mean any of a dozen things.
+
+Every one of the 230 cases declares exactly one fault, and all 230 are caught by
+their own case. The faults cover, per block: TLS and certificate handling and
+basic auth (A), boot and configuration reporting (B), authorization outcomes and
+the authorization cache (C), start and stop points, retries and offline queueing
+(E), remote start, stop, unlock and TriggerMessage (F), ChangeAvailability and
+connector status (G), clock-aligned and sampled meter values (J), remote start
+with a charging profile (K), the firmware download, verification and install
+sequence (L), installing, listing and deleting CA certificates (M), log uploads
+and customer information (N), and vendor data transfer (P).
+
+The cases also need those behaviours to exist in the reference station, so the
+faults and the station grew together: `cp.py` carries the state machine that each
+fault bends.
+
+## Why these choices
+
+- **No runtime dependencies.** A conformance tool that cannot be installed on an
+  air-gapped test laptop is not much use. The third-party `websockets` library is
+  used only in the test suite, to prove the in-tree transport interoperates.
+- **Schema validation from the official files.** The alternative is hand-written
+  field checks, which drift from the spec quietly.
+- **Fresh everything per case.** Conformance cases fail in order-dependent ways
+  when state leaks; isolation buys reproducibility at a cost of about half a
+  second per case.
+- **Assertions named for the behaviour, not the field.** `seqNo increments by
+  exactly one` survives a payload refactor; `seqNo check` does not.
+- **The run says what scoped it.** Every run prints one header line with the
+  configuration source (path or "defaults only"), the station identity, the
+  effective concurrency and the case timeout, because a run that silently picked up
+  a stray configuration file produces a red result nobody can explain. Concurrency
+  defaults to `auto`, the CPU count capped at eight: a CI tool should not default to
+  the slowest possible setting.
+- **Cases run in parallel when asked.** Each case already owns its mock CSMS and
+  its own charge point, so the only shared thing is the event loop. `--concurrency`
+  runs them concurrently and reports in registry order, which turns a four-minute
+  suite into about forty seconds without weakening isolation.
+- **Every case carries a fault.** A green case proves the station sent the right
+  message; only an injected fault proves the case would notice if it did not.
+
+## Known limitations
+
+- **The reference charge point is not a product.** It implements the behaviour the
+  cases need, and nothing more. Passing against it shows the cases work; it says
+  nothing about a third-party station.
+- External mode is not isolated: one connection, one charge point, cases in
+  sequence. A station left in a bad state by one case is recovered before the next,
+  but state the cases cannot see (a card left in a reader, a cable still plugged
+  in) is the operator's problem, not the suite's.
+- **Physical actions are simulated.** Cable in and out, parking bay occupancy, the
+  EV suspending energy transfer, a firmware install and a reboot are all driven by
+  the reference station's own state machine. Cases that would need hardware to
+  behave differently are not written.
+- **Signed meter values are structural.** The reference station holds no signing
+  key: it emits a `signedMeterValue` block with the right shape and a placeholder
+  payload. Cases assert the structure, never a signature.
+- **Certificates are fixtures, not a PKI.** The PEM files in
+  `src/ocppconform/certs` are generated test certificates. The station checks
+  structure, validity window and CA flag; it does not verify a signature chain.
+- **Timing is compressed.** Intervals the specification describes in minutes are
+  configured to seconds in the cases. Message content and order are what is
+  checked, not real-world pacing.
+- **One authorization method in practice.** EIM with an ISO14443 idToken, group
+  idTokens and the authorization cache. Plug and Charge is not exercised.
+- **One charge point at a time.** The mock CSMS serves a single session per run.
+- The trace records OCPP-J frames, not WebSocket pings. Ping/pong behaviour is
+  exercised in the transport tests but not asserted per case.
+- The HTML report is checked by rendering it and reading the result; it is not
+  tested across browsers.

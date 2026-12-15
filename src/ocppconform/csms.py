@@ -1,0 +1,502 @@
+"""Mock CSMS: the test driver that talks to the charge point under test.
+
+The mock CSMS is a WebSocket server.  The charge point under test connects to
+it, as a real charge point connects to a real CSMS.  Every frame in both
+directions is recorded, so a case can assert on the wire traffic it caused.
+
+A run may need more than one listener: a security-profile upgrade reconnects to
+a second address, a certificate case needs a listener that presents a bad
+certificate first, and an offline case needs the listener to disappear and come
+back.  All listeners of one :class:`MockCSMS` share the trace and the response
+policy, so a case sees one continuous story.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import ssl
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable
+
+from . import OCPP_SUBPROTOCOL, rpc, tls, ws
+from .trace import Trace
+
+CHARGING_STATION_ACTIONS = (
+    "Authorize",
+    "BootNotification",
+    "Heartbeat",
+    "StatusNotification",
+    "TransactionEvent",
+    "MeterValues",
+    "NotifyEvent",
+    "NotifyReport",
+    "NotifyMonitoringReport",
+    "SecurityEventNotification",
+    "SignCertificate",
+    "LogStatusNotification",
+    "FirmwareStatusNotification",
+    "GetCertificateStatus",
+    "Get15118EVCertificate",
+    "DataTransfer",
+    "ClearedChargingLimit",
+    "CostUpdated",
+    "PublishFirmwareStatusNotification",
+)
+
+ResponseSpec = dict | Callable[[rpc.Call], Awaitable[dict]] | rpc.CallErrorResponse
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@dataclass
+class BasicAuthCheck:
+    """Result of validating the HTTP Basic Authorization header (security profile 1)."""
+
+    present: bool = False
+    scheme_ok: bool = False
+    username: str | None = None
+    password: str | None = None
+    username_matches_identity: bool = False
+    password_length_ok: bool = False
+    charset_ok: bool = False
+    raw: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return all(
+            (
+                self.present,
+                self.scheme_ok,
+                self.username_matches_identity,
+                self.password_length_ok,
+                self.charset_ok,
+            )
+        )
+
+
+IDENTIFIER_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~!*'()@%+")
+
+
+def check_basic_auth(header: str | None, identity: str, expected_password: str | None = None) -> BasicAuthCheck:
+    check = BasicAuthCheck(raw=header)
+    if not header:
+        return check
+    check.present = True
+    scheme, _, encoded = header.partition(" ")
+    check.scheme_ok = scheme.lower() == "basic" and bool(encoded)
+    if not check.scheme_ok:
+        return check
+    try:
+        decoded = base64.b64decode(encoded).decode("utf-8")
+    except Exception:
+        return check
+    username, _, password = decoded.partition(":")
+    check.username = username
+    check.password = password
+    check.username_matches_identity = username == identity
+    check.password_length_ok = 16 <= len(password) <= 40
+    check.charset_ok = bool(password) and set(password) <= IDENTIFIER_CHARS
+    if expected_password is not None:
+        check.username_matches_identity = check.username_matches_identity and password == expected_password
+    return check
+
+
+@dataclass
+class CsmsConfig:
+    boot_status: str = "Accepted"
+    boot_interval: int = 300
+    valid_id_token: str = "04A1B2C3D4E5F6"
+    transaction_id_token_status: str = "Accepted"
+    call_timeout: float = 5.0
+    subprotocols: tuple[str, ...] = (OCPP_SUBPROTOCOL,)
+    require_basic_auth: bool = False
+    basic_auth_password: str | None = None
+
+
+class Session:
+    """One connected charge point."""
+
+    def __init__(self, socket: ws.WebSocket, csms: "MockCSMS", listener: "Listener | None" = None) -> None:
+        self.ws = socket
+        self.csms = csms
+        self.listener = listener
+        self.identity = socket.path.strip("/")
+        self.subprotocol = socket.subprotocol
+        self.tls = socket.tls
+        self.server_certificate = _listener_certificate(listener)
+        self.connected_at = utc_now()
+        self.basic_auth = check_basic_auth(
+            socket.request_headers.get("authorization"), self.identity, csms.cfg.basic_auth_password
+        )
+        self.handshake_headers = dict(socket.request_headers)
+        self.overrides: dict[str, deque] = defaultdict(deque)
+        self.defaults: dict[str, ResponseSpec] = {}
+        self.ignored: dict[str, int] = defaultdict(int)
+        self.forced_errors: dict[str, deque] = defaultdict(deque)
+        self.calls: list[rpc.Call] = []
+        self.peer = rpc.RpcPeer(
+            socket,
+            name=f"csms:{self.identity}",
+            call_timeout=csms.cfg.call_timeout,
+            on_frame=self._on_frame,
+        )
+        for action in CHARGING_STATION_ACTIONS:
+            self.peer.on_call(action, self._handle)
+        self.peer.start()
+
+    def _on_frame(self, direction: str, message: rpc.Message) -> None:
+        self.csms.trace.record("csms->cp" if direction == "out" else "cp->csms", message)
+
+    @property
+    def client_certificate(self):
+        return self.tls.peer_certificate if self.tls else None
+
+    # -------------------------------------------------------------- responses
+    def override_next(self, action: str, response: ResponseSpec) -> None:
+        self.overrides[action].append(response)
+
+    def set_default(self, action: str, response: ResponseSpec) -> None:
+        self.defaults[action] = response
+        # Survives a reconnect: a scripted response is a property of the CSMS,
+        # not of one socket.
+        self.csms.global_defaults[action] = response
+
+    def on_next(self, action: str, hook) -> None:
+        """Run ``hook`` inside the next handling of ``action``, before answering it."""
+        self.csms.global_after_hooks.setdefault(action, deque()).append(hook)
+
+    def ignore_next(self, action: str, count: int = 1) -> None:
+        """Receive ``count`` requests of ``action`` and never answer them."""
+        self.ignored[action] += count
+
+    def error_next(self, action: str, count: int = 1, code: str = "InternalError", description: str = "injected") -> None:
+        for _ in range(count):
+            self.forced_errors[action].append(rpc.CallErrorResponse(code, description))
+
+    async def _handle(self, call: rpc.Call) -> dict:
+        self.calls.append(call)
+        if self.ignored[call.action] > 0:
+            self.ignored[call.action] -= 1
+            # Never answered: the charge point has to time out and retry.
+            await asyncio.sleep(self.csms.cfg.call_timeout + 0.5)
+            raise rpc.RpcTimeout(f"injected: {call.action} left unanswered")
+        if self.forced_errors[call.action]:
+            raise self.forced_errors[call.action].popleft()
+        response: ResponseSpec | None = None
+        hook = None
+        if self.csms.global_after_hooks.get(call.action):
+            hook = self.csms.global_after_hooks[call.action].popleft()
+        if self.overrides[call.action]:
+            response = self.overrides[call.action].popleft()
+        elif call.action in self.defaults:
+            response = self.defaults[call.action]
+        elif call.action in self.csms.global_defaults:
+            response = self.csms.global_defaults[call.action]
+        else:
+            response = self._policy(call)
+        if callable(response) and not isinstance(response, rpc.CallErrorResponse):
+            response = await response(call)
+        if isinstance(response, rpc.CallErrorResponse):
+            raise response
+        if hook is not None:
+            # Runs while the charge point still waits for this answer, so the
+            # station cannot get on with anything else first.
+            await hook()
+        return self.csms.faults.mutate_response(call.action, response or {})
+
+    def _policy(self, call: rpc.Call) -> ResponseSpec:
+        cfg = self.csms.cfg
+        if call.action == "BootNotification":
+            return {"status": cfg.boot_status, "interval": cfg.boot_interval, "currentTime": utc_now()}
+        if call.action == "Heartbeat":
+            return {"currentTime": utc_now()}
+        if call.action in ("StatusNotification", "NotifyEvent", "NotifyReport", "MeterValues", "SecurityEventNotification"):
+            return {}
+        if call.action == "Authorize":
+            token = (call.payload.get("idToken") or {}).get("idToken")
+            status = "Accepted" if token == cfg.valid_id_token else "Invalid"
+            return {"idTokenInfo": {"status": status}}
+        if call.action == "TransactionEvent":
+            if call.payload.get("idToken"):
+                return {"idTokenInfo": {"status": cfg.transaction_id_token_status}}
+            return {}
+        if call.action == "SignCertificate":
+            return {"status": "Accepted"}
+        if call.action == "LogStatusNotification":
+            return {}
+        if call.action == "FirmwareStatusNotification":
+            return {}
+        if call.action == "DataTransfer":
+            return {"status": "Accepted"}
+        return rpc.CallErrorResponse("NotImplemented", f"Action {call.action} is not implemented")
+
+    # ------------------------------------------------------------------ calls
+    async def call(self, action: str, payload: dict | None = None, *, timeout: float | None = None) -> dict:
+        return await self.peer.call(action, payload, timeout=timeout)
+
+    async def wait_call(self, action: str, *, timeout: float | None = None) -> rpc.Call:
+        return await self.peer.wait_call(action, timeout=timeout)
+
+    async def send_raw(self, text: str) -> None:
+        await self.peer.send_raw(text)
+
+    def reset_script(self) -> None:
+        """Drop overrides and defaults, and drain queued calls, between cases."""
+        self.overrides.clear()
+        self.defaults.clear()
+        self.ignored.clear()
+        self.forced_errors.clear()
+        for action in list(self.peer._queues):
+            self.peer.drain_queue(action)
+
+
+def _listener_certificate(listener: "Listener | None"):
+    if listener is None or listener.tls_options is None:
+        return None
+    try:
+        from . import x509
+
+        return x509.first_certificate((tls.CERT_DIR / listener.tls_options.cert).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@dataclass
+class Listener:
+    """One bound TCP listener of the mock CSMS."""
+
+    host: str
+    port: int
+    url: str
+    tls_options: tls.ServerOptions | None = None
+    legacy: bool = False
+    server: asyncio.AbstractServer | None = None
+    alert_server: tls.ProtocolVersionAlertServer | None = None
+
+
+class MockCSMS:
+    """WebSocket server plus scriptable responses for one charge point."""
+
+    def __init__(
+        self,
+        config: CsmsConfig | None = None,
+        *,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        tls_options: tls.ServerOptions | None = None,
+        faults=None,
+    ) -> None:
+        self.cfg = config or CsmsConfig()
+        self.host = host
+        self.requested_port = port
+        self.default_tls = tls_options
+        self.port: int | None = None
+        self.url: str | None = None
+        self.trace = Trace()
+        self.session: Session | None = None
+        self.sessions: list[Session] = []
+        #: Response scripts that outlive a socket (a reconnect makes a new Session).
+        self.global_defaults: dict[str, ResponseSpec] = {}
+        #: Callbacks that run inside the handling of a call, before it is answered.
+        self.global_after_hooks: dict[str, deque] = {}
+        self.handshake_failures: list[str] = []
+        self.listeners: list[Listener] = []
+        self.faults = faults if faults is not None else _NO_FAULTS
+        self._connected = asyncio.Event()
+        self._connection_count = 0
+
+    # -------------------------------------------------------------- listeners
+    async def start(self) -> "MockCSMS":
+        listener = await self.add_listener(port=self.requested_port, tls_options=self.default_tls)
+        self.port = listener.port
+        self.url = listener.url
+        return self
+
+    async def add_listener(
+        self,
+        *,
+        port: int = 0,
+        tls_options: tls.ServerOptions | None = None,
+        legacy_protocols: bool = False,
+    ) -> Listener:
+        """Bind another listener; all listeners share the trace and the policy."""
+        if legacy_protocols:
+            alert = tls.ProtocolVersionAlertServer(self.host)
+            await alert.start()
+            listener = Listener(
+                host=self.host,
+                port=alert.port,
+                url=alert.url,
+                tls_options=None,
+                legacy=True,
+                alert_server=alert,
+            )
+            self.listeners.append(listener)
+            return listener
+        context: ssl.SSLContext | None = None
+        if tls_options is not None:
+            context = tls.server_context(tls_options)
+        server = await asyncio.start_server(self._accept, self.host, port, ssl=context)
+        actual_port = server.sockets[0].getsockname()[1]
+        scheme = "wss" if tls_options is not None else "ws"
+        listener = Listener(
+            host=self.host,
+            port=actual_port,
+            url=f"{scheme}://{self.host}:{actual_port}",
+            tls_options=tls_options,
+            server=server,
+        )
+        self.listeners.append(listener)
+        return listener
+
+    async def close_listener(self, listener: Listener) -> None:
+        """Stop accepting new connections on ``listener`` (the old session stays up)."""
+        if listener.server is not None:
+            listener.server.close()
+            try:
+                await listener.server.wait_closed()
+            except Exception:  # noqa: BLE001
+                pass
+            listener.server = None
+        if listener.alert_server is not None:
+            await listener.alert_server.stop()
+            listener.alert_server = None
+
+    async def reopen_listener(self, listener: Listener) -> Listener:
+        """Bind the same address again, after :meth:`close_listener`."""
+        if listener.legacy:
+            return await self.add_listener(legacy_protocols=True)
+        context = tls.server_context(listener.tls_options) if listener.tls_options is not None else None
+        listener.server = await asyncio.start_server(self._accept, listener.host, listener.port, ssl=context)
+        return listener
+
+    async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        listener = self._listener_for(writer)
+        try:
+            socket = await ws.accept(reader, writer, subprotocols=self.cfg.subprotocols)
+        except ws.HandshakeError as exc:
+            self.handshake_failures.append(str(exc))
+            try:
+                writer.close()
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        session = Session(socket, self, listener)
+        self.session = session
+        self.sessions.append(session)
+        self._connection_count += 1
+        self._connected.set()
+        try:
+            await session.peer.closed.wait()
+        except asyncio.CancelledError:
+            raise
+
+    def _listener_for(self, writer: asyncio.StreamWriter) -> Listener | None:
+        try:
+            port = writer.get_extra_info("sockname")[1]
+        except Exception:  # noqa: BLE001
+            return None
+        return next((item for item in self.listeners if item.port == port), None)
+
+    async def wait_for_cp(self, timeout: float = 10.0, *, after: int | None = None) -> Session:
+        """Wait for a charge point to connect (optionally a *new* connection)."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        target = (after or 0) + 1
+        while self._connection_count < target:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise asyncio.TimeoutError(f"no charge point connected within {timeout}s")
+            self._connected.clear()
+            try:
+                await asyncio.wait_for(self._connected.wait(), remaining)
+            except asyncio.TimeoutError:
+                continue
+        assert self.session is not None
+        return self.session
+
+    @property
+    def connection_count(self) -> int:
+        return self._connection_count
+
+    def url_for(self, identity: str, listener: Listener | None = None) -> str:
+        base = (listener.url if listener else self.url) or ""
+        return f"{base}/{identity}"
+
+    async def stop(self) -> None:
+        if self.session:
+            await self.session.peer.close()
+        for listener in self.listeners:
+            await self.close_listener(listener)
+        self.listeners.clear()
+
+    # ------------------------------------------------------ connection control
+    async def drop_connection(self) -> None:
+        """Close the charge point's socket, the way a network outage would."""
+        if self.session is not None:
+            await self.session.peer.close()
+
+    async def go_away(self, listener: Listener | None = None) -> None:
+        """Close the connection *and* stop listening: a reconnect must fail."""
+        listener = listener or (self.listeners[0] if self.listeners else None)
+        await self.drop_connection()
+        if listener is not None:
+            await self.close_listener(listener)
+
+    async def come_back(self, listener: Listener | None = None) -> Listener:
+        listener = listener or (self.listeners[0] if self.listeners else None)
+        if listener is None:
+            raise RuntimeError("no listener to reopen")
+        return await self.reopen_listener(listener)
+
+    # convenience passthroughs (valid only once a CP is connected)
+    def _session(self) -> Session:
+        if self.session is None:
+            raise RuntimeError("no charge point connected yet")
+        return self.session
+
+    def override_next(self, action: str, response: ResponseSpec) -> None:
+        self._session().override_next(action, response)
+
+    def set_default(self, action: str, response: ResponseSpec) -> None:
+        self._session().set_default(action, response)
+
+    def on_next(self, action: str, hook) -> None:
+        self.global_after_hooks.setdefault(action, deque()).append(hook)
+
+    def ignore_next(self, action: str, count: int = 1) -> None:
+        self._session().ignore_next(action, count)
+
+    def error_next(self, action: str, count: int = 1, code: str = "InternalError") -> None:
+        self._session().error_next(action, count, code)
+
+    async def call(self, action: str, payload: dict | None = None, *, timeout: float | None = None) -> dict:
+        return await self._session().call(action, payload, timeout=timeout)
+
+    async def wait_call(self, action: str, *, timeout: float | None = None) -> rpc.Call:
+        return await self._session().wait_call(action, timeout=timeout)
+
+    def drain(self, action: str) -> list[rpc.Call]:
+        return self._session().peer.drain_queue(action)
+
+    async def send_raw(self, text: str) -> None:
+        await self._session().send_raw(text)
+
+    def reset_script(self) -> None:
+        self.global_defaults.clear()
+        self.global_after_hooks.clear()
+        if self.session is not None:
+            self._session().reset_script()
+
+
+class _NoFaults:
+    def mutate_response(self, action: str, payload: dict) -> dict:
+        return payload
+
+
+_NO_FAULTS = _NoFaults()

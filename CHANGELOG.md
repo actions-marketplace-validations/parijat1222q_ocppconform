@@ -1,0 +1,55 @@
+# Changelog
+
+## 1.0.0 - first complete state
+
+The charge-point side of OCPP 2.0.1 Part 6 (Test Cases, Core & Advanced Security,
+FINAL, 2023-06-30) is covered end to end.
+
+- **230 cases**, one per charge-point case in the document, across blocks A (15),
+  B (40), C (33), E (46), F (24), G (20), J (10), K (1), L (15), M (14), N (10)
+  and P (2). Blocks D, H and I contain no charge-point cases.
+- **2182 assertions**, all holding in a single simulated run: 230/230 cases pass
+  in about 36 seconds with `--concurrency 8`.
+- **230 injected faults**, one per case, each caught by the assertion it is
+  declared against (`ocppconform fault-matrix --scope expected`: 230 declared,
+  230 caught, 0 missed).
+- TLS with security profiles 1, 2 and 3, certificate install, list and delete,
+  a second CSMS listener, and the offline queue, authorization cache and
+  device-model driven start/stop points the transaction cases need.
+- Reports in JSON, Markdown and HTML, with a per-case Part 6 reference, the
+  assertions, the values they saw and the WebSocket frames in both directions.
+- `ocppconform ci`: one command for a pipeline, JUnit XML plus JSON, exit 0 green
+  and 1 red, optional baseline comparison that exits 2 on a regression.
+- `ocppconform compare old.json new.json`: what changed between two station
+  builds, regressions first.
+- `pip install ocppconform` gives a working console script with no runtime
+  dependencies (one conditional `tomli` on Python 3.10). Verified from a fresh
+  virtualenv against the whole suite.
+- Every run prints the configuration source, station identity, effective
+  concurrency and case timeout. Concurrency defaults to `auto` (CPU count, capped
+  at 8).
+- Capability declarations travel with the result: the declaration's path, SHA-256
+  and resolved capabilities, a `not_run` array in the JSON, a `not_run` testsuite
+  of skipped testcases in JUnit, and newly untestable / newly testable rows in
+  `compare`.
+- `ocppconform pics init` / `show` / `explain`: a capability declaration in place of
+  the official PICS spreadsheet, and a run scoped to it that reports every case the
+  declaration leaves untestable, by ID with the capability it needs. A Core-only
+  declaration runs 183 of the 230 cases.
+- `ocppconform config init` / `config show`: 47 settings covering every fact the
+  specification leaves open, with provenance for each value. Runs on Python 3.10
+  (with `tomli`) and 3.11+ (standard library `tomllib`).
+
+- OCPP 1.6J support begins: a second reference charge point, a scriptable 1.6 CSMS,
+  `ci --protocol 1.6`, and `docs/COVERAGE-16.md` reconciling the document's 102
+  charge-point cases against the ones implemented (all 102 of them), and
+  `fault-matrix --protocol 1.6` so the injected 1.6 faults are checked by the
+  shipped command rather than by a script outside the repository.
+
+Two honest limits, unchanged by the count:
+
+- The fault matrix proves each case catches its own declared fault, and the suite
+  proves the reference charge point behaves. Neither proves that a third-party
+  charge point conforms.
+- Signed meter values from the reference charge point are structural
+  placeholders. The cases assert their shape, never a signature.

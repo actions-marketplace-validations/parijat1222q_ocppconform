@@ -1,0 +1,471 @@
+"""Part 6 block G - Availability (charge-point side).
+
+Connector status notifications, and ChangeAvailability at the connector, EVSE
+and whole-station level: what the station answers, which connectors it reports,
+what happens to a running transaction, and whether the state survives a reboot.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from ..case import CaseContext, case
+from ..faults import FaultSpec
+from . import _common as common
+
+BLOCK = "G"
+DOC = "Part 6 (2023-06-30)"
+
+
+def _statuses(ctx: CaseContext, since: int = 0) -> list[tuple]:
+    out = []
+    for frame in ctx.cp_calls("StatusNotification")[since:]:
+        payload = frame.payload or {}
+        out.append((payload.get("evseId"), payload.get("connectorId"), payload.get("connectorStatus")))
+    return out
+
+
+def _availability_events(ctx: CaseContext, since: int = 0) -> list[dict]:
+    events = []
+    for frame in ctx.cp_calls("NotifyEvent")[since:]:
+        for event in (frame.payload or {}).get("eventData") or []:
+            if (event.get("variable") or {}).get("name") == "AvailabilityState":
+                events.append(event)
+    return events
+
+
+def _g(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes=""):
+    return case(
+        id=case_id,
+        block=BLOCK,
+        table=table,
+        title=title,
+        part6=f"{DOC} {table}, {case_id}",
+        purpose=purpose,
+        requirements=requirements,
+        preconditions=preconditions,
+        assertions=assertions,
+        fault=fault,
+        configure=configure,
+        notes=notes,
+    )
+
+
+def _fault(case_id: str, name: str, description: str, check: str) -> FaultSpec:
+    return FaultSpec(name=name, description=description, expected_case=case_id, expected_check=check)
+
+
+def _two_connectors(config):
+    return replace(config, connectors=((1, 1), (2, 1)))
+
+
+async def _change(ctx: CaseContext, status: str, *, evse: dict | None = None) -> dict:
+    payload: dict = {"operationalData": {"operationalStatus": status}}
+    if evse is not None:
+        payload["operationalData"]["evse"] = evse
+    return await ctx.send("ChangeAvailability", payload)
+
+
+# ---------------------------------------------------------------------------
+# Table 159-160: connector status notification
+# ---------------------------------------------------------------------------
+@_g(
+    "TC_G_01_CS", "Table 159", "Connector status Notification - Available to Occupied",
+    "Plugging in reports the connector Occupied.",
+    "G01.FR.01",
+    ("StatusNotificationRequest reports Occupied", "NotifyEventRequest reports AvailabilityState Occupied"),
+    _fault("TC_G_01_CS", "occupied_not_reported", "Keeps reporting Available after the cable is plugged in.",
+           "StatusNotificationRequest reports Occupied"),
+)
+async def tc_g_01_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    ctx.check(
+        "StatusNotificationRequest reports Occupied",
+        _statuses(ctx)[-1][2] == "Occupied",
+        f"statuses={_statuses(ctx)}",
+    )
+    ctx.check(
+        "NotifyEventRequest reports AvailabilityState Occupied",
+        any(event.get("actualValue") == "Occupied" for event in _availability_events(ctx)),
+        f"events={[e.get('actualValue') for e in _availability_events(ctx)]}",
+    )
+
+
+@_g(
+    "TC_G_02_CS", "Table 160", "Connector status Notification - Occupied to Available",
+    "Unplugging reports the connector Available again.",
+    "G01.FR.01",
+    ("StatusNotificationRequest reports Available", "NotifyEventRequest reports AvailabilityState Available"),
+    _fault("TC_G_02_CS", "available_not_reported", "Keeps reporting Occupied after the cable is removed.",
+           "StatusNotificationRequest reports Available"),
+    preconditions="State is EVConnectedPreSession",
+)
+async def tc_g_02_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.unplug()
+    await ctx.settle(0.3)
+    ctx.check("StatusNotificationRequest reports Available", _statuses(ctx)[-1][2] == "Available", f"statuses={_statuses(ctx)}")
+    ctx.check(
+        "NotifyEventRequest reports AvailabilityState Available",
+        any(event.get("actualValue") == "Available" for event in _availability_events(ctx)),
+        f"events={[e.get('actualValue') for e in _availability_events(ctx)]}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Table 161-177: ChangeAvailability
+# ---------------------------------------------------------------------------
+async def _inoperative(ctx: CaseContext, *, evse: dict | None, expect: str, label: str) -> int:
+    before = len(ctx.cp_calls("StatusNotification"))
+    response = await _change(ctx, "Inoperative", evse=evse)
+    ctx.check_equal(f"{label}: ChangeAvailabilityResponse status is {expect}", response.get("status"), expect)
+    await ctx.settle(0.5)
+    return before
+
+
+async def _operative(ctx: CaseContext, *, evse: dict | None, label: str) -> int:
+    before = len(ctx.cp_calls("StatusNotification"))
+    response = await _change(ctx, "Operative", evse=evse)
+    ctx.check_equal(f"{label}: ChangeAvailabilityResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    return before
+
+
+@_g(
+    "TC_G_03_CS", "Table 161", "Change Availability EVSE - Operative to inoperative",
+    "Making an EVSE inoperative reports every connector of that EVSE Unavailable.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "every connector of that EVSE reports Unavailable"),
+    _fault("TC_G_03_CS", "evse_inoperative_not_reported", "Leaves the connectors of the EVSE Available.",
+           "every connector of that EVSE reports Unavailable"),
+    configure=_two_connectors,
+)
+async def tc_g_03_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = await _inoperative(ctx, evse={"id": 1}, expect="Accepted", label="G03")
+    reported = [s for s in _statuses(ctx, before) if s[0] == 1]
+    ctx.check(
+        "every connector of that EVSE reports Unavailable",
+        bool(reported) and all(s[2] == "Unavailable" for s in reported),
+        f"statuses={_statuses(ctx, before)}",
+    )
+
+
+@_g(
+    "TC_G_04_CS", "Table 162", "Change Availability EVSE - Inoperative to operative",
+    "Making an EVSE operative again reports its connectors Available.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "every connector of that EVSE reports Available"),
+    _fault("TC_G_04_CS", "evse_operative_not_reported", "Leaves the connectors Unavailable.",
+           "every connector of that EVSE reports Available"),
+    configure=_two_connectors,
+    preconditions="Unavailable for EVSE 1",
+)
+async def tc_g_04_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _inoperative(ctx, evse={"id": 1}, expect="Accepted", label="G04 setup")
+    before = await _operative(ctx, evse={"id": 1}, label="G04")
+    reported = [s for s in _statuses(ctx, before) if s[0] == 1]
+    ctx.check(
+        "every connector of that EVSE reports Available",
+        bool(reported) and all(s[2] == "Available" for s in reported),
+        f"statuses={_statuses(ctx, before)}",
+    )
+
+
+@_g(
+    "TC_G_05_CS", "Table 163", "Change Availability Charging Station - Operative to inoperative",
+    "Making the whole station inoperative reports every connector Unavailable.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "every connector reports Unavailable"),
+    _fault("TC_G_05_CS", "station_inoperative_not_reported", "Leaves connectors Available after the station was made inoperative.",
+           "every connector reports Unavailable"),
+    configure=_two_connectors,
+)
+async def tc_g_05_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = await _inoperative(ctx, evse=None, expect="Accepted", label="G05")
+    reported = _statuses(ctx, before)
+    ctx.check(
+        "every connector reports Unavailable",
+        len(reported) >= 2 and all(s[2] == "Unavailable" for s in reported),
+        f"statuses={reported}",
+    )
+
+
+@_g(
+    "TC_G_06_CS", "Table 164", "Change Availability Charging Station - Inoperative to operative",
+    "Making the station operative again reports every connector Available.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "every connector reports Available"),
+    _fault("TC_G_06_CS", "station_operative_not_reported", "Leaves connectors Unavailable after the station was made operative.",
+           "every connector reports Available"),
+    configure=_two_connectors,
+    preconditions="State is Unavailable",
+)
+async def tc_g_06_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _inoperative(ctx, evse=None, expect="Accepted", label="G06 setup")
+    before = await _operative(ctx, evse=None, label="G06")
+    reported = _statuses(ctx, before)
+    ctx.check(
+        "every connector reports Available",
+        len(reported) >= 2 and all(s[2] == "Available" for s in reported),
+        f"statuses={reported}",
+    )
+
+
+@_g(
+    "TC_G_07_CS", "Table 165", "Change Availability Connector - Operative to inoperative",
+    "Making one connector inoperative reports that connector Unavailable.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "that connector reports Unavailable"),
+    _fault("TC_G_07_CS", "connector_inoperative_not_reported", "Leaves the connector Available.",
+           "that connector reports Unavailable"),
+    configure=_two_connectors,
+)
+async def tc_g_07_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = await _inoperative(ctx, evse={"id": 1, "connectorId": 1}, expect="Accepted", label="G07")
+    reported = _statuses(ctx, before)
+    ctx.check(
+        "that connector reports Unavailable",
+        any(s == (1, 1, "Unavailable") for s in reported),
+        f"statuses={reported}",
+    )
+
+
+@_g(
+    "TC_G_08_CS", "Table 166", "Change Availability Connector - Inoperative to operative",
+    "Making one connector operative again reports it Available.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "that connector reports Available"),
+    _fault("TC_G_08_CS", "connector_operative_not_reported", "Leaves the connector Unavailable.",
+           "that connector reports Available"),
+    configure=_two_connectors,
+    preconditions="Unavailable for connector 1",
+)
+async def tc_g_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _inoperative(ctx, evse={"id": 1, "connectorId": 1}, expect="Accepted", label="G08 setup")
+    before = await _operative(ctx, evse={"id": 1, "connectorId": 1}, label="G08")
+    reported = _statuses(ctx, before)
+    ctx.check("that connector reports Available", any(s == (1, 1, "Available") for s in reported), f"statuses={reported}")
+
+
+@_g(
+    "TC_G_09_CS", "Table 167", "Change Availability EVSE - Operative to operative",
+    "An EVSE that is already operative is answered Accepted without a status change.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "no connector is reported Unavailable"),
+    _fault("TC_G_09_CS", "operative_to_operative_reports_unavailable", "Reports a connector Unavailable although nothing changed.",
+           "no connector is reported Unavailable"),
+)
+async def tc_g_09_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = await _operative(ctx, evse={"id": 1}, label="G09")
+    ctx.check(
+        "no connector is reported Unavailable",
+        not any(s[2] == "Unavailable" for s in _statuses(ctx, before)),
+        f"statuses={_statuses(ctx, before)}",
+    )
+
+
+@_g(
+    "TC_G_10_CS", "Table 168", "Change Availability EVSE - Inoperative to inoperative",
+    "An EVSE that is already inoperative stays Unavailable and is answered Accepted.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "the connectors stay Unavailable"),
+    _fault("TC_G_10_CS", "inoperative_to_inoperative_reports_available", "Reports a connector Available although it stays inoperative.",
+           "the connectors stay Unavailable"),
+    preconditions="State is Unavailable for EVSE 1",
+)
+async def tc_g_10_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _inoperative(ctx, evse={"id": 1}, expect="Accepted", label="G10 setup")
+    await _inoperative(ctx, evse={"id": 1}, expect="Accepted", label="G10")
+    last = _statuses(ctx)[-1]
+    ctx.check("the connectors stay Unavailable", last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
+
+
+async def _scheduled_case(ctx: CaseContext, *, evse: dict | None, label: str) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("StatusNotification"))
+    response = await _change(ctx, "Inoperative", evse=evse)
+    ctx.check_equal(f"{label}: ChangeAvailabilityResponse status is Scheduled", response.get("status"), "Scheduled")
+    await common.stop_authorized(ctx)
+    await common.ev_disconnected(ctx)
+    await ctx.settle(1.2)
+    reported = _statuses(ctx, before)
+    ctx.check(
+        f"{label}: the connector is reported Unavailable once the transaction has ended",
+        any(s[2] == "Unavailable" for s in reported),
+        f"statuses={reported}",
+    )
+
+
+@_g(
+    "TC_G_11_CS", "Table 169", "Change Availability EVSE - With ongoing transaction",
+    "Making a busy EVSE inoperative is Scheduled, then applied once the transaction ends.",
+    "G02.FR.02",
+    ("ChangeAvailabilityResponse status is Scheduled", "the connector is reported Unavailable once the transaction has ended"),
+    _fault("TC_G_11_CS", "scheduled_evse_never_applied", "Answers Scheduled but never reports the connector Unavailable.",
+           "the connector is reported Unavailable once the transaction has ended"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_g_11_cs(ctx: CaseContext) -> None:
+    await _scheduled_case(ctx, evse={"id": 1}, label="G11")
+
+
+@_g(
+    "TC_G_12_CS", "Table 170", "Change Availability Charging Station - Operative to operative",
+    "An operative station answered Operative stays Available.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "no connector is reported Unavailable"),
+    _fault("TC_G_12_CS", "station_operative_to_operative_unavailable", "Reports a connector Unavailable although nothing changed.",
+           "no connector is reported Unavailable"),
+)
+async def tc_g_12_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = await _operative(ctx, evse=None, label="G12")
+    ctx.check("no connector is reported Unavailable", not any(s[2] == "Unavailable" for s in _statuses(ctx, before)),
+              f"statuses={_statuses(ctx, before)}")
+
+
+@_g(
+    "TC_G_13_CS", "Table 171", "Change Availability Charging Station - Inoperative to inoperative",
+    "A station that is already inoperative stays Unavailable and is answered Accepted.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "the connectors stay Unavailable"),
+    _fault("TC_G_13_CS", "station_inoperative_to_inoperative_available", "Reports a connector Available although it stays inoperative.",
+           "the connectors stay Unavailable"),
+    preconditions="State is Unavailable",
+)
+async def tc_g_13_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _inoperative(ctx, evse=None, expect="Accepted", label="G13 setup")
+    await _inoperative(ctx, evse=None, expect="Accepted", label="G13")
+    last = _statuses(ctx)[-1]
+    ctx.check("the connectors stay Unavailable", last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
+
+
+@_g(
+    "TC_G_14_CS", "Table 172", "Change Availability Charging Station - With ongoing transaction",
+    "Making the whole station inoperative while busy is Scheduled, then applied.",
+    "G02.FR.02",
+    ("ChangeAvailabilityResponse status is Scheduled", "the connector is reported Unavailable once the transaction has ended"),
+    _fault("TC_G_14_CS", "scheduled_station_never_applied", "Answers Scheduled but never reports the connectors Unavailable.",
+           "the connector is reported Unavailable once the transaction has ended"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_g_14_cs(ctx: CaseContext) -> None:
+    await _scheduled_case(ctx, evse=None, label="G14")
+
+
+@_g(
+    "TC_G_15_CS", "Table 173", "Change Availability Connector - Operative to operative",
+    "An operative connector answered Operative stays Available.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "no connector is reported Unavailable"),
+    _fault("TC_G_15_CS", "connector_operative_to_operative_unavailable", "Reports the connector Unavailable although nothing changed.",
+           "no connector is reported Unavailable"),
+)
+async def tc_g_15_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = await _operative(ctx, evse={"id": 1, "connectorId": 1}, label="G15")
+    ctx.check("no connector is reported Unavailable", not any(s[2] == "Unavailable" for s in _statuses(ctx, before)),
+              f"statuses={_statuses(ctx, before)}")
+
+
+@_g(
+    "TC_G_16_CS", "Table 174", "Change Availability Connector - Inoperative to inoperative",
+    "An inoperative connector stays Unavailable and is answered Accepted.",
+    "G02.FR.01",
+    ("ChangeAvailabilityResponse status is Accepted", "the connector stays Unavailable"),
+    _fault("TC_G_16_CS", "connector_inoperative_to_inoperative_available", "Reports the connector Available although it stays inoperative.",
+           "the connector stays Unavailable"),
+    preconditions="State is Unavailable",
+)
+async def tc_g_16_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _inoperative(ctx, evse={"id": 1, "connectorId": 1}, expect="Accepted", label="G16 setup")
+    await _inoperative(ctx, evse={"id": 1, "connectorId": 1}, expect="Accepted", label="G16")
+    last = _statuses(ctx)[-1]
+    ctx.check("the connector stays Unavailable", last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
+
+
+@_g(
+    "TC_G_17_CS", "Table 175", "Change Availability Connector - With ongoing transaction",
+    "Making a busy connector inoperative is Scheduled, then applied to that connector.",
+    "G02.FR.02",
+    ("ChangeAvailabilityResponse status is Scheduled", "that connector is reported Unavailable once the transaction has ended"),
+    _fault("TC_G_17_CS", "scheduled_connector_never_applied", "Answers Scheduled but never reports the connector Unavailable.",
+           "G17: the connector is reported Unavailable once the transaction has ended"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_g_17_cs(ctx: CaseContext) -> None:
+    await _scheduled_case(ctx, evse={"id": 1, "connectorId": 1}, label="G17")
+
+
+async def _persist_case(ctx: CaseContext, *, evse: dict | None, label: str) -> None:
+    await common.booted(ctx)
+    await _inoperative(ctx, evse=evse, expect="Accepted", label=f"{label} setup")
+    before = len(ctx.cp_calls("StatusNotification"))
+    await ctx.send("Reset", {"type": "Immediate"})
+    await ctx.settle(1.5)
+    reported = _statuses(ctx, before)
+    ctx.check(
+        f"{label}: the connectors report Unavailable again after the reboot",
+        bool(reported) and any(s[2] == "Unavailable" for s in reported),
+        f"statuses={reported}",
+    )
+
+
+@_g(
+    "TC_G_18_CS", "Table 176", "Change Availability EVSE - state persists across reboot",
+    "An EVSE made inoperative is still Unavailable after a reboot.",
+    "G02.FR.03",
+    ("the connectors report Unavailable again after the reboot",),
+    _fault("TC_G_18_CS", "evse_unavailable_lost_on_reboot", "Forgets the inoperative EVSE across a reboot.",
+           "the connectors report Unavailable again after the reboot"),
+    configure=_two_connectors,
+    preconditions="state is Unavailable",
+)
+async def tc_g_18_cs(ctx: CaseContext) -> None:
+    await _persist_case(ctx, evse={"id": 1}, label="G18")
+
+
+@_g(
+    "TC_G_19_CS", "Table 177", "Change Availability Connector - state persists across reboot",
+    "A connector made inoperative is still Unavailable after a reboot.",
+    "G02.FR.03",
+    ("the connectors report Unavailable again after the reboot", "the boot sends a StartupOfTheDevice or ResetOrReboot security event"),
+    _fault("TC_G_19_CS", "connector_unavailable_lost_on_reboot", "Forgets the inoperative connector across a reboot.",
+           "the connectors report Unavailable again after the reboot"),
+    preconditions="state is Unavailable",
+)
+async def tc_g_19_cs(ctx: CaseContext) -> None:
+    await _persist_case(ctx, evse={"id": 1, "connectorId": 1}, label="G19")
+    types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+    ctx.check(
+        "the boot sends a StartupOfTheDevice or ResetOrReboot security event",
+        any(t in ("StartupOfTheDevice", "ResetOrReboot") for t in types),
+        f"types={types}",
+    )
+
+
+@_g(
+    "TC_G_21_CS", "Table 178", "Change Availability Charging Station - state persists across reboot",
+    "A station made inoperative is still Unavailable after a reboot.",
+    "G02.FR.03",
+    ("the connectors report Unavailable again after the reboot",),
+    _fault("TC_G_21_CS", "station_unavailable_lost_on_reboot", "Forgets the inoperative station across a reboot.",
+           "the connectors report Unavailable again after the reboot"),
+    configure=_two_connectors,
+    preconditions="State is Unavailable",
+)
+async def tc_g_21_cs(ctx: CaseContext) -> None:
+    await _persist_case(ctx, evse=None, label="G21")

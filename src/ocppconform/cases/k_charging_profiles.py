@@ -1,0 +1,78 @@
+"""Part 6 block K - Smart charging (charge-point side).
+
+Only one charge-point-side case exists in this edition: a remote start that
+carries a TxProfile.  The station must accept the start and report it as a
+remote start; the profile itself is not applied before the transaction exists.
+"""
+
+from __future__ import annotations
+
+from ..case import CaseContext, case
+from ..faults import FaultSpec
+from . import _common as common
+
+BLOCK = "K"
+DOC = "Part 6 (2023-06-30)"
+
+
+@case(
+    id="TC_K_38_CS",
+    block=BLOCK,
+    table="Table 189",
+    title="Remote start transaction with charging profile - Ignore chargingProfile",
+    part6=f"{DOC} Table 189, TC_K_38_CS",
+    purpose="A remote start that carries a TxProfile is accepted, authorized and reported as a remote start.",
+    requirements="K01.FR.01",
+    preconditions="State is EVConnectedPreSession",
+    assertions=(
+        "RequestStartTransactionResponse status is Accepted",
+        "an AuthorizeRequest carries the remote idToken",
+        "the Started event has triggerReason RemoteStart",
+        "transactionInfo.remoteStartId is present",
+    ),
+    fault=FaultSpec(
+        name="remote_start_with_profile_rejected",
+        description="Rejects a remote start that carries a TxProfile.",
+        expected_case="TC_K_38_CS",
+        expected_check="RequestStartTransactionResponse status is Accepted",
+    ),
+)
+async def tc_k_38_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    response = await ctx.send(
+        "RequestStartTransaction",
+        {
+            "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"},
+            "remoteStartId": 38,
+            "evseId": 1,
+            "chargingProfile": {
+                "id": 1,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "chargingSchedule": [
+                    {
+                        "id": 1,
+                        "chargingRateUnit": "W",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6000.0, "numberPhases": 3}],
+                    }
+                ],
+            },
+        },
+    )
+    ctx.check_equal("RequestStartTransactionResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    ctx.check(
+        "an AuthorizeRequest carries the remote idToken",
+        any((f.payload or {}).get("idToken", {}).get("idToken") == ctx.cp.cfg.valid_id_token for f in ctx.cp_calls("Authorize")),
+        f"AuthorizeRequests={len(ctx.cp_calls('Authorize'))}",
+    )
+    events = [f.payload or {} for f in ctx.cp_calls("TransactionEvent")]
+    started = [e for e in events if e.get("eventType") == "Started"]
+    ctx.check_equal("the Started event has triggerReason RemoteStart", (started[-1] if started else {}).get("triggerReason"), "RemoteStart")
+    ctx.check(
+        "transactionInfo.remoteStartId is present",
+        "remoteStartId" in ((started[-1] if started else {}).get("transactionInfo") or {}),
+        f"transactionInfo={(started[-1] if started else {}).get('transactionInfo')}",
+    )

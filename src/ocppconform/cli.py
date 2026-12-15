@@ -1,0 +1,650 @@
+"""Command line interface: run the suite, list cases, drive a fault matrix."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+from . import OCPP_VERSION, __version__
+from . import ci as ci_mod
+from . import config as config_mod
+from . import pics as pics_mod
+from . import coverage16
+from . import runner16
+from .case import Case
+from .cases import all_cases, find
+from .cp import ChargePointConfig, ReferenceChargePoint
+from .csms import CsmsConfig, MockCSMS
+from .faults import CATALOGUE, build, names as fault_names
+from .report import (
+    render_fault_matrix_html,
+    render_fault_matrix_markdown,
+    render_html,
+    render_markdown,
+    write_html,
+    write_json,
+    write_markdown,
+)
+from .runner import CaseResult, SuiteResult, SuiteRunner
+
+
+async def _run16_cases(cases, case_timeout: float, on_case=None):
+    """Run the 1.6 registry and wrap the results in the same report structure."""
+    from datetime import datetime, timezone
+
+    from . import OCPP_VERSION, __version__
+
+    started_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    started = time.perf_counter()
+    results = await runner16.run16(cases, case_timeout=case_timeout, on_case=on_case)
+    finished_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    implemented = [case.id for case in runner16.register_all()]
+    return SuiteResult(
+        cases=results,
+        started_at=started_at,
+        finished_at=finished_at,
+        duration_s=time.perf_counter() - started,
+        target="mock CSMS 1.6J + in-process reference charge point",
+        faults=[],
+        case_timeout_s=case_timeout,
+        mode="simulated",
+        coverage=coverage16.build(implemented),
+    )
+
+
+def _apply_pics(cases, path: str | None, policy: str):
+    """Scope the registry to a capability declaration, reporting what it leaves out.
+
+    Returns the selected cases, the cases the declaration left out (as report rows),
+    and a description of the declaration so an archived run says what scoped it.
+    """
+    if not path:
+        return cases, [], None
+    declaration = pics_mod.load(path)
+    selection = pics_mod.select(cases, declaration)
+    by_id = {case.id: case for case in cases}
+    not_run = []
+    for case_id, reason in selection.untestable:
+        case = by_id.get(case_id)
+        not_run.append(
+            {
+                "id": case_id,
+                "block": case.block if case else "",
+                "title": case.title if case else "",
+                "needs": reason.replace("needs ", ""),
+                "reason": reason,
+                "outcome": policy,
+            }
+        )
+    if not_run:
+        print(f"left out by the declaration in {path}: {len(not_run)} case(s), policy {policy}")
+        for row in not_run:
+            print(f"  {row['id']:14s} {row['reason']}")
+    if policy == "fail" and not_run:
+        raise SystemExit(2)
+    described = {
+        "path": str(declaration.path),
+        "sha256": hashlib.sha256(declaration.path.read_bytes()).hexdigest() if declaration.path else "",
+        "vendor": declaration.vendor,
+        "model": declaration.model,
+        "capabilities": {name: declaration.declares(name) for name in pics_mod.FEATURES},
+        "policy": policy,
+    }
+    if policy == "skip":
+        return selection.selected, not_run, described
+    return selection.selected, not_run, described
+
+
+def _parse_formats(value: str) -> list[str]:
+    formats = [part.strip().lower() for part in value.split(",") if part.strip()]
+    unknown = [f for f in formats if f not in ("json", "md", "markdown", "html")]
+    if unknown:
+        raise SystemExit(f"unknown report format(s): {', '.join(unknown)}")
+    return ["md" if f == "markdown" else f for f in formats]
+
+
+def _print_case(result: CaseResult) -> None:
+    label = {"pass": "PASS", "fail": "FAIL", "error": "ERROR", "skip": "SKIP"}[result.status]
+    checks = f"{sum(1 for c in result.checks if c.ok)}/{len(result.checks)}"
+    print(f"{label:5s} {result.case.id:12s} {checks:>5s} checks  {result.case.title}")
+    for check in result.failed_checks:
+        detail = f" - {check.detail}" if check.detail else ""
+        print(f"        failed: {check.name}{detail}")
+    if result.error:
+        print(f"        error: {result.error}")
+
+
+def _write_reports(result: SuiteResult, out_dir: Path, formats: list[str], stem: str) -> list[Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    if "json" in formats:
+        written.append(write_json(result, out_dir / f"{stem}.json"))
+    if "md" in formats:
+        written.append(write_markdown(result, out_dir / f"{stem}.md"))
+    if "html" in formats:
+        written.append(write_html(result, out_dir / f"{stem}.html"))
+    return written
+
+
+# --------------------------------------------------------------------- run
+async def _cmd_run(args: argparse.Namespace) -> int:
+    cases = find(args.case) if args.case else all_cases()
+    faults = build(args.fault)
+    cfg = config_mod.set_active(
+        config_mod.load(
+            getattr(args, "config", None),
+            overrides={
+                "run.out": args.out,
+                "run.formats": args.format,
+                "run.case_timeout": args.case_timeout,
+                "run.concurrency": args.concurrency,
+                "run.name": args.name,
+                "run.external_url": getattr(args, "external", None),
+                "run.external_wait": getattr(args, "wait", None),
+            },
+        )
+    )
+    print(config_mod.header(cfg))
+    cases, not_run, declaration = _apply_pics(
+        cases, getattr(args, "pics", None) or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")
+    )
+    runner = SuiteRunner(
+        csms_config=cfg.csms_config(),
+        cp_config=cfg.cp_config(),
+        faults=faults,
+        case_timeout=cfg.get("run", "case_timeout"),
+        verbose=args.verbose,
+        on_case=None if args.quiet else _print_case,
+    )
+    protocol = getattr(args, "protocol", "2.0.1")
+    if protocol == "1.6":
+        cases16 = runner16.find16(args.case or None) if hasattr(runner16, "find16") else runner16.register_all()
+        result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
+                                    on_case=None if args.quiet else _print_case)
+        summary = result.summary
+        print(f"\nmode: {result.mode} ({result.target})")
+        print(f"{summary['passed']}/{summary['total']} cases passed, "
+              f"{summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions held "
+              f"({result.duration_s:.1f}s)")
+        written = _write_reports(result, Path(cfg.get("run", "out")),
+                                 _parse_formats(",".join(cfg.get("run", "formats"))), cfg.get("run", "name"))
+        for path in written:
+            print(f"report: {path}")
+        if args.json:
+            print(json.dumps(result.to_dict(), indent=2))
+        return 0 if summary["failed"] == 0 and summary["errors"] == 0 else 1
+    external_url = cfg.get("run", "external_url")
+    if external_url:
+        result = await runner.run_external(
+            cases, external_url, connect_timeout=cfg.get("run", "external_wait"),
+            on_case=None if args.quiet else _print_case,
+        )
+    else:
+        concurrency = cfg.get("run", "concurrency")
+        if concurrency > 1:
+            result = await runner.run_parallel(cases, concurrency)
+        else:
+            result = await runner.run(cases)
+    result.declaration = declaration
+    result.not_run = not_run
+    summary = result.summary
+    print(f"\nmode: {result.mode} ({result.target})")
+    print(
+        f"{summary['passed']}/{summary['total'] - summary.get('skipped', 0)} cases passed"
+        f"{', ' + str(summary['skipped']) + ' skipped' if summary.get('skipped') else ''}, "
+        f"{summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions held "
+        f"({result.duration_s:.1f}s)"
+    )
+    if faults.enabled():
+        print(f"faults: {', '.join(faults.enabled())}")
+    written = _write_reports(
+        result,
+        Path(cfg.get("run", "out")),
+        _parse_formats(",".join(cfg.get("run", "formats"))),
+        cfg.get("run", "name"),
+    )
+    for path in written:
+        print(f"report: {path}")
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    return 0 if summary["failed"] == 0 and summary["errors"] == 0 else 1
+
+
+# ------------------------------------------------------------------- list
+async def _cmd_ci(args: argparse.Namespace) -> int:
+    """One command for a pipeline: run, write JUnit and JSON, exit non-zero on red."""
+    cfg = config_mod.set_active(
+        config_mod.load(
+            args.config,
+            overrides={
+                "run.out": args.out,
+                "run.case_timeout": args.case_timeout,
+                "run.concurrency": args.concurrency,
+            },
+        )
+    )
+    selected = find(args.case) if args.case else all_cases()
+    if args.block:
+        wanted = {b.strip().upper() for b in args.block.split(",") if b.strip()}
+        selected = [c for c in selected if (c.block or "").upper() in wanted]
+        if not selected:
+            print(f"no cases in block(s) {', '.join(sorted(wanted))}")
+            return 2
+    print(config_mod.header(cfg))
+    if getattr(args, "protocol", "2.0.1") == "1.6":
+        cases16 = runner16.register_all()
+        if args.case:
+            wanted = set(args.case)
+            cases16 = [case for case in cases16 if case.id in wanted]
+        result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
+                                    on_case=None if args.quiet else _print_case)
+        out_dir16 = Path(cfg.get("run", "out"))
+        out_dir16.mkdir(parents=True, exist_ok=True)
+        json_path16 = write_json(result, out_dir16 / f"{cfg.get('run', 'name')}.json")
+        junit16 = ci_mod.write_junit(result, Path(args.junit) if args.junit else out_dir16 / "junit.xml")
+        summary16 = result.summary
+        red16 = summary16["failed"] + summary16["errors"]
+        print("")
+        print(f"ocppconform {__version__} - {summary16['total']} cases, {summary16['passed']} passed, "
+              f"{summary16['failed']} failed, {summary16['errors']} errors, {summary16['skipped']} skipped, "
+              f"{summary16['checks'] - summary16['checks_failed']}/{summary16['checks']} assertions, "
+              f"{result.duration_s:.1f}s")
+        print(f"junit: {junit16}")
+        print(f"json:  {json_path16}")
+        print("")
+        print("result: " + ("green" if red16 == 0 else "red"))
+        return 0 if red16 == 0 else 1
+
+    selected, not_run, declaration = _apply_pics(
+        selected, args.pics or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")
+    )
+    faults = build(args.fault)
+    runner = SuiteRunner(
+        csms_config=cfg.csms_config(),
+        cp_config=cfg.cp_config(),
+        faults=faults,
+        case_timeout=cfg.get("run", "case_timeout"),
+        verbose=args.verbose,
+        on_case=None if args.quiet else _print_case,
+    )
+    concurrency = cfg.get("run", "concurrency")
+    if concurrency > 1:
+        result = await runner.run_parallel(selected, concurrency)
+    else:
+        result = await runner.run(selected)
+
+    result.declaration = declaration
+    result.not_run = not_run
+    out_dir = Path(cfg.get("run", "out"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    json_path = write_json(result, out_dir / f"{cfg.get('run', 'name')}.json")
+    junit_path = ci_mod.write_junit(result, Path(args.junit) if args.junit else out_dir / "junit.xml")
+
+    summary = result.summary
+    red = summary["failed"] + summary["errors"]
+    print("")
+    left_out = f", {len(not_run)} left out by the declaration" if not_run else ""
+    print(
+        f"ocppconform {__version__} - {summary['total']} cases, {summary['passed']} passed, "
+        f"{summary['failed']} failed, {summary['errors']} errors, {summary['skipped']} skipped"
+        f"{left_out}, {summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions, "
+        f"{result.duration_s:.1f}s"
+    )
+    print(f"junit: {junit_path}")
+    print(f"json:  {json_path}")
+
+    exit_code = 0 if red == 0 else 1
+    if args.baseline:
+        comparison = ci_mod.compare_documents(ci_mod.load_document(args.baseline), result.to_dict())
+        print("")
+        print(ci_mod.render_comparison(comparison), end="")
+        if not comparison.ok and args.fail_on_regression:
+            exit_code = 2
+    if args.fail_on == "none":
+        exit_code = 0
+    print("")
+    print("result: " + ("green" if exit_code == 0 else ("regression" if exit_code == 2 else "red")))
+    return exit_code
+
+
+async def _cmd_compare(args: argparse.Namespace) -> int:
+    comparison = ci_mod.compare_documents(
+        ci_mod.load_document(args.baseline), ci_mod.load_document(args.current)
+    )
+    print(ci_mod.render_comparison(comparison), end="")
+    if args.out:
+        target = Path(args.out)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(comparison.to_dict(), indent=2) + "\n", encoding="utf-8")
+        print(f"report: {target}")
+    return 0 if comparison.ok else 1
+
+
+async def _cmd_pics(args: argparse.Namespace) -> int:
+    if args.pics_command == "init":
+        target = Path(args.path)
+        if target.exists() and not args.force:
+            print(f"{target} already exists; pass --force to overwrite it")
+            return 1
+        target.write_text(pics_mod.render_template(), encoding="utf-8")
+        print(f"wrote {target} with {len(pics_mod.FEATURES)} capabilities")
+        return 0
+    if args.pics_command == "show":
+        declaration = pics_mod.load(args.path)
+        header = " ".join(part for part in (declaration.vendor, declaration.model) if part) or "(unnamed product)"
+        print(f"{header}  -  {declaration.path}")
+        for name, help_text in pics_mod.FEATURES.items():
+            mark = "declared" if declaration.declares(name) else "not declared"
+            print(f"  {name:20s} {mark:14s} {help_text}")
+        if declaration.notes:
+            print(f"notes: {declaration.notes}")
+        return 0
+    print(pics_mod.explain(all_cases()), end="")
+    if args.pics:
+        declaration = pics_mod.load(args.pics)
+        selection = pics_mod.select(all_cases(), declaration)
+        print("")
+        print(f"untestable under {args.pics}: {len(selection.untestable)} of {len(all_cases())} case(s)")
+        for case_id, reason in selection.untestable:
+            print(f"  {case_id:14s} {reason}")
+    return 0
+
+
+async def _cmd_config(args: argparse.Namespace) -> int:
+    if args.config_command == "init":
+        target = Path(args.path)
+        if target.exists() and not args.force:
+            print(f"{target} already exists; pass --force to overwrite it")
+            return 1
+        cfg = config_mod.load(None)
+        target.write_text(config_mod.render_template(cfg), encoding="utf-8")
+        print(f"wrote {target} with {len(config_mod.SETTINGS)} settings")
+        return 0
+    print(config_mod.describe(config_mod.load(args.config)), end="")
+    return 0
+
+
+async def _cmd_list(args: argparse.Namespace) -> int:
+    for case in all_cases():
+        tag = "EXT" if case.extension else "P6 "
+        print(f"{tag} {case.id:12s} {case.title}")
+        print(f"     {case.part6}")
+    return 0
+
+
+async def _cmd_faults(args: argparse.Namespace) -> int:
+    for name in fault_names():
+        spec = CATALOGUE[name]
+        print(f"{name:28s} -> {spec.expected_case:12s} {spec.description}")
+    return 0
+
+
+# ------------------------------------------------------------ fault matrix
+async def _run_fault(name: str, args: argparse.Namespace):
+    spec = CATALOGUE[name]
+    if getattr(args, "protocol", "2.0.1") == "1.6":
+        return await _run_fault16(name, spec, args)
+    cases = find([spec.expected_case]) if args.scope == "expected" else all_cases()
+    runner = SuiteRunner(faults=build([name]), case_timeout=args.case_timeout)
+    if getattr(args, "external", None):
+        result = await runner.run_external(
+            cases, args.external, connect_timeout=args.wait, on_case=None if args.quiet else _print_case
+        )
+    else:
+        result = await runner.run(cases)
+    return name, spec, result
+
+
+async def _run_fault16(name: str, spec: "object", args: argparse.Namespace):
+    """The same check on the 1.6 path: every case, or just the one that must catch it."""
+    cases = runner16.register_all()
+    if args.scope == "expected":
+        cases = [case for case in cases if case.id == spec.expected_case]
+    faults = build([name])
+    started = time.time()
+    results = [await runner16.run_case16(case, case_timeout=args.case_timeout, faults=faults) for case in cases]
+    return name, spec, SuiteResult(
+        cases=results,
+        started_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started)),
+        finished_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        duration_s=time.time() - started,
+        target="reference charge point (1.6J)",
+        faults=[name],
+        case_timeout_s=args.case_timeout,
+    )
+
+
+def _faults_for(protocol: str) -> list[str]:
+    """The faults that belong to one protocol, so a matrix never mixes the two."""
+    ids = {case.id for case in (runner16.register_all() if protocol == "1.6" else all_cases())}
+    return [name for name in fault_names() if CATALOGUE[name].expected_case in ids]
+
+
+async def _cmd_fault_matrix(args: argparse.Namespace) -> int:
+    rows = []
+    semaphore = asyncio.Semaphore(max(1, args.concurrency))
+    names = _faults_for(getattr(args, "protocol", "2.0.1"))
+
+    async def guarded(name: str):
+        async with semaphore:
+            return await _run_fault(name, args)
+
+    outcomes = await asyncio.gather(*(guarded(name) for name in names))
+    for name, spec, result in outcomes:
+        expected = next((c for c in result.cases if c.case.id == spec.expected_case), None)
+        failed_checks = [c.name for c in expected.failed_checks] if expected else []
+        caught = bool(expected) and expected.status in ("fail", "error") and any(
+            spec.expected_check in check_name for check_name in failed_checks
+        )
+        collateral = [
+            c.case.id for c in result.cases if c.status != "pass" and c.case.id != spec.expected_case
+        ]
+        rows.append(
+            {
+                "name": name,
+                "description": spec.description,
+                "expected_case": spec.expected_case,
+                "expected_check": spec.expected_check,
+                "caught": caught,
+                "expected_case_status": expected.status if expected else None,
+                "failed_checks": failed_checks,
+                "collateral_failures": collateral,
+            }
+        )
+        mark = "caught" if caught else "MISSED"
+        print(f"{mark:7s} {name:28s} expected {spec.expected_case}: {spec.expected_check}")
+        if not caught:
+            print(f"        status={expected.status if expected else 'missing'} failed={failed_checks}")
+
+    caught_count = sum(1 for row in rows if row["caught"])
+    matrix = {
+        "suite": {"name": "ocppconform", "version": __version__, "ocpp_version": OCPP_VERSION},
+        "summary": {"total": len(rows), "caught": caught_count, "missed": len(rows) - caught_count},
+        "faults": rows,
+    }
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "fault-matrix.json").write_text(json.dumps(matrix, indent=2) + "\n", encoding="utf-8")
+    (out_dir / "fault-matrix.md").write_text(render_fault_matrix_markdown(matrix), encoding="utf-8")
+    (out_dir / "fault-matrix.html").write_text(render_fault_matrix_html(matrix), encoding="utf-8")
+    print(f"\n{caught_count}/{len(rows)} injected faults were caught")
+    print(f"report: {out_dir / 'fault-matrix.html'}")
+    return 0 if caught_count == len(rows) else 1
+
+
+# --------------------------------------------------------- standalone CSMS
+async def _cmd_csms(args: argparse.Namespace) -> int:
+    config = CsmsConfig(
+        boot_status=args.boot_status,
+        boot_interval=args.interval,
+        valid_id_token=args.valid_id_token,
+    )
+    csms = MockCSMS(config, host=args.host, port=args.port)
+    await csms.start()
+    print(f"mock CSMS listening on {csms.url}")
+    print(f"point a charge point at {csms.url}/<identity> with subprotocol {OCPP_VERSION}")
+    session = await csms.wait_for_cp(timeout=args.wait)
+    print(f"charge point connected: identity={session.identity!r} subprotocol={session.subprotocol!r}")
+    try:
+        while not session.peer.closed.is_set():
+            await asyncio.sleep(0.2)
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        pass
+    finally:
+        await csms.stop()
+    for frame in csms.trace.frames:
+        print(f"{frame.t:7.3f}s  {frame.one_line()}")
+    return 0
+
+
+# ------------------------------------------------------ reference CP client
+async def _cmd_cp(args: argparse.Namespace) -> int:
+    cp = ReferenceChargePoint(
+        ChargePointConfig(identity=args.identity, auto_heartbeat=args.auto_heartbeat, heartbeat_interval=args.interval)
+    )
+    deadline = time.monotonic() + args.retry
+    while True:
+        try:
+            await cp.connect(args.url)
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                print(f"could not connect to {args.url} within {args.retry}s")
+                return 1
+            await asyncio.sleep(0.5)
+    print(f"connected to {args.url} as {args.identity}")
+    try:
+        await cp.boot()
+        print(f"boot status: {cp.registration_status}")
+        await asyncio.sleep(args.hold)
+    finally:
+        await cp.close()
+    for error in cp.errors:
+        print(f"error: {error}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ocppconform",
+        description="Standalone OCPP 2.0.1 charge-point conformance suite (charge point = system under test).",
+    )
+    parser.add_argument("--version", action="version", version=f"ocppconform {__version__} (OCPP {OCPP_VERSION})")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    run = sub.add_parser("run", help="run cases against the built-in reference charge point")
+    run.add_argument("--case", action="append", default=[], metavar="ID", help="run only these case ids (repeatable)")
+    run.add_argument("--fault", action="append", default=[], metavar="NAME", help="enable a fault injection (repeatable)")
+    run.add_argument("--out", default=None, help="report directory (default: from the configuration, else reports)")
+    run.add_argument("--name", default=None, help="report file stem (default: suite)")
+    run.add_argument("--format", default=None, help="comma separated: json,md,html,junit")
+    run.add_argument("--case-timeout", type=float, default=None, help="per-case timeout in seconds")
+    run.add_argument("--concurrency", type=int, default=None,
+                     help="cases to run at once; each has its own mock CSMS (default 1)")
+    run.add_argument("--verbose", action="store_true")
+    run.add_argument("--quiet", action="store_true", help="no per-case progress output")
+    run.add_argument("--json", action="store_true", help="also print the JSON report to stdout")
+    run.add_argument("--external", metavar="URL", help="run against a charge point that dials in, e.g. ws://0.0.0.0:9000/CP001")
+    run.add_argument("--wait", type=float, default=None, help="seconds to wait for the external charge point to connect")
+    run.add_argument("--config", default=None, metavar="PATH", help="configuration file (default: ./ocppconform.toml)")
+    run.add_argument("--pics", default=None, metavar="PATH", help="capability declaration; cases it leaves untestable are reported by id")
+    run.add_argument("--protocol", default="2.0.1", choices=("2.0.1", "1.6"), help="which case registry to run (default 2.0.1)")
+
+    ci_parser = sub.add_parser("ci", help="run the suite for a pipeline: JUnit XML, JSON, exit code")
+    ci_parser.add_argument("--config", default=None, metavar="PATH")
+    ci_parser.add_argument("--pics", default=None, metavar="PATH")
+    ci_parser.add_argument("--protocol", default="2.0.1", choices=("2.0.1", "1.6"))
+    ci_parser.add_argument("--case", action="append", default=[], metavar="ID")
+    ci_parser.add_argument("--block", default="", metavar="A,B", help="only these blocks")
+    ci_parser.add_argument("--fault", action="append", default=[], metavar="NAME")
+    ci_parser.add_argument("--out", default=None)
+    ci_parser.add_argument("--junit", default=None, metavar="PATH", help="JUnit XML path (default: <out>/junit.xml)")
+    ci_parser.add_argument("--case-timeout", type=float, default=None)
+    ci_parser.add_argument("--concurrency", type=int, default=None)
+    ci_parser.add_argument("--baseline", default=None, metavar="PATH", help="compare against an earlier suite.json")
+    ci_parser.add_argument("--fail-on-regression", action="store_true",
+                           help="exit 2 when the baseline comparison finds a regression")
+    ci_parser.add_argument("--fail-on", default="red", choices=("red", "none"),
+                           help="red: exit 1 on any failed or errored case (default). none: always exit 0")
+    ci_parser.add_argument("--verbose", action="store_true")
+    ci_parser.add_argument("--quiet", action="store_true", help="no per-case progress output")
+
+    cmp_parser = sub.add_parser("compare", help="diff two suite.json reports")
+    cmp_parser.add_argument("baseline", metavar="BASELINE.json")
+    cmp_parser.add_argument("current", metavar="CURRENT.json")
+    cmp_parser.add_argument("--out", default=None, metavar="PATH", help="write the comparison as JSON")
+
+    pics_parser = sub.add_parser("pics", help="write, read or explain a capability declaration")
+    pics_sub = pics_parser.add_subparsers(dest="pics_command", required=True)
+    pics_init = pics_sub.add_parser("init", help="write a capability file with every capability and its default")
+    pics_init.add_argument("--path", default="ocppconform-pics.toml")
+    pics_init.add_argument("--force", action="store_true")
+    pics_show = pics_sub.add_parser("show", help="print what a declaration claims")
+    pics_show.add_argument("path")
+    pics_explain = pics_sub.add_parser("explain", help="print which capability each case needs, and why")
+    pics_explain.add_argument("--pics", default=None, metavar="PATH", help="also show what a declaration leaves untestable")
+
+    cfg_parser = sub.add_parser("config", help="write or inspect the configuration")
+    cfg_sub = cfg_parser.add_subparsers(dest="config_command", required=True)
+    cfg_init = cfg_sub.add_parser("init", help="write a commented configuration file with every setting")
+    cfg_init.add_argument("--path", default="ocppconform.toml")
+    cfg_init.add_argument("--force", action="store_true", help="overwrite an existing file")
+    cfg_show = cfg_sub.add_parser("show", help="print every effective setting and where it came from")
+    cfg_show.add_argument("--config", default=None, metavar="PATH")
+
+    listing = sub.add_parser("list", help="list the cases the suite knows")
+
+    faults = sub.add_parser("faults", help="list the injected faults")
+
+    matrix = sub.add_parser("fault-matrix", help="run the suite once per injected fault and verify each is caught")
+    matrix.add_argument("--protocol", default="2.0.1", choices=["2.0.1", "1.6"],
+                        help="which case list to run the faults against")
+    matrix.add_argument("--out", default="reports")
+    matrix.add_argument("--case-timeout", type=float, default=60.0)
+    matrix.add_argument("--scope", default="suite", choices=["suite", "expected"],
+                        help="suite: run every case per fault (shows collateral); expected: only the case that must catch it")
+    matrix.add_argument("--concurrency", type=int, default=4, help="faults to run in parallel")
+
+    csms = sub.add_parser("csms", help="run the mock CSMS standalone (for an external charge point)")
+    csms.add_argument("--host", default="127.0.0.1")
+    csms.add_argument("--port", type=int, default=9000)
+    csms.add_argument("--boot-status", default="Accepted", choices=["Accepted", "Pending", "Rejected"])
+    csms.add_argument("--interval", type=int, default=300)
+    csms.add_argument("--valid-id-token", default="04A1B2C3D4E5F6")
+    csms.add_argument("--wait", type=float, default=120.0, help="seconds to wait for a charge point")
+
+    cp = sub.add_parser("cp", help="run the reference charge point against an external CSMS")
+    cp.add_argument("--url", required=True)
+    cp.add_argument("--identity", default="CP001")
+    cp.add_argument("--hold", type=float, default=5.0)
+    cp.add_argument("--auto-heartbeat", action="store_true", help="send periodic Heartbeats like a real charge point")
+    cp.add_argument("--interval", type=int, default=300, help="heartbeat interval in seconds")
+    cp.add_argument("--retry", type=float, default=30.0, help="seconds to keep retrying the connection")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    handlers = {
+        "run": _cmd_run,
+        "config": _cmd_config,
+        "pics": _cmd_pics,
+        "ci": _cmd_ci,
+        "compare": _cmd_compare,
+        "list": _cmd_list,
+        "faults": _cmd_faults,
+        "fault-matrix": _cmd_fault_matrix,
+        "csms": _cmd_csms,
+        "cp": _cmd_cp,
+    }
+    try:
+        return asyncio.run(handlers[args.command](args))
+    except KeyboardInterrupt:
+        return 130

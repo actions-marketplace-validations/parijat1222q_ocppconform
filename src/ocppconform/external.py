@@ -1,0 +1,131 @@
+"""Driving a real charge point that dials in to the mock CSMS.
+
+In external mode the charge point under test is somebody else's: it connects to
+the mock CSMS over a real socket.  The suite cannot press its buttons, so the
+driver only does what a CSMS can do - send messages - and the cases that need a
+physical action (plugging a cable, presenting a card) are skipped instead of
+faked.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from . import rpc
+from .cp import ChargePointConfig
+from .csms import MockCSMS
+
+
+class ActionUnavailable(RuntimeError):
+    """A case asked for something only a physical charge point can do."""
+
+
+class ExternalChargePoint:
+    """CSMS-side driver for a charge point that is already connected."""
+
+    def __init__(self, config: ChargePointConfig, csms: MockCSMS) -> None:
+        self.cfg = config
+        self.csms = csms
+        self.registration_status: str | None = None
+        self.errors: list[str] = []
+        self.external = True
+
+    # ------------------------------------------------------------- lifecycle
+    async def connect(self, url: str | None = None) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+    # ------------------------------------------------------------------- boot
+    async def boot(self, reason: str = "PowerUp") -> dict:
+        session = self.csms.session
+        if session is None:
+            raise ActionUnavailable("no charge point connected")
+        queue = session.peer.queue_for("BootNotification")
+        floor = len(self.csms.trace.frames)
+        call = self._boot_already_seen(floor)
+        if call is not None:
+            self.registration_status = self._response_status(call)
+            return {"status": self.registration_status}
+        try:
+            call = await asyncio.wait_for(queue.get(), 0.3)
+        except asyncio.TimeoutError:
+            # A lab would power cycle the unit; the closest a CSMS can do is ask
+            # for a BootNotification, which makes the charge point boot again.
+            try:
+                await self.csms.call("TriggerMessage", {"requestedMessage": "BootNotification"}, timeout=5)
+            except rpc.CallErrorResponse as exc:
+                self.errors.append(f"TriggerMessage failed: {exc.code}")
+            try:
+                call = await asyncio.wait_for(queue.get(), 10.0)
+            except asyncio.TimeoutError:
+                raise ActionUnavailable("the charge point sent no BootNotificationRequest") from None
+        self.registration_status = self._response_status(call)
+        # The CSMS sees the response before the station has finished processing
+        # it; give it a moment before sending the next request.
+        await asyncio.sleep(0.15)
+        return {"status": self.registration_status}
+
+    def _boot_already_seen(self, floor: int) -> rpc.Call | None:
+        """Only a boot that arrived since this call counts; older boots are stale."""
+        for frame in reversed(self.csms.trace.frames):
+            if frame.index <= floor:
+                break
+            if frame.direction == "cp->csms" and frame.kind == "CALL" and frame.action == "BootNotification":
+                return rpc.Call(frame.unique_id, "BootNotification", frame.payload or {})
+        return None
+
+    def _response_status(self, call: rpc.Call) -> str | None:
+        for frame in reversed(self.csms.trace.frames):
+            if frame.kind == "CALLRESULT" and frame.unique_id == call.unique_id:
+                return (frame.payload or {}).get("status")
+        return None
+
+    async def ensure_registered(self, timeout: float = 6.0) -> None:
+        """Bring the charge point back to a registered state between cases.
+
+        A previous case may have left it Rejected (TC_B_30_CS); in that state the
+        specification only allows it to send BootNotification, so wait for its
+        retry rather than fighting it.
+        """
+        if self.registration_status == "Accepted":
+            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while loop.time() < deadline:
+            try:
+                await self.csms.call("TriggerMessage", {"requestedMessage": "BootNotification"}, timeout=2)
+            except Exception:
+                pass
+            try:
+                await self.boot()
+            except ActionUnavailable:
+                pass
+            if self.registration_status == "Accepted":
+                return
+            await asyncio.sleep(0.2)
+
+    # --------------------------------------------------------- CSMS-driven bits
+    async def heartbeat(self) -> dict:
+        return await self.csms.call("TriggerMessage", {"requestedMessage": "Heartbeat"}, timeout=5)
+
+    async def status_notification(self, evse_id: int, connector_id: int, status: str) -> dict:
+        return await self.csms.call(
+            "TriggerMessage",
+            {"requestedMessage": "StatusNotification", "evse": {"id": evse_id, "connectorId": connector_id}},
+            timeout=5,
+        )
+
+    # ------------------------------------------------- physical actions: no
+    async def plug_in(self) -> None:
+        raise ActionUnavailable("plugging a cable into the charge point is a physical action")
+
+    async def plug_out(self) -> None:
+        raise ActionUnavailable("removing a cable from the charge point is a physical action")
+
+    async def present_token(self, token: str) -> str | None:
+        raise ActionUnavailable("presenting an idToken at the charge point is a physical action")
+
+    async def stop_local(self, token: str | None = None) -> None:
+        raise ActionUnavailable("stopping at the charge point is a physical action")

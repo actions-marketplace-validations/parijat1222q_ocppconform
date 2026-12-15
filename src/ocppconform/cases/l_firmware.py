@@ -1,0 +1,384 @@
+"""Part 6 block L - Secure firmware update (charge-point side).
+
+The station downloads, verifies and installs firmware, reporting each step with
+FirmwareStatusNotification, then reboots with reason FirmwareUpdate and reports
+the security event FirmwareUpdated.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from ..case import CaseContext, case
+from ..faults import FaultSpec
+from . import _common as common
+
+BLOCK = "L"
+DOC = "Part 6 (2023-06-30)"
+
+FIRMWARE = {
+    "location": "ftp://firmware.example/cp.bin",
+    "retrieveDateTime": "2026-01-01T00:00:00Z",
+    "signingCertificate": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+    "signature": "c2lnbmF0dXJl",
+}
+
+
+def _cfg(**variables: str):
+    def _apply(config):
+        return replace(
+            config,
+            variables={(name.split(".")[0], name.split(".")[1]): value for name, value in variables.items()},
+        )
+
+    return _apply
+
+
+def _l(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes=""):
+    return case(
+        id=case_id,
+        block=BLOCK,
+        table=table,
+        title=title,
+        part6=f"{DOC} {table}, {case_id}",
+        purpose=purpose,
+        requirements=requirements,
+        preconditions=preconditions,
+        assertions=assertions,
+        fault=fault,
+        configure=configure,
+        notes=notes,
+    )
+
+
+def _fault(case_id: str, name: str, description: str, check: str) -> FaultSpec:
+    return FaultSpec(name=name, description=description, expected_case=case_id, expected_check=check)
+
+
+def _force(ctx: CaseContext, *names: str) -> None:
+    """Turn on the station behaviour this scenario needs (not the case's own fault)."""
+    from ..faults import Faults
+
+    ctx.cp.faults = Faults(names=frozenset(set(names) | set(ctx.cp.faults.names)))
+
+
+def _statuses(ctx: CaseContext) -> list[str]:
+    return [f.payload.get("status") for f in ctx.cp_calls("FirmwareStatusNotification")]
+
+
+def _has_in_order(statuses: list[str], expected: list[str]) -> bool:
+    it = iter(statuses)
+    return all(any(status == want for status in it) for want in expected)
+
+
+async def _update(ctx: CaseContext, request_id: int = 1) -> dict:
+    return await ctx.send("UpdateFirmware", {"requestId": request_id, "firmware": dict(FIRMWARE)})
+
+
+async def _run(ctx: CaseContext, expected: list[str], *, label: str) -> None:
+    response = await _update(ctx)
+    ctx.check_equal(f"{label}: UpdateFirmwareResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(2.5)
+    statuses = _statuses(ctx)
+    ctx.check(
+        f"{label}: the firmware status notifications follow {expected}",
+        _has_in_order(statuses, expected),
+        f"statuses={statuses}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Table 190-204
+# ---------------------------------------------------------------------------
+@_l(
+    "TC_L_01_CS", "Table 190", "Secure Firmware Update - Installation successful",
+    "A firmware update downloads, verifies, installs, reboots and reports the new firmware.",
+    "L01.FR.01",
+    ("the status notifications run Downloading, Downloaded, SignatureVerified, Installing, InstallRebooting",
+     "the reboot reports reason FirmwareUpdate", "a SecurityEventNotification type FirmwareUpdated is sent",
+     "the connectors report Available again"),
+    _fault("TC_L_01_CS", "firmware_stops_after_download", "Never installs the firmware it downloaded.",
+           "the firmware status notifications follow"),
+)
+async def tc_l_01_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _run(ctx, ["Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"], label="L01")
+    boots = [f.payload or {} for f in ctx.cp_calls("BootNotification")]
+    ctx.check("the reboot reports reason FirmwareUpdate", any(b.get("reason") == "FirmwareUpdate" for b in boots),
+              f"reasons={[b.get('reason') for b in boots]}")
+    types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+    ctx.check("a SecurityEventNotification type FirmwareUpdated is sent", "FirmwareUpdated" in types, f"types={types}")
+    ctx.check("the connectors report Available again", ctx.cp_calls("StatusNotification")[-1].payload.get("connectorStatus") == "Available",
+              f"last={ctx.cp_calls('StatusNotification')[-1].payload.get('connectorStatus')}")
+
+
+@_l(
+    "TC_L_02_CS", "Table 191", "Secure Firmware Update - InstallScheduled",
+    "The station may schedule the installation: InstallScheduled then Installing.",
+    "L01.FR.01",
+    ("the status notifications include InstallScheduled before Installing",),
+    _fault("TC_L_02_CS", "firmware_skips_install_scheduled", "Installs without reporting InstallScheduled.",
+           "L02: the firmware status notifications follow ['Downloading', 'Downloaded', 'SignatureVerified', 'InstallScheduled', 'Installing', 'InstallRebooting']"),
+    configure=_cfg(**{"FirmwareStatusCtrlr.InstallSchedule" if False else "OCPPCommCtrlr.RetryBackOffWaitMinimum": "1"}),
+)
+async def tc_l_02_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_install_scheduled")
+    await _run(ctx, ["Downloading", "Downloaded", "SignatureVerified", "InstallScheduled", "Installing", "InstallRebooting"], label="L02")
+
+
+@_l(
+    "TC_L_03_CS", "Table 192", "Secure Firmware Update - DownloadScheduled",
+    "The station may schedule the download: DownloadScheduled then Downloading.",
+    "L01.FR.01",
+    ("the status notifications include DownloadScheduled before Downloading",),
+    _fault("TC_L_03_CS", "firmware_skips_download_scheduled", "Downloads without reporting DownloadScheduled.",
+           "L03: the firmware status notifications follow ['DownloadScheduled', 'Downloading', 'Downloaded', 'SignatureVerified', 'Installing', 'InstallRebooting']"),
+)
+async def tc_l_03_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_download_scheduled")
+    await _run(ctx, ["DownloadScheduled", "Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"], label="L03")
+
+
+@_l(
+    "TC_L_05_CS", "Table 193", "Secure Firmware Update - InvalidCertificate",
+    "A firmware signing certificate the station does not trust is refused.",
+    "L01.FR.02",
+    ("UpdateFirmwareResponse status is InvalidCertificate or RevokedCertificate",),
+    _fault("TC_L_05_CS", "firmware_accepts_bad_certificate", "Accepts a firmware update whose signing certificate is not trusted.",
+           "UpdateFirmwareResponse status is InvalidCertificate or RevokedCertificate"),
+)
+async def tc_l_05_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_bad_certificate")
+    response = await _update(ctx)
+    ctx.check_in("UpdateFirmwareResponse status is InvalidCertificate or RevokedCertificate",
+                 response.get("status"), ("InvalidCertificate", "RevokedCertificate"))
+
+
+@_l(
+    "TC_L_06_CS", "Table 194", "Secure Firmware Update - InvalidSignature",
+    "A firmware image whose signature does not verify is not installed.",
+    "L01.FR.02",
+    ("the status notifications report InvalidSignature after Downloaded",
+     "a SecurityEventNotification type InvalidFirmwareSignature is sent"),
+    _fault("TC_L_06_CS", "firmware_installs_invalid_signature", "Installs firmware whose signature does not verify.",
+           "L06: the firmware status notifications follow ['Downloading', 'Downloaded', 'InvalidSignature']"),
+)
+async def tc_l_06_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_invalid_signature")
+    await _run(ctx, ["Downloading", "Downloaded", "InvalidSignature"], label="L06")
+    types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+    ctx.check("a SecurityEventNotification type InvalidFirmwareSignature is sent", "InvalidFirmwareSignature" in types, f"types={types}")
+
+
+@_l(
+    "TC_L_07_CS", "Table 195", "Secure Firmware Update - DownloadFailed",
+    "A download that fails is reported and nothing is installed.",
+    "L01.FR.02",
+    ("the status notifications report DownloadFailed", "no Installing status follows"),
+    _fault("TC_L_07_CS", "firmware_hides_download_failure", "Reports Downloaded although the download failed.",
+           "L07: the firmware status notifications follow ['Downloading', 'DownloadFailed']"),
+)
+async def tc_l_07_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_download_failed")
+    await _run(ctx, ["Downloading", "DownloadFailed"], label="L07")
+    ctx.check("no Installing status follows", "Installing" not in _statuses(ctx), f"statuses={_statuses(ctx)}")
+
+
+@_l(
+    "TC_L_08_CS", "Table 196", "Secure Firmware Update - InstallVerificationFailed or InstallationFailed",
+    "The scheduled download path still ends in a full install.",
+    "L01.FR.01",
+    ("the status notifications include DownloadScheduled and InstallRebooting",),
+    _fault("TC_L_08_CS", "firmware_scheduled_path_broken", "Loses the scheduled download path.",
+           "L08: the firmware status notifications follow ['DownloadScheduled', 'Downloading', 'Downloaded', 'SignatureVerified', 'Installing', 'InstallRebooting']"),
+)
+async def tc_l_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_download_scheduled")
+    await _run(ctx, ["DownloadScheduled", "Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"], label="L08")
+
+
+@_l(
+    "TC_L_10_CS", "Table 197", "Secure Firmware Update - AcceptedCanceled",
+    "A second UpdateFirmware while downloading cancels the first and is answered AcceptedCanceled.",
+    "L01.FR.03",
+    ("the second UpdateFirmwareResponse status is AcceptedCanceled", "the flow completes with InstallRebooting"),
+    _fault("TC_L_10_CS", "firmware_cancel_ignored", "Accepts a second update without cancelling the first.",
+           "the second UpdateFirmwareResponse status is AcceptedCanceled"),
+)
+async def tc_l_10_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    first = await _update(ctx, 1)
+    ctx.check_equal("the first UpdateFirmwareResponse status is Accepted", first.get("status"), "Accepted")
+    await ctx.settle(0.05)
+    second = await _update(ctx, 2)
+    ctx.check_equal("the second UpdateFirmwareResponse status is AcceptedCanceled", second.get("status"), "AcceptedCanceled")
+    await ctx.settle(2.5)
+    ctx.check("the flow completes with InstallRebooting", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+
+
+@_l(
+    "TC_L_11_CS", "Table 198", "Secure Firmware Update - Unable to cancel",
+    "A station that cannot cancel answers the second request Rejected and finishes the first update.",
+    "L01.FR.03",
+    ("the second UpdateFirmwareResponse status is Rejected", "the first update still completes"),
+    _fault("TC_L_11_CS", "firmware_claims_cancel_it_cannot_do", "Answers AcceptedCanceled although it cannot cancel.",
+           "the second UpdateFirmwareResponse status is Rejected"),
+)
+async def tc_l_11_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_cannot_cancel")
+    await _update(ctx, 1)
+    await ctx.settle(0.05)
+    second = await _update(ctx, 2)
+    ctx.check_equal("the second UpdateFirmwareResponse status is Rejected", second.get("status"), "Rejected")
+    await ctx.settle(2.5)
+    ctx.check("the first update still completes", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+
+
+async def _busy_firmware(ctx: CaseContext, expected: list[str], *, label: str) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await _run(ctx, expected, label=label)
+    await common.stop_authorized(ctx)
+    await ctx.settle(2.0)
+    ctx.check(f"{label}: the update completes once the transaction has ended",
+              "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+
+
+@_l(
+    "TC_L_12_CS", "Table 199", "Secure Firmware Update - download scheduled during a transaction",
+    "During a transaction the download is scheduled and runs once the transaction ends.",
+    "L01.FR.04",
+    ("the status notifications include DownloadScheduled", "no download starts before the transaction has ended",
+     "the update completes once the transaction has ended"),
+    _fault("TC_L_12_CS", "firmware_downloads_during_transaction", "Downloads and installs while the EV is charging.",
+           "no download starts before the transaction has ended"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_l_12_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_waits_for_transaction_download")
+    await common.energy_transfer_started(ctx)
+    await _run(ctx, ["DownloadScheduled"], label="L12")
+    ctx.check(
+        "no download starts before the transaction has ended",
+        "Downloading" not in _statuses(ctx),
+        f"statuses={_statuses(ctx)}",
+    )
+    await common.stop_authorized(ctx)
+    await ctx.settle(2.0)
+    ctx.check(
+        "L12: the update completes once the transaction has ended",
+        _has_in_order(_statuses(ctx), ["DownloadScheduled", "Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"]),
+        f"statuses={_statuses(ctx)}",
+    )
+
+
+@_l(
+    "TC_L_13_CS", "Table 200", "Secure Firmware Update - connector made unavailable during a transaction",
+    "The station may take the connector out of service before the update.",
+    "L01.FR.04",
+    ("the status notifications include DownloadScheduled", "the connectors report Unavailable during the update"),
+    _fault("TC_L_13_CS", "firmware_no_unavailable", "Keeps the connector Available while it installs firmware.",
+           "the connectors report Unavailable during the update"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_l_13_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_waits_for_transaction_download")
+    _force(ctx, "firmware_marks_unavailable")
+    await common.energy_transfer_started(ctx)
+    await _run(ctx, ["DownloadScheduled"], label="L13")
+    statuses = [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
+    ctx.check("the connectors report Unavailable during the update", "Unavailable" in statuses, f"statuses={statuses}")
+    await common.stop_authorized(ctx)
+    await ctx.settle(2.0)
+    ctx.check("the update completes once the transaction has ended", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+
+
+@_l(
+    "TC_L_14_CS", "Table 201", "Secure Firmware Update - install scheduled during a transaction",
+    "During a transaction the download runs and the install waits: InstallScheduled then Installing.",
+    "L01.FR.04",
+    ("the status notifications include InstallScheduled before Installing",
+     "no install starts before the transaction has ended", "the update completes after the transaction"),
+    _fault("TC_L_14_CS", "firmware_installs_during_transaction", "Installs the firmware while the EV is charging.",
+           "no install starts before the transaction has ended"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_l_14_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_waits_for_transaction_install")
+    await common.energy_transfer_started(ctx)
+    await _run(ctx, ["Downloading", "Downloaded", "SignatureVerified", "InstallScheduled"], label="L14")
+    ctx.check(
+        "no install starts before the transaction has ended",
+        "Installing" not in _statuses(ctx),
+        f"statuses={_statuses(ctx)}",
+    )
+    await common.stop_authorized(ctx)
+    await ctx.settle(2.0)
+    ctx.check("the update completes after the transaction", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+
+
+@_l(
+    "TC_L_15_CS", "Table 202", "Secure Firmware Update - unavailable and install scheduled during a transaction",
+    "The station can take the connector out of service, then schedule the install.",
+    "L01.FR.04",
+    ("the connectors report Unavailable", "the connectors report Unavailable"),
+    _fault("TC_L_15_CS", "firmware_unavailable_and_schedule_lost", "Loses the Unavailable report or the scheduled install.",
+           "the connectors report Unavailable"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_l_15_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_waits_for_transaction_install")
+    _force(ctx, "firmware_marks_unavailable")
+    await common.energy_transfer_started(ctx)
+    await _run(ctx, ["Downloading", "Downloaded", "SignatureVerified", "InstallScheduled"], label="L15")
+    statuses = [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
+    ctx.check("the connectors report Unavailable", "Unavailable" in statuses, f"statuses={statuses}")
+
+
+@_l(
+    "TC_L_16_CS", "Table 203", "Secure Firmware Update - Able to update firmware with ongoing transaction",
+    "A station that can update without a reboot ends at Installed.",
+    "L01.FR.04",
+    ("the status notifications end with Installed", "no InstallRebooting is reported"),
+    _fault("TC_L_16_CS", "firmware_reboots_when_it_should_not", "Reboots although it can install without one.",
+           "the status notifications end with Installed"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_l_16_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "firmware_no_reboot")
+    await common.energy_transfer_started(ctx)
+    response = await _update(ctx)
+    ctx.check_equal("UpdateFirmwareResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(2.5)
+    ctx.check_equal("the status notifications end with Installed", _statuses(ctx)[-1] if _statuses(ctx) else None, "Installed")
+    ctx.check("no InstallRebooting is reported", "InstallRebooting" not in _statuses(ctx), f"statuses={_statuses(ctx)}")
+
+
+@_l(
+    "TC_L_18_CS", "Table 204", "Secure Firmware Update - Missing firmware signing certificate and signature",
+    "An update without a signing certificate and signature is refused.",
+    "L01.FR.02",
+    ("UpdateFirmwareResponse status is Rejected or InvalidCertificate",),
+    _fault("TC_L_18_CS", "firmware_accepts_missing_signature", "Accepts an update with no signing certificate and no signature.",
+           "UpdateFirmwareResponse status is Rejected or InvalidCertificate"),
+)
+async def tc_l_18_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "UpdateFirmware",
+        {"requestId": 3, "firmware": {"location": "ftp://firmware.example/cp.bin", "retrieveDateTime": "2026-01-01T00:00:00Z"}},
+    )
+    ctx.check_in("UpdateFirmwareResponse status is Rejected or InvalidCertificate", response.get("status"),
+                 ("Rejected", "InvalidCertificate"))

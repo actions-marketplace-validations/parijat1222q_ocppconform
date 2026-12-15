@@ -1,0 +1,311 @@
+# ocppconform
+
+A conformance test suite for the **charge point** side of OCPP 2.0.1.
+
+## What this is, and what problem it solves
+
+A charge point is only useful if it behaves the way OCPP 2.0.1 says it must: it
+has to boot and register the way the protocol requires, authorize an idToken the
+way the protocol requires, start and stop a transaction at the right moment, and
+send the right message with the right fields at each step. A station that is
+"almost" right still fails in the field: a transaction that never ends, a status
+notification the backend never sees, a certificate the station refuses to accept.
+
+Today, finding that out is awkward. The official OCPP test tooling (OCTT) comes
+with the certification process and is not something a developer can run on a
+laptop against their own code at 2am; a lot of the open tooling that does exist
+is aimed at testing a CSMS rather than a charge point; and hand-testing a station
+means plugging in a simulator and reading websocket frames by eye.
+
+`ocppconform` closes that gap. It starts a mock CSMS, drives the charge point
+through the Part 6 test cases, and checks the messages the station actually sends:
+field by field, case by case. Every case reports the frames that were exchanged,
+so when something fails you can see the message that was wrong rather than a
+stack trace.
+
+It ships with two things:
+
+- a **mock CSMS** that speaks OCPP 2.0.1 over a real WebSocket (and over TLS for
+  the security cases), with scriptable responses and the ability to drop the
+  connection on purpose;
+- a **reference charge point** that implements enough of OCPP 2.0.1 to run the
+  cases against itself, so the suite works out of the box and the cases are
+  always demonstrable.
+
+You can point the same cases at your own charge point instead (see *External
+mode*).
+
+## Who it is for
+
+- charge point firmware and backend engineers who want a fast, local check that
+  their station behaves as the specification requires;
+- test and QA engineers who need a repeatable suite and readable evidence rather
+  than a manual checklist;
+- anyone reviewing an OCPP implementation who wants to see the actual messages.
+
+## What it is not
+
+- **Not a certification.** Passing this suite does not make a station
+  OCPP-certified, and it is not a substitute for the Open Charge Alliance
+  certification process or the official OCTT.
+- **Not a CSMS test suite.** It tests the charge point side. It does not tell you
+  whether a backend is correct.
+- **Not proof that a product conforms.** The suite covers the charge-point cases
+  of Part 6 that can be driven over the wire. Physical behaviour (cable locking,
+  relays, metering hardware, EV communication) is simulated, not measured.
+- **Not a conformance oracle for the base specification.** Where Part 6 defers to
+  the 2.0.1 specification text, the cases encode the behaviour Part 6 asserts,
+  not a full reading of every requirement in the base document.
+
+## Requirements
+
+- Python 3.11 or newer.
+- No runtime dependencies: the WebSocket client and server, the TLS handling and
+  the certificate parsing are all in the standard library plus the small modules
+  in `src/ocppconform`.
+- `cryptography` is needed only if you want to regenerate the test certificates
+  with `scripts/make_test_certs.py`.
+
+## Install
+
+From a clone:
+
+```bash
+python3.11 -m venv .venv
+. .venv/bin/activate
+pip install -e .
+```
+
+Or run it straight from the source tree without installing:
+
+```bash
+PYTHONPATH=src python3.11 -m ocppconform --help
+```
+
+## Run the suite
+
+```bash
+ocppconform run
+```
+
+The default mode is **simulated**: the suite starts a mock CSMS and the reference
+charge point in one process and runs every case against it. It prints one line per
+case and writes a report to `reports/` in JSON, Markdown and HTML.
+
+Useful flags:
+
+```bash
+ocppconform run --case TC_A_01_CS              # one case
+ocppconform run --case TC_E_15_CS --case TC_E_21_CS   # several cases
+ocppconform run --format json --out /tmp/report        # pick the formats and place
+ocppconform run --json                          # also print the JSON report to stdout
+ocppconform run --concurrency 8                 # whole suite in one process, ~36 s
+ocppconform list                                # every case the suite knows
+```
+
+## OCPP 1.6J
+
+```bash
+ocppconform ci --protocol 1.6
+```
+
+The 1.6 side runs against a second reference charge point that speaks 1.6J, with
+its own mock CSMS. Cases come from the OCPP 1.6 Test case document OCTT
+(2025-04); `docs/COVERAGE-16.md` reconciles that document's 102 charge-point
+cases against the ones implemented, so the state of the 1.6 work is a table
+rather than a claim. Both protocols share the report, the JUnit output, the
+configuration and the fault-per-case rule.
+
+## Declared capabilities
+
+```bash
+ocppconform pics init                  # ocppconform-pics.toml, every capability and its default
+ocppconform pics show ocppconform-pics.toml
+ocppconform pics explain --pics ocppconform-pics.toml   # which capability each case needs, and what is left out
+ocppconform ci --pics ocppconform-pics.toml
+```
+
+The official process asks a vendor to fill in a PICS before a lab tests the
+product. That document is an Excel file which the Open Charge Alliance converts
+into an instance-specific OCTT import file
+(https://toolbox.octt.openchargealliance.org/pics), so this tool does not pretend
+to read it. It ships its own declaration with the same purpose: say what the
+product claims, then report by case ID exactly which cases the claim leaves
+untested, and why. A station that declares only Core runs 183 of the 230 cases and
+is told the other 47 need advanced security, smart charging, data transfer or meter
+values. Nothing is silently skipped and nothing is called a failure.
+
+The declaration travels with the result: the JSON report records its path, a
+SHA-256 of its contents and the resolved capability values, plus a `not_run` array
+with each left-out case, its block, the capability it needs and the policy that was
+applied. JUnit emits those cases as skipped testcases in a `not_run` testsuite, so a
+CI page shows the gap rather than a suite that looks complete, and `compare` reports
+cases that became newly untestable or newly testable between two builds.
+
+## In a pipeline
+
+```bash
+ocppconform ci --concurrency 8
+```
+
+One command: runs the suite, writes `junit.xml` (every CI service already renders
+it, with the failed assertion as the message) and the JSON report, prints one
+summary line, and exits 0 green, 1 red. Add `--baseline reports/suite.json
+--fail-on-regression` to fail a pipeline on a regression rather than on any red
+case, which is what a station team wants between two builds.
+
+```bash
+ocppconform compare old/suite.json new/suite.json
+```
+
+Reports what changed between two runs: cases that regressed, cases that got fixed,
+cases that appeared or disappeared from the registry, and cases whose assertion
+count changed. Exit 1 when there is a regression.
+
+## Configuration
+
+Every fact the suite needs and the specification leaves open is a setting in one
+file. Write it once and the run is reproducible from that file plus the flags:
+
+```bash
+ocppconform config init      # ocppconform.toml, every setting with its default and a line of help
+ocppconform config show      # the effective value of each setting and where it came from
+ocppconform run --config ocppconform.toml
+```
+
+Values in the file are overridden by the matching command-line flag. Nothing that
+could differ between two charge points is compiled in: identity, vendor and model,
+EVSE and connector layout, idTokens, heartbeat interval, security profile and
+certificate paths, the mock CSMS's answers, every device-model variable, the
+concurrency and per-case timeout, the timing tolerances, and whether signed meter
+values are structural or signed with a key you supply.
+
+Configuration files can be TOML (`ocppconform.toml`) or JSON
+(`ocppconform.json`, the same sections). Python 3.10 reads TOML through the
+`tomli` package, which is installed automatically on 3.10; on 3.11 and newer the
+standard library's `tomllib` is used and nothing extra is installed. A JSON file
+needs neither.
+
+One coupling worth knowing: `station.identity` must equal the commonName of the
+client certificate in use. Change one without the other and TC_A_07_CS and
+TC_A_11_CS fail, naming the mismatch as the reason.
+
+Each case in the report carries its Part 6 reference, the assertions it makes,
+the checks that ran with their actual values, and the WebSocket frames in both
+directions.
+
+### External mode
+
+To run the cases against a real charge point, start the mock CSMS on its own and
+point the station at it:
+
+```bash
+ocppconform csms --host 0.0.0.0 --port 9000 --wait 300
+```
+
+then configure the station to connect to `ws://<your-host>:9000/CP001` and, in
+another terminal:
+
+```bash
+ocppconform run --external ws://0.0.0.0:9000/CP001 --wait 120
+```
+
+In external mode the suite waits for the station to dial in and then drives it.
+Cases that need a physical action (plugging a cable, presenting a card, driving
+into a bay) are reported as skipped with the action named, because the suite
+cannot perform them on your hardware.
+
+There is also a standalone reference charge point, useful when you want to test a
+CSMS or watch what a station does:
+
+```bash
+ocppconform cp --url ws://localhost:9000/CP001 --identity CP001 --auto-heartbeat
+```
+
+## The fault matrix
+
+A case that passes proves the station sent the right message. It does not prove
+the case would *notice* if the station did not. So every case declares a fault: a
+specific, plausible way a station could get that case wrong. The fault matrix
+turns each fault on, runs the case that must catch it, and checks that the named
+assertion fails.
+
+```bash
+ocppconform fault-matrix --scope expected      # one case per fault: does it bite?
+ocppconform fault-matrix --scope suite         # every case per fault: also shows collateral
+ocppconform faults                             # the fault catalogue
+```
+
+`--scope expected` is the important one: a fault that is *not* caught means the
+case's assertion is not actually load-bearing, and the matrix says so by name.
+
+## Coverage
+
+The suite tracks the charge-point cases of Part 6 (FINAL, 2023-06-30) by ID.
+`docs/COVERAGE.md` lists every case with its block, table and status, and the
+report prints the same reconciliation. Current state:
+
+| Block | Topic | Cases | Implemented | Passing |
+| --- | --- | --- | --- | --- |
+| A | Security | 15 | 15 | 15 |
+| B | Provisioning | 40 | 40 | 40 |
+| C | Authorization | 33 | 33 | 33 |
+| E | Transactions | 46 | 46 | 46 |
+| F | Remote control | 24 | 24 | 24 |
+| G | Availability | 20 | 20 | 20 |
+| J | Meter values | 10 | 10 | 10 |
+| K | Smart charging | 1 | 1 | 1 |
+| L | Firmware management | 15 | 15 | 15 |
+| M | Certificate management | 14 | 14 | 14 |
+| N | Diagnostics | 10 | 10 | 10 |
+| P | Data transfer | 2 | 2 | 2 |
+| **Total** | | **230** | **230** | **230** |
+
+Blocks D, H and I contain no charge-point cases in this edition (D is marked
+"intentionally blank", H and I are reserved). The two certificate cases that need
+a second CSMS root (`TC_M_30_CS`, `TC_M_31_CS`) run against a second listener
+that serves a certificate signed by the newly installed root, so the migration
+and the fallback are both exercised over TLS.
+
+Nothing is silently skipped: a case is either implemented, or listed with the
+reason it is not.
+
+## Limitations, stated plainly
+
+- **The reference charge point is not a product.** It implements the behaviour the
+  cases need. Passing against it shows the cases work, not that any real station
+  conforms.
+- **Signed meter values are structural.** The reference station emits a
+  `signedMeterValue` block with the right shape but no real signature: it holds no
+  signing key. Cases assert the structure, and the suite says so.
+- **Certificates are checked for structure and validity window, not signatures.**
+  The fixtures in `src/ocppconform/certs` are generated test certificates.
+- **Physical actions are simulated.** Cable in/out, parking bay occupancy, the EV
+  suspending energy transfer, a firmware install and a reboot are all driven by
+  the reference station's own state machine.
+- **Timing is compressed.** Intervals that the specification describes in minutes
+  (retry back-off, meter value intervals, connection timeouts) are configured to
+  seconds in the cases. The messages and their order are what is checked.
+- **One connection at a time.** The mock CSMS serves a single charge point per run.
+
+## Contributing
+
+Contributions are welcome, with one rule: a case is only added when it asserts
+something the document actually requires, and it comes with a fault that its own
+assertion catches.
+
+1. Pick a case from the Part 6 charge-point inventory.
+2. Write it in the matching `src/ocppconform/cases/<block>_*.py` module, with
+   `id`, `table`, `purpose`, `assertions` and one `FaultSpec`.
+3. Run it: `ocppconform run --case <ID>`.
+4. Run the matrix: `ocppconform fault-matrix --scope expected`.
+5. If the station needs behaviour it does not have, add it to `cp.py` with the
+   fault that breaks it.
+
+Please do not paste text from the OCA test-case document into the repository: case
+IDs and table numbers are references, the descriptions and assertions here are
+written for this project.
+
+## Licence
+
+Apache-2.0. See `LICENSE`.

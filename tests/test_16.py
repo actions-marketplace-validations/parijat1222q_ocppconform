@@ -1,0 +1,70 @@
+"""The OCPP 1.6J side: the cases run, their faults are caught, and coverage counts them."""
+
+from __future__ import annotations
+
+import asyncio
+import unittest
+
+from ocppconform import coverage16
+from ocppconform.faults import build
+from ocppconform.runner16 import register_all, run_case16
+
+
+class Cases16Test(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.cases = register_all()
+
+    def test_registry_is_not_empty_and_every_case_declares_a_fault(self) -> None:
+        self.assertTrue(self.cases, "no 1.6 cases are registered")
+        for case in self.cases:
+            self.assertEqual(case.protocol, "1.6", case.id)
+            self.assertIsNotNone(case.fault, f"{case.id} declares no fault")
+            self.assertTrue(case.assertions, f"{case.id} declares no assertions")
+
+    def test_every_case_passes_clean(self) -> None:
+        async def run() -> list[tuple[str, str, list[str]]]:
+            out = []
+            for case in self.cases:
+                result = await run_case16(case, case_timeout=30)
+                out.append((case.id, result.status, [c.name for c in result.checks if not c.ok]))
+            return out
+
+        for case_id, status, failed in asyncio.run(run()):
+            self.assertEqual(status, "pass", f"{case_id} failed on {failed}")
+
+    def test_every_declared_fault_is_caught_by_its_own_check(self) -> None:
+        async def run() -> list[tuple[str, list[str], str]]:
+            out = []
+            for case in self.cases:
+                result = await run_case16(case, case_timeout=30, faults=build([case.fault.name]))
+                out.append((case.id, [c.name for c in result.checks if not c.ok], case.fault.expected_check))
+            return out
+
+        for case_id, failed, expected in asyncio.run(run()):
+            self.assertIn(expected, failed, f"{case_id}: the declared fault did not fail {expected!r}")
+
+    def test_the_shipped_fault_matrix_covers_the_1_6_faults(self) -> None:
+        """The command a user runs, not a private script, must check these faults."""
+        from ocppconform.cli import _faults_for
+        from ocppconform.faults import CATALOGUE
+
+        names16 = _faults_for("1.6")
+        self.assertEqual(len(names16), len(self.cases))
+        ids = {case.id for case in self.cases}
+        for name in names16:
+            self.assertIn(CATALOGUE[name].expected_case, ids)
+        # A 1.6 fault must never leak into the 2.0.1 matrix, where it could only show up as missed.
+        self.assertFalse(set(names16) & set(_faults_for("2.0.1")))
+
+    def test_coverage_counts_the_registered_cases(self) -> None:
+        report = coverage16.build([case.id for case in self.cases])
+        counts = report["counts"]
+        self.assertEqual(counts["document"], 102)
+        self.assertEqual(counts["implemented"], len(self.cases))
+        self.assertEqual(counts["accounted"], counts["implemented"] + counts["excluded"])
+        self.assertEqual(counts["not_implemented"], 102 - len(self.cases))
+
+
+if __name__ == "__main__":
+    unittest.main()

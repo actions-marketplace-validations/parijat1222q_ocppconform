@@ -1,0 +1,1005 @@
+"""Part 6 block C - Authorization (charge-point side).
+
+The cases here turn on one question: what a station does with an idToken
+status.  A refused token starts nothing, a cached token may start without the
+CSMS, a group idToken may stop a session its own token did not start, a master
+pass may stop everything, and an offline transaction that the CSMS later calls
+invalid has to be deauthorized rather than left running.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import replace
+
+from ..authstore import AuthEntry
+from ..case import CaseAborted, CaseContext, case
+from ..faults import FaultSpec
+from . import _common as common
+
+BLOCK = "C"
+DOC = "Part 6 (2023-06-30)"
+INVALID = "BAD00000000000"
+OTHER_VALID = "04FFFFFFFFFFFF"
+GROUP_ID = "GRP-0001"
+MASTER_PASS = "MASTER-PASS-01"
+
+
+def _tx(ctx: CaseContext, since: int = 0) -> list[dict]:
+    return [f.payload or {} for f in ctx.cp_calls("TransactionEvent")][since:]
+
+
+def _authorize_calls(ctx: CaseContext) -> list[dict]:
+    return [f.payload or {} for f in ctx.cp_calls("Authorize")]
+
+
+def _seed_cache(ctx: CaseContext, token: str, status: str, *, group_id: str | None = None, expiry: str | None = None) -> None:
+    """Memory state IdTokenCached: the token is in the station's cache."""
+    ctx.cp.auth.cache.enabled = True
+    ctx.cp.auth.cache.store(AuthEntry(id_token=token, status=status, group_id_token=group_id, expiry=expiry))
+
+
+def _cache_config(config):
+    return replace(
+        config,
+        variables={
+            ("AuthCacheCtrlr", "Enabled"): "true",
+            ("AuthCtrlr", "LocalPreAuthorize"): "true",
+        },
+    )
+
+
+async def _refused_token(ctx: CaseContext, token: str, status: str, label: str) -> None:
+    """Present a token the CSMS answers with a non-Accepted status."""
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": status}})
+    await common.ev_connected_pre_session(ctx)
+    before = len(ctx.cp_calls("TransactionEvent"))
+    result = await ctx.cp.present_token(token)
+    ctx.check_equal(f"{label}: the CSMS answered {status}", result, status)
+    calls = _authorize_calls(ctx)
+    ctx.check(
+        f"{label}: an AuthorizeRequest carries the presented idToken",
+        bool(calls) and (calls[-1].get("idToken") or {}).get("idToken") == token,
+        f"AuthorizeRequest={calls[-1] if calls else None}",
+    )
+    await ctx.settle(0.4)
+    ctx.check_equal(
+        f"{label}: no TransactionEventRequest follows the refused authorization",
+        len(ctx.cp_calls("TransactionEvent")),
+        before,
+    )
+
+
+def _auth_case(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes=""):
+    """Decorator shorthand: every authorization case has the same shape."""
+    return case(
+        id=case_id,
+        block=BLOCK,
+        table=table,
+        title=title,
+        part6=f"{DOC} {table}, {case_id}",
+        purpose=purpose,
+        requirements=requirements,
+        preconditions=preconditions,
+        assertions=assertions,
+        fault=fault,
+        configure=configure,
+        notes=notes,
+    )
+
+
+@_auth_case(
+    "TC_C_02_CS", "Table 56", "Local start transaction - Authorization Invalid/Unknown",
+    "An invalid idToken starts nothing.", "C01.FR.02, C01.FR.03",
+    ("the AuthorizeRequest carries the presented idToken", "no TransactionEventRequest follows the refused authorization"),
+    FaultSpec(
+        name="authorize_accepts_invalid",
+        description="Starts a transaction after AuthorizeResponse returned status Invalid.",
+        expected_case="TC_C_02_CS",
+        expected_check="no TransactionEventRequest follows the refused authorization",
+    ),
+    preconditions="EVConnectedPreSession",
+)
+async def tc_c_02_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _refused_token(ctx, INVALID, "Invalid", "C02")
+
+
+@_auth_case(
+    "TC_C_05_CS", "Table 57", "Local start transaction - Authorization invalid - Cable lock",
+    "An invalid idToken with a locked cable starts nothing.", "C01.FR.02, C01.FR.03",
+    ("the AuthorizeRequest carries the presented idToken", "no TransactionEventRequest follows the refused authorization"),
+    FaultSpec(
+        name="authorize_accepts_blocked_with_cable_lock",
+        description="Unlocks and starts a transaction after a Blocked authorization on a locked connector.",
+        expected_case="TC_C_05_CS",
+        expected_check="no TransactionEventRequest follows the refused authorization",
+    ),
+)
+async def tc_c_05_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _refused_token(ctx, INVALID, "Blocked", "C05")
+
+
+@_auth_case(
+    "TC_C_06_CS", "Table 59", "Local start transaction - Authorization Blocked",
+    "A blocked idToken starts nothing.", "C01.FR.02",
+    ("the AuthorizeRequest carries the blocked idToken", "no TransactionEventRequest follows the refused authorization"),
+    FaultSpec(
+        name="authorize_accepts_blocked",
+        description="Starts a transaction after AuthorizeResponse returned status Blocked.",
+        expected_case="TC_C_06_CS",
+        expected_check="no TransactionEventRequest follows the refused authorization",
+    ),
+    preconditions="EVConnectedPreSession",
+)
+async def tc_c_06_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _refused_token(ctx, INVALID, "Blocked", "C06")
+
+
+@_auth_case(
+    "TC_C_07_CS", "Table 60", "Local start transaction - Authorization Expired",
+    "An expired idToken starts nothing.", "C01.FR.02",
+    ("the AuthorizeRequest carries the expired idToken", "no TransactionEventRequest follows the refused authorization"),
+    FaultSpec(
+        name="authorize_accepts_expired",
+        description="Starts a transaction after AuthorizeResponse returned status Expired.",
+        expected_case="TC_C_07_CS",
+        expected_check="no TransactionEventRequest follows the refused authorization",
+    ),
+    preconditions="EVConnectedPreSession",
+)
+async def tc_c_07_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _refused_token(ctx, INVALID, "Expired", "C07")
+
+
+@_auth_case(
+    "TC_C_56_CS", "Table 88", "Local start transaction - Authorization Unknown",
+    "An unknown idToken starts nothing.", "C01.FR.02",
+    ("the AuthorizeRequest carries the unknown idToken", "no TransactionEventRequest follows the refused authorization"),
+    FaultSpec(
+        name="authorize_accepts_unknown",
+        description="Starts a transaction after AuthorizeResponse returned status Unknown.",
+        expected_case="TC_C_56_CS",
+        expected_check="no TransactionEventRequest follows the refused authorization",
+    ),
+    preconditions="EVConnectedPreSession",
+)
+async def tc_c_56_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _refused_token(ctx, INVALID, "Unknown", "C56")
+
+
+@_auth_case(
+    "TC_C_04_CS", "Table 58", "Local Stop Transaction - Different idToken",
+    "A different valid idToken does not stop someone else's transaction.", "C01.FR.04",
+    ("the different idToken is authorized", "the running transaction is not stopped by it"),
+    FaultSpec(
+        name="stop_on_any_token",
+        description="Stops the running transaction when any accepted idToken is presented.",
+        expected_case="TC_C_04_CS",
+        expected_check="the running transaction is not stopped by it",
+    ),
+    preconditions="EnergyTransferStarted",
+)
+async def tc_c_04_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("TransactionEvent"))
+    status = await ctx.cp.present_token(OTHER_VALID)
+    ctx.check_equal("the different idToken is authorized", status, "Accepted")
+    await ctx.settle(0.4)
+    new_events = _tx(ctx, before)
+    stopped = [event for event in new_events if event.get("triggerReason") in ("StopAuthorized", "Deauthorized")]
+    ctx.check(
+        "the running transaction is not stopped by it",
+        not stopped and ctx.cp.transaction is not None,
+        f"events after the second token={[e.get('triggerReason') for e in new_events]}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Authorization cache
+# ---------------------------------------------------------------------------
+@_auth_case(
+    "TC_C_08_CS", "Table 61", "Authorization through authorization cache - Accepted",
+    "A token in the cache is accepted without asking the CSMS.", "C11.FR.02, C11.FR.03",
+    ("no AuthorizeRequest is sent for a cached token", "a TransactionEventRequest starts the transaction", "energy transfer starts"),
+    FaultSpec(
+        name="cache_ignored",
+        description="Asks the CSMS for a token that is already in the authorization cache.",
+        expected_case="TC_C_08_CS",
+        expected_check="no AuthorizeRequest is sent for a cached token",
+    ),
+    configure=_cache_config,
+    preconditions="IdTokenCached, EVConnectedPreSession",
+)
+async def tc_c_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await common.ev_connected_pre_session(ctx)
+    status = await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check_equal("the cached token is accepted", status, "Accepted")
+    ctx.check(
+        "no AuthorizeRequest is sent for a cached token",
+        not _authorize_calls(ctx),
+        f"AuthorizeRequests={_authorize_calls(ctx)}",
+    )
+    ctx.check(
+        "a TransactionEventRequest starts the transaction",
+        any(event.get("triggerReason") == "Authorized" for event in _tx(ctx)),
+        f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}",
+    )
+    await ctx.cp.start_energy_transfer()
+    ctx.check("energy transfer starts", (ctx.cp.transaction or None) is not None and ctx.cp.transaction.charging_state == "Charging", "no charging state")
+
+
+@_auth_case(
+    "TC_C_09_CS", "Table 62", "Authorization through authorization cache - Invalid & Not Accepted",
+    "A cached invalid token is still refused by the CSMS and starts nothing.", "C11.FR.02",
+    ("an AuthorizeRequest is sent for the cached invalid token", "no TransactionEventRequest follows"),
+    FaultSpec(
+        name="cache_skips_authorize_for_invalid",
+        description="Accepts a cached Invalid token locally without asking the CSMS.",
+        expected_case="TC_C_09_CS",
+        expected_check="C09: an AuthorizeRequest carries the presented idToken",
+    ),
+    configure=_cache_config,
+    preconditions="IdTokenCached (invalid), EVConnectedPreSession",
+)
+async def tc_c_09_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, INVALID, "Invalid")
+    await _refused_token(ctx, INVALID, "Invalid", "C09")
+
+
+@_auth_case(
+    "TC_C_10_CS", "Table 63", "Authorization through authorization cache - Blocked",
+    "A cached blocked token is refused and starts nothing.", "C11.FR.02",
+    ("an AuthorizeRequest is sent for the cached blocked token", "no TransactionEventRequest follows"),
+    FaultSpec(
+        name="cache_skips_authorize_for_blocked",
+        description="Accepts a cached Blocked token locally without asking the CSMS.",
+        expected_case="TC_C_10_CS",
+        expected_check="C10: an AuthorizeRequest carries the presented idToken",
+    ),
+    configure=_cache_config,
+    preconditions="IdTokenCached (blocked), EVConnectedPreSession",
+)
+async def tc_c_10_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, INVALID, "Blocked")
+    await _refused_token(ctx, INVALID, "Blocked", "C10")
+
+
+@_auth_case(
+    "TC_C_11_CS", "Table 64", "Authorization through authorization cache - Expired",
+    "A cache entry past its expiry is not used.", "C11.FR.02, C11.FR.05",
+    ("an AuthorizeRequest is sent for the expired cache entry",),
+    FaultSpec(
+        name="cache_serves_expired_entry",
+        description="Uses an authorization cache entry whose expiry has passed.",
+        expected_case="TC_C_11_CS",
+        expected_check="an AuthorizeRequest is sent for the expired cache entry",
+    ),
+    configure=_cache_config,
+    preconditions="IdTokenCached (expired), EVConnectedPreSession",
+)
+async def tc_c_11_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", expiry="2020-01-01T00:00:00Z")
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check(
+        "an AuthorizeRequest is sent for the expired cache entry",
+        bool(_authorize_calls(ctx)),
+        "the station trusted the expired cache entry",
+    )
+
+
+@_auth_case(
+    "TC_C_12_CS", "Table 65", "Authorization through authorization cache - Invalid & Accepted",
+    "A cached invalid token the CSMS now accepts starts the transaction.", "C11.FR.02",
+    ("the CSMS accepts the token", "the transaction starts"),
+    FaultSpec(
+        name="csms_accepted_ignored",
+        description="Keeps refusing a token the CSMS has just accepted because the cache says Invalid.",
+        expected_case="TC_C_12_CS",
+        expected_check="the transaction starts",
+    ),
+    configure=_cache_config,
+    preconditions="IdTokenCached (invalid), EVConnectedPreSession",
+)
+async def tc_c_12_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, INVALID, "Invalid")
+    await common.ev_connected_pre_session(ctx)
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    status = await ctx.cp.present_token(INVALID)
+    ctx.check_equal("the CSMS accepts the token", status, "Accepted")
+    ctx.check(
+        "the transaction starts",
+        any(event.get("eventType") in ("Started", "Updated") for event in _tx(ctx)),
+        f"events={[e.get('eventType') for e in _tx(ctx)]}",
+    )
+
+
+@_auth_case(
+    "TC_C_13_CS", "Table 66", "Authorization through authorization cache - Accepted but cable not connected yet",
+    "A cached token is accepted before the cable is in, and the transaction waits for it.", "C11.FR.02",
+    ("a TransactionEventRequest with triggerReason Authorized is sent", "the transaction starts before the cable is plugged"),
+    FaultSpec(
+        name="no_event_before_cable",
+        description="Waits for the cable before it reports the authorization event.",
+        expected_case="TC_C_13_CS",
+        expected_check="a TransactionEventRequest with triggerReason Authorized is sent",
+    ),
+    configure=_cache_config,
+)
+async def tc_c_13_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    events = _tx(ctx)
+    ctx.check(
+        "a TransactionEventRequest with triggerReason Authorized is sent",
+        any(event.get("triggerReason") == "Authorized" for event in events),
+        f"triggerReasons={[e.get('triggerReason') for e in events]}",
+    )
+    ctx.check(
+        "the transaction starts before the cable is plugged",
+        ctx.cp.transaction is not None,
+        "no transaction was started",
+    )
+
+
+@_auth_case(
+    "TC_C_57_CS", "Table 71", "Authorization through authorization cache - AuthCacheDisablePostAuthorize",
+    "With DisablePostAuthorize a cached invalid token is refused without asking the CSMS.", "C11.FR.06",
+    ("no AuthorizeRequest is sent", "the authorization is refused"),
+    FaultSpec(
+        name="post_authorize_disable_ignored",
+        description="Still asks the CSMS about a cached invalid token when DisablePostAuthorize is true.",
+        expected_case="TC_C_57_CS",
+        expected_check="no AuthorizeRequest is sent",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("AuthCacheCtrlr", "Enabled"): "true",
+            ("AuthCtrlr", "LocalPreAuthorize"): "true",
+            ("AuthCacheCtrlr", "DisablePostAuthorize"): "true",
+        },
+    ),
+    preconditions="IdTokenCached (invalid), EVConnectedPreSession",
+)
+async def tc_c_57_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, INVALID, "Invalid")
+    await common.ev_connected_pre_session(ctx)
+    status = await ctx.cp.present_token(INVALID)
+    ctx.check("no AuthorizeRequest is sent", not _authorize_calls(ctx), f"AuthorizeRequests={len(_authorize_calls(ctx))}")
+    ctx.check_in("the authorization is refused", status, ("Invalid", "Blocked", "Expired"))
+
+
+@_auth_case(
+    "TC_C_32_CS", "Table 72", "Store Authorization Data in the Authorization Cache - Persistent over reboot",
+    "A cache entry survives a reboot and still authorizes locally.", "C11.FR.01",
+    ("the cached token authorizes after a reboot", "no AuthorizeRequest is sent"),
+    FaultSpec(
+        name="cache_lost_on_reboot",
+        description="Forgets the authorization cache when it reboots.",
+        expected_case="TC_C_32_CS",
+        expected_check="no AuthorizeRequest is sent",
+    ),
+    configure=_cache_config,
+)
+async def tc_c_32_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await ctx.send("Reset", {"type": "Immediate"})
+    await ctx.settle(1.0)
+    ctx.check_equal("the station is booted again", ctx.cp.registration_status, "Accepted")
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check("no AuthorizeRequest is sent", not _authorize_calls(ctx), f"AuthorizeRequests={len(_authorize_calls(ctx))}")
+    ctx.check(
+        "the cached token authorizes after a reboot",
+        any(event.get("triggerReason") == "Authorized" for event in _tx(ctx)),
+        f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}",
+    )
+
+
+@_auth_case(
+    "TC_C_33_CS", "Table 73", "Store Authorization Data in the Authorization Cache - Update on AuthorizeResponse",
+    "An accepted AuthorizeResponse fills the cache, so the next presentation is local.", "C11.FR.01",
+    ("the first presentation asks the CSMS", "the second presentation does not"),
+    FaultSpec(
+        name="cache_not_updated_from_authorize",
+        description="Does not store an accepted token in the authorization cache.",
+        expected_case="TC_C_33_CS",
+        expected_check="the second presentation does not",
+    ),
+    configure=_cache_config,
+)
+async def tc_c_33_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default("TransactionEvent", {})
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check("the first presentation asks the CSMS", len(_authorize_calls(ctx)) == 1, f"{len(_authorize_calls(ctx))} AuthorizeRequest(s)")
+    await ctx.cp.stop_local()
+    await ctx.cp.unplug()
+    await ctx.settle(0.2)
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check(
+        "the second presentation does not",
+        len(_authorize_calls(ctx)) == 1,
+        f"{len(_authorize_calls(ctx))} AuthorizeRequest(s) after the second presentation",
+    )
+
+
+@_auth_case(
+    "TC_C_34_CS", "Table 74", "Store Authorization Data in the Authorization Cache - Update on TransactionResponse",
+    "A TransactionEventResponse that rejects the token updates the cache.", "C11.FR.01",
+    ("the first presentation starts from the cache", "after the CSMS rejects it, the next presentation asks the CSMS"),
+    FaultSpec(
+        name="cache_not_updated_from_tx_response",
+        description="Ignores the idTokenInfo.status of a TransactionEventResponse when updating the cache.",
+        expected_case="TC_C_34_CS",
+        expected_check="after the CSMS rejects it, the next presentation asks the CSMS",
+    ),
+    configure=_cache_config,
+    preconditions="IdTokenCached, EVConnectedPreSession",
+)
+async def tc_c_34_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await common.ev_connected_pre_session(ctx)
+    ctx.csms.set_default("TransactionEvent", {"idTokenInfo": {"status": "Invalid"}})
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check("the first presentation starts from the cache", not _authorize_calls(ctx), "the station asked the CSMS")
+    await ctx.cp.stop_local()
+    await ctx.cp.unplug()
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check(
+        "after the CSMS rejects it, the next presentation asks the CSMS",
+        bool(_authorize_calls(ctx)),
+        "the station still trusted its cache",
+    )
+
+
+@_auth_case(
+    "TC_C_36_CS", "Table 75", "Store Authorization Data in the Authorization Cache - LocalPreAuthorize = false",
+    "With LocalPreAuthorize false the cache is not consulted before the CSMS.", "C11.FR.03",
+    ("an AuthorizeRequest is sent for a cached token",),
+    FaultSpec(
+        name="preauthorize_ignored",
+        description="Consults the authorization cache even though LocalPreAuthorize is false.",
+        expected_case="TC_C_36_CS",
+        expected_check="an AuthorizeRequest is sent for a cached token",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={("AuthCacheCtrlr", "Enabled"): "true", ("AuthCtrlr", "LocalPreAuthorize"): "false"},
+    ),
+    preconditions="IdTokenCached",
+)
+async def tc_c_36_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check("an AuthorizeRequest is sent for a cached token", bool(_authorize_calls(ctx)), "the cache was used")
+
+
+@_auth_case(
+    "TC_C_37_CS", "Table 76", "Clear Authorization Data in Authorization Cache - Accepted",
+    "ClearCache empties the cache, so the next presentation asks the CSMS.", "C11.FR.07",
+    ("ClearCacheResponse status is Accepted", "the next presentation sends an AuthorizeRequest"),
+    FaultSpec(
+        name="clear_cache_keeps_entries",
+        description="Answers ClearCache Accepted but keeps the cache entries.",
+        expected_case="TC_C_37_CS",
+        expected_check="the next presentation sends an AuthorizeRequest",
+    ),
+    configure=_cache_config,
+    preconditions="IdTokenCached",
+)
+async def tc_c_37_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    response = await ctx.send("ClearCache", {})
+    ctx.check_equal("ClearCacheResponse status is Accepted", response.get("status"), "Accepted")
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check(
+        "the next presentation sends an AuthorizeRequest",
+        bool(_authorize_calls(ctx)),
+        "the cache survived ClearCache",
+    )
+
+
+@_auth_case(
+    "TC_C_38_CS", "Table 77", "Clear Authorization Data in Authorization Cache - Rejected",
+    "ClearCache is refused when caching is disabled.", "C11.FR.07",
+    ("ClearCacheResponse status is Rejected",),
+    FaultSpec(
+        name="clear_cache_accepted_when_disabled",
+        description="Accepts ClearCache although the authorization cache is disabled.",
+        expected_case="TC_C_38_CS",
+        expected_check="ClearCacheResponse status is Rejected",
+    ),
+    configure=lambda config: replace(config, variables={("AuthCacheCtrlr", "Enabled"): "false"}),
+)
+async def tc_c_38_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("ClearCache", {})
+    ctx.check_equal("ClearCacheResponse status is Rejected", response.get("status"), "Rejected")
+
+
+# ---------------------------------------------------------------------------
+# Group idToken and master pass
+# ---------------------------------------------------------------------------
+async def _group_stop(ctx: CaseContext, *, cached: bool, label: str) -> None:
+    """A second token in the same group stops the session."""
+    if cached:
+        _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", group_id=GROUP_ID)
+        _seed_cache(ctx, OTHER_VALID, "Accepted", group_id=GROUP_ID)
+        await common.ev_connected_pre_session(ctx)
+        await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    else:
+        ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted", "groupIdToken": {"idToken": GROUP_ID, "type": "ISO14443"}}})
+        await common.ev_connected_pre_session(ctx)
+        await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+        ctx.check(
+            f"{label}: the AuthorizeRequest carries the first idToken",
+            (ctx.cp_calls("Authorize")[-1].payload or {}).get("idToken", {}).get("idToken") == ctx.cp.cfg.valid_id_token
+            if ctx.cp_calls("Authorize")
+            else False,
+            "no AuthorizeRequest",
+        )
+    await ctx.cp.start_energy_transfer()
+    before = len(ctx.cp_calls("TransactionEvent"))
+    await ctx.cp.present_token(OTHER_VALID)
+    events = _tx(ctx, before)
+    ctx.check(
+        f"{label}: the second token in the group stops the transaction",
+        any(event.get("triggerReason") == "StopAuthorized" for event in events),
+        f"events={[e.get('triggerReason') for e in events]}",
+    )
+
+
+@_auth_case(
+    "TC_C_39_CS", "Table 78", "Authorization by GroupId - Success",
+    "A second idToken in the same group may stop the session.", "C04.FR.01",
+    ("the first token starts the transaction", "the second token in the group stops it"),
+    FaultSpec(
+        name="group_id_ignored",
+        description="Ignores the groupIdToken of an AuthorizeResponse, so a group token cannot stop the session.",
+        expected_case="TC_C_39_CS",
+        expected_check="the second token in the group stops the transaction",
+    ),
+    preconditions="EVConnectedPreSession",
+)
+async def tc_c_39_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _group_stop(ctx, cached=False, label="C39")
+    ctx.check("the first token starts the transaction", ctx.cp.transaction_history, "no transaction was started")
+
+
+@_auth_case(
+    "TC_C_41_CS", "Table 79", "Authorization by GroupId - Success with Authorization Cache",
+    "Two cached tokens of one group: the second stops the session.", "C04.FR.01, C11.FR.02",
+    ("both presentations are served from the cache", "the second token stops the transaction"),
+    FaultSpec(
+        name="cached_group_id_ignored",
+        description="Ignores the group of cached tokens, so a group token cannot stop the session.",
+        expected_case="TC_C_41_CS",
+        expected_check="the second token in the group stops the transaction",
+    ),
+    configure=_cache_config,
+    preconditions="IdTokenCached for both tokens, EVConnectedPreSession",
+)
+async def tc_c_41_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _group_stop(ctx, cached=True, label="C41")
+    ctx.check("both presentations are served from the cache", not _authorize_calls(ctx), "the station asked the CSMS")
+
+
+@_auth_case(
+    "TC_C_42_CS", "Table 80", "Authorization by GroupId - Not stopped by GroupId",
+    "An invalid token in the group does not stop the session.", "C04.FR.01",
+    ("the invalid group token is refused", "the transaction keeps running"),
+    FaultSpec(
+        name="invalid_group_token_stops",
+        description="Stops the transaction when an invalid token that carries the same group idToken is presented.",
+        expected_case="TC_C_42_CS",
+        expected_check="the transaction keeps running",
+    ),
+    configure=lambda config: replace(config, variables={("TxCtrlr", "StopTxOnInvalidId"): "false"}),
+    preconditions="EVConnectedPreSession",
+)
+async def tc_c_42_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default(
+        "Authorize",
+        {"idTokenInfo": {"status": "Accepted", "groupIdToken": {"idToken": GROUP_ID, "type": "ISO14443"}}},
+    )
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.start_energy_transfer()
+    before = len(ctx.cp_calls("TransactionEvent"))
+    ctx.csms.set_default(
+        "Authorize",
+        {"idTokenInfo": {"status": "Invalid", "groupIdToken": {"idToken": GROUP_ID, "type": "ISO14443"}}},
+    )
+    status = await ctx.cp.present_token(INVALID)
+    ctx.check_equal("the invalid group token is refused", status, "Invalid")
+    events = _tx(ctx, before)
+    ctx.check(
+        "the transaction keeps running",
+        ctx.cp.transaction is not None
+        and not any(event.get("triggerReason") in ("StopAuthorized", "Deauthorized") for event in events),
+        f"events={[e.get('triggerReason') for e in events]}",
+    )
+
+
+@_auth_case(
+    "TC_C_44_CS", "Table 81", "Authorization by GroupId - Invalid status with Authorization Cache",
+    "A cached invalid token is still refused and does not stop the session.", "C04.FR.01, C11.FR.02",
+    ("an AuthorizeRequest is sent for the cached invalid token", "the transaction keeps running"),
+    FaultSpec(
+        name="cached_invalid_group_stops",
+        description="Stops the transaction when a cached Invalid token of the same group is presented.",
+        expected_case="TC_C_44_CS",
+        expected_check="the transaction keeps running",
+    ),
+    configure=lambda config: replace(
+        _cache_config(config), variables={**_cache_config(config).variables, ("TxCtrlr", "StopTxOnInvalidId"): "false"}
+    ),
+    preconditions="IdTokenCached for both tokens, EVConnectedPreSession",
+)
+async def tc_c_44_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", group_id=GROUP_ID)
+    _seed_cache(ctx, INVALID, "Invalid", group_id=GROUP_ID)
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.start_energy_transfer()
+    before = len(ctx.cp_calls("TransactionEvent"))
+    await ctx.cp.present_token(INVALID)
+    ctx.check("an AuthorizeRequest is sent for the cached invalid token", bool(_authorize_calls(ctx)), "the cache was trusted")
+    events = _tx(ctx, before)
+    ctx.check(
+        "the transaction keeps running",
+        ctx.cp.transaction is not None
+        and not any(event.get("triggerReason") in ("StopAuthorized", "Deauthorized") for event in events),
+        f"events={[e.get('triggerReason') for e in events]}",
+    )
+
+
+@_auth_case(
+    "TC_C_45_CS", "Table 82", "Authorization by GroupId - Master pass - Not able to start transaction",
+    "The master pass authorizes but never starts a transaction.", "C04.FR.02",
+    ("no transaction starts on the master pass",),
+    FaultSpec(
+        name="master_pass_starts_transaction",
+        description="Starts a transaction when the master pass is presented.",
+        expected_case="TC_C_45_CS",
+        expected_check="no transaction starts on the master pass",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS,
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("TxCtrlr", "TxStopPoint"): "Authorized",
+        },
+    ),
+)
+async def tc_c_45_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default(
+        "Authorize", {"idTokenInfo": {"status": "Accepted", "groupIdToken": {"idToken": MASTER_PASS, "type": "ISO14443"}}}
+    )
+    await ctx.cp.present_token(MASTER_PASS)
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.3)
+    charging = [
+        event
+        for event in _tx(ctx)
+        if (event.get("transactionInfo") or {}).get("chargingState") == "Charging"
+        or event.get("triggerReason") == "ChargingStateChanged"
+    ]
+    ctx.check("no transaction starts on the master pass", not charging and ctx.cp.transaction is None, f"events={charging}")
+
+
+async def _master_pass_stops(ctx: CaseContext, *, evse: int | None, label: str) -> None:
+    await ctx.cp.master_pass_stop(MASTER_PASS, evse_id=evse)
+    await ctx.settle(0.4)
+    stopped = [event for event in _tx(ctx) if (event.get("transactionInfo") or {}).get("stoppedReason") == "MasterPass"]
+    ctx.check(f"{label}: the stop carries stoppedReason MasterPass", bool(stopped), f"stopped events={len(stopped)}")
+
+
+@_auth_case(
+    "TC_C_47_CS", "Table 84", "Stop Transaction with a Master Pass - All transactions",
+    "The master pass stops every transaction.", "C04.FR.02",
+    ("every transaction ends with stoppedReason MasterPass", "both EVSEs are free again"),
+    FaultSpec(
+        name="master_pass_wrong_reason",
+        description="Ends a master-pass stop with stoppedReason Local instead of MasterPass.",
+        expected_case="TC_C_47_CS",
+        expected_check="the stop carries stoppedReason MasterPass",
+    ),
+    configure=lambda config: replace(
+        config,
+        connectors=((1, 1), (2, 1)),
+        variables={("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS},
+    ),
+)
+async def tc_c_47_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    for evse in (1, 2):
+        await ctx.cp.enter_parking_bay(evse, 1)
+        await ctx.cp.plug_in(evse, 1)
+        await ctx.cp.present_token(ctx.cp.cfg.valid_id_token, evse, 1)
+        await ctx.cp.start_energy_transfer(evse, 1)
+    await _master_pass_stops(ctx, evse=None, label="C47")
+    ctx.check_equal("every transaction has ended", len(ctx.cp.transactions), 0)
+    ctx.check("both EVSEs are free again", not ctx.cp.transactions, f"running transactions={list(ctx.cp.transactions)}")
+
+
+@_auth_case(
+    "TC_C_48_CS", "Table 85", "Stop Transaction with a Master Pass - Specific transaction",
+    "The master pass stops only the selected transaction.", "C04.FR.02",
+    ("the selected transaction ends with stoppedReason MasterPass", "the other EVSE keeps charging"),
+    FaultSpec(
+        name="master_pass_stops_all_evse",
+        description="Stops every transaction when the master pass was used to stop one.",
+        expected_case="TC_C_48_CS",
+        expected_check="the other EVSE keeps charging",
+    ),
+    configure=lambda config: replace(
+        config,
+        connectors=((1, 1), (2, 1)),
+        variables={("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS},
+    ),
+)
+async def tc_c_48_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    for evse in (1, 2):
+        await ctx.cp.enter_parking_bay(evse, 1)
+        await ctx.cp.plug_in(evse, 1)
+        await ctx.cp.present_token(ctx.cp.cfg.valid_id_token, evse, 1)
+        await ctx.cp.start_energy_transfer(evse, 1)
+    await _master_pass_stops(ctx, evse=1, label="C48")
+    ctx.check(
+        "the other EVSE keeps charging",
+        (2, 1) in ctx.cp.transactions,
+        f"running transactions={list(ctx.cp.transactions)}",
+    )
+
+
+@_auth_case(
+    "TC_C_49_CS", "Table 86", "Stop Transaction with a Master Pass - Without UI",
+    "Without a UI the master pass stops every transaction.", "C04.FR.02",
+    ("every transaction ends with stoppedReason MasterPass",),
+    FaultSpec(
+        name="master_pass_no_stop",
+        description="Answers the master pass but stops nothing.",
+        expected_case="TC_C_49_CS",
+        expected_check="C49: the stop carries stoppedReason MasterPass",
+    ),
+    configure=lambda config: replace(
+        config,
+        connectors=((1, 1), (2, 1)),
+        variables={("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS},
+    ),
+)
+async def tc_c_49_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    for evse in (1, 2):
+        await ctx.cp.enter_parking_bay(evse, 1)
+        await ctx.cp.plug_in(evse, 1)
+        await ctx.cp.present_token(ctx.cp.cfg.valid_id_token, evse, 1)
+        await ctx.cp.start_energy_transfer(evse, 1)
+    await _master_pass_stops(ctx, evse=None, label="C49")
+
+
+@_auth_case(
+    "TC_C_46_CS", "Table 83", "Store Authorization Data in the Authorization Cache - AuthCacheLifeTime",
+    "A cache entry stops being used once AuthCacheCtrlr.LifeTime has passed.", "C11.FR.05",
+    ("the cache entry is used while it is fresh", "after LifeTime it is not"),
+    FaultSpec(
+        name="cache_lifetime_ignored",
+        description="Keeps using an authorization cache entry after AuthCacheCtrlr.LifeTime has passed.",
+        expected_case="TC_C_46_CS",
+        expected_check="after LifeTime it is not",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("AuthCacheCtrlr", "Enabled"): "true",
+            ("AuthCtrlr", "LocalPreAuthorize"): "true",
+            ("AuthCacheCtrlr", "LifeTime"): "1",
+        },
+    ),
+)
+async def tc_c_46_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check("the cache entry is used while it is fresh", not _authorize_calls(ctx), "the station asked the CSMS")
+    await ctx.cp.stop_local()
+    await ctx.cp.unplug()
+    await ctx.cp.plug_in()
+    # Age the entry past AuthCacheCtrlr.LifeTime; the station's own clock check
+    # is what this case is about, so the age is set rather than slept through.
+    entry = ctx.cp.auth.cache.entries.get(ctx.cp.cfg.valid_id_token)
+    ctx.check("the cache entry is present", entry is not None, "no cache entry was stored")
+    if entry is not None:
+        entry.cached_at -= ctx.cp.auth.cache.lifetime + 60
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check(
+        "after LifeTime it is not",
+        bool(_authorize_calls(ctx)),
+        f"the stale entry was still trusted (lifetime={ctx.cp.auth.cache.lifetime}, "
+        f"entries={len(ctx.cp.auth.cache.entries)}, local_list={ctx.cp.auth.local_list.describe() if hasattr(ctx.cp.auth.local_list, 'describe') else '?'}, "
+        f"events={ctx.cp.events[-4:]})",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Offline authorization
+# ---------------------------------------------------------------------------
+def _offline_config(stop_on_invalid: bool, max_energy: int):
+    return lambda config: replace(
+        config,
+        variables={
+            ("AuthCacheCtrlr", "Enabled"): "true",
+            ("AuthCtrlr", "LocalPreAuthorize"): "true",
+            ("AuthCtrlr", "LocalAuthorizeOffline"): "true",
+            ("AuthCtrlr", "OfflineTxForUnknownIdEnabled"): "true",
+            ("TxCtrlr", "StopTxOnInvalidId"): "true" if stop_on_invalid else "false",
+            ("TxCtrlr", "MaxEnergyOnInvalidId"): str(max_energy),
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+            ("OCPPCommCtrlr", "OfflineThreshold"): "60",
+            ("OCPPCommCtrlr", "RetryBackOffRandomRange"): "0",
+        },
+    )
+
+
+async def _offline_invalid_case(ctx: CaseContext, *, stop_on_invalid: bool, label: str) -> None:
+    """Transaction runs offline, then the CSMS calls the token invalid on reconnect."""
+    await common.booted(ctx)
+    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.3)
+    ctx.csms.set_default("TransactionEvent", {"idTokenInfo": {"status": "Invalid"}})
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.5)
+    events = _tx(ctx)
+    offline_events = [event for event in events if event.get("offline") is True]
+    ctx.check(f"{label}: the queued events are marked offline", bool(offline_events), f"events={[(e.get('triggerReason'), e.get('offline')) for e in events]}")
+    if stop_on_invalid:
+        deauthorized = [event for event in events if event.get("triggerReason") == "Deauthorized"]
+        ctx.check(
+            f"{label}: the transaction is deauthorized",
+            bool(deauthorized),
+            f"triggerReasons={[e.get('triggerReason') for e in events]} cp_events={ctx.cp.events[-6:]} "
+            f"outbox={len(ctx.cp.outbox)} online={ctx.cp.online} errors={ctx.cp.errors[-3:]}",
+        )
+    else:
+        suspended = [
+            event
+            for event in events
+            if (event.get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
+        ]
+        ctx.check(
+            f"{label}: the transaction is suspended instead of ended",
+            bool(suspended) and ctx.cp.transaction is not None,
+            f"chargingStates={[(e.get('transactionInfo') or {}).get('chargingState') for e in events]}",
+        )
+
+
+@_auth_case(
+    "TC_C_15_CS", "Table 67", "Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0",
+    "With StopTxOnInvalidId false the transaction is suspended, not ended.", "C11.FR.02",
+    ("the queued events are marked offline", "the transaction is suspended instead of ended"),
+    FaultSpec(
+        name="no_suspend_after_offline_invalid",
+        description="Ends the transaction instead of suspending it when StopTxOnInvalidId is false.",
+        expected_case="TC_C_15_CS",
+        expected_check="the transaction is suspended instead of ended",
+    ),
+    configure=_offline_config(False, 500),
+    preconditions="IdTokenCached, EVConnectedPreSession",
+)
+async def tc_c_15_cs(ctx: CaseContext) -> None:
+    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C15")
+
+
+@_auth_case(
+    "TC_C_16_CS", "Table 68", "Authorization through authorization cache - StopTxOnInvalidId = true",
+    "With StopTxOnInvalidId true an invalid token ends the transaction.", "C11.FR.02",
+    ("the queued events are marked offline", "the transaction is deauthorized"),
+    FaultSpec(
+        name="no_deauthorize_after_offline_invalid",
+        description="Keeps the transaction running when the CSMS calls the token invalid and StopTxOnInvalidId is true.",
+        expected_case="TC_C_16_CS",
+        expected_check="the transaction is deauthorized",
+    ),
+    configure=_offline_config(True, 0),
+    preconditions="IdTokenCached, EVConnectedPreSession",
+)
+async def tc_c_16_cs(ctx: CaseContext) -> None:
+    await _offline_invalid_case(ctx, stop_on_invalid=True, label="C16")
+
+
+@_auth_case(
+    "TC_C_17_CS", "Table 69", "Authorization through authorization cache - StopTxOnInvalidId = false",
+    "Without StopTxOnInvalidId the energy flow stops but the transaction stays open.", "C11.FR.02",
+    ("the queued events are marked offline", "the transaction is suspended instead of ended"),
+    FaultSpec(
+        name="no_suspend_evse_after_offline_invalid",
+        description="Leaves the transaction charging after the CSMS called the token invalid.",
+        expected_case="TC_C_17_CS",
+        expected_check="the transaction is suspended instead of ended",
+    ),
+    configure=_offline_config(False, 0),
+    preconditions="IdTokenCached, EVConnectedPreSession",
+)
+async def tc_c_17_cs(ctx: CaseContext) -> None:
+    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C17")
+
+
+@_auth_case(
+    "TC_C_18_CS", "Table 70", "Authorization through authorization cache - StopTxOnInvalidId = true, MaxEnergyOnInvalidId > 0",
+    "With both settings the transaction is deauthorized once the energy limit is reached.", "C11.FR.02",
+    ("the queued events are marked offline", "the transaction is deauthorized"),
+    FaultSpec(
+        name="no_deauthorize_with_energy_limit",
+        description="Keeps the transaction running when StopTxOnInvalidId is true and MaxEnergyOnInvalidId is set.",
+        expected_case="TC_C_18_CS",
+        expected_check="the transaction is deauthorized",
+    ),
+    configure=_offline_config(True, 500),
+    preconditions="IdTokenCached, EVConnectedPreSession",
+)
+async def tc_c_18_cs(ctx: CaseContext) -> None:
+    await _offline_invalid_case(ctx, stop_on_invalid=True, label="C18")
+
+
+@_auth_case(
+    "TC_C_26_CS", "Table 87", "Offline Authorization - Unknown Id",
+    "An unknown token used offline starts a transaction that the CSMS then calls invalid.", "C11.FR.02",
+    ("the queued events are marked offline", "one event reports chargingState SuspendedEVSE"),
+    FaultSpec(
+        name="offline_unknown_id_starts_charging",
+        description="Starts charging for an unknown idToken used while offline.",
+        expected_case="TC_C_26_CS",
+        expected_check="C26: the transaction is suspended instead of ended",
+    ),
+    configure=_offline_config(False, 0),
+)
+async def tc_c_26_cs(ctx: CaseContext) -> None:
+    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C26")

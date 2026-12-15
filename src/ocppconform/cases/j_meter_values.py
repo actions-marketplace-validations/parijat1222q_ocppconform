@@ -1,0 +1,314 @@
+"""Part 6 block J - MeterValues (charge-point side).
+
+Two ways of measuring: clock-aligned values (MeterValuesRequest with context
+Sample.Clock plus a FiscalMetering NotifyEvent) and sampled values carried on
+the transaction (Transaction.Begin, Sample.Periodic, Transaction.End).
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from ..case import CaseContext, case
+from ..faults import FaultSpec
+from . import _common as common
+
+BLOCK = "J"
+DOC = "Part 6 (2023-06-30)"
+
+
+def _cfg(**variables: str):
+    def _apply(config):
+        return replace(
+            config,
+            variables={(name.split(".")[0], name.split(".")[1]): value for name, value in variables.items()},
+        )
+
+    return _apply
+
+
+def _j(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes=""):
+    return case(
+        id=case_id,
+        block=BLOCK,
+        table=table,
+        title=title,
+        part6=f"{DOC} {table}, {case_id}",
+        purpose=purpose,
+        requirements=requirements,
+        preconditions=preconditions,
+        assertions=assertions,
+        fault=fault,
+        configure=configure,
+        notes=notes,
+    )
+
+
+def _fault(case_id: str, name: str, description: str, check: str) -> FaultSpec:
+    return FaultSpec(name=name, description=description, expected_case=case_id, expected_check=check)
+
+
+def _samples(ctx: CaseContext, action: str) -> list[dict]:
+    return [f.payload or {} for f in ctx.cp_calls(action)]
+
+
+def _contexts(payload: dict) -> list[str]:
+    return [
+        value.get("context")
+        for meter in payload.get("meterValue") or []
+        for value in meter.get("sampledValue") or []
+    ]
+
+
+def _tx(ctx: CaseContext, since: int = 0) -> list[dict]:
+    return [f.payload or {} for f in ctx.cp_calls("TransactionEvent")][since:]
+
+
+ALIGNED = {"AlignedDataCtrlr.Interval": "1", "AlignedDataCtrlr.Measurands": "Energy.Active.Import.Register"}
+
+
+@_j(
+    "TC_J_01_CS", "Table 179", "Clock-aligned Meter Values - No transaction ongoing",
+    "With no transaction the station still sends clock-aligned meter values and FiscalMetering events.",
+    "J01.FR.01",
+    ("a MeterValuesRequest carries context Sample.Clock", "a NotifyEventRequest reports component FiscalMetering with trigger Periodic"),
+    _fault("TC_J_01_CS", "no_clock_aligned_meter_values", "Sends no clock-aligned meter values when no transaction runs.",
+           "a MeterValuesRequest carries context Sample.Clock"),
+    configure=_cfg(**ALIGNED),
+)
+async def tc_j_01_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.settle(3.2)
+    values = _samples(ctx, "MeterValues")
+    ctx.check(
+        "a MeterValuesRequest carries context Sample.Clock",
+        any("Sample.Clock" in _contexts(payload) for payload in values),
+        f"MeterValues={[_contexts(p) for p in values]}",
+    )
+    fiscal = [
+        event
+        for payload in _samples(ctx, "NotifyEvent")
+        for event in payload.get("eventData") or []
+        if (event.get("component") or {}).get("name") == "FiscalMetering"
+    ]
+    ctx.check(
+        "a NotifyEventRequest reports component FiscalMetering with trigger Periodic",
+        bool(fiscal) and all(event.get("trigger") == "Periodic" for event in fiscal),
+        f"fiscal events={len(fiscal)}",
+    )
+
+
+@_j(
+    "TC_J_02_CS", "Table 180", "Clock-aligned Meter Values - Transaction ongoing",
+    "Clock-aligned meter values keep arriving during a transaction.",
+    "J01.FR.01",
+    ("a MeterValuesRequest carries context Sample.Clock during the transaction",),
+    _fault("TC_J_02_CS", "clock_aligned_wrong_context", "Sends clock-aligned values with the wrong context.",
+           "a MeterValuesRequest carries context Sample.Clock during the transaction"),
+    configure=_cfg(**ALIGNED),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_j_02_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("MeterValues"))
+    await ctx.settle(3.2)
+    values = _samples(ctx, "MeterValues")[before:]
+    ctx.check(
+        "a MeterValuesRequest carries context Sample.Clock during the transaction",
+        any("Sample.Clock" in _contexts(payload) for payload in values),
+        f"MeterValues={[_contexts(p) for p in values]}",
+    )
+
+
+@_j(
+    "TC_J_03_CS", "Table 181", "Clock-aligned Meter Values - EventType Ended",
+    "The Ended event carries clock-aligned meter values.",
+    "J01.FR.02",
+    ("the Ended event carries meterValue", "its sampled values have context Sample.Clock"),
+    _fault("TC_J_03_CS", "ended_event_without_aligned_values", "Ends the transaction without clock-aligned meter values.",
+           "the Ended event carries meterValue"),
+    configure=_cfg(**ALIGNED, **{"AlignedDataCtrlr.TxEndedMeasurands": "Energy.Active.Import.Register"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_j_03_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await common.stop_authorized(ctx)
+    ended = [e for e in _tx(ctx) if e.get("eventType") == "Ended"]
+    event = ended[-1] if ended else {}
+    ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
+    ctx.check_equal("its sampled values have context Sample.Clock", (_contexts(event) or [None])[0], "Sample.Clock")
+
+
+@_j(
+    "TC_J_04_CS", "Table 182", "Clock-aligned Meter Values - Signed",
+    "With SignReadings the clock-aligned meter values in the Ended event are signed.",
+    "J01.FR.02",
+    ("the Ended event carries meterValue", "the sampled values carry a signedMeterValue block"),
+    _fault("TC_J_04_CS", "aligned_ended_values_not_signed", "Leaves the signedMeterValue out of the clock-aligned Ended values.",
+           "the sampled values carry a signedMeterValue block"),
+    configure=_cfg(**ALIGNED, **{"AlignedDataCtrlr.TxEndedMeasurands": "Energy.Active.Import.Register",
+                                 "SampledDataCtrlr.SignReadings": "true"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_j_04_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await common.stop_authorized(ctx)
+    ended = [e for e in _tx(ctx) if e.get("eventType") == "Ended"]
+    event = ended[-1] if ended else {}
+    ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
+    signed = [
+        value
+        for meter in event.get("meterValue") or []
+        for value in meter.get("sampledValue") or []
+        if value.get("signedMeterValue")
+    ]
+    ctx.check(
+        "the sampled values carry a signedMeterValue block",
+        bool(signed) and all(key in signed[0]["signedMeterValue"] for key in ("encodingMethod", "publicKey", "signedMeterData", "signingMethod")),
+        f"signed={signed[0] if signed else None}",
+    )
+
+
+@_j(
+    "TC_J_06_CS", "Table 183", "Clock-aligned Meter Values - No Meter Values during transaction",
+    "With no sampled measurands configured the transaction carries no periodic values, but clock-aligned ones continue.",
+    "J01.FR.01",
+    ("no TransactionEventRequest carries a Sample.Periodic meter value", "clock-aligned meter values keep arriving"),
+    _fault("TC_J_06_CS", "periodic_values_without_measurands", "Sends periodic meter values although none are configured.",
+           "no TransactionEventRequest carries a Sample.Periodic meter value"),
+    configure=_cfg(**ALIGNED, **{"SampledDataCtrlr.TxUpdatedMeasurands": "", "SampledDataCtrlr.TxUpdatedInterval": "1"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_j_06_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("MeterValues"))
+    await ctx.settle(2.5)
+    periodic = [e for e in _tx(ctx) if "Sample.Periodic" in _contexts(e)]
+    ctx.check("no TransactionEventRequest carries a Sample.Periodic meter value", not periodic,
+              f"events with periodic values={len(periodic)}")
+    ctx.check(
+        "clock-aligned meter values keep arriving",
+        any("Sample.Clock" in _contexts(p) for p in _samples(ctx, "MeterValues")[before:]),
+        "no clock-aligned MeterValues after the transaction started",
+    )
+
+
+@_j(
+    "TC_J_07_CS", "Table 184", "Sampled Meter Values - EventType Started - EVSE known",
+    "The Started event carries the Transaction.Begin meter values.",
+    "J02.FR.01",
+    ("the Started event carries meterValue", "its sampled values have context Transaction.Begin"),
+    _fault("TC_J_07_CS", "started_without_begin_values", "Starts the transaction without Transaction.Begin meter values.",
+           "the Started event carries meterValue"),
+    configure=_cfg(**{"SampledDataCtrlr.TxStartedMeasurands": "Energy.Active.Import.Register"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_j_07_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    started = [e for e in _tx(ctx) if e.get("eventType") == "Started"]
+    event = started[-1] if started else {}
+    ctx.check("the Started event carries meterValue", bool(event.get("meterValue")), f"Started={event}")
+    ctx.check_equal("its sampled values have context Transaction.Begin", (_contexts(event) or [None])[0], "Transaction.Begin")
+
+
+@_j(
+    "TC_J_08_CS", "Table 185", "Sampled Meter Values - Context Transaction.Begin - EVSE not known",
+    "A transaction started at the cable carries Transaction.Begin values too.",
+    "J02.FR.01",
+    ("the Started event carries meterValue with context Transaction.Begin",),
+    _fault("TC_J_08_CS", "cable_started_without_begin_values", "Starts on the cable without Transaction.Begin meter values.",
+           "the Started event carries meterValue with context Transaction.Begin"),
+    configure=_cfg(**{"SampledDataCtrlr.TxStartedMeasurands": "Energy.Active.Import.Register",
+                      "TxCtrlr.TxStartPoint": "EVConnected"}),
+    preconditions="State is EVConnectedPreSession",
+)
+async def tc_j_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await ctx.settle(0.3)
+    started = [e for e in _tx(ctx) if e.get("eventType") == "Started"]
+    event = started[-1] if started else {}
+    ctx.check(
+        "the Started event carries meterValue with context Transaction.Begin",
+        "Transaction.Begin" in _contexts(event),
+        f"contexts={_contexts(event)}",
+    )
+
+
+@_j(
+    "TC_J_09_CS", "Table 186", "Sampled Meter Values - EventType Updated",
+    "Periodic meter values arrive on the transaction with triggerReason MeterValuePeriodic.",
+    "J02.FR.02",
+    ("an Updated event has triggerReason MeterValuePeriodic", "its sampled values have context Sample.Periodic"),
+    _fault("TC_J_09_CS", "periodic_values_wrong_trigger", "Reports periodic meter values with the wrong triggerReason.",
+           "an Updated event has triggerReason MeterValuePeriodic"),
+    configure=_cfg(**{"SampledDataCtrlr.TxUpdatedMeasurands": "Energy.Active.Import.Register",
+                      "SampledDataCtrlr.TxUpdatedInterval": "1"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_j_09_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(2.5)
+    periodic = [e for e in _tx(ctx) if e.get("triggerReason") == "MeterValuePeriodic"]
+    ctx.check("an Updated event has triggerReason MeterValuePeriodic", bool(periodic),
+              f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}")
+    ctx.check_equal("its sampled values have context Sample.Periodic", (_contexts(periodic[-1]) if periodic else [None])[0], "Sample.Periodic")
+
+
+async def _sampled_ended(ctx: CaseContext) -> dict:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await common.stop_authorized(ctx)
+    ended = [e for e in _tx(ctx) if e.get("eventType") == "Ended"]
+    return ended[-1] if ended else {}
+
+
+@_j(
+    "TC_J_10_CS", "Table 187", "Sampled Meter Values - EventType Ended",
+    "The Ended event carries Transaction.End meter values.",
+    "J02.FR.03",
+    ("the Ended event carries meterValue", "one sampled value has context Transaction.End"),
+    _fault("TC_J_10_CS", "ended_without_sampled_values", "Ends the transaction without Transaction.End meter values.",
+           "one sampled value has context Transaction.End"),
+    configure=_cfg(**{"SampledDataCtrlr.TxEndedMeasurands": "Energy.Active.Import.Register",
+                      "AlignedDataCtrlr.TxEndedMeasurands": ""}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_j_10_cs(ctx: CaseContext) -> None:
+    event = await _sampled_ended(ctx)
+    ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
+    ctx.check("one sampled value has context Transaction.End", "Transaction.End" in _contexts(event), f"contexts={_contexts(event)}")
+
+
+@_j(
+    "TC_J_11_CS", "Table 188", "Sampled Meter Values - Signed",
+    "With SignReadings the sampled Transaction.End meter values are signed.",
+    "J02.FR.03",
+    ("the Ended event carries meterValue", "the sampled values carry a signedMeterValue block"),
+    _fault("TC_J_11_CS", "sampled_ended_values_not_signed", "Leaves the signedMeterValue out of the sampled Ended values.",
+           "the sampled values carry a signedMeterValue block"),
+    configure=_cfg(**{"SampledDataCtrlr.TxEndedMeasurands": "Energy.Active.Import.Register",
+                      "SampledDataCtrlr.SignReadings": "true",
+                      "AlignedDataCtrlr.TxEndedMeasurands": ""}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_j_11_cs(ctx: CaseContext) -> None:
+    event = await _sampled_ended(ctx)
+    ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
+    signed = [
+        value
+        for meter in event.get("meterValue") or []
+        for value in meter.get("sampledValue") or []
+        if value.get("signedMeterValue")
+    ]
+    ctx.check(
+        "the sampled values carry a signedMeterValue block",
+        bool(signed) and all(key in signed[0]["signedMeterValue"] for key in ("encodingMethod", "publicKey", "signedMeterData", "signingMethod")),
+        f"signed={signed[0] if signed else None}",
+    )

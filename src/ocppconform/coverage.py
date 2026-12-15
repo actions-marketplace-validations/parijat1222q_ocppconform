@@ -1,0 +1,196 @@
+"""Coverage of the Part 6 charge-point case list, case by case.
+
+The document contains 230 charge-point test cases.  This module holds that list
+(``part6_inventory.json``, parsed from the published PDF) and reconciles it
+against the cases the suite actually registers, so the report can answer one
+question without hand-waving: for every case ID in the document, is it
+implemented, or is it excluded, and why.
+
+Three outcomes, and nothing else:
+
+``implemented``   a case with that ID is registered and ran
+``excluded``      the case cannot be run against a simulated charge point, with
+                  a stated reason (hardware, a human at the reader, a block this
+                  edition leaves empty, a paid service)
+``not_implemented`` the case is in scope of the document and simply is not
+                  written yet.  This is a gap, and the report counts it as one.
+
+A case that ran and failed is still ``implemented``: the coverage question is
+whether the suite exercises it, and the run result answers the other question.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+INVENTORY_PATH = Path(__file__).parent / "part6_inventory.json"
+
+BLOCK_TITLES = {
+    "A": "A - Security",
+    "B": "B - Provisioning",
+    "C": "C - Authorization",
+    "D": "D - Local Authorization List Management",
+    "E": "E - Transactions",
+    "F": "F - Remote Control",
+    "G": "G - Availability",
+    "H": "H - Reservation",
+    "I": "I - Tariff and Cost",
+    "J": "J - Meter Values",
+    "K": "K - Smart Charging",
+    "L": "L - Firmware Management",
+    "M": "M - ISO 15118 Certificate Management",
+    "N": "N - Diagnostics",
+    "O": "O - Display Message",
+    "P": "P - Data Transfer",
+}
+
+#: Why a case is excluded, when it is.  Keyed by case id; a block-wide reason
+#: is used when the whole block is out of the current milestone.
+BLOCK_REASONS = {
+    "H": "Reservation is not implemented by the reference charge point in this milestone, "
+    "so the reservation cases are listed but not run.",
+    "I": "Tariff and Cost is not implemented by the reference charge point in this milestone, "
+    "so the tariff cases are listed but not run.",
+    "J": "Meter values are produced only as part of the transaction and TriggerMessage cases; "
+    "the clock-aligned and sampled meter-value cases of block J are not written yet.",
+    "K": "Smart Charging is not implemented by the reference charge point in this milestone.",
+    "L": "Firmware management is not implemented beyond the status message the TriggerMessage cases need.",
+    "M": "Certificate management is implemented only as far as block A needs it "
+    "(install, list, delete, CertificateSigned); the block M cases are not written yet.",
+    "N": "Diagnostics is implemented only as far as the TriggerMessage LogStatus cases need.",
+    "O": "This edition of the document leaves the Display Message block empty.",
+    "P": "Data Transfer is answered UnknownVendorId by the reference charge point; the two block P cases "
+    "are not written yet.",
+}
+
+#: Per-case exclusions that are not block-wide.
+CASE_REASONS = {
+    # Nothing yet: every A-G case is implemented as of this milestone.
+}
+
+
+@dataclass
+class CoverageRow:
+    id: str
+    table: int
+    block: str
+    name: str
+    status: str  # implemented | excluded | not_implemented
+    reason: str = ""
+    case_title: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "table": self.table,
+            "block": self.block,
+            "name": self.name,
+            "status": self.status,
+            "reason": self.reason,
+            "case_title": self.case_title,
+        }
+
+
+def load_inventory() -> list[dict]:
+    return json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
+
+
+def build(cases) -> dict:
+    """Reconcile the document's case list against the registered cases."""
+    by_id = {case.id: case for case in cases}
+    rows: list[CoverageRow] = []
+    for item in load_inventory():
+        case = by_id.get(item["id"])
+        if case is not None:
+            rows.append(
+                CoverageRow(
+                    id=item["id"],
+                    table=item["table"],
+                    block=item["block"],
+                    name=item["name"],
+                    status="implemented",
+                    case_title=case.title,
+                )
+            )
+        elif item["id"] in CASE_REASONS:
+            rows.append(
+                CoverageRow(
+                    id=item["id"], table=item["table"], block=item["block"], name=item["name"],
+                    status="excluded", reason=CASE_REASONS[item["id"]],
+                )
+            )
+        elif item["block"] in BLOCK_REASONS:
+            rows.append(
+                CoverageRow(
+                    id=item["id"], table=item["table"], block=item["block"], name=item["name"],
+                    status="excluded", reason=BLOCK_REASONS[item["block"]],
+                )
+            )
+        else:
+            rows.append(
+                CoverageRow(
+                    id=item["id"], table=item["table"], block=item["block"], name=item["name"],
+                    status="not_implemented",
+                    reason="in scope of the document and not written yet",
+                )
+            )
+
+    registered = set(by_id)
+    extra = sorted(registered - {row.id for row in rows})
+    blocks: dict[str, dict] = {}
+    for row in rows:
+        bucket = blocks.setdefault(
+            row.block,
+            {"title": BLOCK_TITLES.get(row.block, row.block), "total": 0, "implemented": 0,
+             "excluded": 0, "not_implemented": 0},
+        )
+        bucket["total"] += 1
+        bucket[row.status] += 1
+    summary = {
+        "document_cases": len(rows),
+        "implemented": sum(1 for row in rows if row.status == "implemented"),
+        "excluded": sum(1 for row in rows if row.status == "excluded"),
+        "not_implemented": sum(1 for row in rows if row.status == "not_implemented"),
+        "extra_cases_not_in_document": extra,
+    }
+    return {"summary": summary, "blocks": blocks, "cases": [row.to_dict() for row in rows]}
+
+
+def render_markdown(coverage: dict) -> str:
+    summary = coverage["summary"]
+    lines = ["## Coverage of the Part 6 charge-point case list", ""]
+    lines.append(
+        f"- Charge-point cases in the document: **{summary['document_cases']}**"
+    )
+    lines.append(f"- Implemented by this suite: **{summary['implemented']}**")
+    lines.append(f"- Excluded with a reason: **{summary['excluded']}**")
+    lines.append(f"- Not implemented (gaps): **{summary['not_implemented']}**")
+    if summary["extra_cases_not_in_document"]:
+        lines.append(
+            "- Extension cases that are not in the document: "
+            + ", ".join(summary["extra_cases_not_in_document"])
+        )
+    lines.append("")
+    lines.append("| Block | Cases | Implemented | Excluded | Not implemented |")
+    lines.append("| --- | --- | --- | --- | --- |")
+    for block in sorted(coverage["blocks"]):
+        bucket = coverage["blocks"][block]
+        lines.append(
+            f"| {bucket['title']} | {bucket['total']} | {bucket['implemented']} | "
+            f"{bucket['excluded']} | {bucket['not_implemented']} |"
+        )
+    lines.append("")
+    gaps = [row for row in coverage["cases"] if row["status"] != "implemented"]
+    if gaps:
+        lines.append("Cases not implemented, by ID:")
+        lines.append("")
+        lines.append("| Case | Table | Document title | Status | Why |")
+        lines.append("| --- | --- | --- | --- | --- |")
+        for row in gaps:
+            lines.append(
+                f"| {row['id']} | {row['table']} | {row['name']} | {row['status']} | {row['reason']} |"
+            )
+        lines.append("")
+    return "\n".join(lines)

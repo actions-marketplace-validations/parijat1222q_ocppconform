@@ -1,0 +1,1233 @@
+"""Part 6 block E - Transactions (charge-point side).
+
+Block E is about when a transaction starts and stops.  Every case here drives
+one physical event and checks the TransactionEventRequest it produces: the
+triggerReason, the chargingState, the stoppedReason, the idToken and the evse.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import replace
+
+from ..case import CaseContext, case
+from ..faults import FaultSpec
+from . import _common as common
+
+BLOCK = "E"
+DOC = "Part 6 (2023-06-30)"
+TOKEN = None  # the configured valid idToken
+
+
+def _tx(ctx: CaseContext, since: int = 0) -> list[dict]:
+    return [f.payload or {} for f in ctx.cp_calls("TransactionEvent")][since:]
+
+
+def _started(ctx: CaseContext) -> dict | None:
+    for event in _tx(ctx):
+        if event.get("eventType") == "Started":
+            return event
+    return None
+
+
+def _info(event: dict | None) -> dict:
+    return (event or {}).get("transactionInfo") or {}
+
+
+def _cfg(**variables: str):
+    """configure hook: TxCtrlr / AuthCtrlr variables by name."""
+    def _apply(config):
+        return replace(config, variables={(name.split(".")[0], name.split(".")[1]): value for name, value in variables.items()})
+
+    return _apply
+
+
+def _e(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes=""):
+    return case(
+        id=case_id,
+        block=BLOCK,
+        table=table,
+        title=title,
+        part6=f"{DOC} {table}, {case_id}",
+        purpose=purpose,
+        requirements=requirements,
+        preconditions=preconditions,
+        assertions=assertions,
+        fault=fault,
+        configure=configure,
+        notes=notes,
+    )
+
+
+def _fault(case_id: str, name: str, description: str, check: str) -> FaultSpec:
+    return FaultSpec(name=name, description=description, expected_case=case_id, expected_check=check)
+
+
+# ---------------------------------------------------------------------------
+# Table 89-95: start transaction options
+# ---------------------------------------------------------------------------
+@_e(
+    "TC_E_01_CS", "Table 89", "Start transaction options - PowerPathClosed",
+    "With TxStartPoint PowerPathClosed the transaction starts when the power path closes.",
+    "E01.FR.01",
+    ("a TransactionEventRequest with eventType Started is sent", "its triggerReason is PowerPathClosed"),
+    _fault("TC_E_01_CS", "start_on_power_path_closed_ignored", "Starts the transaction before the power path closes.",
+           "its triggerReason is PowerPathClosed"),
+    configure=_cfg(**{"TxCtrlr.TxStartPoint": "PowerPathClosed"}),
+    preconditions="EVConnectedPreSession",
+)
+async def tc_e_01_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
+    await ctx.cp.close_power_path()
+    await ctx.settle(0.3)
+    started = _started(ctx)
+    ctx.check("a TransactionEventRequest with eventType Started is sent", started is not None, f"events={[e.get('eventType') for e in _tx(ctx)]}")
+    ctx.check_equal("its triggerReason is PowerPathClosed", (started or {}).get("triggerReason"), "PowerPathClosed")
+
+
+@_e(
+    "TC_E_02_CS", "Table 90", "Start transaction options - EnergyTransfer",
+    "With TxStartPoint EnergyTransfer the transaction starts when energy flows.",
+    "E01.FR.01",
+    ("a TransactionEventRequest with eventType Started is sent", "transactionInfo.chargingState is Charging",
+     "idToken is the configured valid idToken", "evse and evse.connectorId are provided"),
+    _fault("TC_E_02_CS", "start_on_energy_transfer_ignored", "Never starts the transaction when energy transfer begins.",
+           "transactionInfo.chargingState is Charging"),
+    configure=_cfg(**{"TxCtrlr.TxStartPoint": "EnergyTransfer"}),
+    preconditions="State is Authorized",
+)
+async def tc_e_02_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.3)
+    started = _started(ctx)
+    ctx.check("a TransactionEventRequest with eventType Started is sent", started is not None, f"events={[e.get('eventType') for e in _tx(ctx)]}")
+    ctx.check_equal("transactionInfo.chargingState is Charging", _info(started).get("chargingState"), "Charging")
+    ctx.check_equal(
+        "idToken is the configured valid idToken",
+        ((started or {}).get("idToken") or {}).get("idToken"),
+        ctx.cp.cfg.valid_id_token,
+    )
+    ctx.check(
+        "evse and evse.connectorId are provided",
+        bool((started or {}).get("evse", {}).get("id")) and bool((started or {}).get("evse", {}).get("connectorId")),
+        f"evse={(started or {}).get('evse')}",
+    )
+
+
+@_e(
+    "TC_E_09_CS", "Table 91", "Start transaction options - EVConnected",
+    "With TxStartPoint EVConnected the transaction starts when the cable is plugged in.",
+    "E01.FR.01",
+    ("a TransactionEventRequest with eventType Started is sent", "its triggerReason is CablePluggedIn",
+     "transactionInfo.chargingState is EVConnected"),
+    _fault("TC_E_09_CS", "start_on_ev_connected_ignored", "Never starts the transaction when the cable is plugged in.",
+           "its triggerReason is CablePluggedIn"),
+    configure=_cfg(**{"TxCtrlr.TxStartPoint": "EVConnected"}),
+    preconditions="State is ParkingBayOccupied",
+)
+async def tc_e_09_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await ctx.settle(0.3)
+    started = _started(ctx)
+    ctx.check("a TransactionEventRequest with eventType Started is sent", started is not None, f"events={[e.get('eventType') for e in _tx(ctx)]}")
+    ctx.check_equal("its triggerReason is CablePluggedIn", (started or {}).get("triggerReason"), "CablePluggedIn")
+    ctx.check_equal("transactionInfo.chargingState is EVConnected", _info(started).get("chargingState"), "EVConnected")
+
+
+@_e(
+    "TC_E_10_CS", "Table 92", "Start transaction options - Authorized - Local",
+    "With TxStartPoint Authorized presenting a valid idToken starts the transaction.",
+    "E01.FR.01",
+    ("an AuthorizeRequest carries the valid idToken", "the Started event has triggerReason Authorized",
+     "the Started event carries the idToken"),
+    _fault("TC_E_10_CS", "start_on_local_authorize_ignored", "Does not start the transaction when a local authorization is accepted.",
+           "the Started event has triggerReason Authorized"),
+    configure=_cfg(**{"TxCtrlr.TxStartPoint": "Authorized"}),
+)
+async def tc_e_10_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.authorized(ctx)
+    started = _started(ctx)
+    ctx.check("the Started event has triggerReason Authorized", (started or {}).get("triggerReason") == "Authorized",
+              f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}")
+    ctx.check_equal("the Started event carries the idToken", ((started or {}).get("idToken") or {}).get("idToken"), ctx.cp.cfg.valid_id_token)
+
+
+@_e(
+    "TC_E_13_CS", "Table 93", "Start transaction options - Authorized - Remote",
+    "A RequestStartTransaction starts the transaction with triggerReason RemoteStart.",
+    "E01.FR.01",
+    ("RequestStartTransactionResponse status is Accepted", "the Started event has triggerReason RemoteStart",
+     "transactionInfo.remoteStartId is present"),
+    _fault("TC_E_13_CS", "remote_start_wrong_trigger", "Reports a remote start with triggerReason Authorized.",
+           "the Started event has triggerReason RemoteStart"),
+    configure=_cfg(**{"TxCtrlr.TxStartPoint": "Authorized"}),
+)
+async def tc_e_13_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "RequestStartTransaction",
+        {"idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}, "remoteStartId": 42, "evseId": 1},
+    )
+    ctx.check_equal("RequestStartTransactionResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    started = _started(ctx)
+    ctx.check_equal("the Started event has triggerReason RemoteStart", (started or {}).get("triggerReason"), "RemoteStart")
+    ctx.check("transactionInfo.remoteStartId is present", "remoteStartId" in _info(started), f"transactionInfo={_info(started)}")
+
+
+@_e(
+    "TC_E_11_CS", "Table 94", "Start transaction options - DataSigned",
+    "With TxStartPoint DataSigned a signed meter value starts the transaction.",
+    "E01.FR.01",
+    ("the Started event has triggerReason SignedDataReceived", "it carries a signed meter value"),
+    _fault("TC_E_11_CS", "start_on_signed_data_ignored", "Never starts the transaction when signed data arrives.",
+           "the Started event has triggerReason SignedDataReceived"),
+    configure=_cfg(**{"TxCtrlr.TxStartPoint": "DataSigned", "SampledDataCtrlr.SignReadings": "true"}),
+    preconditions="State is Authorized",
+)
+async def tc_e_11_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
+    await ctx.cp.sign_data()
+    await ctx.settle(0.3)
+    started = _started(ctx)
+    ctx.check_equal("the Started event has triggerReason SignedDataReceived", (started or {}).get("triggerReason"), "SignedDataReceived")
+    signed = [
+        value
+        for event in _tx(ctx)
+        for meter in event.get("meterValue") or []
+        for value in meter.get("sampledValue") or []
+        if value.get("signedMeterValue")
+    ]
+    ctx.check(
+        "it carries a signed meter value",
+        bool(signed)
+        and all(
+            key in signed[0]["signedMeterValue"]
+            for key in ("encodingMethod", "publicKey", "signedMeterData", "signingMethod")
+        ),
+        f"signedMeterValue={signed[0]['signedMeterValue'] if signed else None}",
+    )
+
+
+@_e(
+    "TC_E_12_CS", "Table 95", "Start transaction options - ParkingBayOccupied",
+    "With TxStartPoint ParkingBayOccupancy driving into the bay starts the transaction.",
+    "E01.FR.01",
+    ("a TransactionEventRequest with eventType Started is sent", "its triggerReason is EVDetected"),
+    _fault("TC_E_12_CS", "start_on_parking_bay_ignored", "Never starts the transaction when the EV enters the bay.",
+           "its triggerReason is EVDetected"),
+    configure=_cfg(**{"TxCtrlr.TxStartPoint": "ParkingBayOccupancy"}),
+)
+async def tc_e_12_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.cp.enter_parking_bay()
+    await ctx.settle(0.3)
+    started = _started(ctx)
+    ctx.check("a TransactionEventRequest with eventType Started is sent", started is not None, f"events={[e.get('eventType') for e in _tx(ctx)]}")
+    ctx.check_equal("its triggerReason is EVDetected", (started or {}).get("triggerReason"), "EVDetected")
+
+
+def _ended(ctx: CaseContext, since: int = 0) -> dict | None:
+    for event in reversed(_tx(ctx, since)):
+        if event.get("eventType") == "Ended":
+            return event
+    return None
+
+
+def _check_ended(ctx, *, trigger: str, stopped_reason: str | tuple[str, ...] | None = None,
+                 charging_state: str | None = None, label: str = "") -> None:
+    ended = _ended(ctx)
+    prefix = f"{label}: " if label else ""
+    ctx.check(f"{prefix}a TransactionEventRequest with eventType Ended is sent", ended is not None,
+              f"eventTypes={[e.get('eventType') for e in _tx(ctx)]}")
+    ctx.check_equal(f"{prefix}triggerReason is {trigger}", (ended or {}).get("triggerReason"), trigger)
+    if stopped_reason is not None:
+        allowed = (stopped_reason,) if isinstance(stopped_reason, str) else stopped_reason
+        ctx.check_in(f"{prefix}stoppedReason is {' or '.join(allowed)}", _info(ended).get("stoppedReason"), allowed)
+    if charging_state is not None:
+        ctx.check_equal(f"{prefix}chargingState is {charging_state}", _info(ended).get("chargingState"), charging_state)
+
+
+# ---------------------------------------------------------------------------
+# Table 99-105: local start and local stop
+# ---------------------------------------------------------------------------
+@_e(
+    "TC_E_03_CS", "Table 99", "Local start transaction - Cable plugin first - Success",
+    "Cable first: authorization then energy transfer start the session.",
+    "E02.FR.01",
+    ("the cable is plugged before the idToken is presented", "the transaction starts and reaches chargingState Charging"),
+    _fault("TC_E_03_CS", "cable_first_no_start", "Never starts the session when the cable was plugged first.",
+           "the transaction reaches chargingState Charging"),
+    preconditions="State is EVConnectedPreSession",
+)
+async def tc_e_03_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
+    await common.energy_transfer_started(ctx)
+    statuses = [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
+    ctx.check(
+        "the cable is plugged before the idToken is presented",
+        "Occupied" in statuses and bool(ctx.cp_calls("Authorize")),
+        f"statuses={statuses}",
+    )
+    events = _tx(ctx)
+    ctx.check(
+        "the transaction reaches chargingState Charging",
+        bool(events) and any(_info(e).get("chargingState") == "Charging" for e in events),
+        f"states={[_info(e).get('chargingState') for e in events]}",
+    )
+
+
+@_e(
+    "TC_E_04_CS", "Table 100", "Local start transaction - Authorization first - Success",
+    "Authorization first: the transaction waits for the cable, then charges.",
+    "E02.FR.01",
+    ("the idToken is accepted before the cable is plugged", "the session reaches chargingState Charging"),
+    _fault("TC_E_04_CS", "auth_first_no_start", "Never starts the session when the idToken came first.",
+           "the session reaches chargingState Charging"),
+    preconditions="State is ParkingBayOccupied (optional)",
+)
+async def tc_e_04_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.cp.enter_parking_bay()
+    await common.authorized(ctx)
+    await ctx.cp.plug_in()
+    await common.energy_transfer_started(ctx)
+    ctx.check("the session reaches chargingState Charging",
+              any(_info(e).get("chargingState") == "Charging" for e in _tx(ctx)),
+              f"states={[_info(e).get('chargingState') for e in _tx(ctx)]}")
+
+
+@_e(
+    "TC_E_05_CS", "Table 101", "Local start transaction - Authorization first - Cable plugin timeout",
+    "Authorization first with no cable ends the transaction on the connection timeout, then a new session works.",
+    "E02.FR.02",
+    ("the ended event has triggerReason EVConnectTimeout and stoppedReason Timeout", "a later session still starts and charges"),
+    _fault("TC_E_05_CS", "no_ev_connect_timeout_stop", "Leaves the transaction open when the EV connection times out.",
+           "triggerReason is EVConnectTimeout"),
+    configure=_cfg(**{"TxCtrlr.TxStartPoint": "Authorized", "TxCtrlr.TxStopPoint": "Authorized",
+                      "TxCtrlr.EVConnectionTimeOut": "1"}),
+    preconditions="State is Authorized (local)",
+)
+async def tc_e_05_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.authorized(ctx)
+    await ctx.cp.ev_connect_timeout()
+    await ctx.settle(0.3)
+    _check_ended(ctx, trigger="EVConnectTimeout", stopped_reason="Timeout")
+    await ctx.cp.plug_in()
+    await common.energy_transfer_started(ctx)
+    ctx.check("a later session still starts and charges",
+              any(_info(e).get("chargingState") == "Charging" for e in _tx(ctx)),
+              f"states={[_info(e).get('chargingState') for e in _tx(ctx)]}")
+
+
+@_e(
+    "TC_E_38_CS", "Table 102", "Local start transaction - EV not ready",
+    "An EV that is not ready leaves the transaction in chargingState SuspendedEV.",
+    "E02.FR.01",
+    ("an Updated event reports chargingState SuspendedEV",),
+    _fault("TC_E_38_CS", "ev_not_ready_reports_charging", "Reports Charging although the EV is not ready.",
+           "an Updated event reports chargingState SuspendedEV"),
+    preconditions="State is Authorized",
+)
+async def tc_e_38_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.authorized(ctx)
+    await ctx.cp.plug_in()
+    await ctx.cp.suspend_ev()
+    await ctx.settle(0.3)
+    states = [(e.get("eventType"), _info(e).get("chargingState")) for e in _tx(ctx)]
+    ctx.check(
+        "an Updated event reports chargingState SuspendedEV",
+        any(event == "Updated" and state == "SuspendedEV" for event, state in states),
+        f"events={states}",
+    )
+
+
+@_e(
+    "TC_E_52_CS", "Table 103", "Local start transaction - Authorization first - DisableRemoteAuthorization",
+    "With DisableRemoteAuthorization the station refuses locally without asking the CSMS.",
+    "E02.FR.01",
+    ("no AuthorizeRequest is sent", "the authorization is refused"),
+    _fault("TC_E_52_CS", "disable_remote_authorization_ignored", "Asks the CSMS although DisableRemoteAuthorization is true.",
+           "no AuthorizeRequest is sent"),
+    configure=_cfg(**{"AuthCtrlr.DisableRemoteAuthorization": "true"}),
+    preconditions="No valid idToken in cache or local list",
+)
+async def tc_e_52_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.cp.enter_parking_bay()
+    status = await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check("no AuthorizeRequest is sent", not ctx.cp_calls("Authorize"), f"AuthorizeRequests={len(ctx.cp_calls('Authorize'))}")
+    ctx.check_in("the authorization is refused", status, ("Invalid", "Blocked", "Expired"))
+
+
+@_e(
+    "TC_E_06_CS", "Table 104", "Local Stop Transaction - Accepted",
+    "A local stop ends the transaction and frees the connector.",
+    "E04.FR.01",
+    ("the Ended event has triggerReason StopAuthorized and stoppedReason Local", "the connector reports Available"),
+    _fault("TC_E_06_CS", "local_stop_keeps_transaction", "Keeps the transaction open after a local stop.",
+           "triggerReason is StopAuthorized"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_06_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await common.stop_authorized(ctx)
+    _check_ended(ctx, trigger="StopAuthorized", stopped_reason="Local")
+    await common.ev_disconnected(ctx)
+    ctx.check("the connector reports Available", ctx.cp_calls("StatusNotification")[-1].payload.get("connectorStatus") == "Available",
+              f"last={ctx.cp_calls('StatusNotification')[-1].payload.get('connectorStatus')}")
+
+
+@_e(
+    "TC_E_07_CS", "Table 105", "Stop transaction options - PowerPathClosed - Local stop",
+    "With TxStopPoint PowerPathClosed a local stop ends the session.",
+    "E05.FR.01",
+    ("the Ended event has triggerReason StopAuthorized",),
+    _fault("TC_E_07_CS", "power_path_stop_ignored", "Ignores a local stop while TxStopPoint is PowerPathClosed.",
+           "triggerReason is StopAuthorized"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "PowerPathClosed"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_07_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await common.stop_authorized(ctx)
+    _check_ended(ctx, trigger="StopAuthorized")
+
+
+@_e(
+    "TC_E_35_CS", "Table 106", "Stop transaction options - PowerPathClosed - Remote stop",
+    "A RequestStopTransaction ends the session with stoppedReason Remote.",
+    "E05.FR.01",
+    ("RequestStopTransactionResponse status is Accepted", "the Ended event has triggerReason RemoteStop and stoppedReason Remote"),
+    _fault("TC_E_35_CS", "remote_stop_ignored", "Ignores a RequestStopTransaction.",
+           "RequestStopTransactionResponse status is Accepted"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "PowerPathClosed"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_35_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction_id = ctx.cp.transaction.transaction_id
+    response = await ctx.send("RequestStopTransaction", {"transactionId": transaction_id})
+    ctx.check_equal("RequestStopTransactionResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    _check_ended(ctx, trigger="RemoteStop", stopped_reason="Remote")
+
+
+@_e(
+    "TC_E_37_CS", "Table 107", "Stop transaction options - PowerPathClosed - EV side disconnect",
+    "With StopTxOnEVSideDisconnect false an EV-side disconnect still ends the session.",
+    "E05.FR.01",
+    ("the Ended event has triggerReason EVCommunicationLost, chargingState Idle and stoppedReason EVDisconnected",),
+    _fault("TC_E_37_CS", "ev_side_disconnect_keeps_transaction", "Keeps the session open when the EV side disconnects.",
+           "triggerReason is EVCommunicationLost"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "PowerPathClosed", "TxCtrlr.StopTxOnEVSideDisconnect": "false"}),
+    preconditions="State is EnergyTransferSuspended",
+)
+async def tc_e_37_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.suspend_ev()
+    await ctx.cp.unplug()
+    await ctx.settle(0.3)
+    _check_ended(ctx, trigger="EVCommunicationLost", stopped_reason="EVDisconnected", charging_state="Idle")
+
+
+@_e(
+    "TC_E_08_CS", "Table 108", "Stop transaction options - EnergyTransfer stopped - StopAuthorized",
+    "With TxStopPoint EnergyTransfer a StopAuthorized ends the session.",
+    "E05.FR.01",
+    ("the Ended event has triggerReason StopAuthorized",),
+    _fault("TC_E_08_CS", "energy_transfer_stop_point_ignored", "Ignores StopAuthorized while TxStopPoint is EnergyTransfer.",
+           "triggerReason is StopAuthorized"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "EnergyTransfer"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await common.stop_authorized(ctx)
+    _check_ended(ctx, trigger="StopAuthorized")
+
+
+@_e(
+    "TC_E_22_CS", "Table 109", "Stop transaction options - EnergyTransfer stopped - SuspendedEV",
+    "With TxStopPoint EnergyTransfer the EV suspending ends or suspends the session.",
+    "E05.FR.01",
+    ("an event reports chargingState SuspendedEV or stoppedReason StoppedByEV",),
+    _fault("TC_E_22_CS", "suspend_ev_reports_charging", "Keeps charging when the EV suspends the energy transfer.",
+           "an event reports chargingState SuspendedEV or stoppedReason StoppedByEV"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "EnergyTransfer"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_22_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.suspend_ev()
+    await ctx.settle(0.3)
+    ctx.check(
+        "an event reports chargingState SuspendedEV or stoppedReason StoppedByEV",
+        any(
+            _info(e).get("chargingState") == "SuspendedEV" or _info(e).get("stoppedReason") == "StoppedByEV"
+            for e in _tx(ctx)
+        ),
+        f"events={[(_info(e).get('chargingState'), _info(e).get('stoppedReason')) for e in _tx(ctx)]}",
+    )
+
+
+@_e(
+    "TC_E_14_CS", "Table 110", "Stop transaction options - EVDisconnected - Charging Station side",
+    "With TxStopPoint EVConnected unplugging ends the session and frees the connector.",
+    "E05.FR.01",
+    ("the connector reports Available", "the Ended event has triggerReason EVCommunicationLost and chargingState Idle"),
+    _fault("TC_E_14_CS", "ev_connected_stop_point_ignored", "Keeps the session open after the cable is removed.",
+           "triggerReason is EVCommunicationLost"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "EVConnected"}),
+    preconditions="State is EVConnectedPostSession",
+)
+async def tc_e_14_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await common.ev_disconnected(ctx)
+    await ctx.settle(0.3)
+    _check_ended(ctx, trigger="EVCommunicationLost", stopped_reason=("Local", "EVDisconnected"), charging_state="Idle")
+
+
+async def _ev_side_disconnect(ctx: CaseContext, *, allowed: tuple[str, ...], label: str) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.suspend_ev()
+    await ctx.cp.unplug()
+    await ctx.settle(0.3)
+    _check_ended(ctx, trigger="EVCommunicationLost", stopped_reason=allowed, charging_state="Idle", label=label)
+
+
+@_e(
+    "TC_E_20_CS", "Table 111", "Stop transaction options - EVDisconnected - EV side (IEC 61851-1 EV)",
+    "An EV-side disconnect ends the session with stoppedReason EVDisconnected.",
+    "E05.FR.01",
+    ("the Ended event has triggerReason EVCommunicationLost, chargingState Idle and stoppedReason EVDisconnected",),
+    _fault("TC_E_20_CS", "ev_side_disconnect_not_ended", "Leaves the session open on an EV-side disconnect.",
+           "triggerReason is EVCommunicationLost"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "EVConnected", "TxCtrlr.StopTxOnEVSideDisconnect": "false"}),
+    preconditions="State is EnergyTransferSuspended",
+)
+async def tc_e_20_cs(ctx: CaseContext) -> None:
+    await _ev_side_disconnect(ctx, allowed=("EVDisconnected",), label="E20")
+
+
+@_e(
+    "TC_E_54_CS", "Table 112", "Stop transaction options - EVDisconnected - EV side (other EV)",
+    "An EV-side disconnect ends the session with stoppedReason StoppedByEV or EVDisconnected.",
+    "E05.FR.01",
+    ("the Ended event has triggerReason EVCommunicationLost and chargingState Idle",),
+    _fault("TC_E_54_CS", "ev_side_disconnect_no_reason", "Ends the session without an EV-side stoppedReason.",
+           "stoppedReason is StoppedByEV or EVDisconnected"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "EVConnected", "TxCtrlr.StopTxOnEVSideDisconnect": "false"}),
+    preconditions="State is EnergyTransferSuspended",
+)
+async def tc_e_54_cs(ctx: CaseContext) -> None:
+    await _ev_side_disconnect(ctx, allowed=("StoppedByEV", "EVDisconnected"), label="E54")
+
+
+@_e(
+    "TC_E_15_CS", "Table 113", "Stop transaction options - StopAuthorized - Local",
+    "With TxStopPoint Authorized a presented idToken ends the session with stoppedReason Local.",
+    "E05.FR.01",
+    ("the Ended event has triggerReason StopAuthorized and stoppedReason Local",),
+    _fault("TC_E_15_CS", "authorized_stop_point_ignored", "Ignores a local stop while TxStopPoint is Authorized.",
+           "triggerReason is StopAuthorized"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "Authorized"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_15_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await common.stop_authorized(ctx)
+    _check_ended(ctx, trigger="StopAuthorized", stopped_reason="Local")
+
+
+@_e(
+    "TC_E_21_CS", "Table 114", "Stop transaction options - StopAuthorized - Remote",
+    "With TxStopPoint Authorized a remote stop ends the session with stoppedReason Remote.",
+    "E05.FR.01",
+    ("RequestStopTransactionResponse status is Accepted", "the Ended event has triggerReason RemoteStop and stoppedReason Remote"),
+    _fault("TC_E_21_CS", "authorized_remote_stop_ignored", "Ignores RequestStopTransaction while TxStopPoint is Authorized.",
+           "triggerReason is RemoteStop"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "Authorized"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_21_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    response = await ctx.send("RequestStopTransaction", {"transactionId": ctx.cp.transaction.transaction_id})
+    ctx.check_equal("RequestStopTransactionResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    _check_ended(ctx, trigger="RemoteStop", stopped_reason="Remote")
+
+
+@_e(
+    "TC_E_19_CS", "Table 115", "Stop transaction options - ParkingBayUnoccupied",
+    "With TxStopPoint ParkingBayOccupied leaving the bay ends the session.",
+    "E05.FR.01",
+    ("the Ended event has triggerReason EVDeparted and stoppedReason Local",),
+    _fault("TC_E_19_CS", "parking_bay_stop_point_ignored", "Keeps the session open after the EV leaves the bay.",
+           "triggerReason is EVDeparted"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "ParkingBayOccupancy"}),
+    preconditions="State is EVDisconnected",
+)
+async def tc_e_19_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.leave_parking_bay()
+    await ctx.settle(0.3)
+    _check_ended(ctx, trigger="EVDeparted", stopped_reason="Local")
+
+
+@_e(
+    "TC_E_16_CS", "Table 96", "Stop transaction options - Deauthorized - Invalid idToken",
+    "A queued offline event answered with idTokenInfo Invalid deauthorizes the transaction.",
+    "E05.FR.02",
+    ("the queued event is marked offline", "the Ended event has triggerReason Deauthorized and stoppedReason DeAuthorized"),
+    _fault("TC_E_16_CS", "offline_invalid_not_deauthorized", "Leaves the transaction running when the CSMS calls the token invalid.",
+           "triggerReason is Deauthorized"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "Authorized", "TxCtrlr.StopTxOnInvalidId": "true",
+                      "AuthCtrlr.AuthEnabled": "true", "AuthCtrlr.OfflineTxForUnknownIdEnabled": "true",
+                      "OCPPCommCtrlr.RetryBackOffWaitMinimum": "1"}),
+    preconditions="State is StartOfflineTransaction",
+)
+async def tc_e_16_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.auth.cache.enabled = True
+    from ..authstore import AuthEntry
+
+    ctx.cp.auth.cache.store(AuthEntry(id_token=ctx.cp.cfg.valid_id_token, status="Accepted"))
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.start_energy_transfer()
+    ctx.csms.set_default("TransactionEvent", {"idTokenInfo": {"status": "Invalid"}})
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.5)
+    ctx.check(
+        "the queued event is marked offline",
+        any(event.get("offline") is True for event in _tx(ctx)),
+        f"events={[(e.get('eventType'), e.get('offline')) for e in _tx(ctx)]}",
+    )
+    _check_ended(ctx, trigger="Deauthorized", stopped_reason="DeAuthorized")
+
+
+@_e(
+    "TC_E_17_CS", "Table 97", "Stop transaction options - Deauthorized - EV side disconnect",
+    "With StopTxOnEVSideDisconnect true an EV-side disconnect ends the session.",
+    "E05.FR.02",
+    ("the Ended event has triggerReason EVCommunicationLost, chargingState Idle and stoppedReason EVDisconnected",),
+    _fault("TC_E_17_CS", "deauthorized_disconnect_ignored", "Keeps the session open when the EV side disconnects.",
+           "triggerReason is EVCommunicationLost"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "Authorized", "TxCtrlr.StopTxOnEVSideDisconnect": "true",
+                      "OCPPCommCtrlr.UnlockOnEVSideDisconnect": "false"}),
+    preconditions="State is EnergyTransferSuspended",
+)
+async def tc_e_17_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.suspend_ev()
+    await ctx.cp.unplug()
+    await ctx.settle(0.3)
+    _check_ended(ctx, trigger="EVCommunicationLost", stopped_reason="EVDisconnected", charging_state="Idle")
+
+
+@_e(
+    "TC_E_39_CS", "Table 98", "Stop transaction options - Deauthorized - timeout",
+    "An authorized session with no EV ends on the EV connection timeout.",
+    "E05.FR.02",
+    ("the Ended event has triggerReason EVConnectTimeout and stoppedReason Timeout",),
+    _fault("TC_E_39_CS", "deauthorized_timeout_ignored", "Leaves the session open after the EV connection timeout.",
+           "triggerReason is EVConnectTimeout"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "Authorized", "TxCtrlr.EVConnectionTimeOut": "1",
+                      "AuthCtrlr.AuthEnabled": "true"}),
+    preconditions="State is Authorized (local)",
+)
+async def tc_e_39_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.authorized(ctx)
+    await ctx.cp.ev_connect_timeout()
+    await ctx.settle(0.3)
+    _check_ended(ctx, trigger="EVConnectTimeout", stopped_reason="Timeout")
+
+
+async def _unlock_case(ctx: CaseContext, *, unlock: bool, label: str) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.suspend_ev()
+    await ctx.cp.unplug()
+    await ctx.settle(0.3)
+    _check_ended(ctx, trigger="EVCommunicationLost", charging_state="Idle", label=label)
+    await ctx.cp.unplug()
+    await ctx.settle(0.2)
+    ctx.check(
+        f"{label}: the connector reports Available after the cable is released",
+        ctx.cp_calls("StatusNotification")[-1].payload.get("connectorStatus") == "Available",
+        f"last={ctx.cp_calls('StatusNotification')[-1].payload.get('connectorStatus')}",
+    )
+
+
+@_e(
+    "TC_E_24_CS", "Table 116", "Disconnect cable on EV-side - UnlockOnEVSideDisconnect is true",
+    "With UnlockOnEVSideDisconnect the EV-side disconnect ends the session and frees the connector.",
+    "E06.FR.01",
+    ("the Ended event has triggerReason EVCommunicationLost and chargingState Idle", "the connector reports Available"),
+    _fault("TC_E_24_CS", "unlock_on_ev_side_disconnect_ignored", "Keeps the connector occupied after an EV-side disconnect.",
+           "the connector reports Available after the cable is released"),
+    configure=_cfg(**{"TxCtrlr.StopTxOnEVSideDisconnect": "true", "OCPPCommCtrlr.UnlockOnEVSideDisconnect": "true"}),
+    preconditions="State is EnergyTransferSuspended",
+)
+async def tc_e_24_cs(ctx: CaseContext) -> None:
+    await _unlock_case(ctx, unlock=True, label="E24")
+
+
+@_e(
+    "TC_E_25_CS", "Table 117", "Disconnect cable on EV-side - UnlockOnEVSideDisconnect is false",
+    "Without UnlockOnEVSideDisconnect the session ends and the connector is released at the station side.",
+    "E06.FR.01",
+    ("the Ended event has triggerReason EVCommunicationLost and chargingState Idle", "the connector reports Available"),
+    _fault("TC_E_25_CS", "no_unlock_keeps_connector", "Keeps the connector occupied after the station side is released.",
+           "the connector reports Available after the cable is released"),
+    configure=_cfg(**{"TxCtrlr.StopTxOnEVSideDisconnect": "true", "OCPPCommCtrlr.UnlockOnEVSideDisconnect": "false"}),
+    preconditions="State is EnergyTransferSuspended",
+)
+async def tc_e_25_cs(ctx: CaseContext) -> None:
+    await _unlock_case(ctx, unlock=False, label="E25")
+
+
+@_e(
+    "TC_E_26_CS", "Table 118", "Disconnect cable on EV-side - Suspend transaction",
+    "With StopTxOnEVSideDisconnect false the session is suspended and resumes when the EV returns.",
+    "E06.FR.02",
+    ("the event has triggerReason EVCommunicationLost and chargingState Idle", "the connector reports Available",
+     "a later event reports chargingState Charging"),
+    _fault("TC_E_26_CS", "suspend_does_not_resume", "Never resumes the session when the EV reconnects.",
+           "the reconnected cable is reported"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "Authorized", "TxCtrlr.StopTxOnEVSideDisconnect": "false",
+                      "OCPPCommCtrlr.UnlockOnEVSideDisconnect": "false"}),
+    preconditions="State is EnergyTransferSuspended",
+)
+async def tc_e_26_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.suspend_ev()
+    await ctx.cp.unplug()
+    await ctx.settle(0.3)
+    ctx.check(
+        "the event has triggerReason EVCommunicationLost and chargingState Idle",
+        any(e.get("triggerReason") == "EVCommunicationLost" and _info(e).get("chargingState") == "Idle" for e in _tx(ctx)),
+        f"events={[(e.get('triggerReason'), _info(e).get('chargingState')) for e in _tx(ctx)]}",
+    )
+    ctx.check(
+        "the connector reports Available",
+        ctx.cp_calls("StatusNotification")[-1].payload.get("connectorStatus") == "Available",
+        f"last={ctx.cp_calls('StatusNotification')[-1].payload.get('connectorStatus')}",
+    )
+    await ctx.cp.plug_in()
+    await ctx.settle(0.3)
+    ctx.check(
+        "the reconnected cable is reported",
+        any(e.get("triggerReason") == "CablePluggedIn" for e in _tx(ctx)),
+        f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}",
+    )
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.3)
+    ctx.check(
+        "a later event reports chargingState Charging",
+        any(_info(e).get("chargingState") == "Charging" for e in _tx(ctx)),
+        f"states={[_info(e).get('chargingState') for e in _tx(ctx)]}",
+    )
+
+
+@_e(
+    "TC_E_27_CS", "Table 119", "Disconnect cable on EV-side - Suspend transaction - Fixed cable connection timeout",
+    "A suspended session that is not resumed ends on the EV connection timeout.",
+    "E06.FR.02",
+    ("the event has triggerReason EVCommunicationLost", "the session ends with triggerReason EVConnectTimeout and stoppedReason Timeout"),
+    _fault("TC_E_27_CS", "suspended_session_never_times_out", "Leaves the suspended session open forever.",
+           "triggerReason is EVConnectTimeout"),
+    configure=_cfg(**{"TxCtrlr.TxStopPoint": "Authorized", "TxCtrlr.StopTxOnEVSideDisconnect": "false",
+                      "OCPPCommCtrlr.UnlockOnEVSideDisconnect": "false", "TxCtrlr.EVConnectionTimeOut": "1"}),
+    preconditions="State is EnergyTransferSuspended",
+)
+async def tc_e_27_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.suspend_ev()
+    await ctx.cp.unplug()
+    await ctx.settle(0.3)
+    ctx.check(
+        "the event has triggerReason EVCommunicationLost",
+        any(e.get("triggerReason") == "EVCommunicationLost" for e in _tx(ctx)),
+        f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}",
+    )
+    await ctx.cp.ev_connect_timeout()
+    await ctx.settle(0.3)
+    _check_ended(ctx, trigger="EVConnectTimeout", stopped_reason="Timeout")
+
+
+# ---------------------------------------------------------------------------
+# Table 120-126: GetTransactionStatus
+# ---------------------------------------------------------------------------
+@_e(
+    "TC_E_28_CS", "Table 120", "Check Transaction status - TransactionId unknown",
+    "An unknown transactionId reports no ongoing transaction and no queued messages.",
+    "E07.FR.01",
+    ("GetTransactionStatusResponse ongoingIndicator is false", "messagesInQueue is false"),
+    _fault("TC_E_28_CS", "unknown_transaction_reported_ongoing", "Reports an unknown transaction as ongoing.",
+           "ongoingIndicator is false"),
+)
+async def tc_e_28_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.csms.call("GetTransactionStatus", {"transactionId": "TX-DOES-NOT-EXIST"})
+    ctx.check_equal("GetTransactionStatusResponse ongoingIndicator is false", response.get("ongoingIndicator"), False)
+    ctx.check_equal("messagesInQueue is false", response.get("messagesInQueue"), False)
+
+
+@_e(
+    "TC_E_30_CS", "Table 122", "Check Transaction status - Ongoing - without message in queue",
+    "An ongoing transaction reports ongoingIndicator true and no queued messages.",
+    "E07.FR.01",
+    ("ongoingIndicator is true", "messagesInQueue is false"),
+    _fault("TC_E_30_CS", "ongoing_not_reported", "Reports an ongoing transaction as not ongoing.",
+           "ongoingIndicator is true"),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_30_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    response = await ctx.csms.call("GetTransactionStatus", {"transactionId": ctx.cp.transaction.transaction_id})
+    ctx.check_equal("ongoingIndicator is true", response.get("ongoingIndicator"), True)
+    ctx.check_equal("messagesInQueue is false", response.get("messagesInQueue"), False)
+
+
+@_e(
+    "TC_E_32_CS", "Table 124", "Check Transaction status - Ended - without message in queue",
+    "An ended transaction reports ongoingIndicator false and no queued messages.",
+    "E07.FR.01",
+    ("ongoingIndicator is false", "messagesInQueue is false"),
+    _fault("TC_E_32_CS", "ended_reported_ongoing", "Reports an ended transaction as ongoing.",
+           "ongoingIndicator is false"),
+    preconditions="State is EnergyTransferStarted, ParkingBayUnoccupied",
+)
+async def tc_e_32_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction_id = ctx.cp.transaction.transaction_id
+    await common.stop_authorized(ctx)
+    await common.ev_disconnected(ctx)
+    await ctx.cp.leave_parking_bay()
+    await ctx.settle(0.3)
+    response = await ctx.csms.call("GetTransactionStatus", {"transactionId": transaction_id})
+    ctx.check_equal("ongoingIndicator is false", response.get("ongoingIndicator"), False)
+    ctx.check_equal("messagesInQueue is false", response.get("messagesInQueue"), False)
+
+
+@_e(
+    "TC_E_34_CS", "Table 126", "Check Transaction status - Without transactionId - without message in queue",
+    "Without a transactionId the ongoingIndicator is omitted and messagesInQueue is false.",
+    "E07.FR.02",
+    ("ongoingIndicator is omitted", "messagesInQueue is false"),
+    _fault("TC_E_34_CS", "no_transaction_id_reports_ongoing", "Sends an ongoingIndicator when no transactionId was given.",
+           "ongoingIndicator is omitted"),
+)
+async def tc_e_34_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.csms.call("GetTransactionStatus", {})
+    ctx.check("ongoingIndicator is omitted", "ongoingIndicator" not in response, f"response={response}")
+    ctx.check_equal("messagesInQueue is false", response.get("messagesInQueue"), False)
+
+
+async def _ask_on_reconnect(ctx: CaseContext, payload: dict):
+    """Send GetTransactionStatus the moment the connection is restored.
+
+    The question runs inside the handling of the BootNotification the station
+    sends after reconnecting, so the station has not emptied its queue yet.
+    """
+    future: asyncio.Future = asyncio.get_running_loop().create_future()
+
+    async def _hook() -> None:
+        try:
+            future.set_result(await ctx.csms.call("GetTransactionStatus", payload))
+        except Exception as exc:  # noqa: BLE001
+            if not future.done():
+                future.set_exception(exc)
+
+    ctx.csms.on_next("BootNotification", _hook)
+    return future
+
+
+async def _offline_queue(ctx: CaseContext, *, stop: bool, label: str):
+    """Go offline mid-transaction, optionally stop, and reconnect."""
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    if stop:
+        await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+        await ctx.cp.unplug()
+        await ctx.cp.leave_parking_bay()
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.5)
+
+
+@_e(
+    "TC_E_29_CS", "Table 121", "Check Transaction status - Ongoing - with message in queue",
+    "An ongoing transaction with queued meter values reports both flags true, then flushes them.",
+    "E07.FR.01",
+    ("ongoingIndicator is true", "messagesInQueue is true", "the flushed events are marked offline and carry meterValues"),
+    _fault("TC_E_29_CS", "queue_not_reported", "Reports messagesInQueue false while the queue is not empty.",
+           "messagesInQueue is true"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.OfflineThreshold": "61",
+                      "SampledDataCtrlr.TxUpdatedInterval": "1"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_29_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction_id = ctx.cp.transaction.transaction_id
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(1.6)
+    future = await _ask_on_reconnect(ctx, {"transactionId": transaction_id})
+    await ctx.csms.come_back(listener)
+    status = await asyncio.wait_for(future, timeout=15.0)
+    ctx.check_equal("ongoingIndicator is true", status.get("ongoingIndicator"), True)
+    ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
+    await ctx.settle(1.0)
+    flushed = [e for e in _tx(ctx) if e.get("offline") is True]
+    ctx.check(
+        "the flushed events are marked offline and carry meterValues",
+        bool(flushed) and any(e.get("meterValue") for e in flushed),
+        f"offline events={[(e.get('eventType'), bool(e.get('meterValue'))) for e in flushed]}",
+    )
+
+
+@_e(
+    "TC_E_31_CS", "Table 123", "Check Transaction status - Ended - with message in queue",
+    "A transaction stopped offline reports ongoingIndicator false with messages still queued.",
+    "E07.FR.01",
+    ("ongoingIndicator is false", "messagesInQueue is true", "an Ended event is flushed with offline true"),
+    _fault("TC_E_31_CS", "ended_queue_not_reported", "Reports messagesInQueue false although the stop is still queued.",
+           "messagesInQueue is true"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.OfflineThreshold": "61"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_31_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction_id = ctx.cp.transaction.transaction_id
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.unplug()
+    await ctx.cp.leave_parking_bay()
+    future = await _ask_on_reconnect(ctx, {"transactionId": transaction_id})
+    await ctx.csms.come_back(listener)
+    status = await asyncio.wait_for(future, timeout=15.0)
+    ctx.check_equal("ongoingIndicator is false", status.get("ongoingIndicator"), False)
+    ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
+    await ctx.settle(1.0)
+    ctx.check(
+        "an Ended event is flushed with offline true",
+        any(e.get("eventType") == "Ended" and e.get("offline") is True for e in _tx(ctx)),
+        f"events={[(e.get('eventType'), e.get('offline')) for e in _tx(ctx)]}",
+    )
+
+
+@_e(
+    "TC_E_33_CS", "Table 125", "Check Transaction status - Without transactionId - with message in queue",
+    "Without a transactionId a non-empty queue reports messagesInQueue true and no ongoingIndicator.",
+    "E07.FR.02",
+    ("ongoingIndicator is omitted", "messagesInQueue is true"),
+    _fault("TC_E_33_CS", "no_transaction_id_queue_not_reported", "Reports messagesInQueue false while the queue is not empty.",
+           "messagesInQueue is true"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.OfflineThreshold": "61",
+                      "SampledDataCtrlr.TxUpdatedInterval": "1"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_33_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    listener = ctx.csms.listeners[0]
+    await ctx.csms.go_away(listener)
+    await ctx.settle(1.6)
+    future = await _ask_on_reconnect(ctx, {})
+    await ctx.csms.come_back(listener)
+    status = await asyncio.wait_for(future, timeout=15.0)
+    ctx.check("ongoingIndicator is omitted", "ongoingIndicator" not in status, f"response={status}")
+    ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
+
+
+# ---------------------------------------------------------------------------
+# Table 127-134: offline behaviour and transaction message retries
+# ---------------------------------------------------------------------------
+async def _retry_case(ctx: CaseContext, *, mode: str, attempts: int, succeed_on: int | None, label: str) -> None:
+    """Drive one TransactionEvent through the retry policy and count transmissions."""
+    # An ignored call costs the station's own call timeout; shorten it so the
+    # case spends its time on the retry policy, not on waiting for a reply that
+    # is never coming. The assertion is about transmission counts, not pacing.
+    ctx.csms.cfg.call_timeout = 1.0
+    before = len(ctx.cp_calls("TransactionEvent"))
+    if mode == "ignore":
+        ctx.csms.ignore_next("TransactionEvent", attempts + 2)
+    elif mode == "error":
+        ctx.csms.error_next("TransactionEvent", attempts + 2)
+    if succeed_on is not None and mode in ("ignore", "error"):
+        # answer the n-th transmission only
+        ctx.csms.reset_script()
+        if mode == "ignore":
+            ctx.csms.ignore_next("TransactionEvent", succeed_on - 1)
+        else:
+            ctx.csms.error_next("TransactionEvent", succeed_on - 1)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(8.0)
+    sent = len(ctx.cp_calls("TransactionEvent")) - before
+    if succeed_on is None:
+        ctx.check_equal(f"{label}: the station sends the message {attempts} time(s)", sent, attempts)
+    else:
+        ctx.check_equal(f"{label}: the station stops after {succeed_on} transmission(s)", sent, succeed_on)
+
+
+@_e(
+    "TC_E_41_CS", "Table 128", "Retry sending transaction message when failed - Max retry count reached",
+    "An unanswered TransactionEvent is retried MessageAttemptsTransactionEvent times, then dropped.",
+    "E08.FR.01",
+    ("the station sends the message 3 time(s)",),
+    _fault("TC_E_41_CS", "no_transaction_retry", "Sends a TransactionEvent only once.",
+           "the station sends the message 3 time(s)"),
+    preconditions="State is Authorized, EVConnectedPreSession",
+)
+async def tc_e_41_cs(ctx: CaseContext) -> None:
+    # The station's call timeout is bound when it connects, so shorten it
+    # before boot: an unanswered call must not eat the whole case budget.
+    ctx.cp.cfg.call_timeout = 1.0
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
+    await _retry_case(ctx, mode="ignore", attempts=3, succeed_on=None, label="E41")
+
+
+@_e(
+    "TC_E_50_CS", "Table 129", "Retry sending transaction message when failed - Max retry count reached - CallError",
+    "A TransactionEvent answered with a CallError is retried, then dropped.",
+    "E08.FR.01",
+    ("the station sends the message 3 time(s)",),
+    _fault("TC_E_50_CS", "no_transaction_retry_on_call_error", "Gives up on a CallError without retrying.",
+           "the station sends the message 3 time(s)"),
+    preconditions="State is Authorized, EVConnectedPreSession",
+)
+async def tc_e_50_cs(ctx: CaseContext) -> None:
+    # The station's call timeout is bound when it connects, so shorten it
+    # before boot: an unanswered call must not eat the whole case budget.
+    ctx.cp.cfg.call_timeout = 1.0
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
+    await _retry_case(ctx, mode="error", attempts=3, succeed_on=None, label="E50")
+
+
+@_e(
+    "TC_E_42_CS", "Table 130", "Retry sending transaction message when failed - Success before the max retry count",
+    "A TransactionEvent answered on the second attempt is not retried further.",
+    "E08.FR.01",
+    ("the station stops after 2 transmission(s)",),
+    _fault("TC_E_42_CS", "retry_ignores_success", "Keeps retrying a TransactionEvent that was already answered.",
+           "the station stops after 2 transmission(s)"),
+    preconditions="State is Authorized, EVConnectedPreSession",
+)
+async def tc_e_42_cs(ctx: CaseContext) -> None:
+    # The station's call timeout is bound when it connects, so shorten it
+    # before boot: an unanswered call must not eat the whole case budget.
+    ctx.cp.cfg.call_timeout = 1.0
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
+    await _retry_case(ctx, mode="ignore", attempts=3, succeed_on=2, label="E42")
+
+
+@_e(
+    "TC_E_51_CS", "Table 131", "Retry sending transaction message when failed - Success before the max retry count - CallError",
+    "A TransactionEvent answered with a CallError once, then accepted, is not retried further.",
+    "E08.FR.01",
+    ("the station stops after 2 transmission(s)",),
+    _fault("TC_E_51_CS", "call_error_retry_ignores_success", "Keeps retrying after the message was accepted.",
+           "the station stops after 2 transmission(s)"),
+    preconditions="State is Authorized, EVConnectedPreSession",
+)
+async def tc_e_51_cs(ctx: CaseContext) -> None:
+    # The station's call timeout is bound when it connects, so shorten it
+    # before boot: an unanswered call must not eat the whole case budget.
+    ctx.cp.cfg.call_timeout = 1.0
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
+    await _retry_case(ctx, mode="error", attempts=3, succeed_on=2, label="E51")
+
+
+@_e(
+    "TC_E_40_CS", "Table 127", "Offline Behaviour - Connection loss during transaction",
+    "Events produced during a connection loss are queued, then sent with offline true and their meter values.",
+    "E09.FR.01",
+    ("every flushed TransactionEventRequest is marked offline", "the flushed events carry meterValues"),
+    _fault("TC_E_40_CS", "offline_events_not_queued", "Drops the events produced while the connection was down.",
+           "every flushed TransactionEventRequest is marked offline"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.OfflineThreshold": "61",
+                      "SampledDataCtrlr.TxUpdatedInterval": "1"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_40_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("TransactionEvent"))
+    listener = ctx.csms.listeners[0]
+    connections = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(1.8)
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=connections)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.2)
+    flushed = [e for e in _tx(ctx, before) if e.get("offline") is True]
+    ctx.check("every flushed TransactionEventRequest is marked offline", bool(flushed),
+              f"events={[(e.get('eventType'), e.get('offline')) for e in _tx(ctx, before)]}")
+    ctx.check("the flushed events carry meterValues", any(e.get("meterValue") for e in flushed),
+              f"meterValue present={[bool(e.get('meterValue')) for e in flushed]}")
+
+
+@_e(
+    "TC_E_43_CS", "Table 132", "Offline Behaviour - Transaction during offline period",
+    "A whole transaction that happens offline is queued and flushed with offline true.",
+    "E09.FR.01",
+    ("every flushed event is marked offline", "a Started and an Ended event are among them"),
+    _fault("TC_E_43_CS", "offline_transaction_not_queued", "Loses a transaction that happened entirely offline.",
+           "a Started and an Ended event are among them"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.OfflineThreshold": "61",
+                      "AuthCtrlr.LocalAuthorizeOffline": "true", "AuthCtrlr.OfflineTxForUnknownIdEnabled": "true"}),
+)
+async def tc_e_43_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = len(ctx.cp_calls("TransactionEvent"))
+    listener = ctx.csms.listeners[0]
+    connections = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.start_energy_transfer()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.unplug()
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=connections)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.5)
+    flushed = _tx(ctx, before)
+    ctx.check("every flushed event is marked offline", bool(flushed) and all(e.get("offline") is True for e in flushed),
+              f"events={[(e.get('eventType'), e.get('offline')) for e in flushed]}")
+    kinds = {e.get("eventType") for e in flushed}
+    ctx.check("a Started and an Ended event are among them", {"Started", "Ended"} <= kinds, f"eventTypes={sorted(kinds)}")
+
+
+async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> None:
+    await common.booted(ctx)
+    ctx.cp.auth.cache.enabled = True
+    from ..authstore import AuthEntry
+
+    if group:
+        ctx.cp.auth.cache.store(AuthEntry(id_token=ctx.cp.cfg.valid_id_token, status="Accepted", group_id_token="GRP-E45"))
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("TransactionEvent"))
+    listener = ctx.csms.listeners[0]
+    connections = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.unplug()
+    await ctx.cp.leave_parking_bay()
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=connections)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.5)
+    flushed = _tx(ctx, before)
+    ctx.check(f"{label}: every flushed event is marked offline", bool(flushed) and all(e.get("offline") is True for e in flushed),
+              f"events={[(e.get('eventType'), e.get('offline')) for e in flushed]}")
+    ctx.check(f"{label}: an Ended event is among them", any(e.get("eventType") == "Ended" for e in flushed),
+              f"eventTypes={[e.get('eventType') for e in flushed]}")
+
+
+@_e(
+    "TC_E_44_CS", "Table 133", "Offline Behaviour - Stop transaction during offline period",
+    "A stop that happens offline is queued and flushed with offline true.",
+    "E09.FR.01",
+    ("every flushed event is marked offline", "an Ended event is among them"),
+    _fault("TC_E_44_CS", "offline_stop_not_queued", "Loses the stop that happened offline.",
+           "an Ended event is among them"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.OfflineThreshold": "61"}),
+    preconditions="State is EnergyTransferStarted",
+)
+async def tc_e_44_cs(ctx: CaseContext) -> None:
+    await _offline_stop_case(ctx, group=False, label="E44")
+
+
+@_e(
+    "TC_E_45_CS", "Table 134", "Offline Behaviour - Stop transaction during offline period - Same GroupId",
+    "A stop made with another idToken of the same group, while offline, is queued with offline true.",
+    "E09.FR.01",
+    ("every flushed event is marked offline", "an Ended event is among them"),
+    _fault("TC_E_45_CS", "offline_group_stop_not_queued", "Loses an offline stop made with a group idToken.",
+           "an Ended event is among them"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.OfflineThreshold": "61"}),
+    preconditions="State is EnergyTransferStarted with a GroupIdToken",
+)
+async def tc_e_45_cs(ctx: CaseContext) -> None:
+    await _offline_stop_case(ctx, group=True, label="E45")

@@ -1,0 +1,2631 @@
+"""A reference OCPP 2.0.1 charge point used as the system under test.
+
+This is a test double, not a certified implementation.  It speaks the
+charge-point side of the protocol so the suite has something to drive, and it
+can be told to misbehave through :mod:`ocppconform.faults`.
+
+It is deliberately driven the way the Part 6 document describes a charge point
+being driven: physical things happen (a cable is plugged, an idToken is
+presented, a parking bay fills up) and the charge point decides which messages
+that produces, based on its own configuration - ``TxCtrlr.TxStartPoint``,
+``TxCtrlr.TxStopPoint``, ``AuthCtrlr.AuthEnabled`` and the rest of the device
+model.  The cases call those physical actions and then assert on the wire.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import os
+import ssl
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import faults as faults_mod
+from . import rpc, tls, ws, x509
+from .authstore import AuthCache, AuthEntry, AuthStore, LocalAuthList
+from .device_model import Component, DeviceModel, now_iso
+from .outbox import Outbox
+
+CERT_DIR = Path(__file__).parent / "certs"
+
+#: TxStartPoint / TxStopPoint values from the OCPP 2.0.1 enumeration.
+TX_POINTS = (
+    "ParkingBayOccupancy",
+    "EVConnected",
+    "Authorized",
+    "DataSigned",
+    "PowerPathClosed",
+    "EnergyTransfer",
+)
+
+CSMS_ACTIONS = (
+    "CertificateSigned",
+    "ChangeAvailability",
+    "ClearCache",
+    "ClearCustomerInformation",
+    "ClearChargingProfile",
+    "ClearDisplayMessage",
+    "CostUpdated",
+    "CustomerInformation",
+    "DataTransfer",
+    "DeleteCertificate",
+    "Get15118EVCertificate",
+    "GetBaseReport",
+    "GetChargingProfiles",
+    "GetCompositeSchedule",
+    "GetCustomerInformation",
+    "GetDisplayMessages",
+    "GetInstalledCertificateIds",
+    "GetLocalListVersion",
+    "GetLog",
+    "GetMonitoringReport",
+    "GetReport",
+    "GetTransactionStatus",
+    "GetVariables",
+    "InstallCertificate",
+    "PublishFirmware",
+    "RequestStartTransaction",
+    "RequestStopTransaction",
+    "Reset",
+    "SendLocalList",
+    "SetChargingProfile",
+    "SetDisplayMessage",
+    "SetMonitoringBase",
+    "SetNetworkProfile",
+    "SetVariableMonitoring",
+    "SetVariables",
+    "TriggerMessage",
+    "UnlockConnector",
+    "UnpublishFirmware",
+    "UpdateFirmware",
+)
+
+
+def _snake(action: str) -> str:
+    """CamelCase action name -> snake_case handler suffix."""
+    out = []
+    for index, char in enumerate(action):
+        if char.isupper() and index:
+            out.append("_")
+        out.append(char.lower())
+    return "".join(out)
+
+
+def _sha256_hex(text: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def utc_now(offset_s: float = 0.0) -> str:
+    moment = datetime.now(timezone.utc) + timedelta(seconds=offset_s)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@dataclass
+class ChargePointConfig:
+    """Structural facts about the charge point under test."""
+
+    identity: str = "CP001"
+    vendor_name: str = "ocppconform"
+    model: str = "ReferenceCP"
+    serial_number: str = "SN-0001"
+    firmware_version: str = "1.0.0"
+    connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2))
+    heartbeat_interval: int = 300
+    auto_heartbeat: bool = False
+    valid_id_token: str = "04A1B2C3D4E5F6"
+    invalid_id_token: str = "BAD00000000000"
+    id_token_type: str = "ISO14443"
+    evse_id: int = 1
+    connector_id: int = 1
+    call_timeout: float = 5.0
+    basic_auth_password: str = "ocppconform-Test-2026"
+
+    # -- security ---------------------------------------------------------
+    security_profile: int = 1
+    supported_security_profiles: tuple[int, ...] = (1, 2, 3)
+    csms_root: str = "root-ca-1.pem"
+    client_cert: str | None = None
+    client_key: str | None = None
+    server_hostname: str = "localhost"
+    #: Additional CSMS URLs the charge point may fall back to (network profiles).
+    fallback_urls: tuple[str, ...] = ()
+
+    # -- device model overrides -------------------------------------------
+    variables: dict[tuple[str, str], str] = field(default_factory=dict)
+
+    # -- behaviour --------------------------------------------------------
+    #: How long the charge point waits for an EV before it gives up, in seconds.
+    auto_connect: bool = True
+    #: Whether the charge point reconnects on its own after a connection loss.
+    auto_reconnect: bool = True
+    #: Whether ResetRequest with an evseId is supported (TC_B_28_CS/B_29_CS run
+    #: the variant of a station that does not support it).
+    evse_reset_supported: bool = True
+
+
+@dataclass
+class Transaction:
+    transaction_id: str
+    evse_id: int
+    connector_id: int
+    seq_no: int = 0
+    charging_state: str = "EVConnected"
+    id_token: str | None = None
+    remote_start_id: int | None = None
+    stopped_reason: str | None = None
+    started_offline: bool = False
+    energy_wh: float = 0.0
+    meter_start: float = 1000.0
+
+    def to_dict(self) -> dict:
+        return {
+            "transaction_id": self.transaction_id,
+            "evse_id": self.evse_id,
+            "connector_id": self.connector_id,
+            "seq_no": self.seq_no,
+            "charging_state": self.charging_state,
+            "id_token": self.id_token,
+            "started_offline": self.started_offline,
+        }
+
+
+#: Faults that make the station treat a refused idToken as accepted.
+ACCEPT_ANY_TOKEN_FAULTS = (
+    "authorize_accepts_invalid",
+    "authorize_accepts_blocked",
+    "authorize_accepts_blocked_with_cable_lock",
+    "authorize_accepts_expired",
+    "authorize_accepts_unknown",
+)
+
+#: Faults that keep a transaction running although its token was refused.
+KEEP_RUNNING_FAULTS = (
+    "no_deauthorize_after_offline_invalid",
+    "no_deauthorize_with_energy_limit",
+    "no_suspend_after_offline_invalid",
+    "no_suspend_evse_after_offline_invalid",
+    "offline_unknown_id_starts_charging",
+)
+
+
+@dataclass
+class EVState:
+    """What the physical world is doing at one connector."""
+
+    evse_id: int
+    connector_id: int
+    parked: bool = False
+    connected: bool = False
+    power_path_closed: bool = False
+    data_signed: bool = False
+    energy_transfer: bool = False
+    suspended_ev: bool = False
+    suspended_evse: bool = False
+    availability: str = "Available"
+
+    def to_dict(self) -> dict:
+        return {
+            "evse_id": self.evse_id,
+            "connector_id": self.connector_id,
+            "parked": self.parked,
+            "connected": self.connected,
+            "power_path_closed": self.power_path_closed,
+            "data_signed": self.data_signed,
+            "energy_transfer": self.energy_transfer,
+            "suspended_ev": self.suspended_ev,
+            "suspended_evse": self.suspended_evse,
+            "availability": self.availability,
+        }
+
+
+class ReferenceChargePoint:
+    """Charge-point side OCPP 2.0.1 state machine over one WebSocket."""
+
+    def __init__(self, config: ChargePointConfig | None = None, faults: "faults_mod.Faults" | None = None) -> None:
+        self.cfg = config or ChargePointConfig()
+        self.faults = faults or faults_mod.Faults()
+        self.peer: rpc.RpcPeer | None = None
+        self.socket: ws.WebSocket | None = None
+        self.url: str | None = None
+        self.registration_status: str | None = None
+        self.connector_status: dict[tuple[int, int], str] = {}
+        self.transactions: dict[tuple[int, int], Transaction] = {}
+        self.auth_state: dict[tuple[int, int], tuple[str | None, str | None]] = {}
+        self._meter_tasks: dict[tuple[int, int], asyncio.Task] = {}
+        self.errors: list[str] = []
+        self.events: list[str] = []
+        self.device_model = DeviceModel(self.cfg.connectors, self.cfg.variables)
+        self.auth = AuthStore(
+            LocalAuthList(enabled=self.device_model.get_bool("LocalAuthListCtrlr", "Enabled")),
+            AuthCache(
+                enabled=self.device_model.get_bool("AuthCacheCtrlr", "Enabled"),
+                lifetime=self.device_model.get_int("AuthCacheCtrlr", "LifeTime", 3600),
+            ),
+        )
+        self.group_tokens: dict[str, str] = {}
+        self._firmware_task: asyncio.Task | None = None
+        self._log_task: asyncio.Task | None = None
+        self.outbox = Outbox()
+        self.evs: dict[tuple[int, int], EVState] = {
+            (e, c): EVState(e, c) for (e, c) in self.cfg.connectors
+        }
+        #: Certificate store: certificateType -> list of x509.Certificate.
+        self.installed: dict[str, list[x509.Certificate]] = {}
+        for name in ("CSMSRootCertificate", "ManufacturerRootCertificate"):
+            self.installed.setdefault(name, [])
+        self.roots: list[x509.Certificate] = []
+        if self.cfg.csms_root:
+            root_file = CERT_DIR / self.cfg.csms_root
+            if root_file.exists():
+                self.roots = x509.certificates_in(root_file.read_text(encoding="utf-8"))
+        #: A root installed for a network profile the station has not used yet.
+        self._pending_root: x509.Certificate | None = None
+        self.own_certificate: x509.Certificate | None = None
+        self.sign_certificate_requests: list[float] = []
+        self.firmware_status: str = "Idle"
+        self.log_status: str = "Idle"
+        self.messages_before_registration: list[str] = []
+        self.security_events: list[dict] = []
+        self.connection_losses: int = 0
+        self.tls_failures: list[tuple[str, str, str]] = []
+        self.tls_failure_log: list[tuple[str, str, str]] = []
+        self._controlled_disconnect = False
+        self._reconnecting = False
+        self._tasks: set[asyncio.Task] = set()
+        self._boot_interval: float = float(self.cfg.heartbeat_interval)
+        self._online = asyncio.Event()
+        self._closing = False
+        self._reconnect_task: asyncio.Task | None = None
+        self._boot_retry_task: asyncio.Task | None = None
+        self._sign_task: asyncio.Task | None = None
+        self.transaction_history: list[Transaction] = []
+        self.network_profiles: dict[int, dict] = {
+            1: {
+                "ocppCsmsUrl": "",
+                "ocppVersion": "OCPP20",
+                "securityProfile": self.cfg.security_profile,
+                "ocppInterface": "Wired0",
+                "messageTimeout": self.device_model.get_int("OCPPCommCtrlr", "MessageTimeout", 30),
+            }
+        }
+        self._pending_priority: str | None = None
+        self._sign_pending: str | None = None
+        self._sign_wait_minimum: int = 5
+        self._sign_repeat_times: int = 1
+
+    # ------------------------------------------------------------------ props
+    @property
+    def online(self) -> bool:
+        return self._online.is_set()
+
+    @property
+    def ev(self) -> EVState:
+        return self.evs[(self.cfg.evse_id, self.cfg.connector_id)]
+
+    @property
+    def external(self) -> bool:
+        return False
+
+    def _var(self, component: str, variable: str) -> str:
+        return self.device_model.get_value(component, variable)
+
+    def _points(self, component: str, variable: str) -> set[str]:
+        return set(self.device_model.get_list(component, variable))
+
+    @property
+    def tx_start_points(self) -> set[str]:
+        points = self._points("TxCtrlr", "TxStartPoint")
+        return points or {"Authorized"}
+
+    @property
+    def tx_stop_points(self) -> set[str]:
+        points = self._points("TxCtrlr", "TxStopPoint")
+        return points or {"Authorized"}
+
+    def _spawn(self, coro, name: str | None = None) -> asyncio.Task:
+        task = asyncio.create_task(coro, name=name)
+        self._tasks.add(task)
+
+        def _done(finished: asyncio.Task) -> None:
+            self._tasks.discard(finished)
+            if finished.cancelled():
+                return
+            exc = finished.exception()
+            if exc is not None:
+                self.errors.append(f"background task failed: {exc!r}")
+
+        task.add_done_callback(_done)
+        return task
+
+    # ------------------------------------------------------------- connection
+    def _ssl_context(self) -> ssl.SSLContext | None:
+        if self.cfg.security_profile < 2:
+            return None
+        root = self.cfg.csms_root or None
+        root_pem = "".join(cert.pem() for cert in self.roots) if self.roots else None
+        if self.faults.on("accept_invalid_csms_certificate"):
+            root = None
+            root_pem = None
+        options = tls.ClientOptions(
+            root=root,
+            root_pem=root_pem,
+            client_cert=self._client_cert() if self.cfg.security_profile >= 3 else None,
+            client_key=self._client_key() if self.cfg.security_profile >= 3 else None,
+            server_hostname=self.cfg.server_hostname,
+        )
+        return tls.client_context(options)
+
+    def _client_cert(self) -> str | None:
+        if self.faults.on("client_cert_wrong_cn"):
+            return "cp-client-wrongcn.pem"
+        return self.cfg.client_cert
+
+    def _client_key(self) -> str | None:
+        if self.faults.on("client_cert_wrong_cn"):
+            return "cp-client-wrongcn.key"
+        return self.cfg.client_key
+
+    def _auth_headers(self) -> dict[str, str] | None:
+        if self.cfg.security_profile not in (1, 2):
+            return None
+        if not self.cfg.basic_auth_password:
+            return None
+        username = self.cfg.identity
+        password = self.cfg.basic_auth_password
+        if self.faults.on("basic_auth_wrong_username"):
+            username = "CP-NOT-THE-IDENTITY"
+        if self.faults.on("basic_auth_short_password"):
+            password = "short"
+        token = base64.b64encode(f"{username}:{password}".encode()).decode()
+        return {"Authorization": f"Basic {token}"}
+
+    async def connect(self, url: str | None = None) -> None:
+        """Open the WebSocket to the CSMS, with TLS and credentials if configured.
+
+        A station may know more than one CSMS address (a second network profile);
+        they are tried in order, and a TLS refusal is recorded as the security
+        event OCPP 2.0.1 asks for so the case can assert on it later.
+        """
+        targets = [url or self.url] + [u for u in self.cfg.fallback_urls if u]
+        targets = [t for t in targets if t]
+        if not targets:
+            raise RuntimeError("no CSMS URL configured")
+        last_error: Exception | None = None
+        for target in targets:
+            try:
+                await self._connect_one(target)
+                self.url = target
+                return
+            except (ssl.SSLError, ssl.SSLCertVerificationError, OSError, ws.WebSocketError) as exc:
+                last_error = exc
+                kind = self._classify_connection_failure(exc)
+                if kind:
+                    self.tls_failures.append((target, kind, str(exc)))
+                    self.tls_failure_log.append((target, kind, str(exc)))
+                self.events.append(f"connection to {target} failed: {exc!r}")
+        if last_error is not None:
+            raise last_error
+
+    @staticmethod
+    def _classify_connection_failure(exc: BaseException) -> str | None:
+        """Map a TLS failure onto the SecurityEvent type the specification names."""
+        if isinstance(exc, ssl.SSLCertVerificationError):
+            return "InvalidCsmsCertificate"
+        if isinstance(exc, ssl.SSLError):
+            reason = getattr(exc, "reason", "") or str(exc)
+            text = reason.upper()
+            if "VERSION" in text or "PROTOCOL" in text:
+                return "InvalidTLSVersion"
+            if "CERTIFICATE" in text:
+                return "InvalidCsmsCertificate"
+        if isinstance(exc, ws.HandshakeError):
+            return None
+        return None
+
+    async def _connect_one(self, target: str) -> None:
+        self.socket = await ws.connect(
+            target,
+            subprotocols=("ocpp2.0.1",),
+            extra_headers=self._auth_headers(),
+            ssl_context=self._ssl_context(),
+            server_hostname=self.cfg.server_hostname,
+            timeout=self.cfg.call_timeout,
+        )
+        self.peer = rpc.RpcPeer(
+            self.socket, name=f"cp:{self.cfg.identity}", call_timeout=self.cfg.call_timeout
+        )
+        for action in CSMS_ACTIONS:
+            handler = getattr(self, f"_on_{_snake(action)}", None)
+            if handler is not None:
+                self.peer.on_call(action, handler)
+        self.peer.start()
+        self._online.set()
+        if self.socket.tls and self.socket.tls.peer_certificate:
+            self.own_certificate = None
+        self._spawn(self._watch_connection(), name="cp-connection-watch")
+
+    async def _watch_connection(self) -> None:
+        peer = self.peer
+        if peer is None:
+            return
+        await peer.closed.wait()
+        if self._closing or self._controlled_disconnect:
+            return
+        self._online.clear()
+        self.connection_losses += 1
+        self.events.append(f"connection lost: {peer.close_reason}")
+        if self.cfg.auto_reconnect and not self._closing:
+            # A stale loop that is still parked inside its own reconnect must not
+            # stop this connection loss from being handled.
+            if self._reconnect_task is not None and not self._reconnect_task.done():
+                self._reconnect_task.cancel()
+            self._reconnect_task = self._spawn(self._reconnect_loop(), name="cp-reconnect")
+
+    async def _reconnect_loop(self) -> None:
+        wait_min = float(self.device_model.get_int("OCPPCommCtrlr", "RetryBackOffWaitMinimum", 1) or 1)
+        wait_min = max(0.05, wait_min)
+        repeat_times = self.device_model.get_int("OCPPCommCtrlr", "RetryBackOffRepeatTimes", 3)
+        attempts = 0
+        max_attempts = self.device_model.get_int("OCPPCommCtrlr", "NetworkProfileConnectionAttempts", 0)
+        while not self._closing and not self.online:
+            attempts += 1
+            # The first attempt waits too: a station that hammers a dead CSMS is
+            # exactly what RetryBackOffWaitMinimum exists to prevent.
+            if self.faults.on("no_retry_backoff"):
+                await asyncio.sleep(0.01)
+            else:
+                exponent = min(max(attempts - 1, 0), max(repeat_times, 0))
+                await asyncio.sleep(wait_min * (2 ** exponent))
+            if max_attempts and attempts > max_attempts * 50:
+                return
+            try:
+                await self.connect(self.url)
+                self.events.append(f"reconnected after {attempts} attempt(s)")
+                await self._after_reconnect()
+                return
+            except Exception as exc:  # noqa: BLE001 - retrying is the point
+                self.events.append(f"reconnect attempt {attempts} failed: {exc!r}")
+
+    async def _after_reconnect(self) -> None:
+        """A real charge point boots again after a reconnect; then it flushes its queue."""
+        if self.faults.on("no_reboot_after_reconnect"):
+            return
+        self._reconnecting = True
+        # Connector state that changed while offline is superseded by the
+        # status report the boot produces, so those queued messages go.
+        self._drop_queued(lambda item: item.action in ("StatusNotification", "NotifyEvent"))
+        try:
+            await asyncio.wait_for(
+                self.boot(reason="PowerUp" if not self.registration_status else "RemoteReset"), timeout=8.0
+            )
+        except (asyncio.TimeoutError, Exception) as exc:  # noqa: BLE001
+            self.events.append(f"boot after reconnect did not complete: {exc!r}")
+        finally:
+            self._reconnecting = False
+        await self.flush_outbox()
+
+    def _drop_queued(self, predicate) -> int:
+        kept = [item for item in list(self.outbox._items) if not predicate(item)]
+        dropped = len(self.outbox._items) - len(kept)
+        self.outbox._items.clear()
+        self.outbox._items.extend(kept)
+        return dropped
+
+    async def close(self) -> None:
+        self._closing = True
+        for task in list(self._tasks):
+            task.cancel()
+        self._tasks.clear()
+        if self.peer:
+            await self.peer.close()
+        self._online.clear()
+
+    async def disconnect(self, reason: str = "test") -> None:
+        """Drop the connection the way a network outage would."""
+        if self.peer:
+            await self.peer.close()
+
+    async def _reconnect(self, url: str | None = None, boot_reason: str = "RemoteReset") -> None:
+        """Close the socket and open a fresh one, as a reboot does."""
+        self._controlled_disconnect = True
+        try:
+            if self.peer is not None:
+                await self.peer.close()
+            self._online.clear()
+            await asyncio.sleep(0.05)
+            await self.connect(url or self.url)
+            await self.boot(reason=boot_reason)
+        finally:
+            self._controlled_disconnect = False
+
+    # ---------------------------------------------------------------- sending
+    async def _call(self, action: str, payload: dict, *, queue_when_offline: bool = True) -> dict:
+        if not self.online or self.peer is None:
+            if any(
+                self.faults.on(name)
+                for name in (
+                    "offline_events_not_queued",
+                    "offline_transaction_not_queued",
+                    "offline_stop_not_queued",
+                    "offline_group_stop_not_queued",
+                )
+            ) and payload.get("eventType") in ("Started", "Ended", "Updated"):
+                queue_when_offline = False
+            if queue_when_offline:
+                self.outbox.put(
+                    action,
+                    payload,
+                    offline=True,
+                    transaction_id=(payload.get("transactionInfo") or {}).get("transactionId"),
+                )
+            return {}
+        if self.registration_status != "Accepted" and action != "BootNotification":
+            self.messages_before_registration.append(action)
+        payload = self.faults.mutate(action, payload)
+        try:
+            return await self.peer.call(action, payload)
+        except rpc.CallErrorResponse as exc:
+            self.errors.append(f"{action}: {exc.code} {exc.description}")
+            raise
+        except rpc.RpcTimeout as exc:
+            self.errors.append(f"{action}: timeout ({exc})")
+            raise
+        except rpc.RpcError as exc:
+            self.errors.append(f"{action}: {exc}")
+            raise
+
+    async def _send(self, action: str, payload: dict) -> dict:
+        """Send and absorb framework errors: used for messages whose loss is not fatal."""
+        try:
+            return await self._call(action, payload)
+        except rpc.RpcError:
+            return {}
+
+    async def _call_with_retry(self, action: str, payload: dict, *, transaction: bool = False) -> dict:
+        """Send, retrying the same payload per the configured attempt policy."""
+        attempts = self.device_model.get_int(
+            "OCPPCommCtrlr",
+            "MessageAttemptsTransactionEvent" if transaction else "MessageAttempts",
+            self.device_model.get_int("OCPPCommCtrlr", "MessageAttempts", 1),
+        )
+        interval = self.device_model.get_int(
+            "OCPPCommCtrlr",
+            "MessageAttemptIntervalTransactionEvent" if transaction else "MessageAttemptInterval",
+            self.device_model.get_int("OCPPCommCtrlr", "MessageAttemptInterval", 1),
+        )
+        message_timeout = self.device_model.get_int("OCPPCommCtrlr", "MessageTimeout", 30)
+        if self.faults.on("no_transaction_retry") and transaction:
+            attempts = 1
+        if self.faults.on("no_transaction_retry_on_call_error") and transaction:
+            attempts = 1
+        attempts = max(1, attempts)
+        interval = max(0.0, interval)
+        last_error: Exception | None = None
+        for attempt in range(1, attempts + 1):
+            if attempt > 1:
+                # The document's interval: interval * preceding transmissions.
+                wait = interval * (attempt - 1) + (message_timeout if self.faults.on("retry_includes_message_timeout") else 0)
+                await asyncio.sleep(wait)
+            try:
+                response = await self._call(action, payload)
+                if self.faults.on("retry_ignores_success") or self.faults.on("call_error_retry_ignores_success"):
+                    # Sends the message once more although it was already answered.
+                    await self._call(action, payload)
+                return response
+            except (rpc.RpcTimeout, rpc.CallErrorResponse, rpc.RpcError) as exc:
+                last_error = exc
+                self.events.append(f"{action}: attempt {attempt}/{attempts} failed ({exc})")
+        if last_error is not None:
+            self.errors.append(f"{action}: gave up after {attempts} attempts ({last_error})")
+        return {}
+
+    async def flush_outbox(self) -> None:
+        """Send everything that was queued while the connection was down."""
+        while self.online and len(self.outbox) > 0:
+            item = self.outbox.peek()
+            if item is None:
+                return
+            try:
+                response = await self._call(item.action, item.payload, queue_when_offline=False)
+                if item.action == "TransactionEvent":
+                    tid = (item.payload.get("transactionInfo") or {}).get("transactionId")
+                    transaction = next((t for t in self.transactions.values() if t.transaction_id == tid), None)
+                    self._apply_tx_response(item.payload, response or {}, transaction)
+            except rpc.RpcError as exc:
+                item.attempts += 1
+                self.events.append(f"outbox: {item.action} still failing ({exc})")
+                await asyncio.sleep(0.05)
+                if item.attempts >= 3:
+                    self.outbox.pop()
+                continue
+            self.outbox.pop()
+
+    # ------------------------------------------------------------------- boot
+    async def boot(self, reason: str = "PowerUp") -> dict:
+        if self.faults.on("cache_lost_on_reboot"):
+            self.auth.cache.clear()
+        if any(
+            self.faults.on(name)
+            for name in ("evse_unavailable_lost_on_reboot", "connector_unavailable_lost_on_reboot",
+                         "station_unavailable_lost_on_reboot")
+        ):
+            for key in list(self.connector_status):
+                self.connector_status[key] = "Available"
+        """Send a BootNotificationRequest and follow the status the CSMS returns."""
+        if self.faults.on("status_before_boot"):
+            await self.status_notification(self.cfg.evse_id, self.cfg.connector_id, "Available")
+        payload = {
+            "reason": reason,
+            "chargingStation": {
+                "model": self.cfg.model,
+                "vendorName": self.cfg.vendor_name,
+                "serialNumber": self.cfg.serial_number,
+                "firmwareVersion": self.cfg.firmware_version,
+            },
+        }
+        if self.faults.on("boot_missing_reason"):
+            payload.pop("reason")
+        self.registration_status = None
+        try:
+            response = await self._call("BootNotification", payload, queue_when_offline=False)
+        except rpc.RpcError:
+            response = {}
+        self.registration_status = response.get("status")
+        interval = response.get("interval")
+        if isinstance(interval, int) and interval > 0:
+            self._boot_interval = float(interval)
+        if self.registration_status == "Accepted":
+            skip_report = self._reconnecting and (
+                self.faults.on("offline_status_not_reported")
+                or self.faults.on("offline_status_lost_short_outage")
+            )
+            if not skip_report:
+                await self.report_all_connectors()
+            await self.security_event(
+                "ResetOrReboot" if reason == "RemoteReset" else "StartupOfTheDevice",
+                "reboot" if reason == "RemoteReset" else "PowerUp",
+            )
+            for _target, kind, detail in self.tls_failures:
+                await self.security_event(kind, detail)
+            self.tls_failures.clear()
+            if self.cfg.auto_heartbeat:
+                self._start_heartbeat()
+            # Clock-aligned meter values are their own schedule, independent of heartbeats.
+            self._start_aligned_loop()
+            if self.device_model.get_bool("AuthCacheCtrlr", "Enabled"):
+                pass
+        elif self.registration_status in ("Rejected", "Pending"):
+            if self.faults.on("rejected_keeps_talking"):
+                await self.status_notification(self.cfg.evse_id, self.cfg.connector_id, "Available")
+                self.registration_status = None
+                await self.boot()
+            else:
+                self._schedule_boot_retry(self._boot_interval)
+        return response
+
+    def _schedule_boot_retry(self, interval: float) -> None:
+        if self._boot_retry_task is not None and not self._boot_retry_task.done():
+            self._boot_retry_task.cancel()
+        self._boot_retry_task = self._spawn(self._boot_retry(interval), name="cp-boot-retry")
+
+    async def _boot_retry(self, interval: float) -> None:
+        await asyncio.sleep(interval)
+        if self._closing:
+            return
+        self.registration_status = None
+        await self.boot()
+
+    async def report_all_connectors(self) -> None:
+        for evse_id, connector_id in self.cfg.connectors:
+            status = self.connector_status.get((evse_id, connector_id), "Available")
+            if self.faults.on("reset_forgets_unavailable"):
+                status = "Available"
+            await self.status_notification(evse_id, connector_id, status, notify=True)
+
+    # --------------------------------------------------------------- security
+    async def security_event(self, event_type: str, tech_info: str = "") -> dict:
+        payload = {"type": event_type, "timestamp": utc_now()}
+        if self.faults.on("suppress_security_events"):
+            self.security_events.append(payload)
+            return {}
+        if tech_info:
+            payload["techInfo"] = tech_info[:255]
+        self.security_events.append(payload)
+        return await self._send("SecurityEventNotification", payload)
+
+    # ------------------------------------------------------------ status/event
+    async def status_notification(self, evse_id: int, connector_id: int, status: str, *, notify: bool = True) -> dict:
+        payload = {
+            "timestamp": utc_now(),
+            "connectorStatus": status,
+            "evseId": evse_id,
+            "connectorId": connector_id,
+        }
+        if self.faults.on("status_bad_connector_status"):
+            payload["connectorStatus"] = "Charging"
+        self.connector_status[(evse_id, connector_id)] = status
+        state = self.evs.get((evse_id, connector_id))
+        if state is not None:
+            state.availability = status
+        response = await self._send("StatusNotification", payload)
+        if notify and status in ("Occupied", "Available", "Unavailable", "Reserved", "Faulted"):
+            await self.notify_event(evse_id, connector_id, "Connector", "AvailabilityState", status)
+        return response
+
+    async def notify_event(
+        self,
+        evse_id: int | None,
+        connector_id: int | None,
+        component: str,
+        variable: str,
+        value: str,
+        *,
+        trigger: str = "Delta",
+    ) -> dict:
+        event: dict = {
+            "eventId": self._next_event_id(),
+            "timestamp": utc_now(),
+            "trigger": trigger,
+            "actualValue": value,
+            "cause": "Remote",
+            "severity": 1,
+            "component": {"name": component},
+            "variable": {"name": variable},
+        }
+        if evse_id is not None:
+            comp_evse: dict = {"id": evse_id}
+            if connector_id is not None:
+                comp_evse["connectorId"] = connector_id
+            event["component"]["evse"] = comp_evse
+            event["variable"]["instance"] = f"{evse_id}:{connector_id}"
+        payload = {"generatedAt": utc_now(), "seqNo": 0, "tbc": False, "eventData": [event]}
+        if self.faults.on("notify_event_missing"):
+            return {}
+        return await self._send("NotifyEvent", payload)
+
+    def _next_event_id(self) -> int:
+        self._event_id = getattr(self, "_event_id", 0) + 1
+        return self._event_id
+
+    # -------------------------------------------------------------- heartbeat
+    async def heartbeat(self) -> dict:
+        return await self._send("Heartbeat", {})
+
+    def _start_heartbeat(self) -> None:
+        if any(not t.done() and t.get_name() == "cp-heartbeat" for t in self._tasks):
+            return
+        self._spawn(self._heartbeat_loop(), name="cp-heartbeat")
+
+    async def _heartbeat_loop(self) -> None:
+        last = time.monotonic()
+        while True:
+            await asyncio.sleep(0.02)
+            interval = 0.1 if self.faults.on("heartbeat_too_fast") else self._boot_interval
+            if self.registration_status != "Accepted":
+                last = time.monotonic()
+                continue
+            if time.monotonic() - last >= interval:
+                last = time.monotonic()
+                await self.heartbeat()
+
+    # ------------------------------------------------------------ transaction
+    def _key(self, evse_id: int | None = None, connector_id: int | None = None) -> tuple[int, int]:
+        return (evse_id or self.cfg.evse_id, connector_id or self.cfg.connector_id)
+
+    @property
+    def transaction(self) -> Transaction | None:
+        """The transaction on the default connector (the one most cases use)."""
+        return self.transactions.get(self._key())
+
+    @transaction.setter
+    def transaction(self, value: Transaction | None) -> None:
+        key = self._key()
+        if value is None:
+            self.transactions.pop(key, None)
+        else:
+            self.transactions[key] = value
+
+    @property
+    def auth_status(self) -> str | None:
+        return self.auth_state.get(self._key(), (None, None))[0]
+
+    @auth_status.setter
+    def auth_status(self, value: str | None) -> None:
+        key = self._key()
+        token = self.auth_state.get(key, (None, None))[1]
+        self.auth_state[key] = (value, token)
+
+    @property
+    def auth_token(self) -> str | None:
+        return self.auth_state.get(self._key(), (None, None))[1]
+
+    @auth_token.setter
+    def auth_token(self, value: str | None) -> None:
+        key = self._key()
+        status = self.auth_state.get(key, (None, None))[0]
+        self.auth_state[key] = (status, value)
+
+    def _auth_for(self, key: tuple[int, int]) -> tuple[str | None, str | None]:
+        return self.auth_state.get(key, (None, None))
+
+    def _tx_start_trigger(self, key: tuple[int, int]) -> str | None:
+        """Which start point is satisfied now, and the triggerReason that goes with it."""
+        ev = self.evs[key]
+        authorised = self._auth_for(key)[0] == "Accepted"
+        order = (
+            ("ParkingBayOccupancy", ev.parked, "EVDetected"),
+            ("EVConnected", ev.connected, "CablePluggedIn"),
+            ("Authorized", authorised, "Authorized"),
+            ("DataSigned", ev.data_signed, "SignedDataReceived"),
+            ("PowerPathClosed", ev.power_path_closed, "PowerPathClosed"),
+            ("EnergyTransfer", ev.energy_transfer, "ChargingStateChanged"),
+        )
+        if self.faults.on("cable_first_no_start") or self.faults.on("auth_first_no_start"):
+            return None
+        ignored = {
+            "ParkingBayOccupancy": "start_on_parking_bay_ignored",
+            "EVConnected": "start_on_ev_connected_ignored",
+            "Authorized": "start_on_local_authorize_ignored",
+            "DataSigned": "start_on_signed_data_ignored",
+            "PowerPathClosed": "start_on_power_path_closed_ignored",
+            "EnergyTransfer": "start_on_energy_transfer_ignored",
+        }
+        for name, satisfied, trigger in order:
+            if self.faults.on(ignored[name]):
+                continue
+            if name in self.tx_start_points and satisfied:
+                return trigger
+        return None
+
+    def _charging_state_now(self, key: tuple[int, int] | None = None) -> str:
+        ev = self.evs[key or self._key()]
+        if ev.suspended_ev:
+            return "SuspendedEV"
+        if ev.suspended_evse:
+            return "SuspendedEVSE"
+        if ev.energy_transfer:
+            return "Charging"
+        if ev.connected:
+            return "EVConnected"
+        return "Idle"
+
+    async def _maybe_start(self, key: tuple[int, int], *, remote_start_id: int | None = None) -> None:
+        if self.transactions.get(key) is not None:
+            return
+        if not self.device_model.get_bool("TxCtrlr", "TxBeforeAcceptedEnabled") and self.registration_status != "Accepted":
+            return
+        trigger = self._tx_start_trigger(key)
+        if trigger is None:
+            if remote_start_id is None:
+                return
+            trigger = "RemoteStart"
+        if self.faults.on("no_event_before_cable") and not self.evs[key].connected:
+            return
+        status, token = self._auth_for(key)
+        transaction = Transaction(
+            transaction_id=f"TX-{uuid.uuid4().hex[:12].upper()}",
+            evse_id=key[0],
+            connector_id=key[1],
+            id_token=token,
+            remote_start_id=remote_start_id,
+            started_offline=not self.online,
+        )
+        self.transactions[key] = transaction
+        if remote_start_id is not None:
+            trigger = "RemoteStart" if "Authorized" in self.tx_start_points else trigger
+        charging_state = self._charging_state_now(key)
+        if self.faults.on("tx_started_with_wrong_charging_state"):
+            charging_state = "Idle"
+        await self._tx_event(
+            transaction,
+            "Started",
+            trigger,
+            charging_state=charging_state,
+            id_token=token if status == "Accepted" else None,
+            remote_start_id=remote_start_id,
+            meter_values=self._meter_values(transaction, "Transaction.Begin")
+            if self.device_model.get_list("SampledDataCtrlr", "TxStartedMeasurands")
+            and not (self.faults.on("cable_started_without_begin_values") or self.faults.on("started_without_begin_values"))
+            else None,
+        )
+        self._start_meter_loop(key)
+
+    async def _tx_event(
+        self,
+        transaction: Transaction,
+        event_type: str,
+        trigger_reason: str,
+        *,
+        charging_state: str | None = None,
+        stopped_reason: str | None = None,
+        id_token: str | None = None,
+        remote_start_id: int | None = None,
+        meter_values: list[dict] | None = None,
+    ) -> dict:
+        transaction.seq_no += 1
+        if charging_state:
+            transaction.charging_state = charging_state
+        if stopped_reason:
+            transaction.stopped_reason = stopped_reason
+        transaction_info: dict = {"transactionId": transaction.transaction_id}
+        if transaction.charging_state:
+            transaction_info["chargingState"] = transaction.charging_state
+        if stopped_reason:
+            transaction_info["stoppedReason"] = stopped_reason
+        if remote_start_id is not None:
+            transaction_info["remoteStartId"] = remote_start_id
+        payload: dict = {
+            "eventType": event_type,
+            "timestamp": utc_now(),
+            "triggerReason": trigger_reason,
+            "seqNo": transaction.seq_no,
+            "transactionInfo": transaction_info,
+            "evse": {"id": transaction.evse_id, "connectorId": transaction.connector_id},
+        }
+        if id_token:
+            payload["idToken"] = {"idToken": id_token, "type": self.cfg.id_token_type}
+        if meter_values:
+            payload["meterValue"] = meter_values
+        if transaction.started_offline or not self.online:
+            payload["offline"] = True
+        if self.faults.on("tx_wrong_trigger") and trigger_reason == "Authorized":
+            payload["triggerReason"] = "CablePluggedIn"
+        if self.faults.on("tx_seqno_jump") and transaction.seq_no >= 2:
+            payload["seqNo"] = transaction.seq_no + 1
+        if self.faults.on("tx_missing_stopped_reason") and event_type == "Ended":
+            transaction_info.pop("stoppedReason", None)
+        if self.faults.on("tx_no_offline_flag"):
+            payload.pop("offline", None)
+        response = await self._call_with_retry("TransactionEvent", payload, transaction=True)
+        self._apply_tx_response(payload, response, transaction)
+        return response
+
+    def _apply_tx_response(self, payload: dict, response: dict | None, transaction) -> None:
+        """What the station does with a TransactionEventResponse (C11.FR.01, C11.FR.02)."""
+        info = (response or {}).get("idTokenInfo") or {}
+        status = info.get("status")
+        token = (payload.get("idToken") or {}).get("idToken") or (transaction.id_token if transaction else None)
+        if status and token and self.auth.cache.enabled and not self.faults.on("cache_not_updated_from_tx_response"):
+            self.auth.cache.store(
+                AuthEntry(
+                    id_token=token,
+                    type=self.cfg.id_token_type,
+                    status=status,
+                    expiry=info.get("cacheExpiryDateTime"),
+                    group_id_token=(info.get("groupIdToken") or {}).get("idToken"),
+                )
+            )
+        if self.faults.on("offline_invalid_not_deauthorized"):
+            return
+        if status and status != "Accepted" and token and payload.get("eventType") != "Ended" and transaction is not None:
+            # The CSMS has just called a running transaction's token invalid.
+            key = (transaction.evse_id, transaction.connector_id)
+            if self.device_model.get_bool("TxCtrlr", "StopTxOnInvalidId"):
+                self._spawn(self._deauthorize(key), name=f"deauthorize-{key}")
+            else:
+                self._spawn(self._suspend_after_invalid(key), name=f"suspend-{key}")
+
+    async def _tx_update(
+        self,
+        key: tuple[int, int],
+        trigger_reason: str,
+        charging_state: str | None = None,
+        *,
+        meter_values: list[dict] | None = None,
+    ) -> dict:
+        transaction = self.transactions.get(key)
+        if transaction is None:
+            return {}
+        return await self._tx_event(
+            transaction, "Updated", trigger_reason, charging_state=charging_state, meter_values=meter_values
+        )
+
+    async def _tx_stop(
+        self,
+        key: tuple[int, int],
+        trigger_reason: str,
+        stopped_reason: str,
+        *,
+        charging_state: str = "EVConnected",
+    ) -> None:
+        transaction = self.transactions.get(key)
+        if transaction is None:
+            return
+        await self._tx_event(
+            transaction,
+            "Ended",
+            trigger_reason,
+            charging_state=charging_state,
+            stopped_reason=stopped_reason,
+            meter_values=self._ended_meter_values(transaction),
+        )
+        self.transaction_history.append(transaction)
+        self.transactions.pop(key, None)
+        self._stop_meter_loop(key)
+        # A station that still has the cable plugged in reports Occupied; one
+        # whose EV has gone reports Available.  The EVDisconnected state does the
+        # final transition.
+        status = "Occupied" if self.evs[key].connected else "Available"
+        if self.connector_status.get(key) != status:
+            await self.status_notification(key[0], key[1], status)
+
+    # ---------------------------------------------------------- meter values
+    def _ended_meter_values(self, transaction: Transaction) -> list[dict] | None:
+        if self.faults.on("ended_event_without_aligned_values") or self.faults.on("ended_without_sampled_values"):
+            return None
+        """Meter values for the Ended event: clock-aligned when configured, else sampled."""
+        aligned = self.device_model.get_list("AlignedDataCtrlr", "TxEndedMeasurands")
+        if aligned:
+            values = [
+                {
+                    "value": f"{transaction.meter_start + transaction.energy_wh:.1f}",
+                    "context": "Sample.Clock",
+                    "measurand": measurand,
+                    "unitOfMeasure": {"unit": "Wh"},
+                }
+                for measurand in aligned
+            ]
+            if self.device_model.get_bool("SampledDataCtrlr", "SignReadings") and not (
+                self.faults.on("aligned_ended_values_not_signed") or self.faults.on("sampled_ended_values_not_signed")
+            ):
+                for value in values:
+                    value["signedMeterValue"] = self._signed_meter_value(value["value"])
+            return [{"timestamp": utc_now(), "sampledValue": values}]
+        if self.device_model.get_list("SampledDataCtrlr", "TxEndedMeasurands"):
+            return self._meter_values(transaction, "Transaction.End")
+        return None
+
+    def _meter_values(self, transaction: Transaction | None, context: str) -> list[dict]:
+        if transaction is None:
+            return []
+        if context == "Transaction.Begin":
+            measurands = self.device_model.get_list("SampledDataCtrlr", "TxStartedMeasurands")
+        elif context == "Transaction.End":
+            measurands = self.device_model.get_list("SampledDataCtrlr", "TxEndedMeasurands")
+        else:
+            measurands = self.device_model.get_list("SampledDataCtrlr", "TxUpdatedMeasurands")
+        if not measurands and self.faults.on("periodic_values_without_measurands"):
+            measurands = ["Energy.Active.Import.Register"]
+        if not measurands:
+            return []
+        values = []
+        for measurand in measurands:
+            value = transaction.meter_start + transaction.energy_wh
+            sampled: dict = {
+                "value": f"{value:.1f}",
+                "context": context,
+                "measurand": measurand,
+                "unitOfMeasure": {"unit": "Wh"},
+            }
+            if self.device_model.get_bool("SampledDataCtrlr", "SignReadings") and not self.faults.on(
+                "sampled_ended_values_not_signed"
+            ):
+                sampled["signedMeterValue"] = self._signed_meter_value(f"{value:.1f}")
+            values.append(sampled)
+        return [{"timestamp": utc_now(), "sampledValue": values}]
+
+    def _signed_meter_value(self, reading: str) -> dict:
+        """A structurally valid signedMeterValue block.
+
+        The reference charge point does not hold a signing key: it emits a
+        deterministic placeholder payload so the *shape* of the message can be
+        asserted.  The reports say so; nothing here is a signature.
+        """
+        blob = base64.b64encode(f"ocppconform-not-a-signature:{reading}".encode()).decode()
+        public_key = base64.b64encode(b"ocppconform-test-public-key-placeholder").decode()
+        return {
+            "signedMeterData": blob,
+            "signingMethod": "ocppconform-test",
+            "encodingMethod": "OCMF",
+            "publicKey": public_key,
+        }
+
+    def _start_meter_loop(self, key: tuple[int, int]) -> None:
+        if self.faults.on("periodic_values_without_measurands") and not self.device_model.get_list(
+            "SampledDataCtrlr", "TxUpdatedMeasurands"
+        ):
+            interval = max(1, self.device_model.get_int("SampledDataCtrlr", "TxUpdatedInterval", 60))
+            self._spawn(self._meter_loop(key, interval), name=f"cp-meter-{key[0]}-{key[1]}")
+            return
+        interval = self.device_model.get_int("SampledDataCtrlr", "TxUpdatedInterval", 0)
+        if interval <= 0 or not self.device_model.get_list("SampledDataCtrlr", "TxUpdatedMeasurands"):
+            return
+        task = self._meter_tasks.get(key)
+        if task is not None and not task.done():
+            return
+        self._meter_tasks[key] = self._spawn(self._meter_loop(key, interval), name=f"cp-meter-{key[1]}")
+
+    def _stop_meter_loop(self, key: tuple[int, int]) -> None:
+        task = self._meter_tasks.pop(key, None)
+        if task is not None and not task.done():
+            task.cancel()
+
+    def _start_aligned_loop(self) -> None:
+        interval = self.device_model.get_int("AlignedDataCtrlr", "Interval", 0)
+        if interval <= 0 or any(task.get_name() == "cp-aligned" for task in self._tasks):
+            return
+        self._spawn(self._aligned_loop(interval), name="cp-aligned")
+
+    async def _aligned_loop(self, interval: int) -> None:
+        """MeterValues with context Sample.Clock, and the matching FiscalMetering events."""
+        while not self._closing:
+            await asyncio.sleep(interval)
+            if self.registration_status != "Accepted":
+                continue
+            measurands = self.device_model.get_list("AlignedDataCtrlr", "Measurands")
+            if not measurands:
+                continue
+            if self.faults.on("no_clock_aligned_meter_values"):
+                continue
+            for evse_id, connector_id in self.cfg.connectors:
+                values = [
+                    {"value": f"{self.evs[(evse_id, connector_id)].energy_wh if hasattr(self.evs[(evse_id, connector_id)], 'energy_wh') else 0:.1f}",
+                     "context": "Sample.Clock",
+                     "measurand": measurand,
+                     "unitOfMeasure": {"unit": "Wh"}}
+                    for measurand in measurands
+                ]
+                if self.faults.on("clock_aligned_wrong_context"):
+                    for value in values:
+                        value["context"] = "Sample.Periodic"
+                await self._send(
+                    "MeterValues",
+                    {
+                        "evseId": evse_id,
+                        "timestamp": utc_now(),
+                        "meterValue": [{"timestamp": utc_now(), "sampledValue": values}],
+                    },
+                )
+                await self._notify_fiscal_metering(evse_id, connector_id, measurands)
+
+    async def _notify_fiscal_metering(self, evse_id: int, connector_id: int, measurands: list[str]) -> None:
+        if self.faults.on("no_fiscal_metering_notify_event"):
+            return
+        event_data = [
+            {
+                "eventId": self._next_event_id(),
+                "timestamp": utc_now(),
+                "trigger": "Periodic",
+                "cause": "Periodic",
+                "actualValue": "0",
+                "component": {"name": "FiscalMetering", "evse": {"id": evse_id, "connectorId": connector_id}},
+                "variable": {"name": "Energy.Active.Import.Register"},
+            }
+            for _ in measurands
+        ]
+        await self._send("NotifyEvent", {"generatedAt": utc_now(), "seqNo": 0, "tbc": False, "eventData": event_data})
+
+    async def _meter_loop(self, key: tuple[int, int], interval: int) -> None:
+        while self.transactions.get(key) is not None:
+            await asyncio.sleep(interval)
+            transaction = self.transactions.get(key)
+            if transaction is None:
+                return
+            transaction.energy_wh += 10.0
+            await self._tx_update(
+                key,
+                "ChargingStateChanged" if self.faults.on("periodic_values_wrong_trigger") else "MeterValuePeriodic",
+                self._charging_state_now(key),
+                meter_values=self._meter_values(transaction, "Sample.Periodic"),
+            )
+
+    # ------------------------------------------------------- physical actions
+    async def enter_parking_bay(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        key = self._key(evse_id, connector_id)
+        self.evs[key].parked = True
+        await self._maybe_start(key)
+
+    async def leave_parking_bay(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        key = self._key(evse_id, connector_id)
+        self.evs[key].parked = False
+        if (
+            self.transactions.get(key) is not None
+            and "ParkingBayOccupancy" in self.tx_stop_points
+            and not self.faults.on("parking_bay_stop_point_ignored")
+        ):
+            await self._tx_stop(key, "EVDeparted", "Local", charging_state="Idle")
+
+    async def plug_in(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        """The EV is connected to the EVSE."""
+        key = self._key(evse_id, connector_id)
+        ev = self.evs[key]
+        ev.connected = True
+        ev.power_path_closed = False
+        await self.status_notification(
+            key[0], key[1], "Available" if self.faults.on("occupied_not_reported") else "Occupied"
+        )
+        if self.transactions.get(key) is None:
+            await self._maybe_start(key)
+        elif not self.faults.on("suspend_does_not_resume"):
+            await self._tx_update(key, "CablePluggedIn", "EVConnected")
+
+    async def unplug(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        """The EV is disconnected from the EVSE."""
+        key = self._key(evse_id, connector_id)
+        ev = self.evs[key]
+        ev.connected = False
+        ev.power_path_closed = False
+        ev.energy_transfer = False
+        ev.suspended_ev = False
+        ev.suspended_evse = False
+        if self.faults.on("available_not_reported") or self.faults.on("unlock_on_ev_side_disconnect_ignored") or self.faults.on(
+            "no_unlock_keeps_connector"
+        ):
+            await self.status_notification(key[0], key[1], "Occupied")
+        elif not (self.faults.on("unlock_on_ev_side_disconnect_ignored") or self.faults.on("no_unlock_keeps_connector")):
+            await self.status_notification(key[0], key[1], "Available")
+        if self.transactions.get(key) is None:
+            return
+        stop_points = self.tx_stop_points
+        ends_on_disconnect = self.device_model.get_bool("TxCtrlr", "StopTxOnEVSideDisconnect") or bool(
+            {"EVConnected", "PowerPathClosed"} & stop_points
+        )
+        for name in (
+            "ev_side_disconnect_keeps_transaction",
+            "deauthorized_disconnect_ignored",
+            "ev_side_disconnect_not_ended",
+            "ev_connected_stop_point_ignored",
+        ):
+            if self.faults.on(name):
+                ends_on_disconnect = False
+        if ends_on_disconnect and not self.faults.on("tx_keeps_running_after_ev_disconnect"):
+            reason = "Local" if self.faults.on("ev_side_disconnect_no_reason") else "EVDisconnected"
+            await self._tx_stop(key, "EVCommunicationLost", reason, charging_state="Idle")
+        else:
+            await self._tx_update(key, "EVCommunicationLost", "Idle")
+
+    async def close_power_path(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        key = self._key(evse_id, connector_id)
+        self.evs[key].power_path_closed = True
+        if self.transactions.get(key) is None:
+            await self._maybe_start(key)
+        else:
+            await self._tx_update(key, "ChargingStateChanged", self._charging_state_now(key))
+
+    async def sign_data(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        key = self._key(evse_id, connector_id)
+        self.evs[key].data_signed = True
+        if self.transactions.get(key) is None:
+            await self._maybe_start(key)
+        else:
+            await self._tx_update(key, "SignedDataReceived", self._charging_state_now(key))
+
+    async def start_energy_transfer(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        key = self._key(evse_id, connector_id)
+        self.evs[key].energy_transfer = True
+        self.evs[key].power_path_closed = True
+        if self.transactions.get(key) is None:
+            await self._maybe_start(key)
+        else:
+            await self._tx_update(key, "ChargingStateChanged", self._charging_state_now(key))
+
+    async def suspend_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        if self.faults.on("suspend_ev_reports_charging") or self.faults.on("ev_not_ready_reports_charging"):
+            return
+        key = self._key(evse_id, connector_id)
+        self.evs[key].suspended_ev = True
+        if self.transactions.get(key) is not None:
+            await self._tx_update(key, "ChargingStateChanged", "SuspendedEV")
+
+    async def resume_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        key = self._key(evse_id, connector_id)
+        self.evs[key].suspended_ev = False
+        if self.transactions.get(key) is not None:
+            await self._tx_update(key, "ChargingStateChanged", self._charging_state_now(key))
+
+    async def suspend_evse(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        key = self._key(evse_id, connector_id)
+        self.evs[key].suspended_evse = True
+        if self.transactions.get(key) is not None:
+            await self._tx_update(key, "ChargingStateChanged", "SuspendedEVSE")
+
+    async def resume_evse(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        key = self._key(evse_id, connector_id)
+        self.evs[key].suspended_evse = False
+        if self.transactions.get(key) is not None:
+            await self._tx_update(key, "ChargingStateChanged", self._charging_state_now(key))
+
+    async def ev_connect_timeout(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        key = self._key(evse_id, connector_id)
+        if self.transactions.get(key) is None:
+            return
+        if "Authorized" in self.tx_stop_points or "ParkingBayOccupancy" not in self.tx_stop_points:
+            if any(
+                self.faults.on(name)
+                for name in (
+                    "no_ev_connect_timeout_stop",
+                    "deauthorized_timeout_ignored",
+                    "suspended_session_never_times_out",
+                    "remote_start_no_timeout",
+                )
+            ):
+                return
+            await self._tx_stop(key, "EVConnectTimeout", "Timeout", charging_state="Idle")
+        else:
+            await self._tx_update(key, "EVConnectTimeout", "Idle")
+
+    # -------------------------------------------------------------- authorize
+    async def present_token(
+        self, token: str, evse_id: int | None = None, connector_id: int | None = None
+    ) -> str | None:
+        """An idToken is presented at the reader; returns the status that decided."""
+        key = self._key(evse_id, connector_id)
+        master_pass = self.device_model.get_value("AuthCtrlr", "MasterPassGroupId")
+        if master_pass and token == master_pass:
+            if not self.faults.on("master_pass_starts_transaction"):
+                await self._authorize(key, token)
+                await self.master_pass_stop(token, evse_id)
+                return "Accepted"
+            status = await self._authorize(key, token)
+            self.auth_state[key] = ("Accepted", token)
+            await self._maybe_start(key)
+            return status
+        status = await self._authorize(key, token)
+        transaction = self.transactions.get(key)
+        if transaction is not None and status == "Accepted" and transaction.id_token not in (None, token):
+            group = self.group_tokens.get(token)
+            same_group = group is not None and self.group_tokens.get(transaction.id_token) == group
+            if same_group or self.faults.on("stop_on_any_token"):
+                await self._tx_stop(key, "StopAuthorized", "Local", charging_state="EVConnected")
+                return status
+        local_stop_suppressed = any(
+            self.faults.on(name)
+            for name in (
+                "local_stop_keeps_transaction",
+                "power_path_stop_ignored",
+                "energy_transfer_stop_point_ignored",
+                "authorized_stop_point_ignored",
+            )
+        )
+        if transaction is not None and self.tx_stop_points and not local_stop_suppressed:
+            if status == "Accepted" and transaction.id_token in (None, token):
+                await self._tx_stop(key, "StopAuthorized", "Local", charging_state="EVConnected")
+                return status
+        if status != "Accepted" and transaction is not None and (
+            self.faults.on("invalid_group_token_stops") or self.faults.on("cached_invalid_group_stops")
+        ):
+            await self._tx_stop(key, "StopAuthorized", "Local", charging_state="EVConnected")
+            return status
+        if status != "Accepted":
+            if transaction is not None and self.device_model.get_bool("TxCtrlr", "StopTxOnInvalidId"):
+                await self._tx_stop(key, "Deauthorized", "DeAuthorized", charging_state="EVConnected")
+            return status
+        if transaction is None:
+            await self._maybe_start(key)
+        elif transaction.id_token is None:
+            transaction.id_token = token
+            await self._tx_update(key, "Authorized", self._charging_state_now(key))
+        return status
+
+    def _cache_lookup(self, token: str) -> AuthEntry | None:
+        """The authorization cache, with the faults that bend its rules."""
+        cache = self.auth.cache
+        if not cache.enabled:
+            return None
+        entry = cache.entries.get(token)
+        if entry is None:
+            return None
+        if self.faults.on("cache_serves_expired_entry") or self.faults.on("cache_lifetime_ignored"):
+            return entry
+        if entry.cached_at is not None and cache.lifetime >= 0:
+            if time.monotonic() - entry.cached_at > cache.lifetime:
+                cache.entries.pop(token, None)
+                return None
+        return entry
+
+    async def _authorize(self, key: tuple[int, int], token: str) -> str:
+        """Decide an idToken: local list, then cache, then the CSMS."""
+        if not self.device_model.get_bool("AuthCtrlr", "AuthEnabled"):
+            self.auth_state[key] = ("Accepted", token)
+            return "Accepted"
+        master_pass = self.device_model.get_value("AuthCtrlr", "MasterPassGroupId")
+        if master_pass and token == master_pass:
+            # A master pass is a stop credential: it never starts a transaction.
+            self.auth_state[key] = ("MasterPass", token)
+            return "Accepted"
+        local = self.auth.local_list.lookup(token)
+        if local is not None and not local.expired():
+            self.auth_state[key] = (local.status, token)
+            if local.group_id_token:
+                self.group_tokens[token] = local.group_id_token
+            return local.status
+        pre = self.device_model.get_bool("AuthCtrlr", "LocalPreAuthorize")
+        if self.faults.on("preauthorize_ignored"):
+            pre = True
+        if self.faults.on("cache_ignored"):
+            pre = False
+        cached = self._cache_lookup(token) if pre else None
+        refused_by_cache: str | None = None
+        if cached is not None and (self.faults.on("cache_serves_expired_entry") or not cached.expired()):
+            if cached.group_id_token and not self.faults.on("cached_group_id_ignored"):
+                self.group_tokens[token] = cached.group_id_token
+            if cached.status == "Accepted":
+                self.auth_state[key] = ("Accepted", token)
+                self.events.append(f"authorized {token} from cache")
+                return "Accepted"
+            refused_by_cache = cached.status
+            if cached.status == "Invalid" and self.faults.on("cache_skips_authorize_for_invalid"):
+                self.auth_state[key] = (cached.status, token)
+                return cached.status
+            if cached.status == "Blocked" and self.faults.on("cache_skips_authorize_for_blocked"):
+                self.auth_state[key] = (cached.status, token)
+                return cached.status
+            if self.device_model.get_bool("AuthCacheCtrlr", "DisablePostAuthorize") and not self.faults.on(
+                "post_authorize_disable_ignored"
+            ):
+                self.auth_state[key] = (cached.status, token)
+                return cached.status
+        if self.faults.on("authorize_ignores_invalid"):
+            self.auth_state[key] = ("Accepted", token)
+            return "Invalid"
+        if not self.online:
+            offline_allowed = self.device_model.get_bool("AuthCtrlr", "LocalAuthorizeOffline") or self.device_model.get_bool(
+                "AuthCtrlr", "OfflineTxForUnknownIdEnabled"
+            )
+            self.auth_state[key] = ("Accepted" if offline_allowed else "Invalid", token)
+            return self.auth_state[key][0]
+        if self.device_model.get_bool("AuthCtrlr", "DisableRemoteAuthorization") and not (
+            self.faults.on("ignore_disable_remote_authorization")
+            or self.faults.on("disable_remote_authorization_ignored")
+        ):
+            # The CSMS told this station not to authorize remotely: refuse locally.
+            self.auth_state[key] = ("Invalid", token)
+            return "Invalid"
+        response = await self._send("Authorize", {"idToken": {"idToken": token, "type": self.cfg.id_token_type}})
+        info = response.get("idTokenInfo") or {}
+        status = info.get("status") or "Invalid"
+        if status != "Accepted" and any(self.faults.on(name) for name in ACCEPT_ANY_TOKEN_FAULTS):
+            status = "Accepted"
+        if status == "Accepted" and refused_by_cache and self.faults.on("csms_accepted_ignored"):
+            status = refused_by_cache
+        self.auth_state[key] = (status, token)
+        group = (info.get("groupIdToken") or {}).get("idToken")
+        if group and not self.faults.on("group_id_ignored"):
+            self.group_tokens[token] = group
+        if not self.faults.on("cache_not_updated_from_authorize"):
+            self.auth.remember(
+                token,
+                status,
+                expiry=info.get("cacheExpiryDateTime"),
+                group_id=group,
+                token_type=self.cfg.id_token_type,
+            )
+        return status
+
+    async def _deauthorize(self, key: tuple[int, int]) -> None:
+        """The CSMS called the token invalid: end the transaction."""
+        if any(self.faults.on(name) for name in KEEP_RUNNING_FAULTS):
+            return
+        transaction = self.transactions.get(key)
+        if transaction is None or getattr(transaction, "deauthorized", False):
+            return
+        transaction.deauthorized = True
+        await self._tx_stop(key, "Deauthorized", "DeAuthorized", charging_state="EVConnected")
+
+    async def _suspend_after_invalid(self, key: tuple[int, int]) -> None:
+        """StopTxOnInvalidId is false: stop the energy flow, keep the transaction."""
+        if any(self.faults.on(name) for name in KEEP_RUNNING_FAULTS):
+            return
+        transaction = self.transactions.get(key)
+        if transaction is None or getattr(transaction, "deauthorized", False):
+            return
+        transaction.deauthorized = True
+        await self._tx_update(key, "Deauthorized", "SuspendedEVSE")
+
+    async def master_pass_stop(self, token: str, evse_id: int | None = None) -> None:
+        """The master pass ends transactions: one EVSE, or all of them without a UI."""
+        if self.faults.on("master_pass_no_stop"):
+            return
+        if self.faults.on("master_pass_stops_all_evse"):
+            evse_id = None
+        reason = "Local" if self.faults.on("master_pass_wrong_reason") else "MasterPass"
+        keys = [key for key in self.transactions if evse_id is None or key[0] == evse_id]
+        for key in keys:
+            await self._tx_stop(key, "MasterPass", reason, charging_state="EVConnected")
+
+    async def stop_local(
+        self, token: str | None = None, evse_id: int | None = None, connector_id: int | None = None
+    ) -> None:
+        """A local stop: the same idToken presented again, or a stop button."""
+        key = self._key(evse_id, connector_id)
+        if self.transactions.get(key) is None:
+            return
+        await self._tx_stop(key, "StopAuthorized", "Local", charging_state="EVConnected")
+
+    # ------------------------------------------------------ inbound (CSMS->CP)
+    #: While the boot is Pending the CSMS may still read and write configuration.
+    PENDING_ALLOWED = frozenset(
+        {
+            "GetVariables",
+            "SetVariables",
+            "GetBaseReport",
+            "GetReport",
+            "SetNetworkProfile",
+            "GetLocalListVersion",
+            "SendLocalList",
+            "ClearCache",
+            "GetInstalledCertificateIds",
+            "InstallCertificate",
+            "DeleteCertificate",
+            "CertificateSigned",
+            "TriggerMessage",
+            "GetLog",
+        }
+    )
+
+    def _guard(self, action: str) -> None:
+        """Refuse what a station may not answer until the CSMS accepted the boot.
+
+        Rejected means "send nothing but BootNotification", and every request is
+        answered SecurityError.  Pending means "no operational traffic", but the
+        CSMS may still read and write configuration (TC_B_02_CS).
+        """
+        status = self.registration_status
+        if action == "GetTransactionStatus":
+            # A station answers this at any time, including during a reboot.
+            return
+        if status == "Accepted":
+            return
+        if status == "Pending" and action in self.PENDING_ALLOWED:
+            return
+        if self.faults.on("no_security_error"):
+            return
+        raise rpc.CallErrorResponse("SecurityError", "Charging station is not registered")
+
+    async def _on_trigger_message(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        requested = call.payload.get("requestedMessage")
+        supported = {
+            "Heartbeat",
+            "StatusNotification",
+            "BootNotification",
+            "MeterValues",
+            "TransactionEvent",
+            "LogStatusNotification",
+            "FirmwareStatusNotification",
+            "SignChargingStationCertificate",
+            "SignV2GCertificate",
+        }
+        if requested not in supported:
+            if self.faults.on("trigger_unknown_accepted") or self.faults.on("trigger_not_implemented_accepted"):
+                return {"status": "Accepted"}
+            return {"status": "NotImplemented"}
+        evse = call.payload.get("evse") or {}
+        evse_id = evse.get("id")
+        connector_id = evse.get("connectorId")
+        evse_specific = requested in ("MeterValues", "TransactionEvent", "StatusNotification")
+        if evse_id is not None and not evse_specific:
+            evse_id = None
+        if evse_id is not None and (evse_id, connector_id or 1) not in self.evs:
+            return {"status": "Rejected"}
+        quiet = {
+            "MeterValues": ("trigger_meter_values_ignored", "trigger_meter_values_all_ignored"),
+            "TransactionEvent": ("trigger_transaction_event_ignored", "trigger_transaction_event_all_ignored"),
+            "LogStatusNotification": ("trigger_log_status_ignored",),
+            "FirmwareStatusNotification": ("trigger_firmware_evse_ignored", "trigger_firmware_idle_ignored"),
+            "Heartbeat": ("trigger_heartbeat_ignored",),
+            "StatusNotification": ("trigger_status_notification_ignored",),
+        }
+        if any(self.faults.on(name) for name in quiet.get(requested, ())):
+            return {"status": "Accepted"}
+        if requested == "Heartbeat":
+            if self.faults.on("heartbeat_ignored"):
+                return {"status": "Accepted"}
+            self._spawn(self.heartbeat(), name="cp-triggered-heartbeat")
+            return {"status": "Accepted"}
+        if requested == "StatusNotification":
+            target = (evse_id or self.cfg.evse_id, connector_id or self.cfg.connector_id)
+            status = self.connector_status.get(target, "Available")
+            if self.faults.on("trigger_status_notification_stale"):
+                status = "Available"
+            self._spawn(self.status_notification(target[0], target[1], status), name="cp-triggered-status")
+            return {"status": "Accepted"}
+        if requested == "BootNotification":
+            if self.registration_status == "Accepted" and not (
+                self.faults.on("trigger_boot_accepted") or self.faults.on("trigger_boot_accepted_fault")
+            ):
+                return {"status": "Rejected"}
+            self._spawn(self.boot(reason="Triggered"), name="cp-triggered-boot")
+            return {"status": "Accepted"}
+        if requested == "MeterValues":
+            key = self._key(evse_id, connector_id)
+            if self.transactions.get(key) is None:
+                if self.faults.on("trigger_meter_values_ignored") or self.faults.on("trigger_meter_values_all_ignored"):
+                    return {"status": "Accepted"}
+                self._spawn(self._send_meter_values_standalone(evse_id), name="cp-triggered-metervalues")
+                return {"status": "Accepted"}
+            self._spawn(self._triggered_meter_values(key), name="cp-triggered-metervalues")
+            return {"status": "Accepted"}
+        if requested == "TransactionEvent":
+            key = self._key(evse_id, connector_id)
+            if self.transactions.get(key) is None:
+                return {"status": "Rejected"}
+            transaction = self.transactions.get(key)
+            meter_values = self._meter_values(transaction, "Trigger") if transaction is not None else None
+            self._spawn(
+                self._tx_update(key, "Trigger", self._charging_state_now(key), meter_values=meter_values),
+                name="cp-triggered-tx",
+            )
+            return {"status": "Accepted"}
+        if requested == "LogStatusNotification":
+            if self.faults.on("trigger_log_status_uploading_ignored"):
+                self.log_status = "Idle"
+            self._spawn(self._send_log_status(), name="cp-triggered-log")
+            return {"status": "Accepted"}
+        if requested == "FirmwareStatusNotification":
+            if self.faults.on("trigger_firmware_downloading_ignored"):
+                self.firmware_status = "Idle"
+            self._spawn(self._send_firmware_status(), name="cp-triggered-firmware")
+            return {"status": "Accepted"}
+        self._spawn(self._request_certificate(requested), name="cp-sign-certificate")
+        return {"status": "Accepted"}
+
+    async def _triggered_meter_values(self, key: tuple[int, int]) -> None:
+        transaction = self.transactions.get(key)
+        values = self._meter_values(transaction, "Trigger")
+        if not values:
+            values = [
+                {
+                    "timestamp": utc_now(),
+                    "sampledValue": [
+                        {
+                            "value": f"{transaction.meter_start:.1f}" if transaction else "0",
+                            "context": "Trigger",
+                            "measurand": "Energy.Active.Import.Register",
+                            "unitOfMeasure": {"unit": "Wh"},
+                        }
+                    ],
+                }
+            ]
+        payload = {"evseId": key[0], "timestamp": utc_now(), "meterValue": values}
+        if transaction is not None:
+            payload["transactionId"] = transaction.transaction_id
+        await self._send("MeterValues", payload)
+
+    async def _send_meter_values_standalone(self, evse_id: int | None) -> None:
+        payload = {
+            "evseId": evse_id or self.cfg.evse_id,
+            "timestamp": utc_now(),
+            "meterValue": [
+                {
+                    "timestamp": utc_now(),
+                    "sampledValue": [
+                        {
+                            "value": "0.0",
+                            "context": "Trigger",
+                            "measurand": "Energy.Active.Import.Register",
+                            "unitOfMeasure": {"unit": "Wh"},
+                        }
+                    ],
+                }
+            ],
+        }
+        await self._send("MeterValues", payload)
+
+    async def _send_log_status(self) -> None:
+        status = "Idle" if self.faults.on("trigger_log_status_uploading_ignored") else self.log_status
+        payload = {"status": status, "requestId": getattr(self, "_log_request_id", 1)}
+        await self._send("LogStatusNotification", payload)
+
+    async def _send_firmware_status(self) -> None:
+        await self._send("FirmwareStatusNotification", {"status": self.firmware_status})
+
+    async def _on_update_firmware(self, call: rpc.Call) -> dict:
+        """UpdateFirmware: the station starts (or restarts) the firmware flow."""
+        self._guard(call.action)
+        firmware = call.payload.get("firmware") or {}
+        if self.faults.on("update_firmware_rejected"):
+            return {"status": "Rejected"}
+        if (not firmware.get("signingCertificate") or not firmware.get("signature")) and not self.faults.on(
+            "firmware_accepts_missing_signature"
+        ):
+            if self.faults.on("firmware_accepts_missing_signature"):
+                pass
+            else:
+                return {"status": "Rejected"}
+        if self.faults.on("firmware_bad_certificate") and not (
+            self.faults.on("firmware_accepts_bad_certificate") or self.faults.on("firmware_accepts_missing_signature")
+        ):
+            return {"status": "InvalidCertificate"}
+        running = self._firmware_task is not None and not self._firmware_task.done()
+        if running:
+            if self.faults.on("firmware_claims_cancel_it_cannot_do"):
+                return {"status": "AcceptedCanceled"}
+            if self.faults.on("firmware_cancel_ignored"):
+                return {"status": "Accepted"}
+            if self.faults.on("firmware_cannot_cancel"):
+                return {"status": "Rejected"}
+            self._firmware_task.cancel()
+            self._firmware_task = self._spawn(self._firmware_flow(), name="cp-firmware")
+            return {"status": "AcceptedCanceled"}
+        self._firmware_task = self._spawn(self._firmware_flow(), name="cp-firmware")
+        return {"status": "Accepted"}
+
+    def _firmware_plan(self, busy: bool) -> list[str]:
+        plan: list[str] = []
+        skip_scheduled = self.faults.on("firmware_scheduled_path_broken")
+        if not self.faults.on("firmware_skips_download_scheduled") and not skip_scheduled and (
+            self.faults.on("firmware_download_scheduled") or (busy and self.faults.on("firmware_waits_for_transaction_download"))
+        ):
+            plan.append("DownloadScheduled")
+        plan.append("Downloading")
+        if self.faults.on("firmware_download_failed") and not self.faults.on("firmware_hides_download_failure"):
+            plan.append("DownloadFailed")
+            return plan
+        plan.append("Downloaded")
+        if self.faults.on("firmware_stops_after_download"):
+            return plan
+        if self.faults.on("firmware_invalid_signature") and not self.faults.on("firmware_installs_invalid_signature"):
+            plan.append("InvalidSignature")
+            return plan
+        plan.append("SignatureVerified")
+        if not self.faults.on("firmware_skips_install_scheduled") and not skip_scheduled and (
+            self.faults.on("firmware_install_scheduled") or (busy and self.faults.on("firmware_waits_for_transaction_install"))
+        ):
+            plan.append("InstallScheduled")
+        plan.append("Installing")
+        no_reboot = self.faults.on("firmware_no_reboot") and not self.faults.on("firmware_reboots_when_it_should_not")
+        plan.append("Installed" if no_reboot else "InstallRebooting")
+        return plan
+
+    async def _firmware_flow(self) -> None:
+        """Download, verify, install: one FirmwareStatusNotification per step."""
+        busy = bool(self.transactions)
+        if self.faults.on("firmware_marks_unavailable") and busy and not self.faults.on("firmware_no_unavailable") and not self.faults.on("firmware_unavailable_and_schedule_lost"):
+            for evse_id, connector_id in self.cfg.connectors:
+                await self.status_notification(evse_id, connector_id, "Unavailable")
+        plan = self._firmware_plan(busy)
+        for index, status in enumerate(plan):
+            # Downloading waits only when the download itself was scheduled; the
+            # installation always waits for the transaction to finish.
+            waits = (
+                status == "Installing" and self.faults.on("firmware_waits_for_transaction_install")
+            ) or (status == "Downloading" and plan[index - 1 : index] == ["DownloadScheduled"])
+            if self.faults.on("firmware_downloads_during_transaction") or self.faults.on("firmware_installs_during_transaction"):
+                waits = False
+            if waits and self.transactions:
+                while self.transactions:
+                    await asyncio.sleep(0.05)
+            self.firmware_status = status
+            await self._send_firmware_status()
+            # A download takes time: the status stays Downloading long enough for
+            # a TriggerMessage to report it (TC_F_19_CS).
+            await asyncio.sleep(1.0 if status == "Downloading" else 0.05)
+            if status in ("DownloadFailed", "InvalidSignature", "InstallVerificationFailed"):
+                if status == "InvalidSignature":
+                    await self.security_event("InvalidFirmwareSignature", "firmware signature invalid")
+                return
+        await self.boot(reason="FirmwareUpdate")
+        await self.security_event("FirmwareUpdated", "firmware installed")
+        for evse_id, connector_id in self.cfg.connectors:
+            await self.status_notification(evse_id, connector_id, "Available")
+
+    async def _on_request_start_transaction(self, call: rpc.Call) -> dict:
+        if self.registration_status == "Pending" and not self.faults.on("pending_accepts_remote_start"):
+            # Pending means "not operational yet": the request is refused with a
+            # normal CALLRESULT, not with SecurityError (TC_B_02_CS step 12).
+            return {"status": "Rejected"}
+        self._guard(call.action)
+        if self.faults.on("remote_start_with_profile_rejected") and call.payload.get("chargingProfile"):
+            return {"status": "Rejected"}
+        if self.faults.on("remote_start_rejected") or self.faults.on("remote_start_after_cable_ignored"):
+            return {"status": "Rejected"}
+        if self.faults.on("remote_start_without_authorize_rejected") and not self.device_model.get_bool(
+            "AuthCtrlr", "AuthorizeRemoteStart"
+        ):
+            return {"status": "Rejected"}
+        evse_id = call.payload.get("evseId") or self.cfg.evse_id
+        key = self._key(evse_id, self.cfg.connector_id)
+        if key not in self.evs:
+            return {"status": "Rejected"}
+        if self.transactions.get(key) is not None:
+            return {"status": "Rejected"}
+        token = (call.payload.get("idToken") or {}).get("idToken")
+        remote_start_id = call.payload.get("remoteStartId")
+        if self.device_model.get_bool("AuthCtrlr", "AuthorizeRemoteStart") and not self.faults.on(
+            "remote_start_skips_authorize"
+        ):
+            status = await self._authorize(key, token)
+            if status != "Accepted":
+                return {"status": "Rejected"}
+        else:
+            self.auth_state[key] = ("Accepted", token)
+        transaction = Transaction(
+            transaction_id=f"TX-{uuid.uuid4().hex[:12].upper()}",
+            evse_id=key[0],
+            connector_id=key[1],
+            id_token=token,
+            remote_start_id=remote_start_id,
+            started_offline=not self.online,
+        )
+        self.transactions[key] = transaction
+        if self.faults.on("remote_start_no_event"):
+            return {"status": "Accepted", "transactionId": transaction.transaction_id}
+        self._spawn(self._remote_start(key, remote_start_id, token), name="cp-remote-start")
+        return {"status": "Accepted", "transactionId": transaction.transaction_id}
+
+    async def _remote_start(self, key: tuple[int, int], remote_start_id, token) -> None:
+        self.evs[key].connected = True
+        await self.status_notification(key[0], key[1], "Occupied")
+        transaction = self.transactions.get(key)
+        if transaction is None:
+            return
+        charging_state = "Charging" if self.evs[key].energy_transfer else "EVConnected"
+        await self._tx_event(
+            transaction,
+            "Started",
+            "Authorized" if self.faults.on("remote_start_wrong_trigger") else "RemoteStart",
+            charging_state=charging_state,
+            id_token=token,
+            remote_start_id=remote_start_id,
+        )
+        self._start_meter_loop(key)
+        if self.evs[key].energy_transfer:
+            return
+        self.evs[key].energy_transfer = True
+        self.evs[key].power_path_closed = True
+        await self._tx_update(key, "ChargingStateChanged", "Charging")
+
+    async def _on_request_stop_transaction(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        transaction_id = call.payload.get("transactionId")
+        key = next(
+            (k for k, tx in self.transactions.items() if transaction_id in (None, tx.transaction_id)), None
+        )
+        if key is None:
+            if self.faults.on("unknown_remote_stop_accepted"):
+                return {"status": "Accepted"}
+            return {"status": "Rejected"}
+        if self.faults.on("remote_stop_ignored") or self.faults.on("authorized_remote_stop_ignored"):
+            return {"status": "Rejected"}
+        if self.faults.on("remote_stop_keeps_running"):
+            return {"status": "Accepted"}
+        stopped_reason = "Local" if self.faults.on("remote_stop_wrong_reason") else "Remote"
+        self._spawn(self._remote_stop(key, stopped_reason), name="cp-remote-stop")
+        return {"status": "Accepted"}
+
+    async def _remote_stop(self, key: tuple[int, int], stopped_reason: str) -> None:
+        if self.transactions.get(key) is None:
+            return
+        await self._tx_stop(key, "RemoteStop", stopped_reason, charging_state="EVConnected")
+
+    async def _on_unlock_connector(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        if self.faults.on("unlock_not_supported"):
+            return {"status": "NotSupported"}
+        if self.faults.on("unlock_idle_refused") or self.faults.on("unlock_without_cable_refused"):
+            return {"status": "Rejected"}
+        if self.faults.on("unlock_unknown_connector_accepted"):
+            return {"status": "Unlocked"}
+        connector_id = call.payload.get("connectorId")
+        evse_id = call.payload.get("evseId") or self.cfg.evse_id
+        if connector_id is not None and not any(c == connector_id for (_e, c) in self.cfg.connectors):
+            return {"status": "UnknownConnector"}
+        if self.transactions.get(self._key(evse_id, connector_id)) is not None and not self.faults.on(
+            "unlock_while_charging_allowed"
+        ):
+            return {"status": "OngoingAuthorizedTransaction"}
+        if self.faults.on("unlock_on_ev_side_disconnect_ignored") or self.faults.on("no_unlock_keeps_connector"):
+            return {"status": "Unlocked"}
+        return {"status": "Unlocked"}
+
+    async def _on_reset(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        reset_type = call.payload.get("type")
+        evse_id = call.payload.get("evseId")
+        if evse_id is not None:
+            if not self.cfg.evse_reset_supported and not (
+                self.faults.on("evse_reset_unsupported_but_accepted")
+                or self.faults.on("evse_reset_unsupported_but_scheduled")
+            ):
+                return {"status": "Rejected"}
+            if self.faults.on("reset_evse_rejected"):
+                return {"status": "Rejected"}
+            return await self._reset_evse(evse_id, reset_type)
+        if self.faults.on("reset_no_reboot"):
+            return {"status": "Accepted"}
+        active = list(self.transactions)
+        if self.faults.on("reset_on_idle_immediate"):
+            reset_type = "Immediate"
+        if reset_type == "OnIdle" and active:
+            self._spawn(self._reboot_when_idle("ScheduledReset"), name="cp-reset-on-idle")
+            return {"status": "Scheduled"}
+        if reset_type == "Immediate" and active and not self.faults.on("reset_skips_transaction_end"):
+            for key in active:
+                await self._tx_stop(key, "ResetCommand", "ImmediateReset", charging_state="EVConnected")
+        self._spawn(self._reboot("RemoteReset"), name="cp-reset")
+        return {"status": "Accepted"}
+
+    async def _reset_evse(self, evse_id: int, reset_type: str | None) -> dict:
+        keys = [(evse_id, connector) for (evse, connector) in self.cfg.connectors if evse == evse_id]
+        if not keys:
+            return {"status": "Rejected"}
+        if self.faults.on("evse_reset_unsupported_but_scheduled"):
+            return {"status": "Scheduled"}
+        if self.faults.on("reset_evse_immediate"):
+            reset_type = "Immediate"
+        active = [key for key in keys if self.transactions.get(key) is not None]
+        if reset_type == "Immediate" and active and self.faults.on("reset_evse_skips_transaction_end"):
+            return {"status": "Accepted"}
+        if reset_type == "Immediate" and active:
+            for key in active:
+                await self._tx_stop(key, "ResetCommand", "ImmediateReset", charging_state="EVConnected")
+            await self._restart_evse(evse_id, keys)
+            return {"status": "Accepted"}
+        if reset_type == "OnIdle" and active:
+            self._spawn(self._reset_evse_when_idle(evse_id, keys), name="cp-reset-evse")
+            return {"status": "Scheduled"}
+        await self._restart_evse(evse_id, keys)
+        return {"status": "Accepted"}
+
+    async def _reset_evse_when_idle(self, evse_id: int, keys: list[tuple[int, int]]) -> None:
+        while any(self.transactions.get(key) is not None for key in keys):
+            await asyncio.sleep(0.02)
+        await self._restart_evse(evse_id, keys)
+
+    async def _restart_evse(self, evse_id: int, keys: list[tuple[int, int]]) -> None:
+        for key in keys:
+            state = self.evs[key]
+            state.parked = False
+            state.connected = False
+            state.power_path_closed = False
+            state.energy_transfer = False
+            state.suspended_ev = False
+            state.suspended_evse = False
+        for key in keys:
+            await self.status_notification(key[0], key[1], "Available")
+
+    async def _reboot_when_idle(self, reason: str) -> None:
+        while self.transactions:
+            await asyncio.sleep(0.02)
+            if self.faults.on("reset_ignores_second_transaction") and len(self.transactions) == 1:
+                break
+        await self._reboot(reason)
+
+    async def _reboot(self, reason: str = "RemoteReset") -> None:
+        if self.faults.on("reset_no_reboot"):
+            return
+        self.registration_status = None
+        await asyncio.sleep(0.05)
+        try:
+            await self._reconnect(boot_reason=reason)
+        except Exception as exc:  # noqa: BLE001
+            self.errors.append(f"reconnect after reset failed: {exc!r}")
+
+    async def _on_change_availability(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        data = call.payload.get("operationalData") or {}
+        status = data.get("operationalStatus")
+        evse = data.get("evse") or {}
+        evse_id = evse.get("id")
+        connector_id = evse.get("connectorId")
+        targets = [
+            (e, c)
+            for (e, c) in self.cfg.connectors
+            if (evse_id is None or e == evse_id) and (connector_id is None or c == connector_id)
+        ]
+        if not targets:
+            return {"status": "Rejected"}
+        busy = [key for key in targets if self.transactions.get(key) is not None]
+        if status == "Inoperative" and busy:
+            self._spawn(self._change_after_transaction(targets, status), name="cp-availability-scheduled")
+            return {"status": "Scheduled"}
+        self._spawn(self._apply_availability(targets, status), name="cp-availability")
+        return {"status": "Accepted"}
+
+    async def _change_after_transaction(self, targets, status: str) -> None:
+        if any(
+            self.faults.on(name)
+            for name in ("scheduled_evse_never_applied", "scheduled_station_never_applied", "scheduled_connector_never_applied")
+        ):
+            return
+        while any(self.transactions.get(key) is not None for key in targets):
+            await asyncio.sleep(0.02)
+        await self._apply_availability(targets, status)
+
+    async def _apply_availability(self, targets, status: str) -> None:
+        ignored = ("availability_ignored", "evse_inoperative_not_reported",
+                   "connector_inoperative_not_reported", "station_inoperative_not_reported")
+        stuck = ("availability_stuck", "evse_operative_not_reported",
+                 "connector_operative_not_reported", "station_operative_not_reported")
+        if any(self.faults.on(name) for name in ignored) and status == "Inoperative":
+            return
+        if any(self.faults.on(name) for name in stuck) and status == "Operative":
+            return
+        connector_status = "Unavailable" if status == "Inoperative" else "Available"
+        if status == "Inoperative" and any(
+            self.faults.on(name)
+            for name in (
+                "inoperative_to_inoperative_reports_available",
+                "connector_inoperative_to_inoperative_available",
+                "station_inoperative_to_inoperative_available",
+            )
+        ):
+            connector_status = "Available"
+        if status == "Operative" and any(
+            self.faults.on(name)
+            for name in (
+                "connector_operative_to_operative_unavailable",
+                "station_operative_to_operative_unavailable",
+                "operative_to_operative_reports_unavailable",
+            )
+        ):
+            connector_status = "Unavailable"
+        for evse_id, connector_id in targets:
+            if self.faults.on("availability_wrong_connector"):
+                evse_id = self.cfg.evse_id
+                connector_id = 2 if connector_id == 1 else 1
+            await self.status_notification(evse_id, connector_id, connector_status)
+        if status == "Inoperative":
+            self.device_model.set_value("ChargingStation", "AvailabilityState", "Unavailable")
+        else:
+            self.device_model.set_value("ChargingStation", "AvailabilityState", "Available")
+
+    # --------------------------------------------------------- device model (B)
+    async def _on_get_variables(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        results = self.device_model.get_variables(call.payload)
+        if self.faults.on("get_variables_wrong_value"):
+            for result in results:
+                if result.get("variable", {}).get("name") == "OfflineThreshold":
+                    result["attributeValue"] = "60"
+        if self.faults.on("get_variables_missing_second"):
+            results = results[:1]
+        for result in results:
+            status = result.get("attributeStatus")
+            if status == "UnknownComponent" and self.faults.on("get_variables_unknown_component_accepted"):
+                result["attributeStatus"] = "Accepted"
+                result["attributeValue"] = "300"
+            if status == "UnknownVariable" and self.faults.on("get_variables_unknown_variable_accepted"):
+                result["attributeStatus"] = "Accepted"
+                result["attributeValue"] = "300"
+            if status == "NotSupportedAttributeType" and self.faults.on("get_variables_ignores_attribute_type"):
+                result["attributeStatus"] = "Accepted"
+                result["attributeValue"] = "300"
+            if (result.get("attributeStatusInfo") or {}).get("reasonCode") == "TooManyElements" and self.faults.on(
+                "get_variables_ignores_items_limit"
+            ):
+                result["attributeStatus"] = "Accepted"
+                result.pop("attributeStatusInfo", None)
+                result["attributeValue"] = "300"
+        return {"getVariableResult": results}
+
+    async def _on_set_variables(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        before_values = {
+            ((item.get("component") or {}).get("name"), (item.get("variable") or {}).get("name")): self.device_model.get_value(
+                (item.get("component") or {}).get("name"), (item.get("variable") or {}).get("name")
+            )
+            for item in call.payload.get("setVariableData") or []
+        }
+        results = self.device_model.set_variables(call.payload)
+        if self.faults.on("custom_data_not_stored"):
+            for result in results:
+                if result.get("attributeStatus") == "Accepted":
+                    self.device_model.set_value(
+                        (call.payload.get("setVariableData") or [{}])[0].get("component", {}).get("name"),
+                        (call.payload.get("setVariableData") or [{}])[0].get("variable", {}).get("name"),
+                        "0",
+                    )
+        for item, result in zip(call.payload.get("setVariableData") or [], results):
+            if result.get("attributeStatus") != "Accepted":
+                continue
+            component = (item.get("component") or {}).get("name")
+            variable = (item.get("variable") or {}).get("name")
+            value = item.get("attributeValue")
+            if (component, variable) == ("SecurityCtrlr", "BasicAuthPassword"):
+                if not self.faults.on("password_short_accepted") and not (16 <= len(str(value)) <= 40):
+                    result["attributeStatus"] = "Rejected"
+                    result["attributeStatusInfo"] = {"reasonCode": "InvalidValue"}
+                    continue
+                self.cfg.basic_auth_password = str(value)
+                self.device_model.set_value("SecurityCtrlr", "BasicAuthPassword", str(value))
+                if self.faults.on("password_change_no_reconnect"):
+                    continue
+                self._spawn(self._reconnect_with_new_password(), name="cp-reconnect-password")
+            elif (component, variable) == ("OCPPCommCtrlr", "NetworkConfigurationPriority"):
+                verdict = self._check_network_priority(str(value))
+                if verdict is not None:
+                    result["attributeStatus"] = "Rejected"
+                    result["attributeStatusInfo"] = {"reasonCode": verdict}
+                else:
+                    result["attributeStatus"] = "RebootRequired"
+                    self._pending_priority = str(value)
+                    self._spawn(self._apply_network_priority(), name="cp-network-profile")
+            elif (component, variable) == ("AuthCacheCtrlr", "Enabled"):
+                self.auth.cache.enabled = str(value).lower() == "true"
+            elif (component, variable) == ("LocalAuthListCtrlr", "Enabled"):
+                self.auth.local_list.enabled = str(value).lower() == "true"
+            elif (component, variable) == ("AuthCacheCtrlr", "LifeTime"):
+                self.auth.cache.lifetime = int(value)
+        if self.faults.on("set_variables_not_applied"):
+            for item, result in zip(call.payload.get("setVariableData") or [], results):
+                if result.get("attributeStatus") != "Accepted":
+                    continue
+                component = (item.get("component") or {}).get("name")
+                variable = (item.get("variable") or {}).get("name")
+                previous = before_values.get((component, variable))
+                if previous is not None:
+                    self.device_model.set_value(component, variable, previous)
+        if self.faults.on("set_variables_second_not_applied"):
+            if len(results) > 1 and len(call.payload.get("setVariableData") or []) > 1:
+                second = (call.payload.get("setVariableData") or [])[1]
+                component = (second.get("component") or {}).get("name")
+                variable = (second.get("variable") or {}).get("name")
+                self.device_model.set_value(component, variable, "true")
+        for result in results:
+            status = result.get("attributeStatus")
+            if status == "UnknownComponent" and self.faults.on("set_variables_unknown_component_accepted"):
+                result["attributeStatus"] = "Accepted"
+            if status == "UnknownVariable" and self.faults.on("set_variables_unknown_variable_accepted"):
+                result["attributeStatus"] = "Accepted"
+            if status == "NotSupportedAttributeType" and self.faults.on("set_variables_ignores_attribute_type"):
+                result["attributeStatus"] = "Accepted"
+        if self.faults.on("set_variables_readonly_accepted") or self.faults.on("set_variables_accepts_invalid"):
+            for result in results:
+                if result.get("attributeStatus") == "Rejected":
+                    result["attributeStatus"] = "Accepted"
+        return {"setVariableResult": results}
+
+    def _check_network_priority(self, value: str) -> str | None:
+        """Validate a new NetworkConfigurationPriority; returns a reason code or None."""
+        slots = [part.strip() for part in value.split(",") if part.strip()]
+        for slot_text in slots:
+            try:
+                slot = int(slot_text)
+            except ValueError:
+                return "InvalidValue"
+            profile = self.network_profiles.get(slot)
+            if profile is None:
+                return "InvalidValue"
+            target_profile = profile.get("securityProfile", 1)
+            if target_profile > self.cfg.security_profile:
+                if self.faults.on("accept_upgrade_without_root"):
+                    continue
+                if not self._has_valid_root():
+                    return "NoValidCsmsRootCertificate"
+                if target_profile >= 3 and not self._has_charging_station_certificate():
+                    return "NoValidChargingStationCertificate"
+            if target_profile < self.cfg.security_profile and not self.faults.on("allow_downgrade"):
+                return "DowngradeNotAllowed"
+        return None
+
+    async def _apply_network_priority(self) -> None:
+        """Walk the new priority list, then fall back to the profile that worked.
+
+        A station tries each profile in the order the CSMS gave it, up to
+        ``NetworkProfileConnectionAttempts`` times per profile, and returns to
+        the previous profile when none of them accepts the connection.
+        """
+        if self._pending_priority is None:
+            return
+        await asyncio.sleep(0.05)
+        slots = [part.strip() for part in self._pending_priority.split(",") if part.strip()]
+        if self.faults.on("no_security_profile_upgrade") or self.faults.on("no_network_profile_migration"):
+            return
+        previous = {
+            "url": self.url,
+            "security_profile": self.cfg.security_profile,
+            "roots": list(self.roots),
+        }
+        attempts = max(1, self.device_model.get_int("OCPPCommCtrlr", "NetworkProfileConnectionAttempts", 3))
+        backoff = max(0.02, float(self.device_model.get_int("OCPPCommCtrlr", "RetryBackOffWaitMinimum", 1)))
+        self._pending_priority = None
+        new_root = self._pending_root
+        for slot_text in slots:
+            try:
+                slot = int(slot_text)
+            except ValueError:
+                continue
+            profile = self.network_profiles.get(slot)
+            if profile is None:
+                continue
+            url = profile.get("ocppCsmsUrl") or self.url
+            self.cfg.security_profile = int(profile.get("securityProfile", 1))
+            for attempt in range(1, attempts + 1):
+                if new_root is not None and not self.faults.on("ignore_new_root_on_migration"):
+                    self.roots = [new_root]
+                try:
+                    await self._reconnect(url=url, boot_reason="RemoteReset")
+                except Exception as exc:  # noqa: BLE001
+                    self.events.append(f"network profile {slot} attempt {attempt} failed: {exc!r}")
+                    await asyncio.sleep(backoff)
+                    continue
+                self.device_model.set_value("SecurityCtrlr", "SecurityProfile", str(self.cfg.security_profile))
+                self.device_model.set_value("OCPPCommCtrlr", "NetworkConfigurationPriority", str(slot))
+                self.device_model.set_value("OCPPCommCtrlr", "ActiveNetworkProfile", str(slot))
+                if new_root is not None:
+                    if self.faults.on("keeps_old_root") or self.faults.on("old_root_kept_after_migration"):
+                        self.roots = previous["roots"] + [new_root]
+                        return
+                    # The new root worked: the fallback root is no longer needed.
+                    self.roots = [new_root]
+                    self.installed["CSMSRootCertificate"] = [new_root]
+                    self._pending_root = None
+                return
+            # B09.FR.03: the attempts on the new profile are spent, so the station
+            # falls back to the previous profile rather than sliding down the
+            # priority list, which would hide the fallback this table tests.
+            break
+        if self.faults.on("no_network_profile_fallback"):
+            return
+        self.cfg.security_profile = previous["security_profile"]
+        self.roots = previous["roots"]
+        try:
+            await self._reconnect(url=previous["url"], boot_reason="RemoteReset")
+            self.events.append("fell back to the previous network profile")
+        except Exception as exc:  # noqa: BLE001
+            self.events.append("fell back to the previous network profile")
+            self.errors.append(f"fallback to the previous network profile failed: {exc!r}")
+            if not self.faults.on("no_reconnect_after_fallback") and not self._closing:
+                self._spawn(self._reconnect_loop(), name="cp-reconnect")
+        if self.faults.on("old_root_dropped_on_failed_migration"):
+            # Drops the old root although the new one never worked.
+            self.roots = []
+            self.installed["CSMSRootCertificate"] = []
+
+    def _has_valid_root(self) -> bool:
+        if self.faults.on("no_valid_root_certificate"):
+            return False
+        return any(cert.valid_at() for cert in self.installed.get("CSMSRootCertificate", []))
+
+    def _has_charging_station_certificate(self) -> bool:
+        if self.faults.on("ignore_missing_charging_station_certificate"):
+            return True
+        if self.faults.on("no_valid_charging_station_certificate"):
+            return False
+        return any(cert.valid_at() for cert in self.installed.get("ChargingStationCertificate", []))
+
+    async def _reconnect_with_new_password(self) -> None:
+        await asyncio.sleep(0.05)
+        try:
+            await self._reconnect(boot_reason="RemoteReset")
+        except Exception as exc:  # noqa: BLE001
+            self.errors.append(f"reconnect after password change failed: {exc!r}")
+
+    async def _on_get_base_report(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        report_base = call.payload.get("reportBase", "FullInventory")
+        request_id = call.payload.get("requestId")
+        if report_base == "SummaryInventory" and not self.faults.on("summary_inventory_supported"):
+            return {"status": "NotSupported"}
+        entries = self.device_model.report_data(report_base)
+        if self.faults.on("configuration_inventory_includes_readonly") and report_base == "ConfigurationInventory":
+            entries = self.device_model.report_data("FullInventory")
+        if self.faults.on("base_report_missing_characteristics"):
+            for entry in entries:
+                entry.pop("variableCharacteristics", None)
+        if self.faults.on("base_report_omits_mandatory"):
+            entries = [entry for entry in entries if (entry.get("component") or {}).get("name") != "DeviceDataCtrlr"]
+        if self.faults.on("base_report_empty"):
+            entries = []
+        self._spawn(self._send_notify_report(request_id, entries), name="cp-notify-report")
+        return {"status": "Accepted"}
+
+    async def _send_notify_report(self, request_id, entries: list[dict], chunk: int = 200) -> None:
+        if not entries:
+            await self._send(
+                "NotifyReport",
+                {"requestId": request_id, "generatedAt": utc_now(), "seqNo": 0, "tbc": False, "reportData": []},
+            )
+            return
+        seq = 0
+        for start in range(0, len(entries), chunk):
+            part = entries[start : start + chunk]
+            payload = {
+                "requestId": request_id,
+                "generatedAt": utc_now(),
+                "seqNo": seq,
+                "tbc": start + chunk < len(entries),
+                "reportData": part,
+            }
+            if self.faults.on("base_report_tbc_always_true"):
+                payload["tbc"] = True
+            await self._send("NotifyReport", payload)
+            seq += 1
+
+    async def _on_set_network_profile(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        slot = call.payload.get("configurationSlot")
+        data = call.payload.get("connectionData") or {}
+        if isinstance(data, list):
+            # 2.0.1 sends a list of connection data, one per transport.
+            data = data[0] if data else {}
+        if slot is None or not data:
+            return {"status": "Failed"}
+        if not self.faults.on("set_network_profile_accepts_invalid_slot") and not (1 <= int(slot) <= 20):
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidValue"}}
+        if self.faults.on("set_network_profile_failed"):
+            return {"status": "Failed"}
+        self.network_profiles[slot] = data
+        return {"status": "Accepted"}
+
+    async def _on_send_local_list(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        if self.faults.on("send_local_list_failed"):
+            return {"status": "Failed"}
+        return self.auth.local_list.apply(call.payload)
+
+    async def _on_get_local_list_version(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        return {"versionNumber": self.auth.local_list.version}
+
+    async def _on_clear_cache(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        if not self.device_model.get_bool("AuthCacheCtrlr", "Enabled") and not self.faults.on(
+            "clear_cache_accepted_when_disabled"
+        ):
+            return {"status": "Rejected"}
+        if self.faults.on("clear_cache_failed"):
+            return {"status": "Rejected"}
+        if not self.faults.on("clear_cache_keeps_entries"):
+            self.auth.cache.clear()
+        return {"status": "Accepted"}
+
+    # -------------------------------------------------------- certificates (A)
+    async def _request_certificate(self, requested: str) -> None:
+        certificate_type = "V2GCertificate" if requested == "SignV2GCertificate" else "ChargingStationCertificate"
+        self._sign_wait_minimum = self.device_model.get_int("SecurityCtrlr", "CertSigningWaitMinimum", 5)
+        self._sign_repeat_times = self.device_model.get_int("SecurityCtrlr", "CertSigningRepeatTimes", 1)
+        self._sign_pending = certificate_type
+        if self.faults.on("sign_certificate_no_csr"):
+            return
+        await self._send_sign_certificate(certificate_type)
+        if self._sign_task is not None and not self._sign_task.done():
+            self._sign_task.cancel()
+        self._sign_task = self._spawn(self._sign_retry_loop(certificate_type), name="cp-sign-retry")
+
+    async def _send_sign_certificate(self, certificate_type: str) -> dict:
+        csr = (CERT_DIR / "cp-renewal-csr.pem").read_text(encoding="utf-8")
+        self.sign_certificate_requests.append(time.monotonic())
+        response = await self._send("SignCertificate", {"csr": csr, "certificateType": certificate_type})
+        if response.get("status") == "Rejected" and not self.faults.on("retry_after_rejected_sign_certificate"):
+            self._sign_pending = None
+        return response
+
+    async def _sign_retry_loop(self, certificate_type: str) -> None:
+        if self.faults.on("no_sign_certificate_retry"):
+            return
+        attempt = 0
+        while self._sign_pending == certificate_type and attempt < self._sign_repeat_times:
+            attempt += 1
+            await asyncio.sleep(max(0.05, self._sign_wait_minimum) * (2 ** (attempt - 1)))
+            if self._sign_pending != certificate_type:
+                return
+            await self._send_sign_certificate(certificate_type)
+
+    async def _on_certificate_signed(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        chain_text = call.payload.get("certificateChain") or ""
+        certificate_type = call.payload.get("certificateType") or self._sign_pending or "ChargingStationCertificate"
+        try:
+            chain = x509.certificates_in(chain_text)
+        except x509.X509Error as exc:
+            await self.security_event("InvalidChargingStationCertificate", str(exc))
+            return {"status": "Rejected"}
+        if not chain:
+            await self.security_event("InvalidChargingStationCertificate", "empty certificate chain")
+            return {"status": "Rejected"}
+        check = x509.verify_chain(chain, self.roots)
+        if not check.ok and not self.faults.on("accept_invalid_certificate_signed"):
+            await self.security_event("InvalidChargingStationCertificate", check.reason)
+            return {"status": "Rejected"}
+        if certificate_type == "V2GCertificate":
+            self.installed.setdefault("V2GCertificate", []).append(chain[0])
+        else:
+            self.installed.setdefault("ChargingStationCertificate", []).append(chain[0])
+            self.own_certificate = chain[0]
+        self._sign_pending = None
+        return {"status": "Accepted"}
+
+    async def _on_install_certificate(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        certificate_type = call.payload.get("certificateType") or "CSMSRootCertificate"
+        try:
+            cert = x509.first_certificate(call.payload.get("certificate") or "")
+        except x509.X509Error:
+            if self.faults.on("install_invalid_certificate_accepted"):
+                return {"status": "Accepted"}
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidCertificate"}}
+        if self.device_model.get_bool("SecurityCtrlr", "AdditionalRootCertificateCheck") and not self.faults.on(
+            "additional_root_check_skipped"
+        ):
+            if not cert.is_ca or not cert.valid_at():
+                return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidCertificate"}}
+        if self.faults.on("install_certificate_rejected"):
+            return {"status": "Rejected"}
+        if not (
+            self.faults.on("install_csms_root_not_stored") and certificate_type == "CSMSRootCertificate"
+        ) and not (
+            self.faults.on("install_manufacturer_root_not_stored") and certificate_type == "ManufacturerRootCertificate"
+        ):
+            self.installed.setdefault(certificate_type, []).append(cert)
+        if certificate_type == "CSMSRootCertificate":
+            self._pending_root = cert
+        return {"status": "Accepted"}
+
+    async def _on_get_installed_certificate_ids(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        requested = call.payload.get("certificateType")
+        chains = []
+        sources = {key: list(value) for key, value in self.installed.items()}
+        # The configured roots and the installed ones are the same list to a caller.
+        merged = {cert.serial.upper(): cert for cert in list(self.roots) + sources.get("CSMSRootCertificate", [])}
+        sources["CSMSRootCertificate"] = list(merged.values())
+        if self.faults.on("csms_root_not_listed"):
+            sources.pop("CSMSRootCertificate", None)
+        if self.faults.on("manufacturer_root_not_listed"):
+            sources.pop("ManufacturerRootCertificate", None)
+        if self.faults.on("both_roots_not_listed"):
+            sources.pop("ManufacturerRootCertificate", None)
+        if self.faults.on("all_types_incomplete"):
+            for key in list(sources):
+                if key != "CSMSRootCertificate":
+                    sources.pop(key, None)
+        for certificate_type, certs in sources.items():
+            if requested and certificate_type != requested:
+                continue
+            for cert in certs:
+                chains.append(
+                    {
+                        "certificateType": certificate_type,
+                        "certificateHashData": {
+                            "hashAlgorithm": "SHA256",
+                            "issuerNameHash": _sha256_hex(cert.issuer.get("2.5.4.3", "")),
+                            "issuerKeyHash": _sha256_hex(cert.issuer.get("2.5.4.3", "") + "key"),
+                            "serialNumber": cert.serial.upper(),
+                        },
+                    }
+                )
+        if not chains:
+            if self.faults.on("not_found_with_empty_chain"):
+                return {"status": "Accepted", "certificateHashDataChain": []}
+            return {"status": "NotFound"}
+        return {"status": "Accepted", "certificateHashDataChain": chains}
+
+    async def _on_delete_certificate(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        wanted = call.payload.get("certificateHashData") or {}
+        serial = str(wanted.get("serialNumber", "")).upper()
+        if self.faults.on("delete_unknown_certificate_accepted"):
+            return {"status": "Accepted"}
+        for certificate_type, certs in self.installed.items():
+            if self.faults.on("delete_certificate_not_removed") and any(c.serial.upper() == serial for c in certs):
+                return {"status": "Accepted"}
+            remaining = [cert for cert in certs if cert.serial.upper() != serial]
+            if len(remaining) != len(certs):
+                if self.faults.on("delete_certificate_failed"):
+                    return {"status": "Failed"}
+                self.installed[certificate_type] = remaining
+                return {"status": "Accepted"}
+        if self.faults.on("station_certificate_deleted"):
+            self.roots = []
+            self.installed["CSMSRootCertificate"] = []
+            return {"status": "Accepted"}
+        return {"status": "NotFound"}
+
+    # -------------------------------------------------- customer information (N)
+    def _customer_record(self, token: str | None) -> str:
+        rows = [t for t in self.transaction_history if token in (None, t.id_token)]
+        return ";".join(f"{t.transaction_id}:{t.energy_wh:.0f}Wh" for t in rows)
+
+    async def _on_get_customer_information(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        request_id = call.payload.get("requestId")
+        token = (call.payload.get("idToken") or {}).get("idToken")
+        data = "" if self.faults.on("customer_information_empty") else self._customer_record(token)
+        if not (self.faults.on("no_data_notification_missing") and not data):
+            self._spawn(self._notify_customer_information(request_id, data), name="cp-customer-information")
+        return {"status": "Accepted"}
+
+    async def _notify_customer_information(self, request_id, data: str) -> None:
+        await self._send("NotifyCustomerInformation", {"requestId": request_id, "data": data, "tbc": False})
+
+    async def _on_clear_customer_information(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        report = bool(call.payload.get("report"))
+        request_id = call.payload.get("requestId")
+        token = (call.payload.get("idToken") or {}).get("idToken")
+        data = self._customer_record(token)
+        if not self.faults.on("clear_keeps_data"):
+            self.transaction_history = [t for t in self.transaction_history if token not in (None, t.id_token)]
+        silent = (
+            self.faults.on("clear_customer_information_silent")
+            or (self.faults.on("clear_report_missing") and data)
+            or (self.faults.on("clear_no_data_notification_missing") and not data)
+        )
+        if (report and not silent) or self.faults.on("clear_without_report_notifies"):
+            self._spawn(self._notify_customer_information(request_id, data), name="cp-clear-customer-information")
+        return {"status": "Accepted"}
+
+    # ------------------------------------------------------------ logging (N)
+    async def _on_get_log(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        request_id = call.payload.get("requestId", 1)
+        log_type = call.payload.get("logType", "DiagnosticsLog")
+        if self.faults.on("get_log_rejected"):
+            return {"status": "Rejected"}
+        filename = f"cp-{log_type.lower()}-{request_id}.log"
+        running_upload = self._log_task is not None and not self._log_task.done()
+        if running_upload and self.faults.on("second_log_request_not_canceled"):
+            running_upload = False
+        if running_upload:
+            if self.faults.on("log_cancel_ignored"):
+                return {"status": "Rejected"}
+            previous = getattr(self, "_log_request_id", 1)
+            self._spawn(
+                self._send("LogStatusNotification", {"status": "AcceptedCanceled", "requestId": previous}),
+                name="cp-log-canceled",
+            )
+        self._log_request_id = request_id
+        self.log_status = "Uploading"
+        self._log_task = self._spawn(self._upload_log(log_type), name="cp-log-upload")
+        return {"status": "AcceptedCanceled" if running_upload else "Accepted", "filename": filename}
+
+    async def _upload_log(self, log_type: str) -> None:
+        request_id = getattr(self, "_log_request_id", 1)
+        self.log_status = "Uploading"
+        if not (self.faults.on("log_upload_never_reports") or self.faults.on("security_log_upload_never_reports")):
+            await self._send("LogStatusNotification", {"status": "Uploading", "requestId": request_id})
+        await asyncio.sleep(0.6 if self.faults.on("log_upload_slow") else 0.05)
+        if self.faults.on("log_upload_failure_hidden"):
+            self.log_status = "Uploaded"
+            await self._send("LogStatusNotification", {"status": "Uploaded", "requestId": request_id})
+            return
+        if self.faults.on("log_upload_failed"):
+            self.log_status = "UploadFailure"
+            await self._send("LogStatusNotification", {"status": "UploadFailure", "requestId": request_id})
+            return
+        self.log_status = "Uploaded"
+        await self._send("LogStatusNotification", {"status": "Uploaded", "requestId": request_id})
+
+    # ---------------------------------------------------- transaction status (E)
+    async def _on_get_transaction_status(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        transaction_id = call.payload.get("transactionId")
+        response: dict = {}
+        if transaction_id is not None:
+            ongoing = any(tx.transaction_id == transaction_id for tx in self.transactions.values())
+            if self.faults.on("get_transaction_status_wrong_ongoing"):
+                ongoing = not ongoing
+            if self.faults.on("unknown_transaction_reported_ongoing") and not ongoing:
+                ongoing = True
+            if self.faults.on("ongoing_not_reported") and ongoing:
+                ongoing = False
+            if self.faults.on("ended_reported_ongoing"):
+                ongoing = True
+            response["ongoingIndicator"] = ongoing
+            queued = self.outbox.has_transaction_messages(transaction_id)
+            if self.faults.on("queue_not_reported") or self.faults.on("ended_queue_not_reported"):
+                queued = False
+            response["messagesInQueue"] = queued
+        else:
+            if self.faults.on("no_transaction_id_reports_ongoing"):
+                response["ongoingIndicator"] = True
+            queued = self.outbox.has_transaction_messages(None)
+            if self.faults.on("no_transaction_id_queue_not_reported"):
+                queued = False
+            response["messagesInQueue"] = queued
+        return response
+
+    # ------------------------------------------------------------- data transfer
+    async def _on_data_transfer(self, call: rpc.Call) -> dict:
+        if self.faults.on("unknown_vendor_data_transfer_accepted"):
+            return {"status": "Accepted"}
+        self._guard(call.action)
+        vendor_id = call.payload.get("vendorId")
+        if vendor_id == "org.openchargealliance.octt":
+            return {"status": "UnknownMessageId"}
+        if self.faults.on("datatransfer_accepted"):
+            return {"status": "Accepted"}
+        return {"status": "UnknownVendorId"}
+
+    async def _on_customer_information(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        return {"status": "Rejected"}

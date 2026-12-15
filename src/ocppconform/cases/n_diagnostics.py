@@ -1,0 +1,295 @@
+"""Part 6 block N - Diagnostics (charge-point side).
+
+Log uploads (GetLog + LogStatusNotification) and the customer information
+messages (GetCustomerInformation / ClearCustomerInformation with
+NotifyCustomerInformation).
+"""
+
+from __future__ import annotations
+
+from ..case import CaseContext, case
+from ..faults import FaultSpec
+from . import _common as common
+
+BLOCK = "N"
+DOC = "Part 6 (2023-06-30)"
+
+
+def _n(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes=""):
+    return case(
+        id=case_id,
+        block=BLOCK,
+        table=table,
+        title=title,
+        part6=f"{DOC} {table}, {case_id}",
+        purpose=purpose,
+        requirements=requirements,
+        preconditions=preconditions,
+        assertions=assertions,
+        fault=fault,
+        configure=configure,
+        notes=notes,
+    )
+
+
+def _fault(case_id: str, name: str, description: str, check: str) -> FaultSpec:
+    return FaultSpec(name=name, description=description, expected_case=case_id, expected_check=check)
+
+
+def _force(ctx: CaseContext, *names: str) -> None:
+    from ..faults import Faults
+
+    ctx.cp.faults = Faults(names=frozenset(set(names) | set(ctx.cp.faults.names)))
+
+
+def _log_statuses(ctx: CaseContext) -> list[tuple]:
+    return [(f.payload.get("status"), f.payload.get("requestId")) for f in ctx.cp_calls("LogStatusNotification")]
+
+
+def _customer(ctx: CaseContext) -> list[dict]:
+    return [f.payload or {} for f in ctx.cp_calls("NotifyCustomerInformation")]
+
+
+async def _get_log(ctx: CaseContext, log_type: str, request_id: int = 1) -> dict:
+    return await ctx.send(
+        "GetLog",
+        {"logType": log_type, "requestId": request_id, "log": {"remoteLocation": "ftp://logs.example/CP001"}},
+    )
+
+
+async def _started_history(ctx: CaseContext) -> None:
+    """One finished transaction, so the station has customer data to report."""
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await common.stop_authorized(ctx)
+    await ctx.settle(0.3)
+
+
+@_n(
+    "TC_N_25_CS", "Table 219", "Retrieve Log Information - Diagnostics Log - Success",
+    "A diagnostics log upload reports Uploading then Uploaded with the request id.",
+    "N01.FR.01",
+    ("GetLogResponse status is Accepted with a filename", "LogStatusNotification reports Uploading then Uploaded for that requestId"),
+    _fault("TC_N_25_CS", "log_upload_never_reports", "Accepts the log request but never reports the upload.",
+           "LogStatusNotification reports Uploading then Uploaded for that requestId"),
+)
+async def tc_n_25_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await _get_log(ctx, "DiagnosticsLog", 7)
+    ctx.check_equal("GetLogResponse status is Accepted with a filename", response.get("status"), "Accepted")
+    ctx.check("GetLogResponse status is Accepted with a filename", bool(response.get("filename")), f"response={response}")
+    await ctx.settle(0.5)
+    statuses = _log_statuses(ctx)
+    ctx.check(
+        "LogStatusNotification reports Uploading then Uploaded for that requestId",
+        [s for s, _ in statuses][:2] == ["Uploading", "Uploaded"] and all(rid == 7 for _, rid in statuses),
+        f"statuses={statuses}",
+    )
+
+
+@_n(
+    "TC_N_26_CS", "Table 220", "Retrieve Log Information - Diagnostics Log - Upload failed",
+    "A failed upload is reported with one of the failure statuses.",
+    "N01.FR.02",
+    ("LogStatusNotification reports Uploading", "then UploadFailure, BadMessage, NotSupportedOperation or PermissionDenied"),
+    _fault("TC_N_26_CS", "log_upload_failure_hidden", "Reports Uploaded although the upload failed.",
+           "then UploadFailure, BadMessage, NotSupportedOperation or PermissionDenied"),
+)
+async def tc_n_26_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "log_upload_failed")
+    await _get_log(ctx, "DiagnosticsLog", 8)
+    await ctx.settle(0.5)
+    statuses = [s for s, _ in _log_statuses(ctx)]
+    ctx.check("LogStatusNotification reports Uploading", "Uploading" in statuses, f"statuses={statuses}")
+    ctx.check_in(
+        "then UploadFailure, BadMessage, NotSupportedOperation or PermissionDenied",
+        statuses[-1] if statuses else None,
+        ("UploadFailure", "BadMessage", "NotSupportedOperation", "PermissionDenied"),
+    )
+
+
+@_n(
+    "TC_N_35_CS", "Table 227", "Retrieve Log Information - Security Log - Success",
+    "A security log upload reports Uploading then Uploaded.",
+    "N01.FR.01",
+    ("GetLogResponse status is Accepted", "LogStatusNotification reports Uploading then Uploaded for that requestId"),
+    _fault("TC_N_35_CS", "security_log_upload_never_reports", "Never reports the security log upload.",
+           "LogStatusNotification reports Uploading then Uploaded for that requestId"),
+)
+async def tc_n_35_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await _get_log(ctx, "SecurityLog", 9)
+    ctx.check_equal("GetLogResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    statuses = _log_statuses(ctx)
+    ctx.check(
+        "LogStatusNotification reports Uploading then Uploaded for that requestId",
+        [s for s, _ in statuses][:2] == ["Uploading", "Uploaded"] and all(rid == 9 for _, rid in statuses),
+        f"statuses={statuses}",
+    )
+
+
+@_n(
+    "TC_N_36_CS", "Table 228", "Retrieve Log Information - Second Request",
+    "A second log request while one is uploading cancels the first.",
+    "N01.FR.03",
+    ("the second GetLogResponse status is AcceptedCanceled", "LogStatusNotification reports AcceptedCanceled for the first requestId"),
+    _fault("TC_N_36_CS", "second_log_request_not_canceled", "Starts a second upload without cancelling the first.",
+           "the second GetLogResponse status is AcceptedCanceled"),
+)
+async def tc_n_36_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _force(ctx, "log_upload_slow")
+    await _get_log(ctx, "DiagnosticsLog", 11)
+    second = await _get_log(ctx, "DiagnosticsLog", 12)
+    ctx.check_equal("the second GetLogResponse status is AcceptedCanceled", second.get("status"), "AcceptedCanceled")
+    await ctx.settle(0.5)
+    statuses = _log_statuses(ctx)
+    ctx.check(
+        "LogStatusNotification reports AcceptedCanceled for the first requestId",
+        any(status == "AcceptedCanceled" and rid == 11 for status, rid in statuses),
+        f"statuses={statuses}",
+    )
+
+
+@_n(
+    "TC_N_27_CS", "Table 221", "Get Customer Information - Accepted + data",
+    "The station reports the customer data it holds for the idToken.",
+    "N02.FR.01",
+    ("CustomerInformationResponse status is Accepted", "NotifyCustomerInformationRequest carries data"),
+    _fault("TC_N_27_CS", "customer_information_empty", "Reports no data although the station has some.",
+           "NotifyCustomerInformationRequest carries data"),
+    preconditions="A transaction has taken place",
+)
+async def tc_n_27_cs(ctx: CaseContext) -> None:
+    await _started_history(ctx)
+    response = await ctx.send(
+        "GetCustomerInformation",
+        {"requestId": 1, "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}},
+    )
+    ctx.check_equal("CustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    notes = _customer(ctx)
+    ctx.check(
+        "NotifyCustomerInformationRequest carries data",
+        bool(notes) and bool(notes[-1].get("data")),
+        f"notifications={notes}",
+    )
+
+
+@_n(
+    "TC_N_28_CS", "Table 222", "Get Customer Information - Accepted + no data",
+    "With nothing stored the station still reports, with tbc not true.",
+    "N02.FR.01",
+    ("CustomerInformationResponse status is Accepted", "NotifyCustomerInformationRequest has tbc not true"),
+    _fault("TC_N_28_CS", "no_data_notification_missing", "Sends no notification when there is no data.",
+           "NotifyCustomerInformationRequest has tbc not true"),
+)
+async def tc_n_28_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "GetCustomerInformation",
+        {"requestId": 2, "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}},
+    )
+    ctx.check_equal("CustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    notes = _customer(ctx)
+    ctx.check(
+        "NotifyCustomerInformationRequest has tbc not true",
+        bool(notes) and notes[-1].get("tbc") is not True,
+        f"notifications={notes}",
+    )
+
+
+async def _clear(ctx: CaseContext, *, report: bool, request_id: int, token: str | None = None) -> dict:
+    payload: dict = {"requestId": request_id, "report": report}
+    if token is not None:
+        payload["idToken"] = {"idToken": token, "type": "ISO14443"}
+    return await ctx.send("ClearCustomerInformation", payload)
+
+
+@_n(
+    "TC_N_30_CS", "Table 223", "Clear Customer Information - Clear and report + data",
+    "Clearing with report sends the data that is being removed.",
+    "N03.FR.01",
+    ("ClearCustomerInformationResponse status is Accepted", "NotifyCustomerInformationRequest carries the data that was cleared"),
+    _fault("TC_N_30_CS", "clear_report_missing", "Clears the data without reporting what was removed.",
+           "NotifyCustomerInformationRequest carries the data that was cleared"),
+    preconditions="A transaction has taken place",
+)
+async def tc_n_30_cs(ctx: CaseContext) -> None:
+    await _started_history(ctx)
+    response = await _clear(ctx, report=True, request_id=3, token=ctx.cp.cfg.valid_id_token)
+    ctx.check_equal("ClearCustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    notes = _customer(ctx)
+    ctx.check("NotifyCustomerInformationRequest carries the data that was cleared", bool(notes) and bool(notes[-1].get("data")),
+              f"notifications={notes}")
+
+
+@_n(
+    "TC_N_31_CS", "Table 224", "Clear Customer Information - Clear and report + no data",
+    "Clearing with report and nothing stored still sends a message saying there is no data.",
+    "N03.FR.01",
+    ("ClearCustomerInformationResponse status is Accepted", "a NotifyCustomerInformationRequest is sent with no data"),
+    _fault("TC_N_31_CS", "clear_no_data_notification_missing", "Sends nothing when there was no data to clear.",
+           "a NotifyCustomerInformationRequest is sent with no data"),
+)
+async def tc_n_31_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await _clear(ctx, report=True, request_id=4, token=ctx.cp.cfg.valid_id_token)
+    ctx.check_equal("ClearCustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    notes = _customer(ctx)
+    ctx.check("a NotifyCustomerInformationRequest is sent with no data", bool(notes) and not notes[-1].get("data"),
+              f"notifications={notes}")
+
+
+@_n(
+    "TC_N_32_CS", "Table 225", "Clear Customer Information - Clear and no report",
+    "Clearing without report sends no notification.",
+    "N03.FR.01",
+    ("ClearCustomerInformationResponse status is Accepted", "no NotifyCustomerInformationRequest is sent"),
+    _fault("TC_N_32_CS", "clear_without_report_notifies", "Reports data although report was false.",
+           "no NotifyCustomerInformationRequest is sent"),
+    preconditions="A transaction has taken place",
+)
+async def tc_n_32_cs(ctx: CaseContext) -> None:
+    await _started_history(ctx)
+    before = len(_customer(ctx))
+    response = await _clear(ctx, report=False, request_id=5, token=ctx.cp.cfg.valid_id_token)
+    ctx.check_equal("ClearCustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    ctx.check("no NotifyCustomerInformationRequest is sent", len(_customer(ctx)) == before,
+              f"notifications={_customer(ctx)[before:]}")
+
+
+@_n(
+    "TC_N_62_CS", "Table 226", "Clear Customer Information - Clear and report - customerIdentifier",
+    "Clearing by customerIdentifier reports the data and leaves nothing to report afterwards.",
+    "N03.FR.01",
+    ("ClearCustomerInformationResponse status is Accepted", "the report carries data",
+     "a later GetCustomerInformation reports no data"),
+    _fault("TC_N_62_CS", "clear_keeps_data", "Answers Accepted but keeps the customer data.",
+           "a later GetCustomerInformation reports no data"),
+    preconditions="A transaction has taken place",
+)
+async def tc_n_62_cs(ctx: CaseContext) -> None:
+    await _started_history(ctx)
+    response = await ctx.send(
+        "ClearCustomerInformation",
+        {"requestId": 6, "report": True, "customerIdentifier": ctx.cp.cfg.valid_id_token},
+    )
+    ctx.check_equal("ClearCustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    notes = _customer(ctx)
+    ctx.check("the report carries data", bool(notes) and bool(notes[-1].get("data")), f"notifications={notes}")
+    after = await ctx.send(
+        "GetCustomerInformation",
+        {"requestId": 7, "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}},
+    )
+    await ctx.settle(0.5)
+    ctx.check_equal("a later GetCustomerInformation reports no data", after.get("status"), "Accepted")
+    latest = _customer(ctx)[-1]
+    ctx.check("a later GetCustomerInformation reports no data", not latest.get("data"), f"notification={latest}")

@@ -1,0 +1,287 @@
+"""Case framework: a case drives the charge point and records checks."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable
+
+from . import rpc
+from .cp import ReferenceChargePoint
+from .csms import MockCSMS
+from .faults import FaultSpec, register
+from .tls import ServerOptions
+from .schema import SchemaStore
+from .trace import FrameRecord
+
+
+@dataclass
+class Check:
+    name: str
+    ok: bool
+    detail: str = ""
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "ok": self.ok, "detail": self.detail}
+
+
+@dataclass
+class Case:
+    id: str
+    title: str
+    part6: str
+    purpose: str
+    run: Callable[["CaseContext"], Awaitable[None]]
+    block: str = ""
+    table: str = ""
+    requirements: str = ""
+    preconditions: str = ""
+    extension: bool = False
+    assertions: tuple[str, ...] = ()
+    configure: Callable | None = None
+    needs_physical_action: bool = False
+    needs_cold_boot: bool = False
+    #: The injected fault this case must catch, if one is declared.
+    fault: FaultSpec | None = None
+    #: Notes shown in the report (limits, configuration used).
+    notes: str = ""
+    #: TLS options for the mock CSMS listeners this case needs.
+    csms_tls: ServerOptions | None = None
+    #: Extra setup once the CSMS is up (extra listeners); returns config overrides.
+    prepare: Callable[[MockCSMS], Awaitable[dict | None]] | None = None
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "title": self.title,
+            "block": self.block,
+            "table": self.table,
+            "part6": self.part6,
+            "purpose": self.purpose,
+            "requirements": self.requirements,
+            "preconditions": self.preconditions,
+            "extension": self.extension,
+            "assertions": list(self.assertions),
+            "needs_physical_action": self.needs_physical_action,
+            "needs_cold_boot": self.needs_cold_boot,
+            "notes": self.notes,
+            "fault": self.fault.name if self.fault else None,
+        }
+
+
+CASES: list[Case] = []
+
+
+def case(
+    *,
+    id: str,
+    title: str,
+    part6: str,
+    purpose: str,
+    block: str = "",
+    table: str = "",
+    assertions: tuple[str, ...] = (),
+    requirements: str = "",
+    preconditions: str = "",
+    extension: bool = False,
+    configure: Callable | None = None,
+    needs_physical_action: bool = False,
+    needs_cold_boot: bool = False,
+    fault: FaultSpec | None = None,
+    notes: str = "",
+    csms_tls: ServerOptions | None = None,
+    prepare: Callable[[MockCSMS], Awaitable[dict | None]] | None = None,
+):
+    def decorator(fn: Callable[[CaseContext], Awaitable[None]]):
+        if fault is not None:
+            register(fault)
+        CASES.append(
+            Case(
+                id=id,
+                title=title,
+                part6=part6,
+                purpose=purpose,
+                run=fn,
+                block=block,
+                table=table,
+                requirements=requirements,
+                preconditions=preconditions,
+                extension=extension,
+                assertions=assertions,
+                configure=configure,
+                needs_physical_action=needs_physical_action,
+                needs_cold_boot=needs_cold_boot,
+                fault=fault,
+                notes=notes,
+                csms_tls=csms_tls,
+                prepare=prepare,
+            )
+        )
+        return fn
+
+    return decorator
+
+
+class CaseAborted(Exception):
+    """Raised when a case cannot continue (timeout, missing message)."""
+
+
+def _lookup(payload, path: str):
+    node = payload
+    for part in path.replace("[", ".").replace("]", "").split("."):
+        if not part:
+            continue
+        if isinstance(node, list):
+            try:
+                node = node[int(part)]
+            except (IndexError, ValueError):
+                return None
+        elif isinstance(node, dict):
+            if part not in node:
+                return None
+            node = node[part]
+        else:
+            return None
+    return node
+
+
+class CaseContext:
+    def __init__(
+        self,
+        case: Case,
+        csms: MockCSMS,
+        cp: ReferenceChargePoint,
+        schemas: SchemaStore,
+        frames_start: int,
+        trace,
+    ) -> None:
+        self.case = case
+        self.csms = csms
+        self.cp = cp
+        self.schemas = schemas
+        self.trace = trace
+        self.frames_start = frames_start
+        self.checks: list[Check] = []
+
+    # ------------------------------------------------------------- assertions
+    def check(self, name: str, ok: bool, detail: str = "") -> bool:
+        self.checks.append(Check(name=name, ok=bool(ok), detail=detail))
+        return bool(ok)
+
+    def check_equal(self, name: str, actual, expected) -> bool:
+        ok = actual == expected
+        return self.check(name, ok, "" if ok else f"expected {expected!r}, got {actual!r}")
+
+    def check_in(self, name: str, value, allowed) -> bool:
+        ok = value in allowed
+        return self.check(name, ok, "" if ok else f"got {value!r}, allowed {list(allowed)!r}")
+
+    def check_field(self, name: str, payload: dict | None, path: str, expected) -> bool:
+        actual = _lookup(payload or {}, path)
+        return self.check_equal(name, actual, expected)
+
+    def check_present(self, name: str, payload: dict | None, path: str) -> bool:
+        value = _lookup(payload or {}, path)
+        return self.check(name, value not in (None, "", [], {}), f"{path} was {value!r}")
+
+    def check_absent(self, name: str, payload: dict | None, path: str) -> bool:
+        value = _lookup(payload or {}, path)
+        return self.check(name, value is None, f"{path} was {value!r}")
+
+    def check_schema(self, message_name: str, payload: dict, label: str | None = None) -> bool:
+        errors = self.schemas.validate(message_name, payload)
+        detail = "" if not errors else "; ".join(errors[:4])
+        return self.check(label or f"{message_name} matches the 2.0.1 schema", not errors, detail)
+
+    def fail(self, name: str, detail: str) -> None:
+        self.check(name, False, detail)
+
+    def note(self, text: str) -> None:
+        """Record something the report should show without failing the case."""
+        self.checks.append(Check(name=f"note: {text}", ok=True, detail=""))
+
+    # ----------------------------------------------------------------- frames
+    def frames(self) -> list[FrameRecord]:
+        return self.trace.since(self.frames_start)
+
+    def all_cp_calls(self, action: str | None = None) -> list[FrameRecord]:
+        """Every charge-point request in the whole run (external mode reuses one connection)."""
+        calls = [f for f in self.trace.frames if f.direction == "cp->csms" and f.kind == "CALL"]
+        if action:
+            calls = [f for f in calls if f.action == action]
+        return calls
+
+    def cp_calls(self, action: str | None = None) -> list[FrameRecord]:
+        calls = [f for f in self.frames() if f.direction == "cp->csms" and f.kind == "CALL"]
+        if action:
+            calls = [f for f in calls if f.action == action]
+        return calls
+
+    def csms_calls(self, action: str | None = None) -> list[FrameRecord]:
+        calls = [f for f in self.frames() if f.direction == "csms->cp" and f.kind == "CALL"]
+        if action:
+            calls = [f for f in calls if f.action == action]
+        return calls
+
+    def call_errors(self, direction: str = "cp->csms") -> list[FrameRecord]:
+        return [f for f in self.frames() if f.direction == direction and f.kind == "CALLERROR"]
+
+    def payloads(self, action: str) -> list[dict]:
+        return [f.payload or {} for f in self.cp_calls(action)]
+
+    def responses_to(self, action: str) -> list[dict]:
+        """CALLRESULT payloads the CSMS sent for ``action`` requests."""
+        results = {}
+        for frame in self.frames():
+            if frame.direction == "csms->cp" and frame.kind in ("CALLRESULT", "CALLERROR"):
+                results[frame.unique_id] = frame
+        out = []
+        for call in self.cp_calls(action):
+            frame = results.get(call.unique_id)
+            if frame is not None:
+                out.append(frame.payload or {"__error__": frame.kind})
+        return out
+
+    # ---------------------------------------------------------------- waiting
+    async def wait_call(self, action: str, timeout: float = 3.0) -> rpc.Call:
+        try:
+            return await self.csms.wait_call(action, timeout=timeout)
+        except rpc.RpcTimeout as exc:
+            raise CaseAborted(str(exc)) from exc
+
+    async def collect(self, actions: list[str], window: float) -> list[tuple[str, rpc.Call]]:
+        """Collect any of ``actions`` arriving within ``window`` seconds."""
+        session = self.csms.session
+        if session is None:
+            raise CaseAborted("no charge point connected")
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + window
+        found: list[tuple[str, rpc.Call]] = []
+        while True:
+            for action in actions:
+                queue = session.peer.queue_for(action)
+                while not queue.empty():
+                    found.append((action, queue.get_nowait()))
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(0.05, remaining))
+        return found
+
+    async def check_no_message(self, actions: list[str], window: float, name: str) -> bool:
+        found = await self.collect(actions, window)
+        detail = "" if not found else "unexpected: " + ", ".join(f"{a}" for a, _ in found)
+        return self.check(name, not found, detail)
+
+    async def settle(self, window: float = 0.3) -> None:
+        """Let the charge point finish reacting before reading frames."""
+        await asyncio.sleep(window)
+
+    # ------------------------------------------------------------------- CSMS
+    async def send(self, action: str, payload: dict, *, timeout: float = 5.0) -> dict:
+        """Send a CSMS request; returns the response payload (or {} on CALLERROR)."""
+        try:
+            return await self.csms.call(action, payload, timeout=timeout)
+        except rpc.CallErrorResponse as exc:
+            self.cp.errors.append(f"{action} answered CALLERROR {exc.code}")
+            return {"__error__": exc.code, "__description__": exc.description}

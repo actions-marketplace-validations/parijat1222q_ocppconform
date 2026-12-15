@@ -1,0 +1,408 @@
+"""Runs cases: fresh mock CSMS and fresh charge point per case."""
+
+from __future__ import annotations
+
+import asyncio
+import platform
+import sys
+import time
+import traceback
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+from . import OCPP_VERSION, __version__, tls
+from .case import Case, CaseAborted, CaseContext, Check
+from .cp import ChargePointConfig, ReferenceChargePoint
+from .csms import CsmsConfig, MockCSMS
+from .external import ExternalChargePoint
+from .faults import Faults
+from .schema import SchemaStore
+from .trace import FrameRecord
+
+def _coverage() -> dict:
+    """Reconcile the document's case list against the registered cases."""
+    from . import coverage as coverage_mod
+    from .cases import all_cases
+
+    return coverage_mod.build(all_cases())
+
+
+class _SetupFailed(Exception):
+    """The harness itself could not get to the point where the case starts."""
+
+
+PART6_DOCUMENT = "OCPP 2.0.1 Part 6 - Test Cases, Core & Advanced Security, FINAL, 2023-06-30"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@dataclass
+class CaseResult:
+    case: Case
+    status: str  # pass | fail | error | skip
+    duration_s: float
+    checks: list[Check] = field(default_factory=list)
+    error: str | None = None
+    frames: list[FrameRecord] = field(default_factory=list)
+    cp_errors: list[str] = field(default_factory=list)
+    cp_events: list[str] = field(default_factory=list)
+
+    @property
+    def failed_checks(self) -> list[Check]:
+        return [c for c in self.checks if not c.ok]
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.case.id,
+            "title": self.case.title,
+            "block": self.case.block,
+            "table": self.case.table,
+            "part6": self.case.part6,
+            "extension": self.case.extension,
+            "needs_physical_action": self.case.needs_physical_action,
+            "purpose": self.case.purpose,
+            "requirements": self.case.requirements,
+            "preconditions": self.case.preconditions,
+            "assertions": list(self.case.assertions),
+            "notes": self.case.notes,
+            "fault": self.case.fault.name if self.case.fault else None,
+            "status": self.status,
+            "duration_s": round(self.duration_s, 3),
+            "error": self.error,
+            "checks": [c.to_dict() for c in self.checks],
+            "failed_checks": [c.name for c in self.failed_checks],
+            "charge_point_errors": list(self.cp_errors),
+            "charge_point_events": list(self.cp_events),
+            "frames": [f.to_dict() for f in self.frames],
+        }
+
+
+@dataclass
+class SuiteResult:
+    cases: list[CaseResult]
+    started_at: str
+    finished_at: str
+    duration_s: float
+    target: str
+    faults: list[str]
+    case_timeout_s: float
+    mode: str = "simulated"
+    coverage: dict | None = None
+    #: The capability declaration this run was scoped to, if any.
+    declaration: dict | None = None
+    #: Cases the declaration left out, with the capability each needs.
+    not_run: list[dict] = field(default_factory=list)
+
+    @property
+    def summary(self) -> dict:
+        statuses = [c.status for c in self.cases]
+        checks = [check for c in self.cases for check in c.checks if not check.name.startswith("note: ")]
+        return {
+            "total": len(self.cases),
+            "passed": statuses.count("pass"),
+            "failed": statuses.count("fail"),
+            "errors": statuses.count("error"),
+            "skipped": statuses.count("skip"),
+            "checks": len(checks),
+            "checks_failed": sum(1 for check in checks if not check.ok),
+        }
+
+    def blocks(self) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        for case in self.cases:
+            key = case.case.block or "?"
+            bucket = out.setdefault(
+                key, {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "checks": 0}
+            )
+            bucket["total"] += 1
+            bucket[{"pass": "passed", "fail": "failed", "error": "errors", "skip": "skipped"}[case.status]] += 1
+            bucket["checks"] += len([c for c in case.checks if not c.name.startswith("note: ")])
+        return out
+
+    def to_dict(self) -> dict:
+        return {
+            "suite": {
+                "name": "ocppconform",
+                "version": __version__,
+                "ocpp_version": OCPP_VERSION,
+                "part6_document": PART6_DOCUMENT,
+            },
+            "run": {
+                "started_at": self.started_at,
+                "finished_at": self.finished_at,
+                "duration_s": round(self.duration_s, 2),
+                "target": self.target,
+                "mode": self.mode,
+                "faults": self.faults,
+                "case_timeout_s": self.case_timeout_s,
+                "python": sys.version.split()[0],
+                "platform": platform.platform(),
+            },
+            "summary": self.summary,
+            "blocks": self.blocks(),
+            "coverage": self.coverage or {},
+            "declaration": self.declaration,
+            "not_run": self.not_run,
+            "cases": [case.to_dict() for case in self.cases],
+        }
+
+
+class SuiteRunner:
+    def __init__(
+        self,
+        *,
+        csms_config: CsmsConfig | None = None,
+        cp_config: ChargePointConfig | None = None,
+        faults: Faults | None = None,
+        case_timeout: float = 40.0,
+        verbose: bool = False,
+        on_case=None,
+    ) -> None:
+        self.csms_config = csms_config or CsmsConfig()
+        self.cp_config = cp_config or ChargePointConfig()
+        self.faults = faults or Faults()
+        self.case_timeout = case_timeout
+        self.verbose = verbose
+        self.on_case = on_case
+        self.schemas = SchemaStore()
+
+    async def run(self, cases: list[Case]) -> SuiteResult:
+        started_at = _now()
+        started = time.perf_counter()
+        results: list[CaseResult] = []
+        for case in cases:
+            result = await self.run_case(case)
+            results.append(result)
+            if self.on_case:
+                self.on_case(result)
+        return SuiteResult(
+            cases=results,
+            started_at=started_at,
+            finished_at=_now(),
+            duration_s=time.perf_counter() - started,
+            target=f"mock CSMS + in-process reference charge point ({self.cp_config.identity})",
+            faults=self.faults.enabled(),
+            case_timeout_s=self.case_timeout,
+            mode="simulated",
+            coverage=_coverage(),
+        )
+
+    async def run_parallel(self, cases: list[Case], concurrency: int = 8) -> SuiteResult:
+        """Run cases concurrently, each with its own mock CSMS and charge point.
+
+        Cases are already isolated from each other, so the only shared thing is
+        the event loop. Results are returned in registry order, not completion
+        order, so the report reads the same as a sequential run.
+        """
+        started_at = _now()
+        started = time.perf_counter()
+        semaphore = asyncio.Semaphore(max(1, concurrency))
+
+        async def one(case: Case) -> CaseResult:
+            async with semaphore:
+                result = await self.run_case(case)
+            if self.on_case:
+                self.on_case(result)
+            return result
+
+        results = list(await asyncio.gather(*(one(case) for case in cases)))
+        return SuiteResult(
+            cases=results,
+            started_at=started_at,
+            finished_at=_now(),
+            duration_s=time.perf_counter() - started,
+            target=f"mock CSMS + in-process reference charge point ({self.cp_config.identity})",
+            faults=self.faults.enabled(),
+            case_timeout_s=self.case_timeout,
+            mode="simulated",
+            coverage=_coverage(),
+        )
+
+    async def run_external(
+        self,
+        cases: list[Case],
+        url: str,
+        *,
+        connect_timeout: float = 120.0,
+        on_case=None,
+    ) -> SuiteResult:
+        """Run cases against a charge point that dials in to the mock CSMS."""
+        parsed = urlsplit(url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 9000
+        identity = parsed.path.strip("/") or self.cp_config.identity
+        csms = MockCSMS(self.csms_config, host=host, port=port, faults=self.faults)
+        await csms.start()
+        started_at = _now()
+        started = time.perf_counter()
+        try:
+            await csms.wait_for_cp(timeout=connect_timeout)
+        except asyncio.TimeoutError:
+            await csms.stop()
+            raise RuntimeError(f"no charge point connected to {url} within {connect_timeout:.0f}s") from None
+        cp = ExternalChargePoint(replace(self.cp_config, identity=identity), csms)
+        results: list[CaseResult] = []
+        try:
+            for case in cases:
+                if case.needs_physical_action:
+                    result = CaseResult(
+                        case=case,
+                        status="skip",
+                        duration_s=0.0,
+                        checks=[],
+                        error="needs a physical action at the charge point; not run in external mode",
+                    )
+                elif case.needs_cold_boot:
+                    result = CaseResult(
+                        case=case,
+                        status="skip",
+                        duration_s=0.0,
+                        checks=[],
+                        error="needs a cold boot (power cycle) of the charge point; not run in external mode",
+                    )
+                else:
+                    result = await self._run_case_on_session(case, csms, cp)
+                results.append(result)
+                if on_case:
+                    on_case(result)
+        finally:
+            await cp.close()
+            await csms.stop()
+        return SuiteResult(
+            cases=results,
+            started_at=started_at,
+            finished_at=_now(),
+            duration_s=time.perf_counter() - started,
+            target=f"external charge point at {url} (identity {identity})",
+            faults=[],
+            case_timeout_s=self.case_timeout,
+            mode="external",
+            coverage=_coverage(),
+        )
+
+    async def _run_case_on_session(self, case: Case, csms: MockCSMS, cp) -> CaseResult:
+        csms.reset_script()
+        try:
+            await cp.ensure_registered()
+        except Exception:
+            pass
+        await asyncio.sleep(0.2)
+        csms.reset_script()
+        csms.trace.case_id = case.id
+        frames_start = csms.trace.mark()
+        started = time.perf_counter()
+        status = "pass"
+        error: str | None = None
+        checks: list[Check] = []
+        try:
+            ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
+            try:
+                await asyncio.wait_for(case.run(ctx), self.case_timeout)
+            finally:
+                checks = ctx.checks
+        except _SetupFailed as exc:
+            status = "error"
+            error = str(exc)
+        except asyncio.TimeoutError:
+            status = "error"
+            error = f"case did not finish within {self.case_timeout}s"
+        except CaseAborted as exc:
+            status = "fail"
+            error = f"case could not complete: {exc}"
+        except Exception as exc:  # pragma: no cover - defensive
+            status = "error"
+            error = f"{type(exc).__name__}: {exc}"
+            if self.verbose:
+                traceback.print_exc()
+        duration = time.perf_counter() - started
+        frames = csms.trace.since(frames_start)
+        if status == "pass" and any(not check.ok for check in checks):
+            status = "fail"
+        if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:
+            status = "error"
+            error = "case recorded no checks"
+        return CaseResult(
+            case=case,
+            status=status,
+            duration_s=duration,
+            checks=checks,
+            error=error,
+            frames=frames,
+            cp_errors=list(getattr(cp, "errors", [])),
+            cp_events=list(getattr(cp, "events", [])),
+        )
+
+    async def run_case(self, case: Case) -> CaseResult:
+        csms = MockCSMS(self.csms_config, tls_options=case.csms_tls, faults=self.faults)
+        await csms.start()
+        started = time.perf_counter()
+        status = "pass"
+        error: str | None = None
+        checks: list[Check] = []
+        cp: ReferenceChargePoint | None = None
+        frames: list[FrameRecord] = []
+        duration = 0.0
+        csms.trace.case_id = case.id
+        frames_start = csms.trace.mark()
+        try:
+            overrides: dict = {}
+            if case.prepare is not None:
+                overrides = await case.prepare(csms) or {}
+            base_config = replace(self.cp_config)
+            config = case.configure(base_config) if case.configure else base_config
+            url = overrides.pop("url", None) if overrides else None
+            if overrides:
+                config = replace(config, **overrides)
+            cp = ReferenceChargePoint(config, self.faults)
+            url = url or csms.url_for(config.identity)
+            try:
+                await cp.connect(url)
+                await csms.wait_for_cp(timeout=10.0)
+            except Exception as exc:  # noqa: BLE001 - a station that cannot connect is a result, not a crash
+                status = "error"
+                error = f"the charge point could not establish the connection: {type(exc).__name__}: {exc}"
+                raise _SetupFailed(error) from exc
+            ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
+            try:
+                await asyncio.wait_for(case.run(ctx), self.case_timeout)
+            finally:
+                checks = ctx.checks
+        except _SetupFailed as exc:
+            status = "error"
+            error = str(exc)
+        except asyncio.TimeoutError:
+            status = "error"
+            error = f"case did not finish within {self.case_timeout}s"
+        except CaseAborted as exc:
+            status = "fail"
+            error = f"case could not complete: {exc}"
+        except Exception as exc:  # pragma: no cover - defensive
+            status = "error"
+            error = f"{type(exc).__name__}: {exc}"
+            if self.verbose:
+                traceback.print_exc()
+        finally:
+            duration = time.perf_counter() - started
+            frames = csms.trace.since(frames_start)
+            if cp is not None:
+                await cp.close()
+            await csms.stop()
+
+        if status == "pass" and any(not check.ok for check in checks):
+            status = "fail"
+        if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:
+            status = "error"
+            error = "case recorded no checks"
+        return CaseResult(
+            case=case,
+            status=status,
+            duration_s=duration,
+            checks=checks,
+            error=error,
+            frames=frames,
+            cp_errors=list(getattr(cp, "errors", []) if cp else []),
+            cp_events=list(getattr(cp, "events", []) if cp else []),
+        )

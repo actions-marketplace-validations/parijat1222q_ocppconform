@@ -1,0 +1,620 @@
+"""The reference charge point's device model.
+
+OCPP 2.0.1 moves almost all charge-point configuration into a component/variable
+model, so the configuration cases (Part 6 block B) and the behaviour cases
+(blocks C to G) both need one.  This module holds the model and the two
+operations the CSMS can perform on it - ``GetVariables`` and ``SetVariables`` -
+plus the base report, and it is also where the charge point reads the switches
+that decide how it behaves (``TxStartPoint``, ``AuthEnabled``, ``OfflineThreshold``
+and the rest).
+
+The variable list is a working subset of the variables OCPP 2.0.1 defines.  It
+covers the components and variables the implemented cases touch, including the
+mandatory variables TC_B_53_CS asks for, with the data types, instances,
+mutability, units, limits and value lists the specification gives them.  It is
+not the complete variable set of a real product, and ``docs/COVERAGE.md`` says
+so rather than implying completeness.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+DATA_TYPES = (
+    "string",
+    "integer",
+    "boolean",
+    "dateTime",
+    "decimal",
+    "MemberList",
+    "OptionList",
+    "SequenceList",
+)
+
+#: Data types whose value is a list of names, and therefore need ``valuesList``.
+LIST_TYPES = ("MemberList", "OptionList", "SequenceList")
+
+CONNECTOR_STATUS_VALUES = "Available, Occupied, Reserved, Unavailable, Faulted"
+MEASURANDS = (
+    "Energy.Active.Import.Register, Energy.Active.Export.Register, Power.Active.Import, "
+    "Current.Import, Voltage, Temperature, SoC, Frequency"
+)
+
+
+@dataclass(frozen=True)
+class Component:
+    """A component plus the instance that identifies it."""
+
+    name: str
+    evse_id: int | None = None
+    connector_id: int | None = None
+
+    def to_json(self) -> dict:
+        out: dict = {"name": self.name}
+        if self.evse_id is not None:
+            evse: dict = {"id": self.evse_id}
+            if self.connector_id is not None:
+                evse["connectorId"] = self.connector_id
+            out["evse"] = evse
+        return out
+
+    @classmethod
+    def from_json(cls, payload: dict | None) -> "Component":
+        payload = payload or {}
+        evse = payload.get("evse") or {}
+        return cls(
+            name=payload.get("name") or "",
+            evse_id=evse.get("id"),
+            connector_id=evse.get("connectorId"),
+        )
+
+    def describe(self) -> str:
+        if self.evse_id is None:
+            return self.name
+        if self.connector_id is None:
+            return f"{self.name}[evse {self.evse_id}]"
+        return f"{self.name}[evse {self.evse_id} connector {self.connector_id}]"
+
+
+@dataclass(frozen=True)
+class VariableKey:
+    component: Component
+    variable: str
+    instance: str | None = None
+
+
+@dataclass
+class VariableEntry:
+    key: VariableKey
+    data_type: str
+    mutability: str  # ReadOnly | ReadWrite | WriteOnly
+    values: dict[str, str] = field(default_factory=dict)  # attributeType -> value
+    supports_monitoring: bool = False
+    unit: str | None = None
+    min_limit: int | None = None
+    max_limit: int | None = None
+    values_list: tuple[str, ...] = ()
+    persistent: bool = True
+    constant: bool = False
+
+    def actual(self) -> str:
+        return self.values.get("Actual", "")
+
+
+ATTRIBUTE_TYPES = ("Actual", "Target", "MinSet", "MaxSet")
+
+
+def value_matches(data_type: str, value) -> bool:
+    """Whether ``value`` is a valid literal for ``data_type``."""
+    if value is None:
+        return False
+    text = str(value)
+    if data_type == "integer":
+        try:
+            int(text)
+        except ValueError:
+            return False
+        return True
+    if data_type == "decimal":
+        try:
+            float(text)
+        except ValueError:
+            return False
+        return True
+    if data_type == "boolean":
+        return text.lower() in ("true", "false")
+    if data_type == "dateTime":
+        try:
+            datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        return True
+    if data_type in LIST_TYPES:
+        return all(part.strip() for part in text.split(",")) if text else False
+    return isinstance(value, str)
+
+
+def normalise(data_type: str, value) -> str:
+    if data_type == "boolean":
+        return str(value).lower()
+    return str(value)
+
+
+def V(  # noqa: N802 - a compact table entry reads better than a long constructor
+    component: str,
+    variable: str,
+    data_type: str,
+    mutability: str,
+    value: str,
+    *,
+    instance: str | None = None,
+    unit: str | None = None,
+    maximum: int | None = None,
+    values: str | None = None,
+    monitoring: bool = False,
+    evse: int | None = None,
+    connector: int | None = None,
+) -> tuple:
+    return (
+        Component(component, evse, connector),
+        variable,
+        instance,
+        data_type,
+        mutability,
+        value,
+        unit,
+        maximum,
+        tuple(part.strip() for part in values.split(",")) if values else (),
+        monitoring,
+    )
+
+
+#: Station-level variables.  Covers the mandatory table of TC_B_53_CS.
+DEFAULTS: tuple[tuple, ...] = (
+    # ChargingStation
+    V("ChargingStation", "Model", "string", "ReadOnly", "ReferenceCP"),
+    V("ChargingStation", "VendorName", "string", "ReadOnly", "ocppconform"),
+    V("ChargingStation", "SerialNumber", "string", "ReadOnly", "SN-0001"),
+    V("ChargingStation", "FirmwareVersion", "string", "ReadOnly", "1.0.0"),
+    V(
+        "ChargingStation",
+        "AvailabilityState",
+        "OptionList",
+        "ReadOnly",
+        "Available",
+        values=CONNECTOR_STATUS_VALUES,
+    ),
+    V("ChargingStation", "Available", "boolean", "ReadOnly", "true"),
+    V("ChargingStation", "SupplyPhases", "integer", "ReadOnly", "3"),
+    # OCPP communication
+    V("OCPPCommCtrlr", "HeartbeatInterval", "integer", "ReadWrite", "300", unit="s"),
+    V("OCPPCommCtrlr", "OfflineThreshold", "integer", "ReadWrite", "300", unit="s"),
+    V("OCPPCommCtrlr", "MessageAttempts", "integer", "ReadWrite", "3", instance="TransactionEvent"),
+    V("OCPPCommCtrlr", "MessageAttemptInterval", "integer", "ReadWrite", "5", instance="TransactionEvent", unit="s"),
+    V("OCPPCommCtrlr", "MessageAttempts", "integer", "ReadWrite", "3"),
+    V("OCPPCommCtrlr", "MessageAttemptInterval", "integer", "ReadWrite", "5", unit="s"),
+    V("OCPPCommCtrlr", "NetworkProfileConnectionAttempts", "integer", "ReadWrite", "3"),
+    V(
+        "OCPPCommCtrlr",
+        "NetworkConfigurationPriority",
+        "SequenceList",
+        "ReadWrite",
+        "1",
+        values="1,2,3,4,5",
+    ),
+    V("OCPPCommCtrlr", "ActiveNetworkProfile", "integer", "ReadOnly", "1"),
+    V("OCPPCommCtrlr", "MessageTimeout", "integer", "ReadOnly", "30", instance="Default", unit="s"),
+    V("OCPPCommCtrlr", "WebSocketPingInterval", "integer", "ReadWrite", "30", unit="s"),
+    V(
+        "OCPPCommCtrlr",
+        "FileTransferProtocols",
+        "MemberList",
+        "ReadOnly",
+        "HTTPS",
+        values="FTP,FTPS,HTTP,HTTPS,SFTP",
+    ),
+    V("OCPPCommCtrlr", "ResetRetryInterval", "integer", "ReadWrite", "30", unit="s"),
+    V("OCPPCommCtrlr", "ResetRetries", "integer", "ReadWrite", "3"),
+    V("OCPPCommCtrlr", "UnlockOnEVSideDisconnect", "boolean", "ReadWrite", "true"),
+    V("OCPPCommCtrlr", "RetryBackOffWaitMinimum", "integer", "ReadWrite", "1", unit="s"),
+    V("OCPPCommCtrlr", "RetryBackOffRandomRange", "integer", "ReadWrite", "0", unit="s"),
+    V("OCPPCommCtrlr", "RetryBackOffRepeatTimes", "integer", "ReadWrite", "3"),
+    V("OCPPCommCtrlr", "FieldsToBeLogged", "MemberList", "ReadWrite", "State,MeterValue", values="State,MeterValue"),
+    # Security
+    V("SecurityCtrlr", "BasicAuthPassword", "string", "WriteOnly", "ocppconform-Test-2026"),
+    V("SecurityCtrlr", "SecurityProfile", "integer", "ReadOnly", "1"),
+    V("SecurityCtrlr", "Identity", "string", "ReadOnly", "CP001"),
+    V("SecurityCtrlr", "OrganizationName", "string", "ReadWrite", "ocppconform"),
+    V("SecurityCtrlr", "CertificateEntries", "integer", "ReadOnly", "1", maximum=10),
+    V("SecurityCtrlr", "AdditionalRootCertificateCheck", "boolean", "ReadWrite", "false"),
+    V("SecurityCtrlr", "CertSigningWaitMinimum", "integer", "ReadWrite", "5", unit="s"),
+    V("SecurityCtrlr", "CertSigningRepeatTimes", "integer", "ReadWrite", "1"),
+    # Authorization
+    V("AuthCtrlr", "AuthEnabled", "boolean", "ReadWrite", "true"),
+    V("AuthCtrlr", "AuthorizeRemoteStart", "boolean", "ReadWrite", "true"),
+    V("AuthCtrlr", "LocalAuthorizeOffline", "boolean", "ReadWrite", "true"),
+    V("AuthCtrlr", "LocalPreAuthorize", "boolean", "ReadWrite", "false"),
+    V("AuthCacheCtrlr", "DisablePostAuthorize", "boolean", "ReadWrite", "false"),
+    V("AuthCtrlr", "MasterPassGroupId", "string", "ReadWrite", ""),
+    V("AuthCtrlr", "OfflineTxForUnknownIdEnabled", "boolean", "ReadWrite", "false"),
+    V("AuthCtrlr", "DisableRemoteAuthorization", "boolean", "ReadWrite", "false"),
+    # Authorization cache
+    V("AuthCacheCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
+    V("AuthCacheCtrlr", "LifeTime", "integer", "ReadWrite", "3600", unit="s"),
+    V("AuthCacheCtrlr", "Policy", "string", "ReadWrite", "FullCache"),
+    V("AuthCacheCtrlr", "Storage", "integer", "ReadOnly", "10"),
+    V("AuthCacheCtrlr", "Available", "boolean", "ReadOnly", "true"),
+    # Local authorization list
+    V("LocalAuthListCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
+    V("LocalAuthListCtrlr", "Available", "boolean", "ReadOnly", "true"),
+    V("LocalAuthListCtrlr", "Entries", "integer", "ReadOnly", "0"),
+    V("LocalAuthListCtrlr", "ItemsPerMessage", "integer", "ReadWrite", "10"),
+    V("LocalAuthListCtrlr", "BytesPerMessage", "integer", "ReadWrite", "1000"),
+    V("LocalAuthListCtrlr", "Storage", "integer", "ReadOnly", "100"),
+    # Transactions
+    V("TxCtrlr", "EVConnectionTimeOut", "integer", "ReadWrite", "30", unit="s"),
+    V("TxCtrlr", "StopTxOnEVSideDisconnect", "boolean", "ReadWrite", "true"),
+    V("TxCtrlr", "StopTxOnInvalidId", "boolean", "ReadWrite", "true"),
+    V("TxCtrlr", "TxBeforeAcceptedEnabled", "boolean", "ReadWrite", "false"),
+    V(
+        "TxCtrlr",
+        "TxStartPoint",
+        "MemberList",
+        "ReadWrite",
+        "Authorized",
+        values="ParkingBayOccupancy,EVConnected,Authorized,DataSigned,PowerPathClosed,EnergyTransfer",
+    ),
+    V(
+        "TxCtrlr",
+        "TxStopPoint",
+        "MemberList",
+        "ReadWrite",
+        "Authorized",
+        values="ParkingBayOccupancy,EVConnected,Authorized,DataSigned,PowerPathClosed,EnergyTransfer",
+    ),
+    V("TxCtrlr", "MaxEnergyOnInvalidId", "integer", "ReadWrite", "0", unit="Wh"),
+    # Meter values
+    V("SampledDataCtrlr", "TxStartedMeasurands", "MemberList", "ReadWrite", "Energy.Active.Import.Register",
+      values=MEASURANDS, maximum=8),
+    V("SampledDataCtrlr", "TxUpdatedMeasurands", "MemberList", "ReadWrite", "Energy.Active.Import.Register",
+      values=MEASURANDS, maximum=8),
+    V("SampledDataCtrlr", "TxEndedMeasurands", "MemberList", "ReadWrite", "Energy.Active.Import.Register",
+      values=MEASURANDS, maximum=8),
+    V("SampledDataCtrlr", "TxUpdatedInterval", "integer", "ReadWrite", "60", unit="s"),
+    V("SampledDataCtrlr", "TxEndedInterval", "integer", "ReadWrite", "60", unit="s"),
+    V("SampledDataCtrlr", "ClockAlignedDataInterval", "integer", "ReadWrite", "0", unit="s"),
+    V("SampledDataCtrlr", "SignReadings", "boolean", "ReadWrite", "false"),
+    V("AlignedDataCtrlr", "Interval", "integer", "ReadWrite", "0", unit="s"),
+    V("AlignedDataCtrlr", "Measurands", "MemberList", "ReadWrite", "Energy.Active.Import.Register",
+      values=MEASURANDS, maximum=8),
+    V("AlignedDataCtrlr", "TxEndedInterval", "integer", "ReadWrite", "60", unit="s"),
+    V("AlignedDataCtrlr", "TxEndedMeasurands", "MemberList", "ReadWrite", "Energy.Active.Import.Register",
+      values=MEASURANDS, maximum=8),
+    # Clock
+    V("ClockCtrlr", "DateTime", "dateTime", "ReadOnly", "2026-01-01T00:00:00Z"),
+    V("ClockCtrlr", "TimeSource", "SequenceList", "ReadWrite", "Heartbeat",
+      values="Heartbeat,NTP,GPS,RealTimeClock,MobileNetwork,RadioTimeTransmitter"),
+    V("ClockCtrlr", "NextTimeOffsetTransitionDateTime", "dateTime", "ReadWrite", ""),
+    # Message size limits
+    V("DeviceDataCtrlr", "BytesPerMessage", "integer", "ReadOnly", "1000", instance="GetReport"),
+    V("DeviceDataCtrlr", "BytesPerMessage", "integer", "ReadOnly", "1000", instance="GetVariables"),
+    V("DeviceDataCtrlr", "BytesPerMessage", "integer", "ReadOnly", "1000", instance="SetVariables"),
+    V("DeviceDataCtrlr", "ItemsPerMessage", "integer", "ReadOnly", "50", instance="GetReport"),
+    V("DeviceDataCtrlr", "ItemsPerMessage", "integer", "ReadOnly", "10", instance="GetVariables"),
+    V("DeviceDataCtrlr", "ItemsPerMessage", "integer", "ReadOnly", "10", instance="SetVariable"),
+    # Monitoring, smart charging, firmware, logs, display, reservation, tariff
+    V("MonitoringCtrlr", "MonitoringBase", "string", "ReadWrite", "All"),
+    V("MonitoringCtrlr", "ActiveMonitoringBase", "string", "ReadOnly", "All"),
+    V("MonitoringCtrlr", "OfflineQueuingSeverity", "integer", "ReadWrite", "1"),
+    V("SmartChargingCtrlr", "Enabled", "boolean", "ReadWrite", "true"),
+    V("SmartChargingCtrlr", "ChargingProfileMaxStackLevel", "integer", "ReadWrite", "20"),
+    V("SmartChargingCtrlr", "LoadBalancingSupported", "boolean", "ReadOnly", "false"),
+    V("SmartChargingCtrlr", "LimitChangeSignificance", "integer", "ReadWrite", "10", unit="%"),
+    V("FirmwareManagement", "AvailableVersion", "string", "ReadOnly", "1.0.0"),
+    V("FirmwareManagement", "InstallationMethod", "MemberList", "ReadOnly", "Install", values="Install,Download"),
+    V("LogCtrlr", "LogLevel", "integer", "ReadWrite", "1"),
+    V("LogCtrlr", "LogRotation", "boolean", "ReadWrite", "false"),
+    V("DisplayMessageCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
+    V("ReservationCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
+    V("TariffCostCtrlr", "Currency", "string", "ReadWrite", "EUR"),
+    V("TariffCostCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
+)
+
+#: Per-EVSE and per-connector variables.
+EVSE_VARIABLES = (
+    V("EVSE", "AvailabilityState", "OptionList", "ReadOnly", "Available", values=CONNECTOR_STATUS_VALUES),
+    V("EVSE", "Available", "boolean", "ReadOnly", "true"),
+    V("EVSE", "Power", "decimal", "ReadOnly", "22000", unit="W", maximum=22000),
+    V("EVSE", "SupplyPhases", "integer", "ReadOnly", "3"),
+)
+CONNECTOR_VARIABLES = (
+    V("Connector", "AvailabilityState", "OptionList", "ReadOnly", "Available", values=CONNECTOR_STATUS_VALUES),
+    V("Connector", "Available", "boolean", "ReadOnly", "true"),
+    V("Connector", "ConnectorType", "string", "ReadOnly", "cType2"),
+    V("Connector", "SupplyPhases", "integer", "ReadOnly", "3"),
+)
+
+#: The variables TC_B_53_CS requires a FullInventory report to contain.
+MANDATORY_VARIABLES: tuple[tuple[str, str, str | None], ...] = (
+    ("AlignedDataCtrlr", "Interval", None),
+    ("AlignedDataCtrlr", "Measurands", None),
+    ("AlignedDataCtrlr", "TxEndedInterval", None),
+    ("AlignedDataCtrlr", "TxEndedMeasurands", None),
+    ("AuthCtrlr", "AuthorizeRemoteStart", None),
+    ("AuthCtrlr", "LocalAuthorizeOffline", None),
+    ("AuthCtrlr", "LocalPreAuthorize", None),
+    ("AuthCacheCtrlr", "DisablePostAuthorize", None),
+    ("ChargingStation", "AvailabilityState", None),
+    ("ChargingStation", "Available", None),
+    ("ChargingStation", "SupplyPhases", None),
+    ("ClockCtrlr", "DateTime", None),
+    ("ClockCtrlr", "TimeSource", None),
+    ("Connector", "AvailabilityState", None),
+    ("Connector", "Available", None),
+    ("Connector", "ConnectorType", None),
+    ("Connector", "SupplyPhases", None),
+    ("DeviceDataCtrlr", "BytesPerMessage", "GetReport"),
+    ("DeviceDataCtrlr", "BytesPerMessage", "GetVariables"),
+    ("DeviceDataCtrlr", "BytesPerMessage", "SetVariables"),
+    ("DeviceDataCtrlr", "ItemsPerMessage", "GetReport"),
+    ("DeviceDataCtrlr", "ItemsPerMessage", "GetVariables"),
+    ("DeviceDataCtrlr", "ItemsPerMessage", "SetVariable"),
+    ("EVSE", "AvailabilityState", None),
+    ("EVSE", "Available", None),
+    ("EVSE", "Power", None),
+    ("EVSE", "SupplyPhases", None),
+    ("OCPPCommCtrlr", "FileTransferProtocols", None),
+    ("OCPPCommCtrlr", "MessageTimeout", "Default"),
+    ("OCPPCommCtrlr", "MessageAttemptInterval", "TransactionEvent"),
+    ("OCPPCommCtrlr", "MessageAttempts", "TransactionEvent"),
+    ("OCPPCommCtrlr", "NetworkConfigurationPriority", None),
+    ("OCPPCommCtrlr", "NetworkProfileConnectionAttempts", None),
+    ("OCPPCommCtrlr", "OfflineThreshold", None),
+    ("OCPPCommCtrlr", "ResetRetries", None),
+    ("OCPPCommCtrlr", "UnlockOnEVSideDisconnect", None),
+    ("SampledDataCtrlr", "TxEndedInterval", None),
+    ("SampledDataCtrlr", "TxEndedMeasurands", None),
+    ("SampledDataCtrlr", "TxStartedMeasurands", None),
+    ("SampledDataCtrlr", "TxUpdatedInterval", None),
+    ("SampledDataCtrlr", "TxUpdatedMeasurands", None),
+    ("SecurityCtrlr", "CertificateEntries", None),
+    ("SecurityCtrlr", "OrganizationName", None),
+    ("SecurityCtrlr", "SecurityProfile", None),
+)
+
+
+class DeviceModel:
+    """Component/variable storage plus the Get/Set operations on it."""
+
+    def __init__(
+        self,
+        connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2)),
+        overrides: dict[tuple[str, str], str] | None = None,
+    ) -> None:
+        self.connectors = connectors
+        self._entries: dict[VariableKey, VariableEntry] = {}
+        for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in DEFAULTS:
+            key = VariableKey(component, variable, instance)
+            self._entries[key] = VariableEntry(
+                key=key,
+                data_type=data_type,
+                mutability=mutability,
+                values={"Actual": value},
+                unit=unit,
+                max_limit=maximum,
+                values_list=values,
+                supports_monitoring=monitoring,
+            )
+        evse_ids = sorted({evse for evse, _connector in connectors})
+        for evse_id in evse_ids:
+            for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in EVSE_VARIABLES:
+                instance_component = Component(component.name, evse_id, None)
+                key = VariableKey(instance_component, variable, instance)
+                self._entries[key] = VariableEntry(
+                    key=key,
+                    data_type=data_type,
+                    mutability=mutability,
+                    values={"Actual": value},
+                    unit=unit,
+                    max_limit=maximum,
+                    values_list=values,
+                    supports_monitoring=monitoring,
+                )
+        for evse_id, connector_id in connectors:
+            for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in CONNECTOR_VARIABLES:
+                instance_component = Component(component.name, evse_id, connector_id)
+                key = VariableKey(instance_component, variable, instance)
+                self._entries[key] = VariableEntry(
+                    key=key,
+                    data_type=data_type,
+                    mutability=mutability,
+                    values={"Actual": value},
+                    unit=unit,
+                    max_limit=maximum,
+                    values_list=values,
+                    supports_monitoring=monitoring,
+                )
+        for (component, variable), value in (overrides or {}).items():
+            key = VariableKey(Component(component), variable)
+            entry = self._entries.get(key)
+            if entry is None:
+                raise KeyError(f"no variable {component}.{variable} to override")
+            entry.values["Actual"] = value
+
+    # ------------------------------------------------------------------ access
+    def entries(self) -> list[VariableEntry]:
+        return list(self._entries.values())
+
+    def find(self, component: Component, variable: str, instance: str | None = None) -> VariableEntry | None:
+        return self._entries.get(VariableKey(component, variable, instance))
+
+    def component_known(self, component: Component) -> bool:
+        return any(key.component == component for key in self._entries)
+
+    def _station_entry(self, component: str, variable: str, instance: str | None = None) -> VariableEntry | None:
+        return self._entries.get(VariableKey(Component(component), variable, instance))
+
+    def get_value(self, component: str, variable: str, default: str = "", instance: str | None = None) -> str:
+        entry = self._station_entry(component, variable, instance)
+        return entry.actual() if entry else default
+
+    def get_int(self, component: str, variable: str, default: int = 0, instance: str | None = None) -> int:
+        try:
+            return int(self.get_value(component, variable, str(default), instance))
+        except ValueError:
+            return default
+
+    def get_bool(self, component: str, variable: str, default: bool = False) -> bool:
+        return self.get_value(component, variable, str(default)).lower() == "true"
+
+    def get_list(self, component: str, variable: str) -> list[str]:
+        raw = self.get_value(component, variable)
+        return [part.strip() for part in raw.split(",") if part.strip()]
+
+    def set_value(self, component: str, variable: str, value: str, instance: str | None = None) -> None:
+        entry = self._station_entry(component, variable, instance)
+        if entry is not None:
+            entry.values["Actual"] = value
+
+    # -------------------------------------------------------------- operations
+    def _items_limit(self, instance: str) -> int:
+        return self.get_int("DeviceDataCtrlr", "ItemsPerMessage", 0, instance=instance)
+
+    def get_variables(self, request: dict) -> list[dict]:
+        """Answer a GetVariablesRequest payload; returns getVariableResult entries."""
+        items = request.get("getVariableData") or []
+        limit = self._items_limit("GetVariables")
+        results = []
+        for index, item in enumerate(items):
+            component = Component.from_json(item.get("component"))
+            variable = (item.get("variable") or {}).get("name") or ""
+            instance = (item.get("variable") or {}).get("instance")
+            attribute_type = item.get("attributeType", "Actual")
+            result = {
+                "attributeType": attribute_type,
+                "component": component.to_json(),
+                "variable": {"name": variable},
+            }
+            if instance:
+                result["variable"]["instance"] = instance
+            if limit and index >= limit:
+                # Too many values in one request: the station may answer every
+                # entry or only the first ItemsPerMessage; the rest are rejected.
+                result["attributeStatus"] = "Rejected"
+                result["attributeStatusInfo"] = {"reasonCode": "TooManyElements"}
+                results.append(result)
+                continue
+            entry = self.find(component, variable, instance)
+            if not self.component_known(component):
+                result["attributeStatus"] = "UnknownComponent"
+            elif entry is None:
+                result["attributeStatus"] = "UnknownVariable"
+            elif entry.mutability == "WriteOnly":
+                # A WriteOnly variable can be written but not read.
+                result["attributeStatus"] = "NotSupportedAttributeType"
+            elif attribute_type not in entry.values:
+                result["attributeStatus"] = "NotSupportedAttributeType"
+            else:
+                result["attributeStatus"] = "Accepted"
+                result["attributeValue"] = entry.values[attribute_type]
+            results.append(result)
+        return results
+
+    def set_variables(self, request: dict) -> list[dict]:
+        """Answer a SetVariablesRequest payload; returns setVariableResult entries."""
+        items = request.get("setVariableData") or []
+        limit = self._items_limit("SetVariable")
+        results = []
+        for index, item in enumerate(items):
+            component = Component.from_json(item.get("component"))
+            variable = (item.get("variable") or {}).get("name") or ""
+            instance = (item.get("variable") or {}).get("instance")
+            attribute_type = item.get("attributeType", "Actual")
+            value = item.get("attributeValue")
+            result = {
+                "attributeType": attribute_type,
+                "component": component.to_json(),
+                "variable": {"name": variable},
+            }
+            if instance:
+                result["variable"]["instance"] = instance
+            if limit and index >= limit:
+                result["attributeStatus"] = "Rejected"
+                result["attributeStatusInfo"] = {"reasonCode": "TooManyElements"}
+                results.append(result)
+                continue
+            entry = self.find(component, variable, instance)
+            if not self.component_known(component):
+                result["attributeStatus"] = "UnknownComponent"
+            elif entry is None:
+                result["attributeStatus"] = "UnknownVariable"
+            elif entry.mutability == "ReadOnly" or entry.constant:
+                result["attributeStatus"] = "Rejected"
+                result["attributeStatusInfo"] = {"reasonCode": "ReadOnly"}
+            elif attribute_type not in entry.values:
+                result["attributeStatus"] = "NotSupportedAttributeType"
+            elif not value_matches(entry.data_type, value):
+                result["attributeStatus"] = "Rejected"
+                result["attributeStatusInfo"] = {"reasonCode": "InvalidValue"}
+            else:
+                entry.values[attribute_type] = normalise(entry.data_type, value)
+                result["attributeStatus"] = "Accepted"
+            results.append(result)
+        return results
+
+    # -------------------------------------------------------------- base report
+    def report_data(self, report_base: str = "FullInventory") -> list[dict]:
+        entries = []
+        for entry in sorted(
+            self._entries.values(),
+            key=lambda e: (e.key.component.name, e.key.component.evse_id or 0, e.key.variable, e.key.instance or ""),
+        ):
+            if report_base == "ConfigurationInventory" and entry.mutability == "ReadOnly":
+                continue
+            attribute: dict = {"type": "Actual", "mutability": entry.mutability}
+            if entry.mutability != "WriteOnly":
+                attribute["value"] = entry.actual()
+            if entry.persistent:
+                attribute["persistent"] = True
+            if entry.constant:
+                attribute["constant"] = True
+            characteristics: dict = {
+                "dataType": entry.data_type,
+                "supportsMonitoring": entry.supports_monitoring,
+            }
+            if entry.unit:
+                characteristics["unit"] = entry.unit
+            if entry.min_limit is not None:
+                characteristics["minLimit"] = entry.min_limit
+            if entry.max_limit is not None:
+                characteristics["maxLimit"] = entry.max_limit
+            if entry.values_list:
+                # OCPP 2.0.1 types valuesList as a comma-separated string.
+                characteristics["valuesList"] = ",".join(entry.values_list)
+            variable: dict = {"name": entry.key.variable}
+            if entry.key.instance:
+                variable["instance"] = entry.key.instance
+            entries.append(
+                {
+                    "component": entry.key.component.to_json(),
+                    "variable": variable,
+                    "variableAttribute": [attribute],
+                    "variableCharacteristics": characteristics,
+                }
+            )
+        return entries
+
+    def report_variable_names(self) -> set[tuple[str, str, str | None]]:
+        return {(e.key.component.name, e.key.variable, e.key.instance) for e in self._entries.values()}
+
+    # ------------------------------------------------------------------ helper
+    def describe(self) -> str:
+        return (
+            f"{len(self._entries)} variables across "
+            f"{len({e.key.component.name for e in self._entries.values()})} component types"
+        )
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
