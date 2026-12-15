@@ -238,3 +238,40 @@ async def tc_c_08_cs(ctx: CaseContext) -> None:
         f"{len(ctx.cp_calls('Authorize')) - asked} extra AuthorizeRequest(s)",
     )
     ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")
+
+
+@case21(
+    id="TC_C_12_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - Invalid & Accepted",
+    purpose="A cache entry the station holds as invalid does not decide the token: the station asks "
+            "the CSMS, and an accepted answer starts the charge.",
+    requirements="C12_FR_05, C10_FR_03",
+    preconditions="the station has an authorization cache, pre-authorizes from it, and the cached "
+                  "entry is out of date",
+    assertions=(
+        "the station asks the CSMS again when its cache holds the token as invalid",
+        "energy transfer is started",
+    ),
+    fault=FaultSpec(
+        name="cache_refusal_skips_authorize",
+        description="Refuses the token on the cached invalid entry instead of asking the CSMS, which "
+                    "would have accepted it.",
+        expected_case="TC_C_12_CS",
+        expected_check="the station asks the CSMS again when its cache holds the token as invalid",
+        station_switch="cache_skips_authorize_for_invalid",
+    ),
+    configure=_cache_config,
+)
+async def tc_c_12_cs(ctx: CaseContext) -> None:
+    asked = await _seed_cache(ctx, CACHED_TOKEN, "Invalid")
+    # The entry is now out of date: the CSMS accepts this token.
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    await ctx.cp.present_token(CACHED_TOKEN)
+    await ctx.settle(0.4)
+    ctx.check(
+        "the station asks the CSMS again when its cache holds the token as invalid",
+        len(ctx.cp_calls("Authorize")) > asked,
+        "the station decided on the cached invalid entry",
+    )
+    ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")

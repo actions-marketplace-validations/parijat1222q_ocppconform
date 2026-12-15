@@ -4,7 +4,7 @@ Status: block B is complete; blocks A, C are in progress; blocks D, E, F, G, H, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 82 implemented, 0 excluded, 496 not implemented.
+578 charge-point cases in the document: 83 implemented, 0 excluded, 495 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -94,7 +94,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_09_CS | Authorization through authorization cache - Invalid & Not Accepted | not_implemented |  |
 | TC_C_10_CS | Authorization through authorization cache - Blocked | not_implemented |  |
 | TC_C_11_CS | Authorization through authorization cache - Expired | not_implemented |  |
-| TC_C_12_CS | Authorization through authorization cache - Invalid & Accepted | not_implemented |  |
+| TC_C_12_CS | Authorization through authorization cache - Invalid & Accepted | implemented |  |
 | TC_C_13_CS | Authorization through authorization cache - Accepted but cable not | not_implemented |  |
 | TC_C_14_CS | Authorization through authorization cache - GroupID equal to | not_implemented |  |
 | TC_C_15_CS | Authorization through authorization cache - StopTxOnInvalidId = | not_implemented |  |
