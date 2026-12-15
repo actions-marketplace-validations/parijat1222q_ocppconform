@@ -1,5 +1,9 @@
 # Why this tool exists, and what it does not claim
 
+In one sentence: this runs the official OCA case list on the charge-point side,
+reports per certification profile how much of the mandatory and conditional list
+it covers, and gives every case a fault that proves its own check can fail.
+
 ## The gap
 
 The open-source OCPP tooling tests one side of the protocol: the CSMS.
@@ -17,6 +21,37 @@ The open-source OCPP tooling tests one side of the protocol: the CSMS.
 A charge-point vendor's product is the other side of that wire. This suite covers
 it: every charge-point case of OCPP 2.0.1 Part 6 (FINAL, 2023-06-30), and the
 charge-point cases of the OCPP 1.6 test case document as they land.
+
+## The problem is not hypothetical
+
+Two documents, neither of them ours, say what this suite is for.
+
+**The standards body names the failure class.** The Open Charge Alliance's
+[Migrating Charging Stations](https://openchargealliance.org/wp-content/uploads/2025/11/migrating_charging_stations-v10-1.pdf)
+whitepaper (v10.1, November 2025, section 6.1) reports that one of the most
+prevalent challenges when migrating a charging station to a different backend is
+a lack of interoperability, and describes it as arising when the station and the
+CSMS each interpret the OCPP standard slightly differently. Its remedy is
+certification of both sides, which is checked on the OCA website. A conformance
+suite on the charge-point side is how a team finds those differing
+interpretations before a lab, or a customer, does.
+
+**A vendor documents the defects in its own shipped firmware.** ABB's release
+notes for Terra AC Wallbox firmware v1.6.9 (PTB variant,
+[PDF](https://library.e.abb.com/public/e243c2448ace41e692d55e1d4c8633aa/Release%20notes%20Terra%20AC%20FW_v1.6.9_PTB_EXTERNAL.pdf))
+list, among the issues fixed, that the sequence of `StatusNotification` messages
+was incorrect when a transaction stopped, and that uploading an offline
+transaction could stall when the `startTransaction` response took minutes. Both
+are message-level defects a case can catch: a wrong sequence is an ordering
+assertion, and a stalled upload is a case that goes offline, comes back and
+requires the queue to drain.
+
+Those are the two ends of the same problem: a standard that leaves room for
+interpretation, and a product that got the resulting messages wrong. Neither is
+hypothetical, and neither needs a competitor named to make the point. What is
+commoditised is showing that a charger speaks OCPP at all. What is not is the
+official case list per certification profile, run on the charge-point side, with
+a fault behind every check.
 
 ## The method, and why it is worth trusting
 
