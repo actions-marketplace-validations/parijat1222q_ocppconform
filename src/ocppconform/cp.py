@@ -1408,7 +1408,7 @@ class ReferenceChargePoint:
         if transaction is not None and status == "Accepted" and transaction.id_token not in (None, token):
             group = self.group_tokens.get(token)
             same_group = group is not None and self.group_tokens.get(transaction.id_token) == group
-            if same_group or self.faults.on("stop_on_any_token"):
+            if (same_group and not self.faults.on("group_stop_ignored")) or self.faults.on("stop_on_any_token"):
                 await self._tx_stop(key, "StopAuthorized", "Local", charging_state="EVConnected")
                 return status
         local_stop_suppressed = any(
@@ -1430,6 +1430,9 @@ class ReferenceChargePoint:
             await self._tx_stop(key, "StopAuthorized", "Local", charging_state="EVConnected")
             return status
         if status != "Accepted":
+            if transaction is not None and transaction.id_token not in (None, token):
+                # Another token was refused; the transaction's own token is untouched.
+                return status
             if transaction is not None and self.device_model.get_bool("TxCtrlr", "StopTxOnInvalidId"):
                 await self._tx_stop(key, "Deauthorized", "DeAuthorized", charging_state="EVConnected")
             return status
@@ -1485,6 +1488,13 @@ class ReferenceChargePoint:
                     self.group_tokens[token] = local.group_id_token
                 return local.status
             elif self.faults.on("local_list_refusal_settles"):
+                self.auth_state[key] = (local.status, token)
+                return local.status
+            elif (
+                self.online
+                and self.device_model.get_bool("LocalAuthListCtrlr", "DisablePostAuthorize")
+                and not self.faults.on("local_list_post_authorize_ignored")
+            ):
                 self.auth_state[key] = (local.status, token)
                 return local.status
             elif self.faults.on("online_starts_on_refused_list_entry"):

@@ -4,7 +4,7 @@ Status: block B is complete; blocks A, C are in progress; blocks D, E, F, G, H, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 101 implemented, 0 excluded, 477 not implemented.
+578 charge-point cases in the document: 104 implemented, 0 excluded, 474 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -107,7 +107,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_29_CS | Online authorization through local authorization list - Blocked | implemented |  |
 | TC_C_30_CS | Online authorization through local authorization list - Expired | implemented |  |
 | TC_C_31_CS | Online authorization through local authorization list - Invalid & | implemented |  |
-| TC_C_58_CS | Online authorization through local authorization list - | not_implemented |  |
+| TC_C_58_CS | Online authorization through local authorization list - | implemented |  |
 | TC_C_32_CS | Store Authorization Data in the Authorization Cache - Persistent over | not_implemented |  |
 | TC_C_33_CS | Store Authorization Data in the Authorization Cache - Update on | not_implemented |  |
 | TC_C_34_CS | Store Authorization Data in the Authorization Cache - Update on | not_implemented |  |
@@ -115,10 +115,10 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_37_CS | Clear Authorization Data in Authorization Cache - Accepted | not_implemented |  |
 | TC_C_38_CS | Clear Authorization Data in Authorization Cache - Rejected | not_implemented |  |
 | TC_C_39_CS | Authorization by GroupId - Success | not_implemented |  |
-| TC_C_40_CS | Authorization by GroupId - Success with Local Authorization List | not_implemented |  |
+| TC_C_40_CS | Authorization by GroupId - Success with Local Authorization List | implemented |  |
 | TC_C_41_CS | Authorization by GroupId - Success with Authorization Cache | not_implemented |  |
 | TC_C_42_CS | Authorization by GroupId - Not stopped by GroupId | not_implemented |  |
-| TC_C_43_CS | Authorization by GroupId - Invalid status with Local Authorization | not_implemented |  |
+| TC_C_43_CS | Authorization by GroupId - Invalid status with Local Authorization | implemented |  |
 | TC_C_44_CS | Authorization by GroupId - Invalid status with Authorization Cache | not_implemented |  |
 | TC_C_45_CS | Authorization by GroupId - Master pass - Not able to start transaction | not_implemented |  |
 | TC_C_46_CS | Store Authorization Data in the Authorization Cache - | not_implemented |  |

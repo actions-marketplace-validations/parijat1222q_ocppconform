@@ -275,6 +275,7 @@ DEFAULTS: tuple[tuple, ...] = (
     V("AuthCacheCtrlr", "Storage", "integer", "ReadOnly", "10"),
     V("AuthCacheCtrlr", "Available", "boolean", "ReadOnly", "true"),
     # Local authorization list
+    V("LocalAuthListCtrlr", "DisablePostAuthorize", "boolean", "ReadWrite", "false"),
     V("LocalAuthListCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
     V("LocalAuthListCtrlr", "Available", "boolean", "ReadOnly", "true"),
     V("LocalAuthListCtrlr", "Entries", "integer", "ReadOnly", "0"),

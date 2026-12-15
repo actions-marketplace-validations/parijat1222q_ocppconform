@@ -907,3 +907,163 @@ async def tc_c_31_cs(ctx: CaseContext) -> None:
         "the station decided on the local list entry",
     )
     ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")
+
+
+GROUP_TOKEN = "04A1B2C3D4E5F8"
+
+
+def _group_config(config):
+    """A station that authorizes from its local list and keeps group ids."""
+    variables = dict(config.variables)
+    variables[("LocalAuthListCtrlr", "Enabled")] = "true"
+    variables[("AuthCtrlr", "LocalPreAuthorize")] = "true"
+    variables[("AuthCacheCtrlr", "Enabled")] = "true"
+    return replace(config, variables=variables)
+
+
+async def _group_start(ctx: CaseContext, *, group: str = "GROUP-1") -> None:
+    """A transaction started by the first token of the group, with the group id known."""
+    await common.booted(ctx)
+    ctx.cp.auth.local_list.enabled = True
+    ctx.cp.auth.local_list.entries[ctx.cp.cfg.valid_id_token] = AuthEntry(
+        id_token=ctx.cp.cfg.valid_id_token, status="Accepted", group_id_token=group
+    )
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    ctx.csms.set_default(
+        "Authorize",
+        {"idTokenInfo": {"status": "Accepted", "groupIdToken": {"idToken": group, "type": ctx.cp.cfg.id_token_type}}},
+    )
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.3)
+
+
+@case21(
+    id="TC_C_40_CS",
+    block=BLOCK,
+    title="Authorization by GroupId - Success with Local Authorization List",
+    purpose="Two tokens share a group id: the second one, known from the cache, stops the charge the "
+            "first one started.",
+    requirements="C09_FR_02, C09_FR_03, C09_FR_07",
+    preconditions="one token of the group is in the local list, another is in the cache, and a charge runs",
+    assertions=(
+        "the transaction stops with reason StopAuthorized",
+        "no AuthorizeRequest is needed for a token the cache knows",
+    ),
+    fault=FaultSpec(
+        name="group_stop_ignored_21",
+        description="Keeps the charge running when another token of the same group is presented.",
+        expected_case="TC_C_40_CS",
+        expected_check="the transaction stops with reason StopAuthorized",
+        station_switch="group_stop_ignored",
+    ),
+    configure=_group_config,
+)
+async def tc_c_40_cs(ctx: CaseContext) -> None:
+    await _group_start(ctx)
+    ctx.cp.auth.cache.enabled = True
+    ctx.cp.auth.cache.store(AuthEntry(id_token=GROUP_TOKEN, status="Accepted", group_id_token="GROUP-1"))
+    asked = len(ctx.cp_calls("Authorize"))
+    await ctx.cp.present_token(GROUP_TOKEN)
+    await ctx.settle(0.5)
+    events = ctx.payloads("TransactionEvent")
+    stopped = [event for event in events if event.get("triggerReason") == "StopAuthorized"]
+    ctx.check(
+        "the transaction stops with reason StopAuthorized",
+        bool(stopped),
+        f"triggerReasons={[event.get('triggerReason') for event in events]}",
+    )
+    ctx.check(
+        "no AuthorizeRequest is needed for a token the cache knows",
+        len(ctx.cp_calls("Authorize")) == asked,
+        f"{len(ctx.cp_calls('Authorize')) - asked} AuthorizeRequest(s)",
+    )
+
+
+@case21(
+    id="TC_C_43_CS",
+    block=BLOCK,
+    title="Authorization by GroupId - Invalid status with Local Authorization List",
+    purpose="A second token of the same group that the list holds as invalid is checked with the CSMS, "
+            "which refuses it, and the running charge is not stopped by it.",
+    requirements="C09_FR_02, C09_FR_03, C09_FR_07",
+    preconditions="two tokens share a group id in the local list and one of them is invalid",
+    assertions=(
+        "the station asks the CSMS about the refused token",
+        "the transaction keeps running",
+    ),
+    fault=FaultSpec(
+        name="invalid_group_token_stops_21",
+        description="Stops the running charge on a same-group token the CSMS refused.",
+        expected_case="TC_C_43_CS",
+        expected_check="the transaction keeps running",
+        station_switch="invalid_group_token_stops",
+    ),
+    configure=_group_config,
+)
+async def tc_c_43_cs(ctx: CaseContext) -> None:
+    await _group_start(ctx)
+    ctx.cp.auth.local_list.entries[GROUP_TOKEN] = AuthEntry(
+        id_token=GROUP_TOKEN, status="Invalid", group_id_token="GROUP-1"
+    )
+    ctx.csms.set_default(
+        "Authorize",
+        {"idTokenInfo": {"status": "Invalid", "groupIdToken": {"idToken": "GROUP-1", "type": ctx.cp.cfg.id_token_type}}},
+    )
+    asked = len(ctx.cp_calls("Authorize"))
+    await ctx.cp.present_token(GROUP_TOKEN)
+    await ctx.settle(0.5)
+    ctx.check(
+        "the station asks the CSMS about the refused token",
+        len(ctx.cp_calls("Authorize")) > asked,
+        "the station decided on the local list entry",
+    )
+    events = ctx.payloads("TransactionEvent")
+    stopped = [event for event in events if event.get("eventType") == "Ended" or event.get("triggerReason") == "StopAuthorized"]
+    ctx.check("the transaction keeps running", not stopped and ctx.cp.transaction is not None,
+              f"events={[event.get('triggerReason') for event in events]} transaction={ctx.cp.transaction}")
+
+
+@case21(
+    id="TC_C_58_CS",
+    block=BLOCK,
+    title="Online authorization through local authorization list - LocalAuthListDisablePostAuthorize",
+    purpose="With LocalAuthListCtrlr.DisablePostAuthorize the station does not ask the CSMS about a token "
+            "its local list holds as invalid, and nothing starts.",
+    requirements="C14_FR_03",
+    preconditions="the station is online, the list holds the token as invalid, and post-authorize is disabled",
+    assertions=(
+        "no AuthorizeRequest is sent",
+        "no transaction starts",
+    ),
+    fault=FaultSpec(
+        name="local_list_post_authorize_ignored_21",
+        description="Still asks the CSMS about a token its local list refuses when post-authorize is disabled.",
+        expected_case="TC_C_58_CS",
+        expected_check="no AuthorizeRequest is sent",
+        station_switch="local_list_post_authorize_ignored",
+    ),
+    configure=lambda config: replace(
+        _group_config(config),
+        variables={
+            **_group_config(config).variables,
+            ("LocalAuthListCtrlr", "DisablePostAuthorize"): "true",
+        },
+    ),
+)
+async def tc_c_58_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_local_list(ctx, ctx.cp.cfg.valid_id_token, "Invalid")
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    asked = len(ctx.cp_calls("Authorize"))
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.4)
+    ctx.check(
+        "no AuthorizeRequest is sent",
+        len(ctx.cp_calls("Authorize")) == asked,
+        f"{len(ctx.cp_calls('Authorize')) - asked} AuthorizeRequest(s)",
+    )
+    ctx.check("no transaction starts", not _started(ctx), "a TransactionEvent Started was sent")
