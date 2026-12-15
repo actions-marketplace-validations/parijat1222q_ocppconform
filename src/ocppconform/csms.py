@@ -14,6 +14,7 @@ policy, so a case sees one continuous story.
 from __future__ import annotations
 
 import asyncio
+import errno
 import base64
 import ssl
 from collections import defaultdict, deque
@@ -341,7 +342,7 @@ class MockCSMS:
         context: ssl.SSLContext | None = None
         if tls_options is not None:
             context = tls.server_context(tls_options)
-        server = await asyncio.start_server(self._accept, self.host, port, ssl=context)
+        server = await self._bind(self._accept, port, context)
         actual_port = server.sockets[0].getsockname()[1]
         scheme = "wss" if tls_options is not None else "ws"
         listener = Listener(
@@ -353,6 +354,26 @@ class MockCSMS:
         )
         self.listeners.append(listener)
         return listener
+
+    async def _bind(self, handler, port: int, context) -> asyncio.AbstractServer:
+        """Bind a listener, retrying on a port the system says is taken.
+
+        A port the operating system handed out can still be in use by a socket that
+        is closing, and a CI run must not fail because of that. When the caller asked
+        for a port of its own, the same port is tried again; otherwise a fresh
+        ephemeral port is taken, which is always free.
+        """
+        attempts = 8
+        for attempt in range(attempts):
+            try:
+                return await asyncio.start_server(handler, self.host, port, ssl=context)
+            except OSError as exc:
+                if exc.errno != errno.EADDRINUSE or attempt + 1 == attempts:
+                    raise
+                await asyncio.sleep(0.05 * (attempt + 1))
+                if port == 0:
+                    port = 0
+        raise AssertionError("unreachable")
 
     async def close_listener(self, listener: Listener) -> None:
         """Stop accepting new connections on ``listener`` (the old session stays up)."""

@@ -1059,7 +1059,9 @@ async def tc_e_41_cs(ctx: CaseContext) -> None:
 async def tc_e_50_cs(ctx: CaseContext) -> None:
     # The station's call timeout is bound when it connects, so shorten it
     # before boot: an unanswered call must not eat the whole case budget.
-    ctx.cp.cfg.call_timeout = 1.0
+    # The peer answers with an error immediately, so the timeout only has to be
+    # longer than a slow machine, never short enough to race the answer.
+    ctx.cp.cfg.call_timeout = 15.0
     await common.booted(ctx)
     await common.ev_connected_pre_session(ctx)
     await common.authorized(ctx)
@@ -1097,7 +1099,9 @@ async def tc_e_42_cs(ctx: CaseContext) -> None:
 async def tc_e_51_cs(ctx: CaseContext) -> None:
     # The station's call timeout is bound when it connects, so shorten it
     # before boot: an unanswered call must not eat the whole case budget.
-    ctx.cp.cfg.call_timeout = 1.0
+    # The peer answers with an error immediately, so the timeout only has to be
+    # longer than a slow machine, never short enough to race the answer.
+    ctx.cp.cfg.call_timeout = 15.0
     await common.booted(ctx)
     await common.ev_connected_pre_session(ctx)
     await common.authorized(ctx)

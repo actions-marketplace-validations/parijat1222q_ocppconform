@@ -11,6 +11,8 @@ without either one borrowing the other's name.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..cases import _common as common
 from ..case import CaseContext
 from ..faults import FaultSpec
@@ -181,3 +183,58 @@ async def tc_c_07_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_05_cs(ctx: CaseContext) -> None:
     await _refused_token(ctx, "C05", INVALID_TOKEN, "Invalid")
+
+
+CACHED_TOKEN = "04A1B2C3D4E5F6"
+
+
+def _cache_config(config):
+    """A station that pre-authorizes from its cache, which is what these cases need."""
+    variables = dict(config.variables)
+    variables[("AuthCtrlr", "LocalPreAuthorize")] = "true"
+    variables[("AuthCacheCtrlr", "Enabled")] = "true"
+    return replace(config, variables=variables)
+
+
+async def _seed_cache(ctx: CaseContext, token: str, status: str) -> int:
+    """Authorize once so the station stores the answer, and return how many asks it made."""
+    await _cable_in(ctx)
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": status}})
+    await ctx.cp.present_token(token)
+    await ctx.settle(0.3)
+    return len(ctx.cp_calls("Authorize"))
+
+
+@case21(
+    id="TC_C_08_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - Accepted",
+    purpose="A token the cache holds as accepted starts the charge without asking the CSMS again.",
+    requirements="C12_FR_02, C12_FR_04",
+    preconditions="the station has an authorization cache and pre-authorizes from it",
+    assertions=(
+        "the token is in the cache after the first authorization",
+        "the second presentation starts the charge without another Authorize",
+        "energy transfer is started",
+    ),
+    fault=FaultSpec(
+        name="cache_not_used_for_accepted",
+        description="Asks the CSMS again although its cache holds the token as accepted.",
+        expected_case="TC_C_08_CS",
+        expected_check="the second presentation starts the charge without another Authorize",
+        station_switch="cache_ignored",
+    ),
+    configure=_cache_config,
+)
+async def tc_c_08_cs(ctx: CaseContext) -> None:
+    asked = await _seed_cache(ctx, CACHED_TOKEN, "Accepted")
+    ctx.check("the token is in the cache after the first authorization", CACHED_TOKEN in ctx.cp.auth.cache.entries,
+              f"cache {list(ctx.cp.auth.cache.entries)}")
+    await ctx.cp.present_token(CACHED_TOKEN)
+    await ctx.settle(0.3)
+    ctx.check(
+        "the second presentation starts the charge without another Authorize",
+        len(ctx.cp_calls("Authorize")) == asked,
+        f"{len(ctx.cp_calls('Authorize')) - asked} extra AuthorizeRequest(s)",
+    )
+    ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")
