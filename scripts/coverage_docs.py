@@ -225,11 +225,20 @@ def render_part5(registered: set[str]) -> str:
         f"**{totals['mandatory']['implemented']}** | **{totals['conditional']['rows']}** | "
         f"**{totals['conditional']['distinct']}** | **{totals['conditional']['implemented']}** |"
     )
+    distinct_mandatory = {row["id"] for row in cs_rows if row["cs"] == "M"}
+    distinct_conditional = {row["id"] for row in cs_rows if row["cs"] == "C"}
+    done_mandatory = {case_id for case_id in distinct_mandatory if case_id in have}
+    done_conditional = {case_id for case_id in distinct_conditional if case_id in have}
     lines.extend(
         [
             "",
-            "Rows are larger than distinct cases because a case can sit in more than one profile. "
-            "The totals count distinct cases, so they are smaller than the sum of the profile rows.",
+            f"Of the {len(distinct_mandatory)} distinct mandatory charge-point cases, "
+            f"{len(done_mandatory)} are implemented. Of the {len(distinct_conditional)} distinct "
+            f"conditional ones, {len(done_conditional)} are.",
+            "",
+            "The Implemented columns count rows, so a case in two profiles counts twice there; the "
+            "Distinct columns count cases once. Rows are larger than distinct cases because a case "
+            "can sit in more than one profile.",
             "",
             "The CSMS column of the same matrix is not covered here: this suite tests charge points.",
             "",
