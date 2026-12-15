@@ -1,11 +1,11 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded and block A and the first of block B are built.
+Status: the case list is recorded and block A and part of block B are built.
 A row marked `not_implemented` is the honest state of that case and the backlog.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 28 implemented, 0 excluded, 550 not implemented.
+578 charge-point cases in the document: 41 implemented, 0 excluded, 537 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -38,25 +38,25 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_10_CS | Set Variables - multiple values | implemented |  |
 | TC_B_35_CS | Set Variables - Unknown component | implemented |  |
 | TC_B_36_CS | Set Variables - Unknown variable | implemented |  |
-| TC_B_37_CS | Set Variables - Not supported attribute type | not_implemented |  |
-| TC_B_11_CS | Set Variables - invalidly formatted values | not_implemented |  |
-| TC_B_39_CS | Set Variables - Read-only | not_implemented |  |
-| TC_B_12_CS | Get Base Report - ConfigurationInventory | not_implemented |  |
-| TC_B_13_CS | Get Base Report - FullInventory | not_implemented |  |
+| TC_B_37_CS | Set Variables - Not supported attribute type | implemented |  |
+| TC_B_11_CS | Set Variables - invalidly formatted values | implemented |  |
+| TC_B_39_CS | Set Variables - Read-only | implemented |  |
+| TC_B_12_CS | Get Base Report - ConfigurationInventory | implemented |  |
+| TC_B_13_CS | Get Base Report - FullInventory | implemented |  |
 | TC_B_14_CS | Get Base Report - SummaryInventory | not_implemented |  |
-| TC_B_15_CS | Get Base Report - Not Supported base report | not_implemented |  |
+| TC_B_15_CS | Get Base Report - Not Supported base report | implemented |  |
 | TC_B_16_CS | Get Custom Report - with component criteria | not_implemented |  |
 | TC_B_17_CS | Get Custom Report - with component/variable | not_implemented |  |
 | TC_B_18_CS | Get Custom Report - with component criteria and | not_implemented |  |
 | TC_B_19_CS | Get Custom Report - for unknown component criteria | not_implemented |  |
-| TC_B_20_CS | Reset Charging Station - Without ongoing transaction - OnIdle | not_implemented |  |
-| TC_B_21_CS | Reset Charging Station - With Ongoing Transaction - OnIdle | not_implemented |  |
-| TC_B_22_CS | Reset Charging Station - With Ongoing Transaction - Immediate | not_implemented |  |
-| TC_B_23_CS | Reset Charging Station - Unavailable persists reset | not_implemented |  |
+| TC_B_20_CS | Reset Charging Station - Without ongoing transaction - OnIdle | implemented |  |
+| TC_B_21_CS | Reset Charging Station - With Ongoing Transaction - OnIdle | implemented |  |
+| TC_B_22_CS | Reset Charging Station - With Ongoing Transaction - Immediate | implemented |  |
+| TC_B_23_CS | Reset Charging Station - Unavailable persists reset | implemented |  |
 | TC_B_24_CS | Reset Charging Station - Reserved persists reset | not_implemented |  |
-| TC_B_41_CS | Reset Charging Station - With multiple ongoing transactions - OnIdle | not_implemented |  |
-| TC_B_25_CS | Reset EVSE - Without ongoing transaction | not_implemented |  |
-| TC_B_26_CS | Reset EVSE - With Ongoing Transaction - OnIdle | not_implemented |  |
+| TC_B_41_CS | Reset Charging Station - With multiple ongoing transactions - OnIdle | implemented |  |
+| TC_B_25_CS | Reset EVSE - Without ongoing transaction | implemented |  |
+| TC_B_26_CS | Reset EVSE - With Ongoing Transaction - OnIdle | implemented |  |
 | TC_B_27_CS | Reset EVSE - With Ongoing Transaction - Immediate | not_implemented |  |
 | TC_B_28_CS | Reset EVSE - Not Supported | not_implemented |  |
 | TC_B_29_CS | Reset EVSE - With ongoing transaction - Not Supported | not_implemented |  |
