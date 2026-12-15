@@ -151,6 +151,11 @@ class SuiteResult:
 
 
 class SuiteRunner:
+    #: The station and CSMS a protocol runs against. A later protocol replaces these,
+    #: so the runner, the reporting and the checks stay one implementation.
+    cp_class = ReferenceChargePoint
+    csms_class = MockCSMS
+
     def __init__(
         self,
         *,
@@ -336,7 +341,7 @@ class SuiteRunner:
         )
 
     async def run_case(self, case: Case) -> CaseResult:
-        csms = MockCSMS(self.csms_config, tls_options=case.csms_tls, faults=self.faults)
+        csms = self.csms_class(self.csms_config, tls_options=case.csms_tls, faults=self.faults)
         await csms.start()
         started = time.perf_counter()
         status = "pass"
@@ -356,7 +361,7 @@ class SuiteRunner:
             url = overrides.pop("url", None) if overrides else None
             if overrides:
                 config = replace(config, **overrides)
-            cp = ReferenceChargePoint(config, self.faults)
+            cp = self.cp_class(config, self.faults)
             url = url or csms.url_for(config.identity)
             try:
                 await cp.connect(url)

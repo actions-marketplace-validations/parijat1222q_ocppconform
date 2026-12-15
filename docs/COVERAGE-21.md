@@ -1,15 +1,15 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded; the cases are not built yet. Every row below
-reads `not_implemented`, which is the honest state and the backlog for this work.
+Status: the case list is recorded and the first cases are built. A row marked
+`not_implemented` is the honest state of that case and the backlog for this work.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 0 implemented, 0 excluded, 578 not implemented.
+578 charge-point cases in the document: 1 implemented, 0 excluded, 577 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
-| TC_A_01_CS | Basic Authentication - Valid username/password combination | not_implemented |  |
+| TC_A_01_CS | Basic Authentication - Valid username/password combination | implemented |  |
 | TC_A_04_CS | TLS - server-side certificate - Valid certificate | not_implemented |  |
 | TC_A_05_CS | TLS - server-side certificate - Invalid certificate | not_implemented |  |
 | TC_A_06_CS | TLS - server-side certificate - TLS version too low | not_implemented |  |

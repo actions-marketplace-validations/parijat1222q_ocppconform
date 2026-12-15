@@ -55,6 +55,19 @@ class Inventory21Test(unittest.TestCase):
             self.assertIn(row["block"], "ABCDEFGHIJKLMNOPQRS", row["id"])
             self.assertTrue(row["name"].strip(), row["id"])
 
+    def test_registered_cases_are_the_documents_cases(self) -> None:
+        from ocppconform import runner21
+
+        rows = {row["id"] for row in coverage21.inventory()}
+        cases = runner21.register_all()
+        self.assertTrue(cases)
+        for case in cases:
+            self.assertIn(case.id, rows, f"{case.id} is not a charge-point case of the 2.1 document")
+            self.assertEqual(getattr(case, "protocol", ""), "2.1")
+        report = coverage21.build([case.id for case in cases])
+        self.assertEqual(report["counts"]["implemented"], len(cases))
+        self.assertEqual(report["counts"]["document"], 578)
+
     def test_coverage_starts_with_every_case_unimplemented(self) -> None:
         counts = coverage21.build([])["counts"]
         self.assertEqual(counts["document"], 578)
