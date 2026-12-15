@@ -18,6 +18,7 @@ from . import (  # noqa: F401  (imported for their registration side effect)
     k_edition4,
     l_firmware,
     m_certificates,
+    m_edition4,
     n_diagnostics,
     p_data_transfer,
 )

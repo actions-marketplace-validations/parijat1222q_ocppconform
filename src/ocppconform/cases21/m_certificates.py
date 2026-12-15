@@ -1,0 +1,110 @@
+"""OCPP 2.1 block M - certificate management, the ISO 15118 roots.
+
+The 2.1 document asks for what the Edition 4 2.0.1 cases ask for here, so the
+bodies live once, in ``cases/m_edition4.py``, and this list keeps its own
+identity and its own fault names.
+"""
+
+from __future__ import annotations
+
+from ..case import CaseContext
+from ..cases.m_edition4 import _install_then_list, _list_after_memory_state
+from ..faults import FaultSpec
+from . import case21
+
+BLOCK = "M"
+
+
+@case21(
+    id="TC_M_03_CS",
+    block=BLOCK,
+    title="Install CA certificate - V2GRootCertificate",
+    purpose="A V2G root certificate is installed and then listed with its hash data.",
+    requirements="M05.FR.01, M05.FR.02",
+    assertions=(
+        "InstallCertificateResponse status is Accepted",
+        "GetInstalledCertificateIdsResponse status is Accepted",
+        "GetInstalledCertificateIds lists the installed V2GRootCertificate",
+    ),
+    fault=FaultSpec(
+        name="install_v2g_root_not_stored_21",
+        description="Accepts a V2G root certificate but does not store it.",
+        expected_case="TC_M_03_CS",
+        expected_check="M03: GetInstalledCertificateIds lists the installed V2GRootCertificate",
+        station_switch="install_v2g_root_not_stored",
+    ),
+)
+async def tc_m_03_cs(ctx: CaseContext) -> None:
+    await _install_then_list(ctx, "M03", "V2GRootCertificate", "root-ca-2.pem")
+
+
+@case21(
+    id="TC_M_04_CS",
+    block=BLOCK,
+    title="Install CA certificate - MORootCertificate",
+    purpose="A mobility operator root certificate is installed and then listed with its hash data.",
+    requirements="M05.FR.01, M05.FR.02",
+    assertions=(
+        "InstallCertificateResponse status is Accepted",
+        "GetInstalledCertificateIdsResponse status is Accepted",
+        "GetInstalledCertificateIds lists the installed MORootCertificate",
+    ),
+    fault=FaultSpec(
+        name="install_mo_root_not_stored_21",
+        description="Accepts a mobility operator root certificate but does not store it.",
+        expected_case="TC_M_04_CS",
+        expected_check="M04: GetInstalledCertificateIds lists the installed MORootCertificate",
+        station_switch="install_mo_root_not_stored",
+    ),
+)
+async def tc_m_04_cs(ctx: CaseContext) -> None:
+    await _install_then_list(ctx, "M04", "MORootCertificate", "mo-root.pem")
+
+
+@case21(
+    id="TC_M_14_CS",
+    block=BLOCK,
+    title="Retrieve certificates from Charging Station - V2GRootCertificate",
+    purpose="A station holding a V2G root reports it, with the hash data the CSMS matches it by.",
+    requirements="M03.FR.01, M03.FR.03, M03.FR.04",
+    preconditions="CertificateInstalled for certificateType V2GRootCertificate",
+    assertions=(
+        "GetInstalledCertificateIdsResponse status is Accepted",
+        "the listing names certificateType V2GRootCertificate",
+        "the hash data carries the certificate serial number",
+        "the hash data names the hash algorithm",
+    ),
+    fault=FaultSpec(
+        name="installed_ids_wrong_type_21",
+        description="Reports an installed certificate under the wrong certificateType.",
+        expected_case="TC_M_14_CS",
+        expected_check="M14: the listing names certificateType V2GRootCertificate",
+        station_switch="installed_ids_wrong_type",
+    ),
+)
+async def tc_m_14_cs(ctx: CaseContext) -> None:
+    await _list_after_memory_state(ctx, "M14", "V2GRootCertificate", "root-ca-2.pem")
+
+
+@case21(
+    id="TC_M_16_CS",
+    block=BLOCK,
+    title="Retrieve certificates from Charging Station - MORootCertificate",
+    purpose="A station holding a mobility operator root reports it, with its hash data.",
+    requirements="M03.FR.01, M03.FR.03, M03.FR.04",
+    preconditions="CertificateInstalled for certificateType MORootCertificate",
+    assertions=(
+        "GetInstalledCertificateIdsResponse status is Accepted",
+        "the listing names certificateType MORootCertificate",
+        "the hash data carries the certificate serial number",
+    ),
+    fault=FaultSpec(
+        name="installed_ids_omits_mo_root_21",
+        description="Leaves a stored mobility operator root out of the listing.",
+        expected_case="TC_M_16_CS",
+        expected_check="M16: the listing names certificateType MORootCertificate",
+        station_switch="installed_ids_omits_mo_root",
+    ),
+)
+async def tc_m_16_cs(ctx: CaseContext) -> None:
+    await _list_after_memory_state(ctx, "M16", "MORootCertificate", "mo-root.pem")

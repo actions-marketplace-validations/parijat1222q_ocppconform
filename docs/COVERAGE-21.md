@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B are complete; blocks C, E, K are in progress; blocks D, F, G, H, I, J, L, M, N, O, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B are complete; blocks C, E, K, M are in progress; blocks D, F, G, H, I, J, L, N, O, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 147 implemented, 0 excluded, 431 not implemented.
+578 charge-point cases in the document: 151 implemented, 0 excluded, 427 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -428,17 +428,17 @@ Source: https://openchargealliance.org/downloads/
 | TC_L_18_CS | Secure Firmware Update - Missing firmware signing certificate and | not_implemented |  |
 | TC_M_01_CS | Install CA certificate - CSMSRootCertificate | not_implemented |  |
 | TC_M_02_CS | Install CA certificate - ManufacturerRootCertificate | not_implemented |  |
-| TC_M_03_CS | Install CA certificate - V2GRootCertificate | not_implemented |  |
-| TC_M_04_CS | Install CA certificate - MORootCertificate | not_implemented |  |
+| TC_M_03_CS | Install CA certificate - V2GRootCertificate | implemented |  |
+| TC_M_04_CS | Install CA certificate - MORootCertificate | implemented |  |
 | TC_M_07_CS | Install CA certificate - Rejected - Certificate invalid | not_implemented |  |
 | TC_M_09_CS | Install CA certificate - AdditionalRootCertificateCheck - Rejected | not_implemented |  |
 | TC_M_30_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | not_implemented |  |
 | TC_M_31_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | not_implemented |  |
 | TC_M_12_CS | Retrieve certificates from Charging Station - CSMSRootCertificate | not_implemented |  |
 | TC_M_13_CS | Retrieve certificates from Charging Station - | not_implemented |  |
-| TC_M_14_CS | Retrieve certificates from Charging Station - V2GRootCertificate | not_implemented |  |
+| TC_M_14_CS | Retrieve certificates from Charging Station - V2GRootCertificate | implemented |  |
 | TC_M_15_CS | Retrieve certificates from Charging Station - V2GCertificateChain | not_implemented |  |
-| TC_M_16_CS | Retrieve certificates from Charging Station - MORootCertificate | not_implemented |  |
+| TC_M_16_CS | Retrieve certificates from Charging Station - MORootCertificate | implemented |  |
 | TC_M_17_CS | Retrieve certificates from Charging Station - CSMSRootCertificate & | not_implemented |  |
 | TC_M_18_CS | Retrieve certificates from Charging Station - All certificateTypes | not_implemented |  |
 | TC_M_19_CS | Retrieve certificates from Charging Station - No matching certificate | not_implemented |  |

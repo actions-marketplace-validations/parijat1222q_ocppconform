@@ -285,12 +285,12 @@ Charging Station column of the Edition 4 matrix against what this suite runs:
 | Profile | Mandatory cases | Implemented |
 | --- | --- | --- |
 | Core | 103 | 103 |
-| ISO 15118 Support | 54 | 38 |
+| ISO 15118 Support | 54 | 42 |
 | Smart Charging | 33 | 33 |
 | Advanced Security | 5 | 5 |
 
 Of the 163 distinct mandatory charge-point cases across the profiles,
-147 are implemented. The table is generated from the Part 5 matrix by
+151 are implemented. The table is generated from the Part 5 matrix by
 `scripts/coverage_docs.py`, and `tests/test_coverage_docs.py` fails if it drifts.
 <!-- END GENERATED: part5-profiles -->
 

@@ -3281,11 +3281,16 @@ class ReferenceChargePoint:
                 return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidCertificate"}}
         if self.faults.on("install_certificate_rejected"):
             return {"status": "Rejected"}
-        if not (
-            self.faults.on("install_csms_root_not_stored") and certificate_type == "CSMSRootCertificate"
-        ) and not (
-            self.faults.on("install_manufacturer_root_not_stored") and certificate_type == "ManufacturerRootCertificate"
-        ):
+        not_stored = any(
+            self.faults.on(name) and certificate_type == kind
+            for name, kind in (
+                ("install_csms_root_not_stored", "CSMSRootCertificate"),
+                ("install_manufacturer_root_not_stored", "ManufacturerRootCertificate"),
+                ("install_v2g_root_not_stored", "V2GRootCertificate"),
+                ("install_mo_root_not_stored", "MORootCertificate"),
+            )
+        )
+        if not not_stored:
             self.installed.setdefault(certificate_type, []).append(cert)
         if certificate_type == "CSMSRootCertificate":
             self._pending_root = cert
@@ -3324,6 +3329,11 @@ class ReferenceChargePoint:
                         },
                     }
                 )
+        if self.faults.on("installed_ids_wrong_type"):
+            for chain in chains:
+                chain["certificateType"] = "CSMSRootCertificate"
+        if self.faults.on("installed_ids_omits_mo_root"):
+            chains = [chain for chain in chains if chain.get("certificateType") != "MORootCertificate"]
         if not chains:
             if self.faults.on("not_found_with_empty_chain"):
                 return {"status": "Accepted", "certificateHashDataChain": []}
