@@ -1,11 +1,11 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded and block A and part of block B are built.
-A row marked `not_implemented` is the honest state of that case and the backlog.
+Status: the case list is recorded, block A and the block B cases that 2.0.1 also
+has are built. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 41 implemented, 0 excluded, 537 not implemented.
+578 charge-point cases in the document: 54 implemented, 0 excluded, 524 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -57,22 +57,22 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_41_CS | Reset Charging Station - With multiple ongoing transactions - OnIdle | implemented |  |
 | TC_B_25_CS | Reset EVSE - Without ongoing transaction | implemented |  |
 | TC_B_26_CS | Reset EVSE - With Ongoing Transaction - OnIdle | implemented |  |
-| TC_B_27_CS | Reset EVSE - With Ongoing Transaction - Immediate | not_implemented |  |
-| TC_B_28_CS | Reset EVSE - Not Supported | not_implemented |  |
-| TC_B_29_CS | Reset EVSE - With ongoing transaction - Not Supported | not_implemented |  |
-| TC_B_43_CS | Set new NetworkConnectionProfile - Rejected | not_implemented |  |
-| TC_B_45_CS | Migrate to new ConnectionProfile - Success - Same CSMS Root | not_implemented |  |
-| TC_B_46_CS | Migrate to new ConnectionProfile - Fallback mechanism - Same | not_implemented |  |
-| TC_B_47_CS | Migrate to new ConnectionProfile - Fallback after | not_implemented |  |
-| TC_B_49_CS | Migrate to new ConnectionProfile - Fallback after | not_implemented |  |
-| TC_B_50_CS | Migrate to new ConnectionProfile - Success - New CSMS Root - New | not_implemented |  |
-| TC_B_51_CS | Status change during offline period - > Offline Threshold | not_implemented |  |
-| TC_B_52_CS | Status change during offline period - < Offline Threshold | not_implemented |  |
-| TC_B_53_CS | Get Base Report - Test mandatory DM variables via FullInventory | not_implemented |  |
+| TC_B_27_CS | Reset EVSE - With Ongoing Transaction - Immediate | implemented |  |
+| TC_B_28_CS | Reset EVSE - Not Supported | implemented |  |
+| TC_B_29_CS | Reset EVSE - With ongoing transaction - Not Supported | implemented |  |
+| TC_B_43_CS | Set new NetworkConnectionProfile - Rejected | implemented |  |
+| TC_B_45_CS | Migrate to new ConnectionProfile - Success - Same CSMS Root | implemented |  |
+| TC_B_46_CS | Migrate to new ConnectionProfile - Fallback mechanism - Same | implemented |  |
+| TC_B_47_CS | Migrate to new ConnectionProfile - Fallback after | implemented |  |
+| TC_B_49_CS | Migrate to new ConnectionProfile - Fallback after | implemented |  |
+| TC_B_50_CS | Migrate to new ConnectionProfile - Success - New CSMS Root - New | implemented |  |
+| TC_B_51_CS | Status change during offline period - > Offline Threshold | implemented |  |
+| TC_B_52_CS | Status change during offline period - < Offline Threshold | implemented |  |
+| TC_B_53_CS | Get Base Report - Test mandatory DM variables via FullInventory | implemented |  |
 | TC_B_54_CS | Get Custom Report - with component/variable, but no instance | not_implemented |  |
 | TC_B_55_CS | Get Custom Report - with component/variable/instance | not_implemented |  |
 | TC_B_56_CS | Get Custom Report - with component/variable, but no evseId | not_implemented |  |
-| TC_B_57_CS | Network Reconnection - After connection loss | not_implemented |  |
+| TC_B_57_CS | Network Reconnection - After connection loss | implemented |  |
 | TC_B_100_CS | Set new NetworkConnectionProfile - Identity and password | not_implemented |  |
 | TC_B_101_CS | Reset ImmediateAndResume - TxResumptionTimeout 0 or | not_implemented |  |
 | TC_B_102_CS | Reset ImmediateAndResume - With ongoing transaction - Energy | not_implemented |  |

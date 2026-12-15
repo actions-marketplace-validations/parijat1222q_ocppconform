@@ -54,17 +54,23 @@ class Cases21Test(unittest.TestCase):
         self.assertTrue(cases)
 
         async def run() -> list[tuple[str, str, list[str], str]]:
-            out = []
-            for case in cases:
-                clean = await runner21.SuiteRunner21(case_timeout=30).run_case(case)
-                faulted: list[str] = []
-                if case.fault is not None:
-                    result = await runner21.SuiteRunner21(
-                        case_timeout=30, faults=build([case.fault.name])
-                    ).run_case(case)
-                    faulted = [check.name for check in result.checks if not check.ok]
-                out.append((case.id, clean.status, faulted, case.fault.expected_check if case.fault else ""))
-            return out
+            # Each case gets its own CSMS and station on its own port, so the pairs run
+            # side by side; a few at a time keeps the suite quick as the list grows.
+            semaphore = asyncio.Semaphore(4)
+
+            async def one(case) -> tuple[str, str, list[str], str]:
+                async with semaphore:
+                    clean = await runner21.SuiteRunner21(case_timeout=30).run_case(case)
+                    faulted: list[str] = []
+                    if case.fault is not None:
+                        result = await runner21.SuiteRunner21(
+                            case_timeout=30, faults=build([case.fault.name])
+                        ).run_case(case)
+                        faulted = [check.name for check in result.checks if not check.ok]
+                    expected = case.fault.expected_check if case.fault else ""
+                    return case.id, clean.status, faulted, expected
+
+            return await asyncio.gather(*(one(case) for case in cases))
 
         for case_id, status, failed, expected in asyncio.run(run()):
             self.assertEqual(status, "pass", f"{case_id} did not pass clean")

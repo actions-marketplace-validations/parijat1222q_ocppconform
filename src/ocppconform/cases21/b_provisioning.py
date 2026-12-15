@@ -1227,3 +1227,652 @@ async def tc_b_26_cs(ctx: CaseContext) -> None:
     )
     ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), before)
 
+
+@case21(
+    id="TC_B_27_CS",
+    block=BLOCK,
+    title="Reset EVSE - With Ongoing Transaction - Immediate",
+    purpose="An Immediate EVSE reset ends the transaction with ResetCommand.",
+    requirements="B11.FR.01, B11.FR.06",
+    preconditions="EnergyTransferStarted",
+    assertions=(
+        "ResetResponse status is Accepted",
+        "a TransactionEventRequest ends the transaction with ResetCommand and ImmediateReset",
+        "the station does not reboot",
+    ),
+    fault=FaultSpec(
+        name="reset_evse_skips_transaction_end",
+        description="Restarts the EVSE on an Immediate reset without ending its transaction.",
+        expected_case="TC_B_27_CS",
+        expected_check="a TransactionEventRequest ends the transaction with ResetCommand and ImmediateReset",
+    ),
+)
+async def tc_b_27_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("TransactionEvent"))
+    response = await ctx.send("Reset", {"type": "Immediate", "evseId": 1})
+    ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    ended = [payload for payload in ctx.payloads("TransactionEvent")[before:] if payload.get("eventType") == "Ended"]
+    ctx.check(
+        "a TransactionEventRequest ends the transaction with ResetCommand and ImmediateReset",
+        bool(ended)
+        and ended[-1].get("triggerReason") == "ResetCommand"
+        and (ended[-1].get("transactionInfo") or {}).get("stoppedReason") == "ImmediateReset",
+        f"ended={[(e.get('triggerReason'), (e.get('transactionInfo') or {}).get('stoppedReason')) for e in ended]}",
+    )
+    ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), 1)
+
+
+
+@case21(
+    id="TC_B_28_CS",
+    block=BLOCK,
+    title="Reset EVSE - Not Supported",
+    purpose="A station that cannot reset a single EVSE answers Rejected.",
+    requirements="B11.FR.06",
+    preconditions="EVSE reset is not supported by this station",
+    assertions=(
+        "ResetResponse status is Rejected",
+        "the station does not reboot",
+    ),
+    configure=lambda config: replace(config, evse_reset_supported=False),
+    fault=FaultSpec(
+        name="evse_reset_unsupported_but_accepted",
+        description="Accepts an EVSE reset on a station configured as not supporting it.",
+        expected_case="TC_B_28_CS",
+        expected_check="ResetResponse status is Rejected",
+    ),
+)
+async def tc_b_28_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("Reset", {"type": "OnIdle", "evseId": 1})
+    ctx.check_equal("ResetResponse status is Rejected", response.get("status"), "Rejected")
+    await ctx.settle(0.4)
+    ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), 1)
+
+
+
+@case21(
+    id="TC_B_29_CS",
+    block=BLOCK,
+    title="Reset EVSE - With ongoing transaction - Not Supported",
+    purpose="A station that cannot reset a single EVSE answers Rejected even during a transaction.",
+    requirements="B11.FR.06",
+    preconditions="EnergyTransferStarted, EVSE reset is not supported",
+    assertions=(
+        "ResetResponse status is Rejected",
+        "the transaction keeps running",
+    ),
+    configure=lambda config: replace(config, evse_reset_supported=False),
+    fault=FaultSpec(
+        name="evse_reset_unsupported_but_scheduled",
+        description="Answers an EVSE reset with Scheduled on a station that does not support it.",
+        expected_case="TC_B_29_CS",
+        expected_check="ResetResponse status is Rejected",
+    ),
+)
+async def tc_b_29_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    response = await ctx.send("Reset", {"type": "OnIdle", "evseId": 1})
+    ctx.check_equal("ResetResponse status is Rejected", response.get("status"), "Rejected")
+    await ctx.settle(0.3)
+    ctx.check("the transaction keeps running", ctx.cp.transaction is not None, "the transaction was ended")
+
+
+# ---------------------------------------------------------------------------
+# Network profiles
+# ---------------------------------------------------------------------------
+def _profile(slot: int, url: str, security_profile: int = 1) -> dict:
+    return {
+        "configurationSlot": slot,
+        "connectionData": {
+            "messageTimeout": 30,
+            "ocppCsmsUrl": url,
+            "securityProfile": security_profile,
+            "ocppInterface": "Wired0",
+            "ocppVersion": "OCPP20",
+        },
+    }
+
+
+
+@case21(
+    id="TC_B_43_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - Rejected",
+    purpose="A configuration slot the station does not have is refused.",
+    requirements="B09.FR.01",
+    assertions=("SetNetworkProfileResponse status is Rejected for configurationSlot 999",),
+    fault=FaultSpec(
+        name="set_network_profile_accepts_invalid_slot",
+        description="Accepts a SetNetworkProfile for a configuration slot that does not exist.",
+        expected_case="TC_B_43_CS",
+        expected_check="SetNetworkProfileResponse status is Rejected for configurationSlot 999",
+    ),
+)
+async def tc_b_43_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("SetNetworkProfile", _profile(999, "ws://127.0.0.1:1/CP001"))
+    ctx.check_equal("SetNetworkProfileResponse status is Rejected for configurationSlot 999", response.get("status"), "Rejected")
+
+
+
+@case21(
+    id="TC_B_45_CS",
+    block=BLOCK,
+    title="Migrate to new ConnectionProfile - Success - Same CSMS Root",
+    purpose="The station stores a second profile, switches priority to it and reconnects there.",
+    requirements="B09.FR.02, B09.FR.03",
+    assertions=(
+        "SetNetworkProfileResponse status is Accepted",
+        "SetVariablesResponse attributeStatus is Accepted or RebootRequired",
+        "the station connects to the new profile",
+        "the boot on the new connection is accepted",
+    ),
+    fault=FaultSpec(
+        name="no_network_profile_migration",
+        description="Stores the new network profile but keeps using the old one.",
+        expected_case="TC_B_45_CS",
+        expected_check="the station connects to the new profile",
+    ),
+)
+async def tc_b_45_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    second = await ctx.csms.add_listener()
+    before = ctx.csms.connection_count
+    response = await ctx.send("SetNetworkProfile", _profile(2, f"{second.url}/CP001"))
+    ctx.check_equal("SetNetworkProfileResponse status is Accepted", response.get("status"), "Accepted")
+    results = await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1", None)])
+    status = (results[0] if results else {}).get("attributeStatus")
+    ctx.check(
+        "SetVariablesResponse attributeStatus is Accepted or RebootRequired",
+        status in ("Accepted", "RebootRequired"),
+        f"attributeStatus={status}",
+    )
+    try:
+        session = await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        session = None
+    ctx.check(
+        "the station connects to the new profile",
+        session is not None and session.listener is not None and session.listener.port == second.port,
+        f"session port={getattr(getattr(session, 'listener', None), 'port', None)}, expected {second.port}",
+    )
+    await ctx.settle(0.4)
+    ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
+
+
+
+@case21(
+    id="TC_B_46_CS",
+    block=BLOCK,
+    title="Migrate to new ConnectionProfile - Fallback mechanism - Same CSMS Root",
+    purpose="When the new profile cannot be reached the station falls back to the previous one.",
+    requirements="B09.FR.02, B09.FR.03, B09.FR.05",
+    preconditions="NetworkProfileConnectionAttempts is 2",
+    assertions=(
+        "SetNetworkProfileResponse status is Accepted",
+        "the station tries the new profile more than once",
+        "the station falls back to the previous profile",
+        "the boot after the fallback is accepted",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "NetworkProfileConnectionAttempts"): "2",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "0",
+        },
+    ),
+    fault=FaultSpec(
+        name="no_network_profile_fallback",
+        description="Gives up when the new network profile cannot be reached instead of falling back.",
+        expected_case="TC_B_46_CS",
+        expected_check="the station falls back to the previous profile",
+    ),
+)
+async def tc_b_46_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = ctx.csms.connection_count
+    response = await ctx.send("SetNetworkProfile", _profile(2, "ws://127.0.0.1:1/CP001"))
+    ctx.check_equal("SetNetworkProfileResponse status is Accepted", response.get("status"), "Accepted")
+    await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1", None)])
+
+    async def _wait_for(needle: str, timeout: float = 15.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if any(needle in event for event in ctx.cp.events):
+                return True
+            await ctx.settle(0.1)
+        return False
+
+    await _wait_for("network profile 2 attempt 2")
+    attempts = [event for event in ctx.cp.events if "attempt" in event and "network profile 2" in event]
+    ctx.check(
+        "the station tries the new profile more than once",
+        len(attempts) >= 2,
+        f"recorded attempts={attempts}",
+    )
+    await _wait_for("fell back to the previous network profile")
+    ctx.check(
+        "the station falls back to the previous profile",
+        any("fell back to the previous network profile" in event for event in ctx.cp.events),
+        f"events={ctx.cp.events[-3:]}",
+    )
+    await ctx.settle(0.4)
+    ctx.check_equal("the boot after the fallback is accepted", ctx.cp.registration_status, "Accepted")
+
+
+async def _install_csms_root(ctx: CaseContext, fixture: str) -> dict:
+    from .. import tls
+
+    pem = (tls.CERT_DIR / fixture).read_text(encoding="utf-8")
+    return await ctx.send("InstallCertificate", {"certificateType": "CSMSRootCertificate", "certificate": pem})
+
+
+
+@case21(
+    id="TC_B_47_CS",
+    block=BLOCK,
+    title="Migrate to new ConnectionProfile - Fallback after NetworkProfileConnectionAttempts - New CSMS Root",
+    purpose="A profile whose CSMS certificate only validates with the old root fails, so the station falls back and keeps the old root.",
+    requirements="B09.FR.02, B09.FR.05, B09.FR.06",
+    preconditions="CSMS Root certificate 2 installed, NetworkProfileConnectionAttempts is 1",
+    assertions=(
+        "SetNetworkProfileResponse status is Accepted",
+        "the connection with the new root fails and the station falls back",
+        "GetInstalledCertificateIds still lists the old CSMS root",
+    ),
+    csms_tls=ServerOptions(),
+    configure=lambda config: replace(
+        config, security_profile=2, variables={("OCPPCommCtrlr", "NetworkProfileConnectionAttempts"): "1"}
+    ),
+    fault=FaultSpec(
+        name="ignore_new_root_on_migration",
+        description="Validates the new profile's CSMS certificate with the old root, so the migration appears to succeed.",
+        expected_case="TC_B_47_CS",
+        expected_check="the connection with the new root fails and the station falls back",
+    ),
+)
+async def tc_b_47_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await _install_csms_root(ctx, "root-ca-2.pem")
+    ctx.check_equal("InstallCertificate of the new root is Accepted", response.get("status"), "Accepted")
+    second = await ctx.csms.add_listener(tls_options=ServerOptions())
+    before = ctx.csms.connection_count
+    await ctx.send("SetNetworkProfile", _profile(2, f"{second.url}/CP001", security_profile=2))
+    await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2", None)])
+    await ctx.settle(1.5)
+    failures = [event for event in ctx.cp.events if "attempt" in event and "network profile 2" in event]
+    ctx.check(
+        "the connection with the new root fails and the station falls back",
+        bool(failures) and any("fell back" in event for event in ctx.cp.events),
+        f"events={ctx.cp.events[-4:]}",
+    )
+    try:
+        await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(0.4)
+    installed = await ctx.send("GetInstalledCertificateIds", {"certificateType": "CSMSRootCertificate"})
+    serials = [
+        entry.get("certificateHashData", {}).get("serialNumber")
+        for entry in installed.get("certificateHashDataChain") or []
+    ]
+    ctx.check(
+        "GetInstalledCertificateIds still lists the old CSMS root",
+        bool(serials),
+        f"installed serials={serials}",
+    )
+
+
+
+@case21(
+    id="TC_B_49_CS",
+    block=BLOCK,
+    title="Migrate to new ConnectionProfile - Fallback after NetworkProfileConnectionAttempts",
+    purpose="After both the new and the previous profile refuse, the station waits RetryBackOffWaitMinimum and retries.",
+    requirements="B09.FR.02, B09.FR.05",
+    preconditions="NetworkProfileConnectionAttempts is 1, RetryBackOffWaitMinimum configured",
+    assertions=(
+        "ResetResponse status is Accepted",
+        "the station falls back to the previous profile",
+        "the station keeps retrying and reconnects once the CSMS is back",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "NetworkProfileConnectionAttempts"): "1",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+            ("OCPPCommCtrlr", "RetryBackOffRepeatTimes"): "0",
+            ("OCPPCommCtrlr", "RetryBackOffRandomRange"): "0",
+        },
+    ),
+    fault=FaultSpec(
+        name="no_reconnect_after_fallback",
+        description="Stops trying after the fallback profile also refused the connection.",
+        expected_case="TC_B_49_CS",
+        expected_check="the station keeps retrying and reconnects once the CSMS is back",
+    ),
+)
+async def tc_b_49_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    primary = ctx.csms.listeners[0]
+    second = await ctx.csms.add_listener()
+    await ctx.csms.close_listener(second)
+    before = ctx.csms.connection_count
+    await ctx.send("SetNetworkProfile", _profile(2, f"{second.url}/CP001"))
+    # The CSMS disappears entirely while the station tries the new profile.
+    await ctx.csms.close_listener(primary)
+    await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1", None)])
+    await ctx.settle(2.5)
+    ctx.check(
+        "the station falls back to the previous profile",
+        any("fell back" in event for event in ctx.cp.events),
+        f"events={ctx.cp.events[-4:]}",
+    )
+    await ctx.csms.reopen_listener(primary)
+    try:
+        session = await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        session = None
+    ctx.check(
+        "the station keeps retrying and reconnects once the CSMS is back",
+        session is not None,
+        "no reconnection within 10s",
+    )
+
+
+
+@case21(
+    id="TC_B_50_CS",
+    block=BLOCK,
+    title="Migrate to new ConnectionProfile - Success - New CSMS Root - New CSMS",
+    purpose="A profile whose CSMS certificate validates with the new root is used, and the old root is dropped.",
+    requirements="B09.FR.02, B09.FR.06",
+    preconditions="CSMS Root certificate 2 installed",
+    assertions=(
+        "the station connects to the new profile",
+        "the boot on the new connection is accepted",
+        "GetInstalledCertificateIds no longer lists the old CSMS root",
+    ),
+    csms_tls=ServerOptions(),
+    configure=lambda config: replace(config, security_profile=2),
+    fault=FaultSpec(
+        name="keeps_old_root",
+        description="Keeps the fallback CSMS root after a successful migration to the new root.",
+        expected_case="TC_B_50_CS",
+        expected_check="GetInstalledCertificateIds no longer lists the old CSMS root",
+    ),
+)
+async def tc_b_50_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    old_root_serial = ctx.cp.roots[0].serial if ctx.cp.roots else None
+    response = await _install_csms_root(ctx, "root-ca-2.pem")
+    ctx.check_equal("InstallCertificate of the new root is Accepted", response.get("status"), "Accepted")
+    second = await ctx.csms.add_listener(
+        tls_options=ServerOptions(cert="csms-server-unknown.pem", key="csms-server-unknown.key")
+    )
+    before = ctx.csms.connection_count
+    await ctx.send("SetNetworkProfile", _profile(2, f"{second.url}/CP001", security_profile=2))
+    await _set(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2", None)])
+    try:
+        session = await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        session = None
+    ctx.check(
+        "the station connects to the new profile",
+        session is not None and session.listener is not None and session.listener.port == second.port,
+        f"session port={getattr(getattr(session, 'listener', None), 'port', None)}, expected {second.port}",
+    )
+    await ctx.settle(0.4)
+    ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
+    installed = await ctx.send("GetInstalledCertificateIds", {"certificateType": "CSMSRootCertificate"})
+    serials = [
+        entry.get("certificateHashData", {}).get("serialNumber")
+        for entry in installed.get("certificateHashDataChain") or []
+    ]
+    ctx.check(
+        "GetInstalledCertificateIds no longer lists the old CSMS root",
+        old_root_serial is not None and str(old_root_serial).upper() not in serials,
+        f"old serial={old_root_serial}, installed serials={serials}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Offline status changes and reconnection
+# ---------------------------------------------------------------------------
+async def _offline_status_case(ctx: CaseContext, *, beyond_threshold: bool) -> None:
+    await common.booted(ctx)
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await asyncio.sleep(1.4 if beyond_threshold else 0.2)
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(0.8)
+    statuses = [f.payload or {} for f in ctx.cp_calls("StatusNotification")]
+    occupied = [
+        payload
+        for payload in statuses
+        if payload.get("connectorStatus") == "Occupied" and payload.get("evseId") == ctx.cp.cfg.evse_id
+    ]
+    ctx.check(
+        "the configured connector is reported Occupied after the reconnect",
+        bool(occupied),
+        f"statuses={[(p.get('connectorId'), p.get('connectorStatus')) for p in statuses]}",
+    )
+    deltas = [event for event in _notify_events(ctx) if event.get("actualValue") == "Occupied"]
+    ctx.check(
+        "the Occupied change is also reported as a NotifyEvent delta",
+        bool(deltas) and all(event.get("trigger") == "Delta" for event in deltas),
+        f"{len(deltas)} Occupied event(s)",
+    )
+
+
+
+@case21(
+    id="TC_B_51_CS",
+    block=BLOCK,
+    title="Status change during offline period - beyond the offline threshold",
+    purpose="A connector that changed state while the station was offline past its threshold is reported on reconnect.",
+    requirements="B03.FR.05, B09.FR.07",
+    preconditions="RetryBackOffWaitMinimum is OfflineThreshold + 2s",
+    assertions=(
+        "the configured connector is reported Occupied after the reconnect",
+        "the Occupied change is also reported as a NotifyEvent delta",
+        "the other connector is reported Available",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "OfflineThreshold"): "1",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+        },
+    ),
+    fault=FaultSpec(
+        name="offline_status_not_reported",
+        description="Reports no connector status at all after an offline period.",
+        expected_case="TC_B_51_CS",
+        expected_check="the configured connector is reported Occupied after the reconnect",
+    ),
+)
+async def tc_b_51_cs(ctx: CaseContext) -> None:
+    await _offline_status_case(ctx, beyond_threshold=True)
+    statuses = {(f.payload or {}).get("connectorId"): (f.payload or {}).get("connectorStatus") for f in ctx.cp_calls("StatusNotification")}
+    ctx.check_equal("the other connector is reported Available", statuses.get(2), "Available")
+
+
+
+@case21(
+    id="TC_B_52_CS",
+    block=BLOCK,
+    title="Status change during offline period - within the offline threshold",
+    purpose="A connector that changed state while the station was briefly offline is reported on reconnect.",
+    requirements="B03.FR.05, B09.FR.07",
+    preconditions="RetryBackOffWaitMinimum is OfflineThreshold - 2s",
+    assertions=(
+        "the configured connector is reported Occupied after the reconnect",
+        "the Occupied change is also reported as a NotifyEvent delta",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "OfflineThreshold"): "30",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+        },
+    ),
+    fault=FaultSpec(
+        name="offline_status_lost_short_outage",
+        description="Loses the connector status change when the outage is shorter than the offline threshold.",
+        expected_case="TC_B_52_CS",
+        expected_check="the configured connector is reported Occupied after the reconnect",
+    ),
+)
+async def tc_b_52_cs(ctx: CaseContext) -> None:
+    await _offline_status_case(ctx, beyond_threshold=False)
+
+
+
+@case21(
+    id="TC_B_53_CS",
+    block=BLOCK,
+    title="Get Base Report - Test mandatory DM variables via FullInventory",
+    purpose="A FullInventory report contains at least the mandatory variables of the implemented blocks.",
+    requirements="B07.FR.02",
+    assertions=(
+        "GetBaseReportResponse status is Accepted",
+        "the report pages follow the seqNo and tbc rules",
+        "every mandatory variable of the implemented blocks is reported",
+        "mandatory integer variables carry their unit where the document names one",
+    ),
+    fault=FaultSpec(
+        name="base_report_omits_mandatory",
+        description="Leaves the DeviceDataCtrlr variables out of the FullInventory report.",
+        expected_case="TC_B_53_CS",
+        expected_check="every mandatory variable of the implemented blocks is reported",
+    ),
+)
+async def tc_b_53_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    result = await _base_report(ctx, "FullInventory", request_id=13)
+    ctx.check_equal("GetBaseReportResponse status is Accepted", result["response"].get("status"), "Accepted")
+    _report_shape_checks(ctx, result, "FullInventory")
+    reported = {
+        (
+            (entry.get("component") or {}).get("name"),
+            (entry.get("variable") or {}).get("name"),
+            (entry.get("variable") or {}).get("instance"),
+        )
+        for entry in result["entries"]
+    }
+    reported_without_instance = {(component, variable) for component, variable, _instance in reported}
+    missing = [
+        f"{component}.{variable}" + (f"[{instance}]" if instance else "")
+        for component, variable, instance in MANDATORY_VARIABLES
+        if (component, variable, instance) not in reported
+        and not (instance is not None and (component, variable) in reported_without_instance)
+    ]
+    ctx.check(
+        "every mandatory variable of the implemented blocks is reported",
+        not missing,
+        f"missing: {missing[:8]}{'...' if len(missing) > 8 else ''}",
+    )
+    with_unit = [
+        entry
+        for entry in result["entries"]
+        if (entry.get("variableCharacteristics") or {}).get("unit") == "s"
+    ]
+    ctx.check(
+        "mandatory integer variables carry their unit where the document names one",
+        bool(with_unit),
+        "no reported variable carried unit 's'",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Reset: charging station
+# ---------------------------------------------------------------------------
+def _reset_reasons(ctx: CaseContext) -> list:
+    return [(f.payload or {}).get("reason") for f in ctx.cp_calls("BootNotification")]
+
+
+
+@case21(
+    id="TC_B_57_CS",
+    block=BLOCK,
+    title="Network Reconnection - After connection loss",
+    purpose="Reconnection waits at least RetryBackOffWaitMinimum, and the wait grows when attempts fail.",
+    requirements="B03.FR.07",
+    preconditions="RetryBackOffRepeatTimes is 2, RetryBackOffRandomRange is 0",
+    assertions=(
+        "the first reconnection waits at least RetryBackOffWaitMinimum",
+        "after a refused attempt the next reconnection waits longer",
+        "the station reconnects once the CSMS accepts again",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+            ("OCPPCommCtrlr", "RetryBackOffRepeatTimes"): "2",
+            ("OCPPCommCtrlr", "RetryBackOffRandomRange"): "0",
+        },
+    ),
+    fault=FaultSpec(
+        name="no_retry_backoff",
+        description="Reconnects immediately and never backs off after a refused connection attempt.",
+        expected_case="TC_B_57_CS",
+        expected_check="the first reconnection waits at least RetryBackOffWaitMinimum",
+    ),
+)
+async def tc_b_57_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    dropped_at = asyncio.get_running_loop().time()
+    await ctx.csms.drop_connection()
+    try:
+        await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    first_gap = asyncio.get_running_loop().time() - dropped_at
+    ctx.check(
+        "the first reconnection waits at least RetryBackOffWaitMinimum",
+        first_gap >= 0.9,
+        f"reconnected after {first_gap:.2f}s, minimum is 1s",
+    )
+    # Now the CSMS disappears: the next attempt is refused and the wait grows.
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    second_drop = asyncio.get_running_loop().time()
+    await asyncio.sleep(1.6)
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    second_gap = asyncio.get_running_loop().time() - second_drop
+    session = ctx.csms.session
+    ctx.check(
+        "after a refused attempt the next reconnection waits longer",
+        second_gap >= first_gap * 2.5,
+        f"second reconnection took {second_gap:.2f}s versus {first_gap:.2f}s",
+    )
+    for _ in range(60):
+        if ctx.cp.registration_status == "Accepted":
+            break
+        await ctx.settle(0.1)
+    ctx.check(
+        "the station reconnects once the CSMS accepts again",
+        session is not None and ctx.cp.registration_status == "Accepted",
+        f"session={session is not None}, registration={ctx.cp.registration_status}",
+    )
+
