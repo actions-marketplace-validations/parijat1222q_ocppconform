@@ -824,3 +824,250 @@ async def run_k_19_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_19_cs(ctx: CaseContext) -> None:
     await run_k_19_cs(ctx)
+
+
+def _future(seconds: int) -> str:
+    from datetime import datetime, timedelta, timezone
+
+    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+
+
+def _past(seconds: int) -> str:
+    return _future(-seconds)
+
+
+async def _composite(ctx: CaseContext, duration: int) -> list[tuple[int, float]]:
+    response = await ctx.send("GetCompositeSchedule", {"evseId": 1, "duration": duration})
+    ctx.check_equal("the composite request is accepted", response.get("status"), "Accepted")
+    periods = (response.get("schedule") or {}).get("chargingSchedulePeriod") or []
+    return [(period.get("startPeriod"), period.get("limit")) for period in periods]
+
+
+async def run_k_21_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    profile = _profile(profile_id=61, purpose="TxDefaultProfile", limit=6.0)
+    profile["chargingProfileKind"] = "Relative"
+    profile["validFrom"] = _future(300)
+    response = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    ctx.check_equal("the profile is accepted", response.get("status"), "Accepted")
+    periods = await _composite(ctx, 400)
+    ctx.check(
+        "the profile applies only from validFrom",
+        len(periods) == 2
+        and periods[0] == (0, ctx.cp.cfg.local_limit_amps)
+        and periods[1][1] == 6.0
+        and 295 <= periods[1][0] <= 305,
+        f"periods={periods}",
+    )
+
+
+@case(
+    id="TC_K_21_CS",
+    block=BLOCK,
+    title="Set Charging Profile - ValidFrom",
+    part6=f"{DOC}, TC_K_21_CS",
+    purpose="A profile with a validFrom in the future does not apply yet: the station's own limit holds "
+            "until that moment, then the profile's limit.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the profile is accepted", "the profile applies only from validFrom"),
+    fault=FaultSpec(
+        name="validity_window_ignored",
+        description="Applies a profile before its validFrom.",
+        expected_case="TC_K_21_CS",
+        expected_check="the profile applies only from validFrom",
+        station_switch="validity_window_ignored",
+    ),
+)
+async def tc_k_21_cs(ctx: CaseContext) -> None:
+    await run_k_21_cs(ctx)
+
+
+async def run_k_22_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    profile = _profile(profile_id=62, purpose="TxDefaultProfile", limit=6.0)
+    profile["chargingProfileKind"] = "Absolute"
+    profile["validFrom"] = _past(60)
+    profile["validTo"] = _future(300)
+    response = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    ctx.check_equal("the profile is accepted", response.get("status"), "Accepted")
+    periods = await _composite(ctx, 400)
+    ctx.check(
+        "the profile stops applying at validTo",
+        len(periods) == 2
+        and periods[0] == (0, 6.0)
+        and periods[1][1] == ctx.cp.cfg.local_limit_amps
+        and 295 <= periods[1][0] <= 305,
+        f"periods={periods}",
+    )
+
+
+@case(
+    id="TC_K_22_CS",
+    block=BLOCK,
+    title="Set Charging Profile - ValidTo",
+    part6=f"{DOC}, TC_K_22_CS",
+    purpose="A profile whose validTo falls inside the requested window stops applying there, and the "
+            "station's own limit takes over.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the profile is accepted", "the profile stops applying at validTo"),
+    fault=FaultSpec(
+        name="validity_end_ignored",
+        description="Keeps applying a profile after its validTo.",
+        expected_case="TC_K_22_CS",
+        expected_check="the profile stops applying at validTo",
+        station_switch="validity_window_ignored",
+    ),
+)
+async def tc_k_22_cs(ctx: CaseContext) -> None:
+    await run_k_22_cs(ctx)
+
+
+async def run_k_23_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    profile = _profile(profile_id=63, purpose="TxDefaultProfile", limit=6.0)
+    profile["chargingProfileKind"] = "Absolute"
+    profile["chargingSchedule"]["startSchedule"] = _future(60)
+    response = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    ctx.check_equal("the profile is accepted", response.get("status"), "Accepted")
+    periods = await _composite(ctx, 300)
+    ctx.check(
+        "the profile applies from its startSchedule",
+        len(periods) == 2 and periods[0][1] == ctx.cp.cfg.local_limit_amps and periods[1][1] == 6.0
+        and 55 <= periods[1][0] <= 65,
+        f"periods={periods}",
+    )
+
+
+@case(
+    id="TC_K_23_CS",
+    block=BLOCK,
+    title="Set Charging Profile - StartSchedule",
+    part6=f"{DOC}, TC_K_23_CS",
+    purpose="An absolute profile with a startSchedule in the future applies from that moment, not before.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the profile is accepted", "the profile applies from its startSchedule"),
+    fault=FaultSpec(
+        name="start_schedule_ignored",
+        description="Applies an absolute profile from now instead of from its startSchedule.",
+        expected_case="TC_K_23_CS",
+        expected_check="the profile applies from its startSchedule",
+        station_switch="start_schedule_ignored",
+    ),
+)
+async def tc_k_23_cs(ctx: CaseContext) -> None:
+    await run_k_23_cs(ctx)
+
+
+async def run_k_34_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    first = _profile(profile_id=71, purpose="TxDefaultProfile", limit=16.0)
+    first["chargingLimitSource"] = "CSO"
+    second = _profile(profile_id=72, purpose="TxDefaultProfile", limit=10.0)
+    second["chargingLimitSource"] = "EMS"
+    for profile in (first, second):
+        response = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+        ctx.check_equal("each profile is accepted", response.get("status"), "Accepted")
+    response = await ctx.send(
+        "GetChargingProfiles",
+        {"requestId": 134, "chargingProfile": {"evseId": 1, "chargingLimitSource": "EMS"}},
+    )
+    ctx.check_equal("the request is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    ids = [profile.get("id") for report in _reports(ctx) for profile in report.get("chargingProfile") or []]
+    ctx.check("only the profile from that source is reported", ids == [72], f"ids={ids}")
+
+
+@case(
+    id="TC_K_34_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId > 0 + chargingLimitSource",
+    part6=f"{DOC}, TC_K_34_CS",
+    purpose="A chargingLimitSource in the request narrows the report to the profiles that came from it.",
+    requirements="K09.FR.01",
+    preconditions="two profiles from different sources are installed on the EVSE",
+    assertions=("each profile is accepted", "only the profile from that source is reported"),
+    fault=FaultSpec(
+        name="charging_limit_source_filter_ignored",
+        description="Reports profiles from every source although the request named one.",
+        expected_case="TC_K_34_CS",
+        expected_check="only the profile from that source is reported",
+        station_switch="charging_limit_source_filter_ignored",
+    ),
+)
+async def tc_k_34_cs(ctx: CaseContext) -> None:
+    await run_k_34_cs(ctx)
+
+
+async def run_k_42_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    response = await ctx.send("GetCompositeSchedule", {"evseId": 1, "duration": 300, "chargingRateUnit": "W"})
+    ctx.check_equal("a rate unit the station does not declare is rejected", response.get("status"), "Rejected")
+    ctx.check("no schedule is returned", not response.get("schedule"), f"schedule={response.get('schedule')}")
+
+
+@case(
+    id="TC_K_42_CS",
+    block=BLOCK,
+    title="Get Composite Schedule - chargingRateUnit not supported",
+    part6=f"{DOC}, TC_K_42_CS",
+    purpose="A composite schedule in a rate unit the station does not declare is rejected.",
+    requirements="K05.FR.01",
+    preconditions="the station declares the amp rate unit and not the watt one",
+    assertions=("a rate unit the station does not declare is rejected", "no schedule is returned"),
+    fault=FaultSpec(
+        name="composite_schedule_unsupported_unit_accepted",
+        description="Answers with a schedule in a rate unit it does not support.",
+        expected_case="TC_K_42_CS",
+        expected_check="a rate unit the station does not declare is rejected",
+        station_switch="composite_schedule_unsupported_unit_accepted",
+    ),
+)
+async def tc_k_42_cs(ctx: CaseContext) -> None:
+    await run_k_42_cs(ctx)
+
+
+async def run_k_60_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.energy_transfer_started(ctx)
+    transaction_id = getattr(ctx.cp.transaction, "transaction_id", None)
+    profile = _profile(profile_id=81, purpose="TxProfile", limit=8.0, transaction_id=transaction_id)
+    response = await ctx.send("SetChargingProfile", {"evseId": ctx.cp.cfg.evse_id, "csChargingProfiles": profile})
+    ctx.check_equal("the TxProfile for the running transaction is accepted", response.get("status"), "Accepted")
+    periods = await _composite(ctx, 300)
+    ctx.check(
+        "the composite follows the transaction profile",
+        any(limit == 8.0 for _offset, limit in periods),
+        f"periods={periods}",
+    )
+
+
+@case(
+    id="TC_K_60_CS",
+    block=BLOCK,
+    title="Set Charging Profile - TxProfile with ongoing transaction on the EVSE",
+    part6=f"{DOC}, TC_K_60_CS",
+    purpose="A TxProfile for the running transaction is accepted and the composite schedule follows it.",
+    requirements="K01.FR.02",
+    preconditions="a transaction is running on the EVSE",
+    assertions=(
+        "the TxProfile for the running transaction is accepted",
+        "the composite follows the transaction profile",
+    ),
+    fault=FaultSpec(
+        name="tx_profile_not_applied",
+        description="Accepts a TxProfile for the running transaction and ignores it in the composite.",
+        expected_case="TC_K_60_CS",
+        expected_check="the composite follows the transaction profile",
+        station_switch="tx_profile_not_applied",
+    ),
+)
+async def tc_k_60_cs(ctx: CaseContext) -> None:
+    await run_k_60_cs(ctx)

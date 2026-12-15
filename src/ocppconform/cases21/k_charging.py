@@ -12,6 +12,12 @@ from __future__ import annotations
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..cases.k_edition4 import (
+    run_k_21_cs,
+    run_k_22_cs,
+    run_k_23_cs,
+    run_k_34_cs,
+    run_k_42_cs,
+    run_k_60_cs,
     run_k_31_cs,
     run_k_33_cs,
     run_k_35_cs,
@@ -494,3 +500,122 @@ async def tc_k_36_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_19_cs_21(ctx: CaseContext) -> None:
     await run_k_19_cs(ctx)
+
+
+@case21(    id="TC_K_21_CS",
+    block=BLOCK,
+    title="Set Charging Profile - ValidFrom",
+    purpose="A profile with a validFrom in the future does not apply yet: the station's own limit holds "
+            "until that moment, then the profile's limit.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the profile is accepted", "the profile applies only from validFrom"),
+    fault=FaultSpec(
+        name="validity_window_ignored_21",
+        description="Applies a profile before its validFrom.",
+        expected_case="TC_K_21_CS",
+        expected_check="the profile applies only from validFrom",
+        station_switch="validity_window_ignored",
+    ),
+)
+async def tc_k_21_cs_21(ctx: CaseContext) -> None:
+    await run_k_21_cs(ctx)
+
+
+@case21(    id="TC_K_22_CS",
+    block=BLOCK,
+    title="Set Charging Profile - ValidTo",
+    purpose="A profile whose validTo falls inside the requested window stops applying there, and the "
+            "station's own limit takes over.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the profile is accepted", "the profile stops applying at validTo"),
+    fault=FaultSpec(
+        name="validity_end_ignored_21",
+        description="Keeps applying a profile after its validTo.",
+        expected_case="TC_K_22_CS",
+        expected_check="the profile stops applying at validTo",
+        station_switch="validity_window_ignored",
+    ),
+)
+async def tc_k_22_cs_21(ctx: CaseContext) -> None:
+    await run_k_22_cs(ctx)
+
+
+@case21(    id="TC_K_23_CS",
+    block=BLOCK,
+    title="Set Charging Profile - StartSchedule",
+    purpose="An absolute profile with a startSchedule in the future applies from that moment, not before.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the profile is accepted", "the profile applies from its startSchedule"),
+    fault=FaultSpec(
+        name="start_schedule_ignored_21",
+        description="Applies an absolute profile from now instead of from its startSchedule.",
+        expected_case="TC_K_23_CS",
+        expected_check="the profile applies from its startSchedule",
+        station_switch="start_schedule_ignored",
+    ),
+)
+async def tc_k_23_cs_21(ctx: CaseContext) -> None:
+    await run_k_23_cs(ctx)
+
+
+@case21(    id="TC_K_34_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId > 0 + chargingLimitSource",
+    purpose="A chargingLimitSource in the request narrows the report to the profiles that came from it.",
+    requirements="K09.FR.01",
+    preconditions="two profiles from different sources are installed on the EVSE",
+    assertions=("each profile is accepted", "only the profile from that source is reported"),
+    fault=FaultSpec(
+        name="charging_limit_source_filter_ignored_21",
+        description="Reports profiles from every source although the request named one.",
+        expected_case="TC_K_34_CS",
+        expected_check="only the profile from that source is reported",
+        station_switch="charging_limit_source_filter_ignored",
+    ),
+)
+async def tc_k_34_cs_21(ctx: CaseContext) -> None:
+    await run_k_34_cs(ctx)
+
+
+@case21(    id="TC_K_42_CS",
+    block=BLOCK,
+    title="Get Composite Schedule - chargingRateUnit not supported",
+    purpose="A composite schedule in a rate unit the station does not declare is rejected.",
+    requirements="K05.FR.01",
+    preconditions="the station declares the amp rate unit and not the watt one",
+    assertions=("a rate unit the station does not declare is rejected", "no schedule is returned"),
+    fault=FaultSpec(
+        name="composite_schedule_unsupported_unit_accepted_21",
+        description="Answers with a schedule in a rate unit it does not support.",
+        expected_case="TC_K_42_CS",
+        expected_check="a rate unit the station does not declare is rejected",
+        station_switch="composite_schedule_unsupported_unit_accepted",
+    ),
+)
+async def tc_k_42_cs_21(ctx: CaseContext) -> None:
+    await run_k_42_cs(ctx)
+
+
+@case21(    id="TC_K_60_CS",
+    block=BLOCK,
+    title="Set Charging Profile - TxProfile with ongoing transaction on the EVSE",
+    purpose="A TxProfile for the running transaction is accepted and the composite schedule follows it.",
+    requirements="K01.FR.02",
+    preconditions="a transaction is running on the EVSE",
+    assertions=(
+        "the TxProfile for the running transaction is accepted",
+        "the composite follows the transaction profile",
+    ),
+    fault=FaultSpec(
+        name="tx_profile_not_applied_21",
+        description="Accepts a TxProfile for the running transaction and ignores it in the composite.",
+        expected_case="TC_K_60_CS",
+        expected_check="the composite follows the transaction profile",
+        station_switch="tx_profile_not_applied",
+    ),
+)
+async def tc_k_60_cs_21(ctx: CaseContext) -> None:
+    await run_k_60_cs(ctx)

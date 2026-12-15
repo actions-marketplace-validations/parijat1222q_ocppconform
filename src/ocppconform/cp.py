@@ -2807,6 +2807,12 @@ class ReferenceChargePoint:
                 and not self.faults.on("charging_profile_purpose_filter_ignored")
             ):
                 continue
+            if (
+                criteria.get("chargingLimitSource")
+                and profile.get("chargingLimitSource") != criteria["chargingLimitSource"]
+                and not self.faults.on("charging_limit_source_filter_ignored")
+            ):
+                continue
             if criteria.get("evseId") is not None and profile.get("evseId") != criteria["evseId"]:
                 continue
             found.append(profile)
@@ -2829,13 +2835,47 @@ class ReferenceChargePoint:
                 {"requestId": request_id, "evseId": evse_id, "chargingProfile": items, "tbc": False},
             )
 
+    def _profile_window(self, profile: dict, start: datetime) -> tuple[float, float]:
+        """When the profile applies, as offsets in seconds from the schedule start."""
+
+        def offset(value) -> float | None:
+            if not value:
+                return None
+            try:
+                when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            return (when - start).total_seconds()
+
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        begin = offset(profile.get("validFrom"))
+        begin = 0.0 if begin is None else begin
+        end = offset(profile.get("validTo"))
+        if end is None:
+            end = float("inf")
+        if (
+            profile.get("chargingProfileKind") == "Absolute"
+            and schedule.get("startSchedule")
+            and not self.faults.on("start_schedule_ignored")
+        ):
+            schedule_start = offset(schedule.get("startSchedule"))
+            if schedule_start is not None:
+                begin = max(begin, schedule_start)
+        return begin, end
+
     def _profile_periods(self, profile: dict, start: datetime) -> list[tuple[float, float]]:
         """(offset seconds, limit) pairs for one profile, relative to the schedule start."""
         schedule = profile.get("chargingSchedule") or {}
         if isinstance(schedule, list):
             schedule = schedule[0] if schedule else {}
         base = 0.0
-        if profile.get("chargingProfileKind") == "Absolute" and schedule.get("startSchedule"):
+        if (
+            profile.get("chargingProfileKind") == "Absolute"
+            and schedule.get("startSchedule")
+            and not self.faults.on("start_schedule_ignored")
+        ):
             try:
                 when = datetime.fromisoformat(str(schedule["startSchedule"]).replace("Z", "+00:00"))
                 base = max(0.0, (when - start).total_seconds())
@@ -2865,10 +2905,18 @@ class ReferenceChargePoint:
                 "chargingRateUnit": unit,
                 "chargingSchedulePeriod": [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}],
             }
+        if self.faults.on("tx_profile_not_applied"):
+            applicable = [p for p in applicable if p.get("chargingProfilePurpose") != "TxProfile"]
         if self.faults.on("composite_ignores_stacking") and len(applicable) > 1:
             applicable = [max(applicable, key=lambda profile: profile.get("stackLevel") or 0)]
+        windows = {id(profile): self._profile_window(profile, start) for profile in applicable}
         boundaries = {0.0}
         for profile in applicable:
+            begin, end = windows[id(profile)]
+            if 0 <= begin < duration:
+                boundaries.add(begin)
+            if 0 <= end < duration:
+                boundaries.add(end)
             for offset, _limit in self._profile_periods(profile, start):
                 if 0 <= offset < duration:
                     boundaries.add(offset)
@@ -2876,6 +2924,11 @@ class ReferenceChargePoint:
         for offset in sorted(boundaries):
             limits = []
             for profile in applicable:
+                begin, end = windows[id(profile)]
+                if self.faults.on("validity_window_ignored"):
+                    begin, end = 0.0, float("inf")
+                if not (begin <= offset < end):
+                    continue
                 active = None
                 for period_offset, limit in self._profile_periods(profile, start):
                     if period_offset <= offset:
@@ -2902,7 +2955,9 @@ class ReferenceChargePoint:
             return {"status": "Rejected"}
         duration = int(payload.get("duration") or 0)
         unit = payload.get("chargingRateUnit") or (self.device_model.get_value("SmartChargingCtrlr", "RateUnit") or "A")
-        if unit not in self._supported_rate_units():
+        if unit not in self._supported_rate_units() and not self.faults.on(
+            "composite_schedule_unsupported_unit_accepted"
+        ):
             return {"status": "Rejected"}
         if self.faults.on("composite_schedule_without_profiles_rejected") and not self.charging_profiles:
             # The defect this case names: no profile installed means no answer.
