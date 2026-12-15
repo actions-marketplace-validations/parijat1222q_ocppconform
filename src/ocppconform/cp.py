@@ -150,7 +150,13 @@ class ChargePointConfig:
     #: 2.0.1 and the 2.1 document has a case for each answer, so it is a setting.
     base_reports: tuple[str, ...] = ("ConfigurationInventory", "FullInventory")
     #: Component criteria this station can filter a custom report by.
-    component_criteria_supported: tuple[str, ...] = ("Enabled", "Available")
+    component_criteria_supported: tuple[str, ...] = ("Enabled", "Available", "Problem")
+    #: Whether a security profile may be lowered at all. Downgrading to profile 1 is
+    #: refused whatever this says; the 2.1 document has a case for each answer.
+    allow_security_profile_downgrade: bool = True
+    #: Whether a connection profile may name security profile 1 at all. The 2.1
+    #: document has a case for a station that refuses it and one that allows it.
+    refuse_security_profile_1: bool = False
     #: Whether ResetRequest with an evseId is supported (TC_B_28_CS/B_29_CS run
     #: the variant of a station that does not support it).
     evse_reset_supported: bool = True
@@ -2334,10 +2340,17 @@ class ReferenceChargePoint:
             if any(criterion not in supported for criterion in criteria):
                 return {"status": "NotSupported"}
         entries = self.device_model.entries()
-        if wanted and not (self.faults.on("custom_report_ignores_criteria") or self.faults.on("custom_report_ignores_request")):
-            entries = self._selected_by_variable(entries, wanted)
-        elif criteria and not (self.faults.on("custom_report_ignores_criteria") or self.faults.on("custom_report_ignores_request")):
+        ignores = (
+            self.faults.on("custom_report_ignores_criteria")
+            or self.faults.on("custom_report_ignores_request")
+            or self.faults.on("custom_report_ignores_criteria_with_variable")
+        )
+        # Both filters apply when a request names both: the criterion narrows the
+        # components, then the component and variable pick the entries out of them.
+        if criteria and not ignores:
             entries = self._selected_by_criteria(entries, criteria)
+        if wanted and not ignores:
+            entries = self._selected_by_variable(entries, wanted)
         if self.faults.on("custom_report_omits_evse"):
             entries = [e for e in entries if e.key.component.evse_id is None]
         if self.faults.on("custom_report_instance_ignored") and not any(
@@ -2397,6 +2410,13 @@ class ReferenceChargePoint:
                 ):
                     selected.append(entry)
                     break
+                if (
+                    criterion == "Problem"
+                    and entry.key.variable == "AvailabilityState"
+                    and entry.actual() == "Faulted"
+                ):
+                    selected.append(entry)
+                    break
         return selected
 
     async def _send_notify_report(self, request_id, entries: list[dict], chunk: int = 200) -> None:
@@ -2434,6 +2454,21 @@ class ReferenceChargePoint:
             return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidValue"}}
         if self.faults.on("set_network_profile_failed"):
             return {"status": "Failed"}
+        requested = data.get("securityProfile")
+        if requested is not None:
+            requested = int(requested)
+            current = int(self.cfg.security_profile)
+            if requested < current:
+                accepts = self.faults.on("network_profile_downgrade_accepted") or (
+                    self.faults.on("network_profile_downgrade_to_profile1_accepted") and requested == 1
+                )
+                # Profile 1 is refused whatever the setting says; anything lower than
+                # the current profile is refused unless the station allows downgrades.
+                refuses = (requested == 1 and self.cfg.refuse_security_profile_1) or not (
+                    self.cfg.allow_security_profile_downgrade
+                )
+                if not accepts and refuses:
+                    return {"status": "Rejected", "statusInfo": {"reasonCode": "NoSecurityDowngrade"}}
         self.network_profiles[slot] = data
         return {"status": "Accepted"}
 

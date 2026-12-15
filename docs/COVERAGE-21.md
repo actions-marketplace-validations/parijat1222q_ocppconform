@@ -1,12 +1,11 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded; block A and the block B cases are built except
-the network-profile and ImmediateAndResume ones. A row marked `not_implemented` is
-the honest state of that case and the backlog.
+Status: the case list is recorded; block A and most of block B are built. A row
+marked `not_implemented` is the honest state of that case and the backlog.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 61 implemented, 0 excluded, 517 not implemented.
+578 charge-point cases in the document: 64 implemented, 0 excluded, 514 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -48,7 +47,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_15_CS | Get Base Report - Not Supported base report | implemented |  |
 | TC_B_16_CS | Get Custom Report - with component criteria | implemented |  |
 | TC_B_17_CS | Get Custom Report - with component/variable | implemented |  |
-| TC_B_18_CS | Get Custom Report - with component criteria and | not_implemented |  |
+| TC_B_18_CS | Get Custom Report - with component criteria and | implemented |  |
 | TC_B_19_CS | Get Custom Report - for unknown component criteria | implemented |  |
 | TC_B_20_CS | Reset Charging Station - Without ongoing transaction - OnIdle | implemented |  |
 | TC_B_21_CS | Reset Charging Station - With Ongoing Transaction - OnIdle | implemented |  |
@@ -83,9 +82,9 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_107_CS | Set new NetworkConnectionProfile - Add and remove slot from | not_implemented |  |
 | TC_B_108_CS | Set new NetworkConnectionProfile - Prevent overwriting configured | not_implemented |  |
 | TC_B_109_CS | Set new NetworkConnectionProfile - When changing | not_implemented |  |
-| TC_B_110_CS | Set new NetworkConnectionProfile - No security downgrade to | not_implemented |  |
+| TC_B_110_CS | Set new NetworkConnectionProfile - No security downgrade to | implemented |  |
 | TC_B_111_CS | Set new NetworkConnectionProfile - No security downgrade to | not_implemented |  |
-| TC_B_112_CS | Set new NetworkConnectionProfile - AllowSecurityDowngrade is | not_implemented |  |
+| TC_B_112_CS | Set new NetworkConnectionProfile - AllowSecurityDowngrade is | implemented |  |
 | TC_B_113_CS | Set new NetworkConnectionProfile - AllowSecurityDowngrade = | not_implemented |  |
 | TC_C_02_CS | Local start transaction - Authorization Invalid/Unknown | not_implemented |  |
 | TC_C_05_CS | Local start transaction - Authorization invalid - Cable lock | not_implemented |  |

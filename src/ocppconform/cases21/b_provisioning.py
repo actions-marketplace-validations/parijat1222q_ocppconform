@@ -1884,9 +1884,10 @@ async def tc_b_57_cs(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 async def _custom_report(ctx: CaseContext, request: dict, label: str) -> dict:
     """Send GetReport and collect the NotifyReport entries that answer it."""
+    seen = len(ctx.cp_calls("NotifyReport"))
     response = await ctx.send("GetReport", request)
     await ctx.settle(0.4)
-    reports = [f.payload or {} for f in ctx.cp_calls("NotifyReport")]
+    reports = [f.payload or {} for f in ctx.cp_calls("NotifyReport")[seen:]]
     entries = [entry for report in reports for entry in report.get("reportData") or []]
     ctx.check_equal(f"{label}: GetReportResponse.status is Accepted", response.get("status"), "Accepted")
     ctx.check(f"{label}: a NotifyReportRequest follows", bool(reports), "no NotifyReportRequest on the wire")
@@ -2022,7 +2023,7 @@ async def tc_b_17_cs(ctx: CaseContext) -> None:
     title="Get Custom Report - for unknown component criteria",
     purpose="A component criterion the station does not support is answered NotSupported and no report follows.",
     requirements="B08.FR.02",
-    preconditions="the station does not support the Problem criterion",
+    preconditions="the station does not support the Active criterion",
     assertions=(
         "GetReportResponse.status is NotSupported",
         "no NotifyReportRequest follows",
@@ -2036,7 +2037,8 @@ async def tc_b_17_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    response = await ctx.send("GetReport", {"requestId": 24, "componentCriteria": ["Available", "Problem"]})
+    # "Active" is a criterion this station does not implement; Problem it does.
+    response = await ctx.send("GetReport", {"requestId": 24, "componentCriteria": ["Available", "Active"]})
     await ctx.settle(0.4)
     reports = [f.payload or {} for f in ctx.cp_calls("NotifyReport")]
     ctx.check_equal("GetReportResponse.status is NotSupported", response.get("status"), "NotSupported")
@@ -2167,4 +2169,138 @@ async def tc_b_56_cs(ctx: CaseContext) -> None:
         "the variable is reported for every EVSE",
         evses == expected and bool(expected),
         f"reported {sorted(e for e in evses if e)}, expected {sorted(e for e in expected if e)}",
+    )
+
+
+def _profile_request(slot: int, profile: int) -> dict:
+    return {
+        "configurationSlot": slot,
+        "connectionData": {
+            "ocppVersion": "OCPP21",
+            "ocppInterface": "Wired0",
+            "ocppTransport": "JSON",
+            "ocppCsmsUrl": "wss://csms.example.org/CP001",
+            "messageTimeout": 30,
+            "securityProfile": profile,
+            "identity": "CP001",
+            "basicAuthPassword": "ocppconform-Test-2026",
+        },
+    }
+
+
+@case21(
+    id="TC_B_110_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - No security downgrade to profile #1",
+    purpose="A station at a higher profile refuses a profile that would drop it back to profile 1.",
+    requirements="B09.FR.31",
+    preconditions="current security profile above 1, downgrades otherwise allowed",
+    assertions=(
+        "SetNetworkProfileResponse.status is Rejected",
+        "the reason code is NoSecurityDowngrade",
+    ),
+    fault=FaultSpec(
+        name="network_profile_downgrade_to_profile1_accepted",
+        description="Accepts a connection profile that drops the station back to security profile 1.",
+        expected_case="TC_B_110_CS",
+        expected_check="SetNetworkProfileResponse.status is Rejected",
+    ),
+    configure=lambda config: replace(
+        config, security_profile=2, allow_security_profile_downgrade=True, refuse_security_profile_1=True
+    ),
+    csms_tls=ServerOptions(),
+)
+async def tc_b_110_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("SetNetworkProfile", _profile_request(slot=2, profile=1))
+    ctx.check_equal("SetNetworkProfileResponse.status is Rejected", response.get("status"), "Rejected")
+    ctx.check_equal(
+        "the reason code is NoSecurityDowngrade",
+        (response.get("statusInfo") or {}).get("reasonCode"),
+        "NoSecurityDowngrade",
+    )
+
+
+@case21(
+    id="TC_B_112_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - AllowSecurityDowngrade is false",
+    purpose="With downgrades disallowed, any lower profile is refused.",
+    requirements="B09.FR.04",
+    preconditions="current security profile above 2, downgrades not allowed",
+    assertions=(
+        "SetNetworkProfileResponse.status is Rejected",
+        "the reason code is NoSecurityDowngrade",
+    ),
+    fault=FaultSpec(
+        name="network_profile_downgrade_accepted",
+        description="Accepts a connection profile with a lower security profile than the current one.",
+        expected_case="TC_B_112_CS",
+        expected_check="SetNetworkProfileResponse.status is Rejected",
+    ),
+    configure=lambda config: replace(
+        config, security_profile=3, allow_security_profile_downgrade=False,
+        client_cert="cp-client.pem", client_key="cp-client.key",
+    ),
+    csms_tls=ServerOptions(client_ca="root-ca-1.pem", require_client_cert=True),
+)
+async def tc_b_112_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("SetNetworkProfile", _profile_request(slot=2, profile=2))
+    ctx.check_equal("SetNetworkProfileResponse.status is Rejected", response.get("status"), "Rejected")
+    ctx.check_equal(
+        "the reason code is NoSecurityDowngrade",
+        (response.get("statusInfo") or {}).get("reasonCode"),
+        "NoSecurityDowngrade",
+    )
+
+
+@case21(
+    id="TC_B_18_CS",
+    block=BLOCK,
+    title="Get Custom Report - with component criteria and component/variable",
+    purpose="A request that names both a component criterion and a component and variable honours both.",
+    requirements="B08.FR.01, B08.FR.03, B08.FR.04, B08.FR.05, B08.FR.11, B08.FR.12, B08.FR.14, B08.FR.15",
+    assertions=(
+        "the selection of an available component returns a value",
+        "the selection of a component with a problem returns nothing",
+        "no report entry is outside the selection",
+    ),
+    fault=FaultSpec(
+        name="custom_report_ignores_criteria_with_variable",
+        description="Ignores the component criteria when a component and variable are also named.",
+        expected_case="TC_B_18_CS",
+        expected_check="the selection of a component with a problem returns nothing",
+    ),
+)
+async def tc_b_18_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    selected = {
+        "componentVariable": [
+            {
+                "component": {"name": "EVSE", "evse": {"id": 1}},
+                "variable": {"name": "AvailabilityState"},
+            }
+        ]
+    }
+    available = await _custom_report(
+        ctx, {"requestId": 28, "componentCriteria": ["Available"], **selected}, "B18 available"
+    )
+    ctx.check(
+        "the selection of an available component returns a value",
+        bool(available["entries"]),
+        f"{len(available['entries'])} entries",
+    )
+    problem = await _custom_report(
+        ctx, {"requestId": 29, "componentCriteria": ["Problem"], **selected}, "B18 problem"
+    )
+    ctx.check(
+        "the selection of a component with a problem returns nothing",
+        not problem["entries"],
+        f"{len(problem['entries'])} entries",
+    )
+    ctx.check(
+        "no report entry is outside the selection",
+        _names(available["entries"]) <= {("EVSE", "AvailabilityState", None)},
+        f"reported {sorted(_names(available['entries']), key=str)}",
     )
