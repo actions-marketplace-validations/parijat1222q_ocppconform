@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..authstore import AuthEntry
 from ..cases import _common as common
 from ..case import CaseContext
 from ..faults import FaultSpec
@@ -275,3 +276,305 @@ async def tc_c_12_cs(ctx: CaseContext) -> None:
         "the station decided on the cached invalid entry",
     )
     ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")
+
+
+def _offline_config(stop_on_invalid: bool, max_energy: int):
+    """The station of these cases: a cache it trusts offline, and the invalid-token settings."""
+    def configure(config):
+        variables = dict(config.variables)
+        variables[("AuthCacheCtrlr", "Enabled")] = "true"
+        variables[("AuthCtrlr", "LocalPreAuthorize")] = "true"
+        variables[("AuthCtrlr", "LocalAuthorizeOffline")] = "true"
+        variables[("AuthCtrlr", "OfflineTxForUnknownIdEnabled")] = "true"
+        variables[("TxCtrlr", "StopTxOnInvalidId")] = "true" if stop_on_invalid else "false"
+        variables[("TxCtrlr", "MaxEnergyOnInvalidId")] = str(max_energy)
+        variables[("OCPPCommCtrlr", "RetryBackOffWaitMinimum")] = "1"
+        variables[("OCPPCommCtrlr", "OfflineThreshold")] = "60"
+        variables[("OCPPCommCtrlr", "RetryBackOffRandomRange")] = "0"
+        return replace(config, variables=variables)
+    return configure
+
+
+def _seed_cache_memory(ctx: CaseContext, token: str, status: str) -> None:
+    """Memory state IdTokenCached: the token is already in the station's cache."""
+    ctx.cp.auth.cache.enabled = True
+    ctx.cp.auth.cache.store(AuthEntry(id_token=token, status=status))
+
+
+async def _offline_invalid_case(ctx: CaseContext, *, stop_on_invalid: bool, label: str) -> None:
+    """The charge runs offline, and on reconnect the CSMS calls its token invalid."""
+    await common.booted(ctx)
+    _seed_cache_memory(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.3)
+    ctx.csms.set_default("TransactionEvent", {"idTokenInfo": {"status": "Invalid"}})
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.5)
+    events = [payload for payload in ctx.payloads("TransactionEvent")]
+    offline_events = [event for event in events if event.get("offline") is True]
+    ctx.check(
+        f"{label}: the queued events are marked offline",
+        bool(offline_events),
+        f"events={[(e.get('triggerReason'), e.get('offline')) for e in events]}",
+    )
+    if stop_on_invalid:
+        deauthorized = [event for event in events if event.get("triggerReason") == "Deauthorized"]
+        ctx.check(
+            f"{label}: the transaction is deauthorized",
+            bool(deauthorized),
+            f"triggerReasons={[e.get('triggerReason') for e in events]}",
+        )
+    else:
+        suspended = [
+            event
+            for event in events
+            if (event.get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
+        ]
+        ctx.check(
+            f"{label}: the transaction is suspended instead of ended",
+            bool(suspended) and ctx.cp.transaction is not None,
+            f"chargingStates={[(e.get('transactionInfo') or {}).get('chargingState') for e in events]}",
+        )
+
+
+@case21(
+    id="TC_C_13_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - Accepted but cable not connected yet",
+    purpose="A token the cache holds as accepted is authorized before the cable is in, and the charge "
+            "starts when the EV connects.",
+    requirements="C12_FR_02, C12_FR_04",
+    preconditions="the station has an authorization cache and pre-authorizes from it; the cable is not connected yet",
+    assertions=(
+        "a TransactionEventRequest with triggerReason Authorized is sent",
+        "energy transfer is started once the cable is connected",
+    ),
+    fault=FaultSpec(
+        name="no_authorized_event_before_cable_21",
+        description="Waits for the cable before it reports the authorization event.",
+        expected_case="TC_C_13_CS",
+        expected_check="a TransactionEventRequest with triggerReason Authorized is sent",
+        station_switch="no_event_before_cable",
+    ),
+    configure=_cache_config,
+)
+async def tc_c_13_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_cache_memory(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.3)
+    events = ctx.payloads("TransactionEvent")
+    ctx.check(
+        "a TransactionEventRequest with triggerReason Authorized is sent",
+        any(event.get("triggerReason") == "Authorized" for event in events),
+        f"triggerReasons={[event.get('triggerReason') for event in events]}",
+    )
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.4)
+    ctx.check("energy transfer is started once the cable is connected", _started(ctx), "no TransactionEvent Started")
+
+
+@case21(
+    id="TC_C_15_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0",
+    purpose="The token was accepted from the cache; the CSMS now calls it invalid. With StopTxOnInvalidId "
+            "false the transaction is suspended, not ended.",
+    requirements="C12_FR_02, C12_FR_04",
+    preconditions="the token is in the cache, the charge runs offline, the CSMS answers Invalid on reconnect",
+    assertions=(
+        "the queued events are marked offline",
+        "the transaction is suspended instead of ended",
+    ),
+    fault=FaultSpec(
+        name="no_suspend_after_offline_invalid_21",
+        description="Ends the transaction instead of suspending it when StopTxOnInvalidId is false.",
+        expected_case="TC_C_15_CS",
+        expected_check="C15: the transaction is suspended instead of ended",
+        station_switch="no_suspend_after_offline_invalid",
+    ),
+    configure=_offline_config(False, 500),
+)
+async def tc_c_15_cs(ctx: CaseContext) -> None:
+    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C15")
+
+
+@case21(
+    id="TC_C_16_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - StopTxOnInvalidId = true",
+    purpose="The token was accepted from the cache; the CSMS now calls it invalid. With StopTxOnInvalidId "
+            "true the transaction ends.",
+    requirements="C12_FR_02, C12_FR_04, C15_FR_04",
+    preconditions="the token is in the cache, the charge runs offline, the CSMS answers Invalid on reconnect",
+    assertions=(
+        "the queued events are marked offline",
+        "the transaction is deauthorized",
+    ),
+    fault=FaultSpec(
+        name="no_deauthorize_after_offline_invalid_21",
+        description="Keeps the transaction running when the CSMS calls the token invalid and StopTxOnInvalidId is true.",
+        expected_case="TC_C_16_CS",
+        expected_check="C16: the transaction is deauthorized",
+        station_switch="no_deauthorize_after_offline_invalid",
+    ),
+    configure=_offline_config(True, 0),
+)
+async def tc_c_16_cs(ctx: CaseContext) -> None:
+    await _offline_invalid_case(ctx, stop_on_invalid=True, label="C16")
+
+
+@case21(
+    id="TC_C_17_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - StopTxOnInvalidId = false",
+    purpose="With StopTxOnInvalidId false and no energy limit the energy flow stops and the transaction "
+            "stays open.",
+    requirements="C12_FR_02, C12_FR_04, C15_FR_06",
+    preconditions="the token is in the cache, the charge runs offline, the CSMS answers Invalid on reconnect",
+    assertions=(
+        "the queued events are marked offline",
+        "the transaction is suspended instead of ended",
+    ),
+    fault=FaultSpec(
+        name="no_suspend_evse_after_offline_invalid_21",
+        description="Leaves the transaction charging after the CSMS called the token invalid.",
+        expected_case="TC_C_17_CS",
+        expected_check="C17: the transaction is suspended instead of ended",
+        station_switch="no_suspend_evse_after_offline_invalid",
+    ),
+    configure=_offline_config(False, 0),
+)
+async def tc_c_17_cs(ctx: CaseContext) -> None:
+    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C17")
+
+
+@case21(
+    id="TC_C_18_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - StopTxOnInvalidId = true, MaxEnergyOnInvalidId > 0",
+    purpose="With StopTxOnInvalidId true and an energy limit the transaction ends when the limit is reached.",
+    requirements="C12_FR_02, C12_FR_04",
+    preconditions="the token is in the cache, the charge runs offline, the CSMS answers Invalid on reconnect",
+    assertions=(
+        "the queued events are marked offline",
+        "the transaction is deauthorized",
+    ),
+    fault=FaultSpec(
+        name="no_deauthorize_with_energy_limit_21",
+        description="Keeps the transaction running when StopTxOnInvalidId is true and MaxEnergyOnInvalidId is set.",
+        expected_case="TC_C_18_CS",
+        expected_check="C18: the transaction is deauthorized",
+        station_switch="no_deauthorize_with_energy_limit",
+    ),
+    configure=_offline_config(True, 500),
+)
+async def tc_c_18_cs(ctx: CaseContext) -> None:
+    await _offline_invalid_case(ctx, stop_on_invalid=True, label="C18")
+
+
+async def _cached_refusal(ctx: CaseContext, label: str, cached_status: str, csms_status: str) -> None:
+    """The cache holds a refusal; the station must still ask the CSMS, which refuses too."""
+    await common.booted(ctx)
+    _seed_cache_memory(ctx, ctx.cp.cfg.valid_id_token, cached_status)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": csms_status}})
+    seen = len(ctx.cp_calls("Authorize"))
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.4)
+    sent = _tokens(ctx, seen)
+    ctx.check(
+        f"{label}: the station asks the CSMS although its cache holds a refusal",
+        bool(sent),
+        "the station decided on the cached entry",
+    )
+    ctx.check(f"{label}: no transaction starts", not _started(ctx), "a TransactionEvent Started was sent")
+
+
+@case21(
+    id="TC_C_09_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - Invalid & Not Accepted",
+    purpose="A cache entry that says invalid does not settle the token: the station asks the CSMS, "
+            "which also refuses, and nothing starts.",
+    requirements="C12_FR_05, C10_FR_03",
+    preconditions="the station has an authorization cache, pre-authorizes from it, and the cache holds the token as invalid",
+    assertions=(
+        "the station asks the CSMS although its cache holds a refusal",
+        "no transaction starts",
+    ),
+    fault=FaultSpec(
+        name="cache_refusal_skips_authorize_invalid_21",
+        description="Refuses the token on the cached invalid entry without asking the CSMS.",
+        expected_case="TC_C_09_CS",
+        expected_check="C09: the station asks the CSMS although its cache holds a refusal",
+        station_switch="cache_skips_authorize_for_invalid",
+    ),
+    configure=_cache_config,
+)
+async def tc_c_09_cs(ctx: CaseContext) -> None:
+    await _cached_refusal(ctx, "C09", "Invalid", "Invalid")
+
+
+@case21(
+    id="TC_C_10_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - Blocked",
+    purpose="A cache entry that says blocked does not settle the token: the station asks the CSMS, "
+            "which also refuses, and nothing starts.",
+    requirements="C12_FR_05, C10_FR_03",
+    preconditions="the station has an authorization cache, pre-authorizes from it, and the cache holds the token as blocked",
+    assertions=(
+        "the station asks the CSMS although its cache holds a refusal",
+        "no transaction starts",
+    ),
+    fault=FaultSpec(
+        name="cache_refusal_skips_authorize_blocked_21",
+        description="Refuses the token on the cached blocked entry without asking the CSMS.",
+        expected_case="TC_C_10_CS",
+        expected_check="C10: the station asks the CSMS although its cache holds a refusal",
+        station_switch="cache_skips_authorize_for_blocked",
+    ),
+    configure=_cache_config,
+)
+async def tc_c_10_cs(ctx: CaseContext) -> None:
+    await _cached_refusal(ctx, "C10", "Blocked", "Blocked")
+
+
+@case21(
+    id="TC_C_11_CS",
+    block=BLOCK,
+    title="Authorization through authorization cache - Expired",
+    purpose="A cache entry that says expired does not settle the token: the station asks the CSMS, "
+            "which also refuses, and nothing starts.",
+    requirements="C12_FR_05, C10_FR_03",
+    preconditions="the station has an authorization cache, pre-authorizes from it, and the cache holds the token as expired",
+    assertions=(
+        "the station asks the CSMS although its cache holds a refusal",
+        "no transaction starts",
+    ),
+    fault=FaultSpec(
+        name="cache_refusal_skips_authorize_expired_21",
+        description="Refuses the token on the cached expired entry without asking the CSMS.",
+        expected_case="TC_C_11_CS",
+        expected_check="C11: the station asks the CSMS although its cache holds a refusal",
+        station_switch="cache_skips_authorize_for_expired",
+    ),
+    configure=_cache_config,
+)
+async def tc_c_11_cs(ctx: CaseContext) -> None:
+    await _cached_refusal(ctx, "C11", "Expired", "Expired")

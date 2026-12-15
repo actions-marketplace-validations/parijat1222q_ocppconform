@@ -1493,6 +1493,9 @@ class ReferenceChargePoint:
             if cached.status == "Blocked" and self.faults.on("cache_skips_authorize_for_blocked"):
                 self.auth_state[key] = (cached.status, token)
                 return cached.status
+            if cached.status == "Expired" and self.faults.on("cache_skips_authorize_for_expired"):
+                self.auth_state[key] = (cached.status, token)
+                return cached.status
             if self.device_model.get_bool("AuthCacheCtrlr", "DisablePostAuthorize") and not self.faults.on(
                 "post_authorize_disable_ignored"
             ):

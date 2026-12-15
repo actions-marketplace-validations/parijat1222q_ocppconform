@@ -4,7 +4,7 @@ Status: block B is complete; blocks A, C are in progress; blocks D, E, F, G, H, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 83 implemented, 0 excluded, 495 not implemented.
+578 charge-point cases in the document: 91 implemented, 0 excluded, 487 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -91,16 +91,16 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_06_CS | Local start transaction - Authorization Blocked | implemented |  |
 | TC_C_07_CS | Local start transaction - Authorization Expired | implemented |  |
 | TC_C_08_CS | Authorization through authorization cache - Accepted | implemented |  |
-| TC_C_09_CS | Authorization through authorization cache - Invalid & Not Accepted | not_implemented |  |
-| TC_C_10_CS | Authorization through authorization cache - Blocked | not_implemented |  |
-| TC_C_11_CS | Authorization through authorization cache - Expired | not_implemented |  |
+| TC_C_09_CS | Authorization through authorization cache - Invalid & Not Accepted | implemented |  |
+| TC_C_10_CS | Authorization through authorization cache - Blocked | implemented |  |
+| TC_C_11_CS | Authorization through authorization cache - Expired | implemented |  |
 | TC_C_12_CS | Authorization through authorization cache - Invalid & Accepted | implemented |  |
-| TC_C_13_CS | Authorization through authorization cache - Accepted but cable not | not_implemented |  |
+| TC_C_13_CS | Authorization through authorization cache - Accepted but cable not | implemented |  |
 | TC_C_14_CS | Authorization through authorization cache - GroupID equal to | not_implemented |  |
-| TC_C_15_CS | Authorization through authorization cache - StopTxOnInvalidId = | not_implemented |  |
-| TC_C_16_CS | Authorization through authorization cache - StopTxOnInvalidId = true | not_implemented |  |
-| TC_C_17_CS | Authorization through authorization cache - StopTxOnInvalidId = | not_implemented |  |
-| TC_C_18_CS | Authorization through authorization cache - StopTxOnInvalidId = | not_implemented |  |
+| TC_C_15_CS | Authorization through authorization cache - StopTxOnInvalidId = | implemented |  |
+| TC_C_16_CS | Authorization through authorization cache - StopTxOnInvalidId = true | implemented |  |
+| TC_C_17_CS | Authorization through authorization cache - StopTxOnInvalidId = | implemented |  |
+| TC_C_18_CS | Authorization through authorization cache - StopTxOnInvalidId = | implemented |  |
 | TC_C_57_CS | Authorization through authorization cache - | not_implemented |  |
 | TC_C_27_CS | Online authorization through local authorization list - Accepted | not_implemented |  |
 | TC_C_28_CS | Online authorization through local authorization list - Invalid & Not | not_implemented |  |
