@@ -321,6 +321,8 @@ class ReferenceChargePoint:
         self.sign_certificate_requests: list[float] = []
         #: Which CSR fixture the station last sent, so a case can say what it saw.
         self.last_csr_name: str | None = None
+        #: The revocation status the CSMS gave for each certificate, by serial number.
+        self.certificate_statuses: dict[str, str] = {}
         self.firmware_status: str = "Idle"
         self.log_status: str = "Idle"
         self.messages_before_registration: list[str] = []
@@ -1634,6 +1636,35 @@ class ReferenceChargePoint:
             status = "Invalid"
         self.auth_state[key] = (status, emaid)
         return status
+
+    async def check_certificate_status(self) -> list[dict]:
+        """Ask the CSMS for the revocation status of every certificate the station holds."""
+        if self.faults.on("certificate_status_not_requested"):
+            self.events.append("certificate status: the CSMS is not asked")
+            return []
+        chains = self.installed_chains.get("V2GCertificateChain") or []
+        certificates = [certificate for chain in chains for certificate in chain]
+        if not certificates and self.own_certificate is not None:
+            certificates = [self.own_certificate]
+        results: list[dict] = []
+        for certificate in certificates:
+            issuer = certificate.issuer.get("2.5.4.3", "")
+            payload = {
+                "ocspRequestData": {
+                    "hashAlgorithm": "SHA256",
+                    "issuerNameHash": _sha256_hex(issuer),
+                    "issuerKeyHash": _sha256_hex(f"{issuer}|key"),
+                    "serialNumber": certificate.serial.upper(),
+                    "responderURL": self.cfg.ocsp_responder_url,
+                }
+            }
+            response = await self._send("GetCertificateStatus", payload)
+            status = response.get("status") or "Failed"
+            if self.faults.on("certificate_status_ignored"):
+                status = "Accepted"
+            self.certificate_statuses[certificate.serial.upper()] = status
+            results.append({"serialNumber": certificate.serial.upper(), "status": status})
+        return results
 
     async def ev_session_stop(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         """The EV ended the ISO 15118 session: a SessionStopReq with Terminate.

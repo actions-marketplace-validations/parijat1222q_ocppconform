@@ -12,6 +12,7 @@ from ..cases.m_edition4 import (
     _install_then_list,
     _list_after_memory_state,
     run_certificate_installation_cs,
+    run_certificate_status_cs,
     run_m_15_cs,
 )
 from ..faults import FaultSpec
@@ -237,3 +238,51 @@ async def tc_m_28_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_29_cs(ctx: CaseContext) -> None:
     await run_certificate_installation_cs(ctx, label="M29", action="Update", accepted=False)
+
+
+@case21(
+    id="TC_M_24_CS",
+    block=BLOCK,
+    title="Get Charging Station Certificate status - Success",
+    purpose="The station asks the CSMS for the status of its V2G certificate chain and keeps the answer.",
+    requirements="M06.FR.06, M06.FR.07",
+    preconditions="RenewV2GChargingStationCertificate",
+    assertions=(
+        "the station asks the CSMS for the status of each certificate it holds",
+        "every request names a certificate serial number",
+        "the station records the Accepted status for every certificate",
+    ),
+    fault=FaultSpec(
+        name="certificate_status_not_requested_21",
+        description="Never asks the CSMS for the status of its certificates.",
+        expected_case="TC_M_24_CS",
+        expected_check="M24: the station asks the CSMS for the status of each certificate it holds",
+        station_switch="certificate_status_not_requested",
+    ),
+)
+async def tc_m_24_cs(ctx: CaseContext) -> None:
+    await run_certificate_status_cs(ctx, label="M24", accepted=True)
+
+
+@case21(
+    id="TC_M_25_CS",
+    block=BLOCK,
+    title="Get Charging Station Certificate status - Rejected",
+    purpose="A Failed certificate status is recorded as failed and does not break the session.",
+    requirements="M06.FR.04",
+    preconditions="RenewV2GChargingStationCertificate",
+    assertions=(
+        "the station asks the CSMS for the status of each certificate it holds",
+        "the station records the Failed answer it was given",
+        "the station stays connected after a Failed certificate status",
+    ),
+    fault=FaultSpec(
+        name="certificate_status_ignored_21",
+        description="Records a Failed certificate status as accepted.",
+        expected_case="TC_M_25_CS",
+        expected_check="M25: the station records the Failed answer it was given",
+        station_switch="certificate_status_ignored",
+    ),
+)
+async def tc_m_25_cs(ctx: CaseContext) -> None:
+    await run_certificate_status_cs(ctx, label="M25", accepted=False)

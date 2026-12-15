@@ -410,3 +410,101 @@ async def tc_m_28_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_29_cs(ctx: CaseContext) -> None:
     await run_certificate_installation_cs(ctx, label="M29", action="Update", accepted=False)
+
+
+async def run_certificate_status_cs(ctx: CaseContext, *, label: str, accepted: bool) -> None:
+    """The station asks the CSMS about the revocation status of its certificates."""
+    await _renew_v2g_certificate(ctx)
+    if accepted:
+        ctx.csms.set_default(
+            "GetCertificateStatus",
+            {"status": "Accepted", "ocspResult": base64.b64encode(b"ocsp-response-placeholder").decode("ascii")},
+        )
+    else:
+        ctx.csms.set_default("GetCertificateStatus", {"status": "Failed"})
+    results = await ctx.cp.check_certificate_status()
+    calls = ctx.cp_calls("GetCertificateStatus")
+    ctx.check(
+        f"{label}: the station asks the CSMS for the status of each certificate it holds",
+        bool(calls) and len(calls) == len(results) and len(results) >= 2,
+        f"{len(calls)} GetCertificateStatusRequest(s) for {len(results)} certificate(s)",
+    )
+    if calls:
+        ctx.check_schema(
+            "GetCertificateStatusRequest",
+            calls[-1].payload or {},
+            label=f"{label}: the GetCertificateStatusRequest matches the 2.0.1 schema",
+        )
+        serials = [
+            ((frame.payload or {}).get("ocspRequestData") or {}).get("serialNumber") for frame in calls
+        ]
+        ctx.check(
+            f"{label}: every request names a certificate serial number",
+            all(serials),
+            f"serialNumbers={serials}",
+        )
+    if accepted:
+        ctx.check(
+            f"{label}: the station records the Accepted status for every certificate",
+            bool(results) and all(item["status"] == "Accepted" for item in results),
+            f"statuses={results}",
+        )
+    else:
+        ctx.check(
+            f"{label}: the station records the Failed answer it was given",
+            bool(results) and all(item["status"] == "Failed" for item in results),
+            f"statuses={results} cp_statuses={ctx.cp.certificate_statuses}",
+        )
+        ctx.check(
+            f"{label}: the station stays connected after a Failed certificate status",
+            ctx.cp.online,
+            f"online={ctx.cp.online} errors={ctx.cp.errors[-3:]}",
+        )
+
+
+@case(
+    id="TC_M_24_CS",
+    block=BLOCK,
+    title="Get Charging Station Certificate status - Success",
+    part6=f"{DOC}, TC_M_24_CS",
+    purpose="The station asks the CSMS for the status of its V2G certificate chain and keeps the answer.",
+    requirements="M06.FR.06, M06.FR.07",
+    preconditions="RenewV2GChargingStationCertificate",
+    assertions=(
+        "the station asks the CSMS for the status of each certificate it holds",
+        "every request names a certificate serial number",
+        "the station records the Accepted status for every certificate",
+    ),
+    fault=FaultSpec(
+        name="certificate_status_not_requested",
+        description="Never asks the CSMS for the status of its certificates.",
+        expected_case="TC_M_24_CS",
+        expected_check="M24: the station asks the CSMS for the status of each certificate it holds",
+    ),
+)
+async def tc_m_24_cs(ctx: CaseContext) -> None:
+    await run_certificate_status_cs(ctx, label="M24", accepted=True)
+
+
+@case(
+    id="TC_M_25_CS",
+    block=BLOCK,
+    title="Get Charging Station Certificate status - Rejected",
+    part6=f"{DOC}, TC_M_25_CS",
+    purpose="A Failed certificate status is recorded as failed and does not break the session.",
+    requirements="M06.FR.04",
+    preconditions="RenewV2GChargingStationCertificate",
+    assertions=(
+        "the station asks the CSMS for the status of each certificate it holds",
+        "the station records the Failed answer it was given",
+        "the station stays connected after a Failed certificate status",
+    ),
+    fault=FaultSpec(
+        name="certificate_status_ignored",
+        description="Records a Failed certificate status as accepted.",
+        expected_case="TC_M_25_CS",
+        expected_check="M25: the station records the Failed answer it was given",
+    ),
+)
+async def tc_m_25_cs(ctx: CaseContext) -> None:
+    await run_certificate_status_cs(ctx, label="M25", accepted=False)
