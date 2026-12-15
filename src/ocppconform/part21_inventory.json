@@ -1,0 +1,2892 @@
+[
+ {
+  "id": "TC_A_01_CS",
+  "block": "A",
+  "name": "Basic Authentication - Valid username/password combination"
+ },
+ {
+  "id": "TC_A_04_CS",
+  "block": "A",
+  "name": "TLS - server-side certificate - Valid certificate"
+ },
+ {
+  "id": "TC_A_05_CS",
+  "block": "A",
+  "name": "TLS - server-side certificate - Invalid certificate"
+ },
+ {
+  "id": "TC_A_06_CS",
+  "block": "A",
+  "name": "TLS - server-side certificate - TLS version too low"
+ },
+ {
+  "id": "TC_A_07_CS",
+  "block": "A",
+  "name": "TLS - Client-side certificate - valid certificate"
+ },
+ {
+  "id": "TC_A_09_CS",
+  "block": "A",
+  "name": "Update Charging Station Password for HTTP Basic Authentication -"
+ },
+ {
+  "id": "TC_A_10_CS",
+  "block": "A",
+  "name": "Update Charging Station Password for HTTP Basic Authentication -"
+ },
+ {
+  "id": "TC_A_11_CS",
+  "block": "A",
+  "name": "Update Charging Station Certificate by request of CSMS - Success -"
+ },
+ {
+  "id": "TC_A_12_CS",
+  "block": "A",
+  "name": "Update Charging Station Certificate by request of CSMS - Success -"
+ },
+ {
+  "id": "TC_A_14_CS",
+  "block": "A",
+  "name": "Update Charging Station Certificate by request of CSMS - Invalid"
+ },
+ {
+  "id": "TC_A_15_CS",
+  "block": "A",
+  "name": "Update Charging Station Certificate by request of CSMS -"
+ },
+ {
+  "id": "TC_A_23_CS",
+  "block": "A",
+  "name": "Update Charging Station Certificate by request of CSMS -"
+ },
+ {
+  "id": "TC_A_19_CS",
+  "block": "A",
+  "name": "Upgrade Charging Station Security Profile - Accepted"
+ },
+ {
+  "id": "TC_A_20_CS",
+  "block": "A",
+  "name": "Upgrade Charging Station Security Profile - No valid"
+ },
+ {
+  "id": "TC_A_21_CS",
+  "block": "A",
+  "name": "Upgrade Charging Station Security Profile - No valid"
+ },
+ {
+  "id": "TC_A_22_CS",
+  "block": "A",
+  "name": "Upgrade Charging Station Security Profile - Downgrade security"
+ },
+ {
+  "id": "TC_B_01_CS",
+  "block": "B",
+  "name": "Cold Boot Charging Station - Accepted"
+ },
+ {
+  "id": "TC_B_02_CS",
+  "block": "B",
+  "name": "Cold Boot Charging Station - Pending"
+ },
+ {
+  "id": "TC_B_03_CS",
+  "block": "B",
+  "name": "Cold Boot Charging Station - Rejected"
+ },
+ {
+  "id": "TC_B_30_CS",
+  "block": "B",
+  "name": "Cold Boot Charging Station - Pending/Rejected - SecurityError"
+ },
+ {
+  "id": "TC_B_06_CS",
+  "block": "B",
+  "name": "Get Variables - single value"
+ },
+ {
+  "id": "TC_B_07_CS",
+  "block": "B",
+  "name": "Get Variables - multiple values"
+ },
+ {
+  "id": "TC_B_32_CS",
+  "block": "B",
+  "name": "Get Variables - Unknown component"
+ },
+ {
+  "id": "TC_B_33_CS",
+  "block": "B",
+  "name": "Get Variables - Unknown variable"
+ },
+ {
+  "id": "TC_B_34_CS",
+  "block": "B",
+  "name": "Get Variables - Not supported attribute type"
+ },
+ {
+  "id": "TC_B_09_CS",
+  "block": "B",
+  "name": "Set Variables - single value"
+ },
+ {
+  "id": "TC_B_10_CS",
+  "block": "B",
+  "name": "Set Variables - multiple values"
+ },
+ {
+  "id": "TC_B_35_CS",
+  "block": "B",
+  "name": "Set Variables - Unknown component"
+ },
+ {
+  "id": "TC_B_36_CS",
+  "block": "B",
+  "name": "Set Variables - Unknown variable"
+ },
+ {
+  "id": "TC_B_37_CS",
+  "block": "B",
+  "name": "Set Variables - Not supported attribute type"
+ },
+ {
+  "id": "TC_B_11_CS",
+  "block": "B",
+  "name": "Set Variables - invalidly formatted values"
+ },
+ {
+  "id": "TC_B_39_CS",
+  "block": "B",
+  "name": "Set Variables - Read-only"
+ },
+ {
+  "id": "TC_B_12_CS",
+  "block": "B",
+  "name": "Get Base Report - ConfigurationInventory"
+ },
+ {
+  "id": "TC_B_13_CS",
+  "block": "B",
+  "name": "Get Base Report - FullInventory"
+ },
+ {
+  "id": "TC_B_14_CS",
+  "block": "B",
+  "name": "Get Base Report - SummaryInventory"
+ },
+ {
+  "id": "TC_B_15_CS",
+  "block": "B",
+  "name": "Get Base Report - Not Supported base report"
+ },
+ {
+  "id": "TC_B_16_CS",
+  "block": "B",
+  "name": "Get Custom Report - with component criteria"
+ },
+ {
+  "id": "TC_B_17_CS",
+  "block": "B",
+  "name": "Get Custom Report - with component/variable"
+ },
+ {
+  "id": "TC_B_18_CS",
+  "block": "B",
+  "name": "Get Custom Report - with component criteria and"
+ },
+ {
+  "id": "TC_B_19_CS",
+  "block": "B",
+  "name": "Get Custom Report - for unknown component criteria"
+ },
+ {
+  "id": "TC_B_20_CS",
+  "block": "B",
+  "name": "Reset Charging Station - Without ongoing transaction - OnIdle"
+ },
+ {
+  "id": "TC_B_21_CS",
+  "block": "B",
+  "name": "Reset Charging Station - With Ongoing Transaction - OnIdle"
+ },
+ {
+  "id": "TC_B_22_CS",
+  "block": "B",
+  "name": "Reset Charging Station - With Ongoing Transaction - Immediate"
+ },
+ {
+  "id": "TC_B_23_CS",
+  "block": "B",
+  "name": "Reset Charging Station - Unavailable persists reset"
+ },
+ {
+  "id": "TC_B_24_CS",
+  "block": "B",
+  "name": "Reset Charging Station - Reserved persists reset"
+ },
+ {
+  "id": "TC_B_41_CS",
+  "block": "B",
+  "name": "Reset Charging Station - With multiple ongoing transactions - OnIdle"
+ },
+ {
+  "id": "TC_B_25_CS",
+  "block": "B",
+  "name": "Reset EVSE - Without ongoing transaction"
+ },
+ {
+  "id": "TC_B_26_CS",
+  "block": "B",
+  "name": "Reset EVSE - With Ongoing Transaction - OnIdle"
+ },
+ {
+  "id": "TC_B_27_CS",
+  "block": "B",
+  "name": "Reset EVSE - With Ongoing Transaction - Immediate"
+ },
+ {
+  "id": "TC_B_28_CS",
+  "block": "B",
+  "name": "Reset EVSE - Not Supported"
+ },
+ {
+  "id": "TC_B_29_CS",
+  "block": "B",
+  "name": "Reset EVSE - With ongoing transaction - Not Supported"
+ },
+ {
+  "id": "TC_B_43_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - Rejected"
+ },
+ {
+  "id": "TC_B_45_CS",
+  "block": "B",
+  "name": "Migrate to new ConnectionProfile - Success - Same CSMS Root"
+ },
+ {
+  "id": "TC_B_46_CS",
+  "block": "B",
+  "name": "Migrate to new ConnectionProfile - Fallback mechanism - Same"
+ },
+ {
+  "id": "TC_B_47_CS",
+  "block": "B",
+  "name": "Migrate to new ConnectionProfile - Fallback after"
+ },
+ {
+  "id": "TC_B_49_CS",
+  "block": "B",
+  "name": "Migrate to new ConnectionProfile - Fallback after"
+ },
+ {
+  "id": "TC_B_50_CS",
+  "block": "B",
+  "name": "Migrate to new ConnectionProfile - Success - New CSMS Root - New"
+ },
+ {
+  "id": "TC_B_51_CS",
+  "block": "B",
+  "name": "Status change during offline period - > Offline Threshold"
+ },
+ {
+  "id": "TC_B_52_CS",
+  "block": "B",
+  "name": "Status change during offline period - < Offline Threshold"
+ },
+ {
+  "id": "TC_B_53_CS",
+  "block": "B",
+  "name": "Get Base Report - Test mandatory DM variables via FullInventory"
+ },
+ {
+  "id": "TC_B_54_CS",
+  "block": "B",
+  "name": "Get Custom Report - with component/variable, but no instance"
+ },
+ {
+  "id": "TC_B_55_CS",
+  "block": "B",
+  "name": "Get Custom Report - with component/variable/instance"
+ },
+ {
+  "id": "TC_B_56_CS",
+  "block": "B",
+  "name": "Get Custom Report - with component/variable, but no evseId"
+ },
+ {
+  "id": "TC_B_57_CS",
+  "block": "B",
+  "name": "Network Reconnection - After connection loss"
+ },
+ {
+  "id": "TC_B_100_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - Identity and password"
+ },
+ {
+  "id": "TC_B_101_CS",
+  "block": "B",
+  "name": "Reset ImmediateAndResume - TxResumptionTimeout 0 or"
+ },
+ {
+  "id": "TC_B_102_CS",
+  "block": "B",
+  "name": "Reset ImmediateAndResume - With ongoing transaction - Energy"
+ },
+ {
+  "id": "TC_B_103_CS",
+  "block": "B",
+  "name": "Reset ImmediateAndResume - With Ongoing Transaction -"
+ },
+ {
+  "id": "TC_B_104_CS",
+  "block": "B",
+  "name": "Reset ImmediateAndResume - Without ongoing transaction"
+ },
+ {
+  "id": "TC_B_105_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - Add new"
+ },
+ {
+  "id": "TC_B_107_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - Add and remove slot from"
+ },
+ {
+  "id": "TC_B_108_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - Prevent overwriting configured"
+ },
+ {
+  "id": "TC_B_109_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - When changing"
+ },
+ {
+  "id": "TC_B_110_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - No security downgrade to"
+ },
+ {
+  "id": "TC_B_111_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - No security downgrade to"
+ },
+ {
+  "id": "TC_B_112_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - AllowSecurityDowngrade is"
+ },
+ {
+  "id": "TC_B_113_CS",
+  "block": "B",
+  "name": "Set new NetworkConnectionProfile - AllowSecurityDowngrade ="
+ },
+ {
+  "id": "TC_C_02_CS",
+  "block": "C",
+  "name": "Local start transaction - Authorization Invalid/Unknown"
+ },
+ {
+  "id": "TC_C_05_CS",
+  "block": "C",
+  "name": "Local start transaction - Authorization invalid - Cable lock"
+ },
+ {
+  "id": "TC_C_04_CS",
+  "block": "C",
+  "name": "Local Stop Transaction - Different idToken"
+ },
+ {
+  "id": "TC_C_06_CS",
+  "block": "C",
+  "name": "Local start transaction - Authorization Blocked"
+ },
+ {
+  "id": "TC_C_07_CS",
+  "block": "C",
+  "name": "Local start transaction - Authorization Expired"
+ },
+ {
+  "id": "TC_C_08_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - Accepted"
+ },
+ {
+  "id": "TC_C_09_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - Invalid & Not Accepted"
+ },
+ {
+  "id": "TC_C_10_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - Blocked"
+ },
+ {
+  "id": "TC_C_11_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - Expired"
+ },
+ {
+  "id": "TC_C_12_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - Invalid & Accepted"
+ },
+ {
+  "id": "TC_C_13_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - Accepted but cable not"
+ },
+ {
+  "id": "TC_C_14_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - GroupID equal to"
+ },
+ {
+  "id": "TC_C_15_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - StopTxOnInvalidId ="
+ },
+ {
+  "id": "TC_C_16_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - StopTxOnInvalidId = true"
+ },
+ {
+  "id": "TC_C_17_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - StopTxOnInvalidId ="
+ },
+ {
+  "id": "TC_C_18_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache - StopTxOnInvalidId ="
+ },
+ {
+  "id": "TC_C_57_CS",
+  "block": "C",
+  "name": "Authorization through authorization cache -"
+ },
+ {
+  "id": "TC_C_27_CS",
+  "block": "C",
+  "name": "Online authorization through local authorization list - Accepted"
+ },
+ {
+  "id": "TC_C_28_CS",
+  "block": "C",
+  "name": "Online authorization through local authorization list - Invalid & Not"
+ },
+ {
+  "id": "TC_C_29_CS",
+  "block": "C",
+  "name": "Online authorization through local authorization list - Blocked"
+ },
+ {
+  "id": "TC_C_30_CS",
+  "block": "C",
+  "name": "Online authorization through local authorization list - Expired"
+ },
+ {
+  "id": "TC_C_31_CS",
+  "block": "C",
+  "name": "Online authorization through local authorization list - Invalid &"
+ },
+ {
+  "id": "TC_C_58_CS",
+  "block": "C",
+  "name": "Online authorization through local authorization list -"
+ },
+ {
+  "id": "TC_C_32_CS",
+  "block": "C",
+  "name": "Store Authorization Data in the Authorization Cache - Persistent over"
+ },
+ {
+  "id": "TC_C_33_CS",
+  "block": "C",
+  "name": "Store Authorization Data in the Authorization Cache - Update on"
+ },
+ {
+  "id": "TC_C_34_CS",
+  "block": "C",
+  "name": "Store Authorization Data in the Authorization Cache - Update on"
+ },
+ {
+  "id": "TC_C_36_CS",
+  "block": "C",
+  "name": "Store Authorization Data in the Authorization Cache -"
+ },
+ {
+  "id": "TC_C_37_CS",
+  "block": "C",
+  "name": "Clear Authorization Data in Authorization Cache - Accepted"
+ },
+ {
+  "id": "TC_C_38_CS",
+  "block": "C",
+  "name": "Clear Authorization Data in Authorization Cache - Rejected"
+ },
+ {
+  "id": "TC_C_39_CS",
+  "block": "C",
+  "name": "Authorization by GroupId - Success"
+ },
+ {
+  "id": "TC_C_40_CS",
+  "block": "C",
+  "name": "Authorization by GroupId - Success with Local Authorization List"
+ },
+ {
+  "id": "TC_C_41_CS",
+  "block": "C",
+  "name": "Authorization by GroupId - Success with Authorization Cache"
+ },
+ {
+  "id": "TC_C_42_CS",
+  "block": "C",
+  "name": "Authorization by GroupId - Not stopped by GroupId"
+ },
+ {
+  "id": "TC_C_43_CS",
+  "block": "C",
+  "name": "Authorization by GroupId - Invalid status with Local Authorization"
+ },
+ {
+  "id": "TC_C_44_CS",
+  "block": "C",
+  "name": "Authorization by GroupId - Invalid status with Authorization Cache"
+ },
+ {
+  "id": "TC_C_45_CS",
+  "block": "C",
+  "name": "Authorization by GroupId - Master pass - Not able to start transaction"
+ },
+ {
+  "id": "TC_C_46_CS",
+  "block": "C",
+  "name": "Store Authorization Data in the Authorization Cache -"
+ },
+ {
+  "id": "TC_C_47_CS",
+  "block": "C",
+  "name": "Stop Transaction with a Master Pass - With UI - All transactions"
+ },
+ {
+  "id": "TC_C_48_CS",
+  "block": "C",
+  "name": "Stop Transaction with a Master Pass - With UI - With UI - Specific"
+ },
+ {
+  "id": "TC_C_49_CS",
+  "block": "C",
+  "name": "Stop Transaction with a Master Pass - Without UI"
+ },
+ {
+  "id": "TC_C_21_CS",
+  "block": "C",
+  "name": "Offline authorization through local authorization list - Accepted"
+ },
+ {
+  "id": "TC_C_22_CS",
+  "block": "C",
+  "name": "Offline authorization through local authorization list - Invalid"
+ },
+ {
+  "id": "TC_C_23_CS",
+  "block": "C",
+  "name": "Offline authorization through local authorization list - Blocked"
+ },
+ {
+  "id": "TC_C_24_CS",
+  "block": "C",
+  "name": "Offline authorization through local authorization list - Expired"
+ },
+ {
+  "id": "TC_C_25_CS",
+  "block": "C",
+  "name": "Offline authorization through local authorization list - Local"
+ },
+ {
+  "id": "TC_C_26_CS",
+  "block": "C",
+  "name": "Offline Authorization - Unknown Id"
+ },
+ {
+  "id": "TC_C_50_CS",
+  "block": "C",
+  "name": "Authorization using Contract Certificates 15118 - Online - Local"
+ },
+ {
+  "id": "TC_C_51_CS",
+  "block": "C",
+  "name": "Authorization using Contract Certificates 15118 - Online - Local"
+ },
+ {
+  "id": "TC_C_52_CS",
+  "block": "C",
+  "name": "Authorization using Contract Certificates 15118 - Online - Central"
+ },
+ {
+  "id": "TC_C_53_CS",
+  "block": "C",
+  "name": "Authorization using Contract Certificates 15118 - Online - Central"
+ },
+ {
+  "id": "TC_C_54_CS",
+  "block": "C",
+  "name": "Authorization using Contract Certificates 15118 - Offline -"
+ },
+ {
+  "id": "TC_C_55_CS",
+  "block": "C",
+  "name": "Authorization using Contract Certificates 15118 - Offline -"
+ },
+ {
+  "id": "TC_C_56_CS",
+  "block": "C",
+  "name": "Local start transaction - Authorization Unknown"
+ },
+ {
+  "id": "TC_C_100_CS",
+  "block": "C",
+  "name": "Local start transaction - Authorization first - Cable plugin timeout"
+ },
+ {
+  "id": "TC_C_103_CS",
+  "block": "C",
+  "name": "Authorization with prepaid card - success"
+ },
+ {
+  "id": "TC_C_104_CS",
+  "block": "C",
+  "name": "Authorization with prepaid card - no credit"
+ },
+ {
+  "id": "TC_C_105_CS",
+  "block": "C",
+  "name": "Integrated Payment Terminal - CSMS rejects authorization"
+ },
+ {
+  "id": "TC_C_106_CS",
+  "block": "C",
+  "name": "Integrated Payment Terminal - Only Payment Terminal authorises"
+ },
+ {
+  "id": "TC_C_107_CS",
+  "block": "C",
+  "name": "Integrated Payment Terminal - Payment Terminal and CSMS"
+ },
+ {
+  "id": "TC_C_108_CS",
+  "block": "C",
+  "name": "Integrated Payment Terminal - VAT number validation"
+ },
+ {
+  "id": "TC_C_109_CS",
+  "block": "C",
+  "name": "Integrated Payment Terminal - Cancelation prior to transaction -"
+ },
+ {
+  "id": "TC_C_110_CS",
+  "block": "C",
+  "name": "Integrated Payment Terminal - Cancelation prior to transaction -"
+ },
+ {
+  "id": "TC_C_111_CS",
+  "block": "C",
+  "name": "Integrated Payment Terminal - Cancelation prior to transaction -"
+ },
+ {
+  "id": "TC_C_112_CS",
+  "block": "C",
+  "name": "Integrated Payment Terminal- Cancelation prior to transaction -"
+ },
+ {
+  "id": "TC_C_113_CS",
+  "block": "C",
+  "name": "Integrated Payment Terminal - Cancelation after start of transaction"
+ },
+ {
+  "id": "TC_C_114_CS",
+  "block": "C",
+  "name": "Settlement at end of transaction - settled by CS, receipt by CS"
+ },
+ {
+  "id": "TC_C_115_CS",
+  "block": "C",
+  "name": "Settlement at end of transaction - settled by CSMS"
+ },
+ {
+  "id": "TC_C_116_CS",
+  "block": "C",
+  "name": "Settlement at end of transaction - settled by CS, receipt by CSMS"
+ },
+ {
+  "id": "TC_C_119_CS",
+  "block": "C",
+  "name": "Settlement - is rejected or fails - Failed"
+ },
+ {
+  "id": "TC_C_120_CS",
+  "block": "C",
+  "name": "Settlement - is rejected or fails - Rejected"
+ },
+ {
+  "id": "TC_C_121_CS",
+  "block": "C",
+  "name": "Incremental authorization - increasing enabled"
+ },
+ {
+  "id": "TC_C_122_CS",
+  "block": "C",
+  "name": "Incremental authorization - increasing disabled"
+ },
+ {
+  "id": "TC_C_123_CS",
+  "block": "C",
+  "name": "Ad hoc payment via stand-alone payment terminal - local cost"
+ },
+ {
+  "id": "TC_C_124_CS",
+  "block": "C",
+  "name": "Ad hoc payment via stand-alone payment terminal - central cost"
+ },
+ {
+  "id": "TC_C_127_CS",
+  "block": "C",
+  "name": "Ad hoc payment via static or dynamic QR code - no URL parameters"
+ },
+ {
+  "id": "TC_C_128_CS",
+  "block": "C",
+  "name": "Ad hoc payment via static or dynamic QR code - URL parameter"
+ },
+ {
+  "id": "TC_C_129_CS",
+  "block": "C",
+  "name": "Ad hoc payment via static or dynamic QR code - URL parameter"
+ },
+ {
+  "id": "TC_C_130_CS",
+  "block": "C",
+  "name": "Ad hoc payment via static or dynamic QR code - URL parameter"
+ },
+ {
+  "id": "TC_D_01_CS",
+  "block": "D",
+  "name": "Send Local Authorization List - Full"
+ },
+ {
+  "id": "TC_D_02_CS",
+  "block": "D",
+  "name": "Send Local Authorization List - Differential Update"
+ },
+ {
+  "id": "TC_D_03_CS",
+  "block": "D",
+  "name": "Send Local Authorization List - Differential Remove"
+ },
+ {
+  "id": "TC_D_04_CS",
+  "block": "D",
+  "name": "Send Local Authorization List - Full with empy list"
+ },
+ {
+  "id": "TC_D_05_CS",
+  "block": "D",
+  "name": "Send Local Authorization List - Differential with empty list"
+ },
+ {
+  "id": "TC_D_06_CS",
+  "block": "D",
+  "name": "Send Local Authorization List - VersionMismatch"
+ },
+ {
+  "id": "TC_D_07_CS",
+  "block": "D",
+  "name": "Send Local Authorization List - Persistent over reboot"
+ },
+ {
+  "id": "TC_D_08_CS",
+  "block": "D",
+  "name": "Get Local List Version - Success"
+ },
+ {
+  "id": "TC_D_10_CS",
+  "block": "D",
+  "name": "Get Local List Version - Function disabled"
+ },
+ {
+  "id": "TC_E_01_CS",
+  "block": "E",
+  "name": "Start transaction options - PowerPathClosed"
+ },
+ {
+  "id": "TC_E_02_CS",
+  "block": "E",
+  "name": "Start transaction options - EnergyTransfer"
+ },
+ {
+  "id": "TC_E_09_CS",
+  "block": "E",
+  "name": "Start transaction options - EVConnected"
+ },
+ {
+  "id": "TC_E_10_CS",
+  "block": "E",
+  "name": "Start transaction options - Authorized - Local"
+ },
+ {
+  "id": "TC_E_13_CS",
+  "block": "E",
+  "name": "Start transaction options - Authorized - Remote"
+ },
+ {
+  "id": "TC_E_11_CS",
+  "block": "E",
+  "name": "Start transaction options - DataSigned"
+ },
+ {
+  "id": "TC_E_12_CS",
+  "block": "E",
+  "name": "Start transaction options - ParkingBayOccupied"
+ },
+ {
+  "id": "TC_E_16_CS",
+  "block": "E",
+  "name": "Stop transaction options - Deauthorized - Invalid idToken"
+ },
+ {
+  "id": "TC_E_17_CS",
+  "block": "E",
+  "name": "Stop transaction options - Deauthorized - EV side disconnect"
+ },
+ {
+  "id": "TC_E_39_CS",
+  "block": "E",
+  "name": "Stop transaction options - Deauthorized - timeout"
+ },
+ {
+  "id": "TC_E_03_CS",
+  "block": "E",
+  "name": "Local start transaction - Cable plugin first - Success"
+ },
+ {
+  "id": "TC_E_04_CS",
+  "block": "E",
+  "name": "Local start transaction - Authorization first - Success"
+ },
+ {
+  "id": "TC_E_05_CS",
+  "block": "E",
+  "name": "Local start transaction - Authorization first - Cable plugin timeout"
+ },
+ {
+  "id": "TC_E_38_CS",
+  "block": "E",
+  "name": "Local start transaction - EV not ready"
+ },
+ {
+  "id": "TC_E_52_CS",
+  "block": "E",
+  "name": "Local start transaction - Authorization first -"
+ },
+ {
+  "id": "TC_E_06_CS",
+  "block": "E",
+  "name": "Local Stop Transaction - Accepted"
+ },
+ {
+  "id": "TC_E_07_CS",
+  "block": "E",
+  "name": "Stop transaction options - PowerPathClosed - Local stop"
+ },
+ {
+  "id": "TC_E_35_CS",
+  "block": "E",
+  "name": "Stop transaction options - PowerPathClosed - Remote stop"
+ },
+ {
+  "id": "TC_E_37_CS",
+  "block": "E",
+  "name": "Stop transaction options - PowerPathClosed - EV side disconnect"
+ },
+ {
+  "id": "TC_E_08_CS",
+  "block": "E",
+  "name": "Stop transaction options - EnergyTransfer stopped - StopAuthorized"
+ },
+ {
+  "id": "TC_E_22_CS",
+  "block": "E",
+  "name": "Stop transaction options - EnergyTransfer stopped - SuspendedEV"
+ },
+ {
+  "id": "TC_E_14_CS",
+  "block": "E",
+  "name": "Stop transaction options - EVDisconnected - Charging Station side"
+ },
+ {
+  "id": "TC_E_20_CS",
+  "block": "E",
+  "name": "Stop transaction options - EVDisconnected - EV side (able to charge"
+ },
+ {
+  "id": "TC_E_54_CS",
+  "block": "E",
+  "name": "Stop transaction options - EVDisconnected - EV side (not able to"
+ },
+ {
+  "id": "TC_E_15_CS",
+  "block": "E",
+  "name": "Stop transaction options - StopAuthorized - Local"
+ },
+ {
+  "id": "TC_E_21_CS",
+  "block": "E",
+  "name": "Stop transaction options - StopAuthorized - Remote"
+ },
+ {
+  "id": "TC_E_19_CS",
+  "block": "E",
+  "name": "Stop transaction options - ParkingBayUnoccupied"
+ },
+ {
+  "id": "TC_E_24_CS",
+  "block": "E",
+  "name": "Disconnect cable on EV-side - Deauthorize transaction -"
+ },
+ {
+  "id": "TC_E_25_CS",
+  "block": "E",
+  "name": "Disconnect cable on EV-side - Deauthorize transaction -"
+ },
+ {
+  "id": "TC_E_26_CS",
+  "block": "E",
+  "name": "Disconnect cable on EV-side - Suspend transaction"
+ },
+ {
+  "id": "TC_E_27_CS",
+  "block": "E",
+  "name": "Disconnect cable on EV-side - Suspend transaction - Fixed cable"
+ },
+ {
+  "id": "TC_E_28_CS",
+  "block": "E",
+  "name": "Check Transaction status - TransactionId unknown"
+ },
+ {
+  "id": "TC_E_29_CS",
+  "block": "E",
+  "name": "Check Transaction status - Transaction with id ongoing - with"
+ },
+ {
+  "id": "TC_E_30_CS",
+  "block": "E",
+  "name": "Check Transaction status - Transaction with id ongoing - without"
+ },
+ {
+  "id": "TC_E_31_CS",
+  "block": "E",
+  "name": "Check Transaction status - Transaction with id ended - with message"
+ },
+ {
+  "id": "TC_E_32_CS",
+  "block": "E",
+  "name": "Check Transaction status - Transaction with id ended - without"
+ },
+ {
+  "id": "TC_E_33_CS",
+  "block": "E",
+  "name": "Check Transaction status - Without transactionId - with message in"
+ },
+ {
+  "id": "TC_E_34_CS",
+  "block": "E",
+  "name": "Check Transaction status - Without transactionId - without message"
+ },
+ {
+  "id": "TC_E_40_CS",
+  "block": "E",
+  "name": "Offline Behaviour - Connection loss during transaction"
+ },
+ {
+  "id": "TC_E_41_CS",
+  "block": "E",
+  "name": "Retry sending transaction message when failed - Max retry count"
+ },
+ {
+  "id": "TC_E_50_CS",
+  "block": "E",
+  "name": "Retry sending transaction message when failed - Max retry count"
+ },
+ {
+  "id": "TC_E_42_CS",
+  "block": "E",
+  "name": "Retry sending transaction message when failed - Success before"
+ },
+ {
+  "id": "TC_E_51_CS",
+  "block": "E",
+  "name": "Retry sending transaction message when failed - Success before"
+ },
+ {
+  "id": "TC_E_43_CS",
+  "block": "E",
+  "name": "Offline Behaviour - Transaction during offline period"
+ },
+ {
+  "id": "TC_E_44_CS",
+  "block": "E",
+  "name": "Offline Behaviour - Stop transaction during offline period"
+ },
+ {
+  "id": "TC_E_45_CS",
+  "block": "E",
+  "name": "Offline Behaviour - Stop transaction during offline period - Same"
+ },
+ {
+  "id": "TC_E_46_CS",
+  "block": "E",
+  "name": "End of charging process 15118"
+ },
+ {
+  "id": "TC_E_100_CS",
+  "block": "E",
+  "name": "Transactions with fixed cost, energy or time - CSMS specifies"
+ },
+ {
+  "id": "TC_E_101_CS",
+  "block": "E",
+  "name": "Transactions with fixed cost, energy or time - CSMS calculates"
+ },
+ {
+  "id": "TC_E_102_CS",
+  "block": "E",
+  "name": "Transactions with fixed cost, energy or time - CSMS and CS both"
+ },
+ {
+  "id": "TC_E_103_CS",
+  "block": "E",
+  "name": "Transactions with fixed cost, energy or time - CS calculates costs"
+ },
+ {
+  "id": "TC_E_104_CS",
+  "block": "E",
+  "name": "Transactions with fixed cost, energy or time - CSMS calculates"
+ },
+ {
+  "id": "TC_E_105_CS",
+  "block": "E",
+  "name": "Transactions with fixed cost, energy or time - CSMS specifies time"
+ },
+ {
+  "id": "TC_E_106_CS",
+  "block": "E",
+  "name": "Transactions with fixed cost, energy or time - CS specifies energy"
+ },
+ {
+  "id": "TC_E_107_CS",
+  "block": "E",
+  "name": "Transactions with fixed cost, energy or time - CS specifies time"
+ },
+ {
+  "id": "TC_E_108_CS",
+  "block": "E",
+  "name": "Transactions with fixed cost, energy or time - CS calculates costs"
+ },
+ {
+  "id": "TC_E_112_CS",
+  "block": "E",
+  "name": "Resuming transaction after interruption - TxResumptionTimeout not"
+ },
+ {
+  "id": "TC_E_113_CS",
+  "block": "E",
+  "name": "Resuming transaction after interruption - TxResumptionTimeout not"
+ },
+ {
+  "id": "TC_E_114_CS",
+  "block": "E",
+  "name": "Resuming transaction after interruption - Powerloss -"
+ },
+ {
+  "id": "TC_E_115_CS",
+  "block": "E",
+  "name": "Resuming transaction after interruption - Powerloss -"
+ },
+ {
+  "id": "TC_E_116_CS",
+  "block": "E",
+  "name": "Resuming transaction after interruption - Powerloss -"
+ },
+ {
+  "id": "TC_F_01_CS",
+  "block": "F",
+  "name": "Remote start transaction - Cable plugin first"
+ },
+ {
+  "id": "TC_F_02_CS",
+  "block": "F",
+  "name": "Remote start transaction - Remote start first - AuthorizeRemoteStart"
+ },
+ {
+  "id": "TC_F_03_CS",
+  "block": "F",
+  "name": "Remote start transaction - Remote start first - AuthorizeRemoteStart"
+ },
+ {
+  "id": "TC_F_04_CS",
+  "block": "F",
+  "name": "Remote start transaction - Remote start first - Cable plugin timeout"
+ },
+ {
+  "id": "TC_F_05_CS",
+  "block": "F",
+  "name": "Remote unlock Connector - With ongoing transaction"
+ },
+ {
+  "id": "TC_F_06_CS",
+  "block": "F",
+  "name": "Remote unlock Connector - Without ongoing transaction - Accepted"
+ },
+ {
+  "id": "TC_F_07_CS",
+  "block": "F",
+  "name": "Remote unlock Connector - Without ongoing transaction - No cable"
+ },
+ {
+  "id": "TC_F_08_CS",
+  "block": "F",
+  "name": "Remote stop transaction - Success"
+ },
+ {
+  "id": "TC_F_09_CS",
+  "block": "F",
+  "name": "Remote stop transaction - Rejected"
+ },
+ {
+  "id": "TC_F_10_CS",
+  "block": "F",
+  "name": "Remote unlock Connector - Without ongoing transaction -"
+ },
+ {
+  "id": "TC_F_11_CS",
+  "block": "F",
+  "name": "Trigger message - MeterValues - Specific EVSE"
+ },
+ {
+  "id": "TC_F_12_CS",
+  "block": "F",
+  "name": "Trigger message - MeterValues - All EVSE"
+ },
+ {
+  "id": "TC_F_13_CS",
+  "block": "F",
+  "name": "Trigger message - TransactionEvent - Specific EVSE"
+ },
+ {
+  "id": "TC_F_14_CS",
+  "block": "F",
+  "name": "Trigger message - TransactionEvent - All EVSE"
+ },
+ {
+  "id": "TC_F_15_CS",
+  "block": "F",
+  "name": "Trigger message - LogStatusNotification - Idle"
+ },
+ {
+  "id": "TC_F_16_CS",
+  "block": "F",
+  "name": "Trigger message - LogStatusNotification - Uploading"
+ },
+ {
+  "id": "TC_F_17_CS",
+  "block": "F",
+  "name": "Trigger message - FirmwareStatusNotification - Specific EVSE not"
+ },
+ {
+  "id": "TC_F_18_CS",
+  "block": "F",
+  "name": "Trigger message - FirmwareStatusNotification - Idle"
+ },
+ {
+  "id": "TC_F_19_CS",
+  "block": "F",
+  "name": "Trigger message - FirmwareStatusNotification - Downloading"
+ },
+ {
+  "id": "TC_F_20_CS",
+  "block": "F",
+  "name": "Trigger message - Heartbeat"
+ },
+ {
+  "id": "TC_F_23_CS",
+  "block": "F",
+  "name": "Trigger message - StatusNotification - Specific EVSE - Available"
+ },
+ {
+  "id": "TC_F_24_CS",
+  "block": "F",
+  "name": "Trigger message - StatusNotification - Specific EVSE - Occupied"
+ },
+ {
+  "id": "TC_F_26_CS",
+  "block": "F",
+  "name": "Trigger message - BootNotification - Rejected"
+ },
+ {
+  "id": "TC_F_27_CS",
+  "block": "F",
+  "name": "Trigger message - NotImplemented"
+ },
+ {
+  "id": "TC_F_100_CS",
+  "block": "F",
+  "name": "Trigger message - CustomTrigger"
+ },
+ {
+  "id": "TC_G_01_CS",
+  "block": "G",
+  "name": "Connector status Notification - Available to Occupied"
+ },
+ {
+  "id": "TC_G_02_CS",
+  "block": "G",
+  "name": "Connector status Notification - Occupied to Available"
+ },
+ {
+  "id": "TC_G_03_CS",
+  "block": "G",
+  "name": "Change Availability EVSE - Operative to inoperative"
+ },
+ {
+  "id": "TC_G_04_CS",
+  "block": "G",
+  "name": "Change Availability EVSE - Inoperative to operative"
+ },
+ {
+  "id": "TC_G_05_CS",
+  "block": "G",
+  "name": "Change Availability Charging Station - Operative to inoperative"
+ },
+ {
+  "id": "TC_G_06_CS",
+  "block": "G",
+  "name": "Change Availability Charging Station - Inoperative to operative"
+ },
+ {
+  "id": "TC_G_07_CS",
+  "block": "G",
+  "name": "Change Availability Connector - Operative to inoperative"
+ },
+ {
+  "id": "TC_G_08_CS",
+  "block": "G",
+  "name": "Change Availability Connector - Inoperative to operative"
+ },
+ {
+  "id": "TC_G_09_CS",
+  "block": "G",
+  "name": "Change Availability EVSE - Operative to operative"
+ },
+ {
+  "id": "TC_G_10_CS",
+  "block": "G",
+  "name": "Change Availability EVSE - Inoperative to inoperative"
+ },
+ {
+  "id": "TC_G_11_CS",
+  "block": "G",
+  "name": "Change Availability EVSE - With ongoing transaction"
+ },
+ {
+  "id": "TC_G_12_CS",
+  "block": "G",
+  "name": "Change Availability Charging Station - Operative to operative"
+ },
+ {
+  "id": "TC_G_13_CS",
+  "block": "G",
+  "name": "Change Availability Charging Station - Inoperative to inoperative"
+ },
+ {
+  "id": "TC_G_14_CS",
+  "block": "G",
+  "name": "Change Availability Charging Station - With ongoing transaction"
+ },
+ {
+  "id": "TC_G_15_CS",
+  "block": "G",
+  "name": "Change Availability Connector - Operative to operative"
+ },
+ {
+  "id": "TC_G_16_CS",
+  "block": "G",
+  "name": "Change Availability Connector - Inoperative to inoperative"
+ },
+ {
+  "id": "TC_G_17_CS",
+  "block": "G",
+  "name": "Change Availability Connector - With ongoing transaction"
+ },
+ {
+  "id": "TC_G_18_CS",
+  "block": "G",
+  "name": "Change Availability EVSE - state persists across reboot"
+ },
+ {
+  "id": "TC_G_19_CS",
+  "block": "G",
+  "name": "Change Availability Connector - state persists across reboot"
+ },
+ {
+  "id": "TC_G_20_CS",
+  "block": "G",
+  "name": "Connector status Notification - Lock Failure"
+ },
+ {
+  "id": "TC_G_21_CS",
+  "block": "G",
+  "name": "Change Availability Charging Station - state persists across reboot"
+ },
+ {
+  "id": "TC_H_01_CS",
+  "block": "H",
+  "name": "Reserve a specific EVSE - Accepted - Valid idToken"
+ },
+ {
+  "id": "TC_H_02_CS",
+  "block": "H",
+  "name": "Reserve a specific EVSE - Accepted - Different idToken"
+ },
+ {
+  "id": "TC_H_03_CS",
+  "block": "H",
+  "name": "Reserve a specific EVSE - Occupied - EVSE Reserved"
+ },
+ {
+  "id": "TC_H_04_CS",
+  "block": "H",
+  "name": "Reserve a specific EVSE - Occupied - EVSE Occupied"
+ },
+ {
+  "id": "TC_H_06_CS",
+  "block": "H",
+  "name": "Reserve a specific EVSE - Unavailable"
+ },
+ {
+  "id": "TC_H_07_CS",
+  "block": "H",
+  "name": "Reserve a specific EVSE - Reservation Ended / not used"
+ },
+ {
+  "id": "TC_H_08_CS",
+  "block": "H",
+  "name": "Reserve an unspecified EVSE - Accepted"
+ },
+ {
+  "id": "TC_H_09_CS",
+  "block": "H",
+  "name": "Reserve an unspecified EVSE - Occupied - EVSE Reserved"
+ },
+ {
+  "id": "TC_H_10_CS",
+  "block": "H",
+  "name": "Reserve an unspecified EVSE - Occupied - EVSE Occupied"
+ },
+ {
+  "id": "TC_H_12_CS",
+  "block": "H",
+  "name": "Reserve an unspecified EVSE - Unavailable"
+ },
+ {
+  "id": "TC_H_13_CS",
+  "block": "H",
+  "name": "Reserve an unspecified EVSE - Rejected"
+ },
+ {
+  "id": "TC_H_14_CS",
+  "block": "H",
+  "name": "Reserve an unspecified EVSE - Amount of EVSEs available equals the"
+ },
+ {
+  "id": "TC_H_15_CS",
+  "block": "H",
+  "name": "Reserve a connector with a specific type - Success"
+ },
+ {
+  "id": "TC_H_16_CS",
+  "block": "H",
+  "name": "Reserve a connector with a specific type - Amount of available"
+ },
+ {
+  "id": "TC_H_17_CS",
+  "block": "H",
+  "name": "Cancel reservation of an EVSE - Success"
+ },
+ {
+  "id": "TC_H_18_CS",
+  "block": "H",
+  "name": "Cancel reservation of an EVSE - Rejected"
+ },
+ {
+  "id": "TC_H_19_CS",
+  "block": "H",
+  "name": "Reserve a specific EVSE - Use a reserved EVSE with GroupId"
+ },
+ {
+  "id": "TC_H_21_CS",
+  "block": "H",
+  "name": "Charging Station cancels reservation when Unavailable"
+ },
+ {
+  "id": "TC_H_22_CS",
+  "block": "H",
+  "name": "Reserve a specific EVSE - Configured to Reject"
+ },
+ {
+  "id": "TC_H_23_CS",
+  "block": "H",
+  "name": "Reserve a specific EVSE - Replace reservation"
+ },
+ {
+  "id": "TC_H_24_CS",
+  "block": "H",
+  "name": "Reserve an unspecified EVSE - GroupIdToken"
+ },
+ {
+  "id": "TC_I_01_CS",
+  "block": "I",
+  "name": "Show EV Driver running total cost during charging -"
+ },
+ {
+  "id": "TC_I_02_CS",
+  "block": "I",
+  "name": "Show EV Driver Final Total Cost After Charging"
+ },
+ {
+  "id": "TC_I_07_CS",
+  "block": "I",
+  "name": "Show EV Driver running total cost during charging -"
+ },
+ {
+  "id": "TC_I_100_CS",
+  "block": "I",
+  "name": "Set Default Tariff - validFrom"
+ },
+ {
+  "id": "TC_I_101_CS",
+  "block": "I",
+  "name": "Set Default Tariff - startTimeOfDay, endTimeOfDay"
+ },
+ {
+  "id": "TC_I_102_CS",
+  "block": "I",
+  "name": "Set Default Tariff - TariffMaxElements"
+ },
+ {
+  "id": "TC_I_103_CS",
+  "block": "I",
+  "name": "Set Default Tariff - CS doesn\u2019t support local cost calculation"
+ },
+ {
+  "id": "TC_I_104_CS",
+  "block": "I",
+  "name": "Set Default Tariff - transaction with default tariff"
+ },
+ {
+  "id": "TC_I_105_CS",
+  "block": "I",
+  "name": "Set Default Tariff - TariffConditionsSupported is false"
+ },
+ {
+  "id": "TC_I_106_CS",
+  "block": "I",
+  "name": "Set Default Tariff - validations"
+ },
+ {
+  "id": "TC_I_107_CS",
+  "block": "I",
+  "name": "Receive Driver Tariff - CS cannot process tariff -"
+ },
+ {
+  "id": "TC_I_108_CS",
+  "block": "I",
+  "name": "Receive Driver Tariff - CS cannot process tariff - Deauthorize"
+ },
+ {
+  "id": "TC_I_109_CS",
+  "block": "I",
+  "name": "Receive Driver Tariff - Goodflow"
+ },
+ {
+  "id": "TC_I_110_CS",
+  "block": "I",
+  "name": "Clear Tariffs - DefaultTariff"
+ },
+ {
+  "id": "TC_I_111_CS",
+  "block": "I",
+  "name": "Clear Tariffs - Tariff in use"
+ },
+ {
+  "id": "TC_I_112_CS",
+  "block": "I",
+  "name": "Local Cost Calculation - Change transaction tariff - local cost"
+ },
+ {
+  "id": "TC_I_113_CS",
+  "block": "I",
+  "name": "Local Cost Calculation - Change transaction tariff -"
+ },
+ {
+  "id": "TC_I_114_CS",
+  "block": "I",
+  "name": "Local Cost Calculation - Change transaction tariff -"
+ },
+ {
+  "id": "TC_I_115_CS",
+  "block": "I",
+  "name": "Local Cost Calculation - Change transaction tariff -"
+ },
+ {
+  "id": "TC_I_116_CS",
+  "block": "I",
+  "name": "Local Cost Calculation - Change transaction tariff - goodflow"
+ },
+ {
+  "id": "TC_I_117_CS",
+  "block": "I",
+  "name": "Local Cost Calculation - Change transaction tariff - validations"
+ },
+ {
+  "id": "TC_I_118_CS",
+  "block": "I",
+  "name": "Cost Details of Transaction - no tariff conditions"
+ },
+ {
+  "id": "TC_I_119_CS",
+  "block": "I",
+  "name": "Local Cost Calculation - Cost Details of Transaction - with tariff"
+ },
+ {
+  "id": "TC_I_120_CS",
+  "block": "I",
+  "name": "Local Cost Calculation - Cost Details of Transaction - reservation"
+ },
+ {
+  "id": "TC_I_121_CS",
+  "block": "I",
+  "name": "Local Cost Calculation - Cost Details of Transaction -"
+ },
+ {
+  "id": "TC_J_01_CS",
+  "block": "J",
+  "name": "Clock-aligned Meter Values - No transaction ongoing"
+ },
+ {
+  "id": "TC_J_02_CS",
+  "block": "J",
+  "name": "Clock-aligned Meter Values - Transaction ongoing"
+ },
+ {
+  "id": "TC_J_03_CS",
+  "block": "J",
+  "name": "Clock-aligned Meter Values - EventType Ended"
+ },
+ {
+  "id": "TC_J_04_CS",
+  "block": "J",
+  "name": "Clock-aligned Meter Values - Signed"
+ },
+ {
+  "id": "TC_J_06_CS",
+  "block": "J",
+  "name": "Clock-aligned Meter Values - No Meter Values during transaction"
+ },
+ {
+  "id": "TC_J_07_CS",
+  "block": "J",
+  "name": "Sampled Meter Values - EventType Started - EVSE known"
+ },
+ {
+  "id": "TC_J_08_CS",
+  "block": "J",
+  "name": "Sampled Meter Values - Context Transaction.Begin - EVSE not known"
+ },
+ {
+  "id": "TC_J_09_CS",
+  "block": "J",
+  "name": "Sampled Meter Values - EventType Updated"
+ },
+ {
+  "id": "TC_J_10_CS",
+  "block": "J",
+  "name": "Sampled Meter Values - EventType Ended"
+ },
+ {
+  "id": "TC_J_11_CS",
+  "block": "J",
+  "name": "Sampled Meter Values - Signed"
+ },
+ {
+  "id": "TC_K_01_CS",
+  "block": "K",
+  "name": "Set Charging Profile - TxDefaultProfile - Specific EVSE"
+ },
+ {
+  "id": "TC_K_02_CS",
+  "block": "K",
+  "name": "Set Charging Profile - TxProfile without ongoing transaction on the"
+ },
+ {
+  "id": "TC_K_03_CS",
+  "block": "K",
+  "name": "Set Charging Profile - ChargingStationMaxProfile"
+ },
+ {
+  "id": "TC_K_04_CS",
+  "block": "K",
+  "name": "Replace charging profile - With chargingProfileId"
+ },
+ {
+  "id": "TC_K_05_CS",
+  "block": "K",
+  "name": "Clear Charging Profile - With chargingProfileId"
+ },
+ {
+  "id": "TC_K_06_CS",
+  "block": "K",
+  "name": "Clear Charging Profile - With stackLevel/purpose combination for"
+ },
+ {
+  "id": "TC_K_07_CS",
+  "block": "K",
+  "name": "Clear Charging Profile - With unknown stackLevel/purpose"
+ },
+ {
+  "id": "TC_K_08_CS",
+  "block": "K",
+  "name": "Clear Charging Profile - Without previous charging profile"
+ },
+ {
+  "id": "TC_K_09_CS",
+  "block": "K",
+  "name": "Clear Charging Profile - Clearing a TxDefaultProfile - With ongoing"
+ },
+ {
+  "id": "TC_K_10_CS",
+  "block": "K",
+  "name": "Set Charging Profile - TxDefaultProfile - All EVSE"
+ },
+ {
+  "id": "TC_K_11_CS",
+  "block": "K",
+  "name": "Set Charging Profile - Unable to set TxProfile on all EVSE at once"
+ },
+ {
+  "id": "TC_K_12_CS",
+  "block": "K",
+  "name": "Set Charging Profile - ChargerRateUnit Rejected"
+ },
+ {
+  "id": "TC_K_13_CS",
+  "block": "K",
+  "name": "Set Charging Profile - Persistent over reboot"
+ },
+ {
+  "id": "TC_K_14_CS",
+  "block": "K",
+  "name": "Set Charging Profile - Unexisting EVSEid"
+ },
+ {
+  "id": "TC_K_15_CS",
+  "block": "K",
+  "name": "Set Charging Profile - Not Supported"
+ },
+ {
+  "id": "TC_K_16_CS",
+  "block": "K",
+  "name": "Set Charging Profile - Unknown transactionId"
+ },
+ {
+  "id": "TC_K_19_CS",
+  "block": "K",
+  "name": "Set Charging Profile - ChargingProfileKind is Recurring"
+ },
+ {
+  "id": "TC_K_21_CS",
+  "block": "K",
+  "name": "Set Charging Profile - ValidFrom"
+ },
+ {
+  "id": "TC_K_22_CS",
+  "block": "K",
+  "name": "Set Charging Profile - ValidTo"
+ },
+ {
+  "id": "TC_K_23_CS",
+  "block": "K",
+  "name": "Set Charging Profile - StartSchedule"
+ },
+ {
+  "id": "TC_K_24_CS",
+  "block": "K",
+  "name": "Clear Charging Profile - With stackLevel/purpose combination for"
+ },
+ {
+  "id": "TC_K_28_CS",
+  "block": "K",
+  "name": "Set Charging Profile - TxDefaultProfile with transaction ongoing"
+ },
+ {
+  "id": "TC_K_29_CS",
+  "block": "K",
+  "name": "Get Charging Profile - EvseId 0"
+ },
+ {
+  "id": "TC_K_30_CS",
+  "block": "K",
+  "name": "Get Charging Profile - EvseId > 0"
+ },
+ {
+  "id": "TC_K_31_CS",
+  "block": "K",
+  "name": "Get Charging Profile - No EvseId"
+ },
+ {
+  "id": "TC_K_32_CS",
+  "block": "K",
+  "name": "Get Charging Profile - chargingProfileId"
+ },
+ {
+  "id": "TC_K_33_CS",
+  "block": "K",
+  "name": "Get Charging Profile - EvseId > 0 + stackLevel"
+ },
+ {
+  "id": "TC_K_34_CS",
+  "block": "K",
+  "name": "Get Charging Profile - EvseId > 0 + chargingLimitSource"
+ },
+ {
+  "id": "TC_K_35_CS",
+  "block": "K",
+  "name": "Get Charging Profile - EvseId > 0 + chargingProfilePurpose"
+ },
+ {
+  "id": "TC_K_36_CS",
+  "block": "K",
+  "name": "Get Charging Profile - EvseId > 0 + chargingProfilePurpose +"
+ },
+ {
+  "id": "TC_K_60_CS",
+  "block": "K",
+  "name": "Set Charging Profile - TxProfile with ongoing transaction on the"
+ },
+ {
+  "id": "TC_K_37_CS",
+  "block": "K",
+  "name": "Remote start transaction with charging profile - Success"
+ },
+ {
+  "id": "TC_K_38_CS",
+  "block": "K",
+  "name": "Remote start transaction with charging profile - Ignore"
+ },
+ {
+  "id": "TC_K_39_CS",
+  "block": "K",
+  "name": "Get Composite Schedule - No ChargingProfile installed on Charging"
+ },
+ {
+  "id": "TC_K_40_CS",
+  "block": "K",
+  "name": "Get Composite Schedule - Stacking ChargingProfiles"
+ },
+ {
+  "id": "TC_K_41_CS",
+  "block": "K",
+  "name": "Get Composite Schedule - Combining chargingProfilePurposes"
+ },
+ {
+  "id": "TC_K_42_CS",
+  "block": "K",
+  "name": "Get Composite Schedule - chargingRateUnit not supported"
+ },
+ {
+  "id": "TC_K_47_CS",
+  "block": "K",
+  "name": "Get Composite Schedule - Unknown EVSEId"
+ },
+ {
+  "id": "TC_K_52_CS",
+  "block": "K",
+  "name": "EMS Control - Set / Update External Charging Limit (not on a"
+ },
+ {
+  "id": "TC_K_53_CS",
+  "block": "K",
+  "name": "Charging with load leveling based on High Level Communication -"
+ },
+ {
+  "id": "TC_K_54_CS",
+  "block": "K",
+  "name": "Charging with load leveling based on High Level Communication - No"
+ },
+ {
+  "id": "TC_K_56_CS",
+  "block": "K",
+  "name": "Charging with load leveling based on High Level Communication -"
+ },
+ {
+  "id": "TC_K_57_CS",
+  "block": "K",
+  "name": "Renegotiating a Charging Schedule ISO 15118-2 - Initiated by EV"
+ },
+ {
+  "id": "TC_K_58_CS",
+  "block": "K",
+  "name": "Renegotiating a Charging Schedule ISO 15118-2 - Initiated by CSMS"
+ },
+ {
+  "id": "TC_K_100_CS",
+  "block": "K",
+  "name": "Set Charging Profile - maxOfflineDuration"
+ },
+ {
+  "id": "TC_K_101_CS",
+  "block": "K",
+  "name": "Set Charging Profile - Change operation mode"
+ },
+ {
+  "id": "TC_K_102_CS",
+  "block": "K",
+  "name": "Set Charging Profile - limitAtSoc"
+ },
+ {
+  "id": "TC_K_103_CS",
+  "block": "K",
+  "name": "Set Charging Profile - Local time - TimeOffset"
+ },
+ {
+  "id": "TC_K_104_CS",
+  "block": "K",
+  "name": "Set Charging Profile - PriorityCharging"
+ },
+ {
+  "id": "TC_K_105_CS",
+  "block": "K",
+  "name": "Set Charging Profile - ChargingStationMaxProfile persistent over"
+ },
+ {
+  "id": "TC_K_106_CS",
+  "block": "K",
+  "name": "Set Charging Profile - randomizedDelay"
+ },
+ {
+  "id": "TC_K_107_CS",
+  "block": "K",
+  "name": "Set Charging Profile - randomizedDelay - validations"
+ },
+ {
+  "id": "TC_K_108_CS",
+  "block": "K",
+  "name": "Set Charging Profile - randomizedDelay - random for each tx"
+ },
+ {
+  "id": "TC_K_109_CS",
+  "block": "K",
+  "name": "EMS Control - Set Charging Profile - MaxExternalConstraintsId"
+ },
+ {
+  "id": "TC_K_110_CS",
+  "block": "K",
+  "name": "EMS Control - Set Charging Profile - MaxExternalConstraintsId -"
+ },
+ {
+  "id": "TC_K_112_CS",
+  "block": "K",
+  "name": "Get Composite Schedule - randomizedDelay"
+ },
+ {
+  "id": "TC_K_113_CS",
+  "block": "K",
+  "name": "Renegotiating a Charging Schedule ISO 15118-20 - Initiated by"
+ },
+ {
+  "id": "TC_K_114_CS",
+  "block": "K",
+  "name": "Renegotiating a Charging Schedule ISO 15118-20 - Initiated by EV"
+ },
+ {
+  "id": "TC_K_115_CS",
+  "block": "K",
+  "name": "ISO 15118-20 Dynamic Control Mode - Success"
+ },
+ {
+  "id": "TC_K_116_CS",
+  "block": "K",
+  "name": "Renegotiating a Charging Schedule ISO 15118-20 - Adjusting"
+ },
+ {
+  "id": "TC_K_118_CS",
+  "block": "K",
+  "name": "Priority Charging - Requesting priority charging remotely"
+ },
+ {
+  "id": "TC_K_119_CS",
+  "block": "K",
+  "name": "Priority Charging - Requesting priority charging locally"
+ },
+ {
+  "id": "TC_K_120_CS",
+  "block": "K",
+  "name": "EMS Control - Smart Charging with EMS and LocalGeneration"
+ },
+ {
+  "id": "TC_K_121_CS",
+  "block": "K",
+  "name": "Dynamic charging profiles from CSMS - Pull"
+ },
+ {
+  "id": "TC_K_122_CS",
+  "block": "K",
+  "name": "Dynamic charging profiles from CSMS - Push"
+ },
+ {
+  "id": "TC_K_123_CS",
+  "block": "K",
+  "name": "Dynamic charging profiles from CSMS - validations"
+ },
+ {
+  "id": "TC_K_124_CS",
+  "block": "K",
+  "name": "Dynamic charging profiles by external system - No Dynamic"
+ },
+ {
+  "id": "TC_K_125_CS",
+  "block": "K",
+  "name": "Dynamic charging profiles by external system - Dynamic charging"
+ },
+ {
+  "id": "TC_K_129_CS",
+  "block": "K",
+  "name": "Set Charging Profile - PriorityCharging persistent over reboot"
+ },
+ {
+  "id": "TC_K_130_CS",
+  "block": "K",
+  "name": "Set Charging Profile - PriorityCharging unsupported"
+ },
+ {
+  "id": "TC_K_131_CS",
+  "block": "K",
+  "name": "Set Charging Profile - LocalGeneration unsupported"
+ },
+ {
+  "id": "TC_K_132_CS",
+  "block": "K",
+  "name": "Set Charging Profile - useLocalTime unsupported"
+ },
+ {
+  "id": "TC_K_133_CS",
+  "block": "K",
+  "name": "Set Charging Profile - RandomizedDelay unsupported"
+ },
+ {
+  "id": "TC_K_134_CS",
+  "block": "K",
+  "name": "Set Charging Profile - LimitAtSoC unsupported"
+ },
+ {
+  "id": "TC_K_135_CS",
+  "block": "K",
+  "name": "Idle operationMode - Set Charging Profile - EvseSleep unsupported"
+ },
+ {
+  "id": "TC_K_136_CS",
+  "block": "K",
+  "name": "Set Charging Profile - Local time - TimeZone"
+ },
+ {
+  "id": "TC_L_01_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - Installation successful"
+ },
+ {
+  "id": "TC_L_02_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - InstallScheduled"
+ },
+ {
+  "id": "TC_L_03_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - DownloadScheduled"
+ },
+ {
+  "id": "TC_L_05_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - InvalidCertificate"
+ },
+ {
+  "id": "TC_L_06_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - InvalidSignature"
+ },
+ {
+  "id": "TC_L_07_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - DownloadFailed"
+ },
+ {
+  "id": "TC_L_08_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - InstallVerificationFailed or"
+ },
+ {
+  "id": "TC_L_10_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - AcceptedCanceled"
+ },
+ {
+  "id": "TC_L_11_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - Unable to cancel"
+ },
+ {
+  "id": "TC_L_12_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - Unable to download/install firmware with"
+ },
+ {
+  "id": "TC_L_13_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - Unable to download/install firmware with"
+ },
+ {
+  "id": "TC_L_14_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - Unable to install and activate firmware"
+ },
+ {
+  "id": "TC_L_15_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - Unable to install and activate firmware"
+ },
+ {
+  "id": "TC_L_16_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - Able to update firmware with ongoing"
+ },
+ {
+  "id": "TC_L_18_CS",
+  "block": "L",
+  "name": "Secure Firmware Update - Missing firmware signing certificate and"
+ },
+ {
+  "id": "TC_M_01_CS",
+  "block": "M",
+  "name": "Install CA certificate - CSMSRootCertificate"
+ },
+ {
+  "id": "TC_M_02_CS",
+  "block": "M",
+  "name": "Install CA certificate - ManufacturerRootCertificate"
+ },
+ {
+  "id": "TC_M_03_CS",
+  "block": "M",
+  "name": "Install CA certificate - V2GRootCertificate"
+ },
+ {
+  "id": "TC_M_04_CS",
+  "block": "M",
+  "name": "Install CA certificate - MORootCertificate"
+ },
+ {
+  "id": "TC_M_07_CS",
+  "block": "M",
+  "name": "Install CA certificate - Rejected - Certificate invalid"
+ },
+ {
+  "id": "TC_M_09_CS",
+  "block": "M",
+  "name": "Install CA certificate - AdditionalRootCertificateCheck - Rejected"
+ },
+ {
+  "id": "TC_M_30_CS",
+  "block": "M",
+  "name": "Install CA certificate - AdditionalRootCertificateCheck - Reconnect"
+ },
+ {
+  "id": "TC_M_31_CS",
+  "block": "M",
+  "name": "Install CA certificate - AdditionalRootCertificateCheck - Reconnect"
+ },
+ {
+  "id": "TC_M_12_CS",
+  "block": "M",
+  "name": "Retrieve certificates from Charging Station - CSMSRootCertificate"
+ },
+ {
+  "id": "TC_M_13_CS",
+  "block": "M",
+  "name": "Retrieve certificates from Charging Station -"
+ },
+ {
+  "id": "TC_M_14_CS",
+  "block": "M",
+  "name": "Retrieve certificates from Charging Station - V2GRootCertificate"
+ },
+ {
+  "id": "TC_M_15_CS",
+  "block": "M",
+  "name": "Retrieve certificates from Charging Station - V2GCertificateChain"
+ },
+ {
+  "id": "TC_M_16_CS",
+  "block": "M",
+  "name": "Retrieve certificates from Charging Station - MORootCertificate"
+ },
+ {
+  "id": "TC_M_17_CS",
+  "block": "M",
+  "name": "Retrieve certificates from Charging Station - CSMSRootCertificate &"
+ },
+ {
+  "id": "TC_M_18_CS",
+  "block": "M",
+  "name": "Retrieve certificates from Charging Station - All certificateTypes"
+ },
+ {
+  "id": "TC_M_19_CS",
+  "block": "M",
+  "name": "Retrieve certificates from Charging Station - No matching certificate"
+ },
+ {
+  "id": "TC_M_20_CS",
+  "block": "M",
+  "name": "Delete a certificate from a Charging Station - Success"
+ },
+ {
+  "id": "TC_M_22_CS",
+  "block": "M",
+  "name": "Delete a certificate from a Charging Station - No matching certificate"
+ },
+ {
+  "id": "TC_M_23_CS",
+  "block": "M",
+  "name": "Delete a certificate from a Charging Station - Unable to delete the"
+ },
+ {
+  "id": "TC_M_24_CS",
+  "block": "M",
+  "name": "Get Charging Station Certificate status - Success"
+ },
+ {
+  "id": "TC_M_25_CS",
+  "block": "M",
+  "name": "Get Charging Station Certificate status - Rejected"
+ },
+ {
+  "id": "TC_M_26_CS",
+  "block": "M",
+  "name": "Certificate Installation EV - ISO15118-2 - Success"
+ },
+ {
+  "id": "TC_M_27_CS",
+  "block": "M",
+  "name": "Certificate Installation EV - Failed"
+ },
+ {
+  "id": "TC_M_28_CS",
+  "block": "M",
+  "name": "Certificate Update EV - Success"
+ },
+ {
+  "id": "TC_M_29_CS",
+  "block": "M",
+  "name": "Certificate Update EV - Failed"
+ },
+ {
+  "id": "TC_M_100_CS",
+  "block": "M",
+  "name": "Certificate Installation EV - ISO 15118-20 - Success"
+ },
+ {
+  "id": "TC_M_101_CS",
+  "block": "M",
+  "name": "Install CA certificate - OEMRootCertificate"
+ },
+ {
+  "id": "TC_N_01_CS",
+  "block": "N",
+  "name": "Get Monitoring Report - with monitoringCriteria"
+ },
+ {
+  "id": "TC_N_02_CS",
+  "block": "N",
+  "name": "Get Monitoring Report - with component/variable"
+ },
+ {
+  "id": "TC_N_03_CS",
+  "block": "N",
+  "name": "Get Monitoring Report - with component criteria and"
+ },
+ {
+  "id": "TC_N_04_CS",
+  "block": "N",
+  "name": "Get Monitoring Report - for unknown component criteria"
+ },
+ {
+  "id": "TC_N_05_CS",
+  "block": "N",
+  "name": "Set Monitoring Base - success"
+ },
+ {
+  "id": "TC_N_06_CS",
+  "block": "N",
+  "name": "Set Monitoring Base - test removal custom monitors"
+ },
+ {
+  "id": "TC_N_07_CS",
+  "block": "N",
+  "name": "Set Monitoring Base - for unknown base type"
+ },
+ {
+  "id": "TC_N_08_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - one setMonitoringData element"
+ },
+ {
+  "id": "TC_N_09_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Multiple elements on different component"
+ },
+ {
+  "id": "TC_N_10_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Multiple monitors on the same component"
+ },
+ {
+  "id": "TC_N_11_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Unknown component"
+ },
+ {
+  "id": "TC_N_12_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Value out of range - Delta monitor"
+ },
+ {
+  "id": "TC_N_13_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Value out of range - Threshold monitor"
+ },
+ {
+  "id": "TC_N_15_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Duplicate Variable type/severity"
+ },
+ {
+  "id": "TC_N_16_CS",
+  "block": "N",
+  "name": "Set Monitoring Level - Success"
+ },
+ {
+  "id": "TC_N_17_CS",
+  "block": "N",
+  "name": "Set Monitoring Level - Out of range"
+ },
+ {
+  "id": "TC_N_18_CS",
+  "block": "N",
+  "name": "Clear Monitoring - Success"
+ },
+ {
+  "id": "TC_N_19_CS",
+  "block": "N",
+  "name": "Clear Monitoring - Not found"
+ },
+ {
+  "id": "TC_N_20_CS",
+  "block": "N",
+  "name": "Alert Event - Threshold value exceeded"
+ },
+ {
+  "id": "TC_N_21_CS",
+  "block": "N",
+  "name": "Alert Event - Caused by hardwired trigger"
+ },
+ {
+  "id": "TC_N_22_CS",
+  "block": "N",
+  "name": "Offline Notification - OfflineMonitoringEventQueuingSeverity set"
+ },
+ {
+  "id": "TC_N_23_CS",
+  "block": "N",
+  "name": "Offline Notification - OfflineMonitoringEventQueuingSeverity set"
+ },
+ {
+  "id": "TC_N_24_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Periodic event"
+ },
+ {
+  "id": "TC_N_25_CS",
+  "block": "N",
+  "name": "Retrieve Log Information - Diagnostics Log - Success"
+ },
+ {
+  "id": "TC_N_26_CS",
+  "block": "N",
+  "name": "Retrieve Log Information - Diagnostics Log - Upload failed"
+ },
+ {
+  "id": "TC_N_27_CS",
+  "block": "N",
+  "name": "Get Customer Information - Accepted + data"
+ },
+ {
+  "id": "TC_N_28_CS",
+  "block": "N",
+  "name": "Get Customer Information - Accepted + no data"
+ },
+ {
+  "id": "TC_N_29_CS",
+  "block": "N",
+  "name": "Get Customer Information - Not Accepted"
+ },
+ {
+  "id": "TC_N_30_CS",
+  "block": "N",
+  "name": "Clear Customer Information - Clear and report + data"
+ },
+ {
+  "id": "TC_N_31_CS",
+  "block": "N",
+  "name": "Clear Customer Information - Clear and report + no data"
+ },
+ {
+  "id": "TC_N_32_CS",
+  "block": "N",
+  "name": "Clear Customer Information - Clear and no report"
+ },
+ {
+  "id": "TC_N_62_CS",
+  "block": "N",
+  "name": "Clear Customer Information - Clear and report - customerIdentifier"
+ },
+ {
+  "id": "TC_N_63_CS",
+  "block": "N",
+  "name": "Clear Customer Information - Clear and report - customerCertificate"
+ },
+ {
+  "id": "TC_N_33_CS",
+  "block": "N",
+  "name": "Clear Customer Information - Invalid"
+ },
+ {
+  "id": "TC_N_34_CS",
+  "block": "N",
+  "name": "Retrieve Log Information - Rejected"
+ },
+ {
+  "id": "TC_N_35_CS",
+  "block": "N",
+  "name": "Retrieve Log Information - Security Log - Success"
+ },
+ {
+  "id": "TC_N_36_CS",
+  "block": "N",
+  "name": "Retrieve Log Information - Second Request"
+ },
+ {
+  "id": "TC_N_37_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Unknown Variable"
+ },
+ {
+  "id": "TC_N_38_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Not supported MonitorType"
+ },
+ {
+  "id": "TC_N_39_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Component/Variable combination does"
+ },
+ {
+  "id": "TC_N_40_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Replace Variable Monitor"
+ },
+ {
+  "id": "TC_N_41_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Return to FactoryDefault"
+ },
+ {
+  "id": "TC_N_43_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - First SetMonitoringData and third"
+ },
+ {
+  "id": "TC_N_44_CS",
+  "block": "N",
+  "name": "Clear Monitoring - Rejected"
+ },
+ {
+  "id": "TC_N_45_CS",
+  "block": "N",
+  "name": "Alert Event - Delta value exceeded"
+ },
+ {
+  "id": "TC_N_47_CS",
+  "block": "N",
+  "name": "Get Monitoring report - Report all"
+ },
+ {
+  "id": "TC_N_48_CS",
+  "block": "N",
+  "name": "Alert Event - Variable monitoring on write only"
+ },
+ {
+  "id": "TC_N_61_CS",
+  "block": "N",
+  "name": "Alert Event - Variable monitoring on numeric"
+ },
+ {
+  "id": "TC_N_51_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Modifying a VariableMonitor and trigger"
+ },
+ {
+  "id": "TC_N_52_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Removing a VariableMonitor"
+ },
+ {
+  "id": "TC_N_53_CS",
+  "block": "N",
+  "name": "Alert Event - Persistant over reboot"
+ },
+ {
+  "id": "TC_N_56_CS",
+  "block": "N",
+  "name": "Alert Event - Delta value NOT numeric exceeded"
+ },
+ {
+  "id": "TC_N_100_CS",
+  "block": "N",
+  "name": "Retrieve Log Information - DataCollectorLog - Success"
+ },
+ {
+  "id": "TC_N_101_CS",
+  "block": "N",
+  "name": "Retrieve Log Information - validations"
+ },
+ {
+  "id": "TC_N_102_CS",
+  "block": "N",
+  "name": "Retrieve Log Information - Authentication - HTTP"
+ },
+ {
+  "id": "TC_N_103_CS",
+  "block": "N",
+  "name": "Retrieve Log Information - Authentication - HTTPS"
+ },
+ {
+  "id": "TC_N_104_CS",
+  "block": "N",
+  "name": "Get Monitoring report - TargetDeltaMonitoring"
+ },
+ {
+  "id": "TC_N_105_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Set Frequent Periodic Variable Monitoring"
+ },
+ {
+  "id": "TC_N_106_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Set Frequent Periodic Variable Monitoring"
+ },
+ {
+  "id": "TC_N_108_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Close Periodic Event Streams"
+ },
+ {
+  "id": "TC_N_109_CS",
+  "block": "N",
+  "name": "Set Variable Monitoring - Adjust Periodic Event Streams"
+ },
+ {
+  "id": "TC_O_01_CS",
+  "block": "O",
+  "name": "Set Display Message - Success"
+ },
+ {
+  "id": "TC_O_02_CS",
+  "block": "O",
+  "name": "Get all Display Messages - Success"
+ },
+ {
+  "id": "TC_O_03_CS",
+  "block": "O",
+  "name": "Get all Display Messages - No DisplayMessages configured"
+ },
+ {
+  "id": "TC_O_04_CS",
+  "block": "O",
+  "name": "Clear Display Message - Success"
+ },
+ {
+  "id": "TC_O_05_CS",
+  "block": "O",
+  "name": "Clear Display Message - Unknown Key"
+ },
+ {
+  "id": "TC_O_06_CS",
+  "block": "O",
+  "name": "Set Display Message - Specific transaction - Success"
+ },
+ {
+  "id": "TC_O_07_CS",
+  "block": "O",
+  "name": "Get a Specific Display Message - Id"
+ },
+ {
+  "id": "TC_O_08_CS",
+  "block": "O",
+  "name": "Get a Specific Display Message - Priority"
+ },
+ {
+  "id": "TC_O_09_CS",
+  "block": "O",
+  "name": "Get a Specific Display Message - State"
+ },
+ {
+  "id": "TC_O_10_CS",
+  "block": "O",
+  "name": "Set Display Message - Specific transaction - UnknownTransaction"
+ },
+ {
+  "id": "TC_O_11_CS",
+  "block": "O",
+  "name": "Get a Specific Display Message - Unknown parameters"
+ },
+ {
+  "id": "TC_O_12_CS",
+  "block": "O",
+  "name": "Set Display Message - Replace DisplayMessage"
+ },
+ {
+  "id": "TC_O_13_CS",
+  "block": "O",
+  "name": "Set Display Message - Display message at StartTime"
+ },
+ {
+  "id": "TC_O_14_CS",
+  "block": "O",
+  "name": "Set Display Message - Remove message after EndTime"
+ },
+ {
+  "id": "TC_O_17_CS",
+  "block": "O",
+  "name": "Set Display Message - NotSupportedPriority"
+ },
+ {
+  "id": "TC_O_18_CS",
+  "block": "O",
+  "name": "Set Display Message - NotSupportedState"
+ },
+ {
+  "id": "TC_O_19_CS",
+  "block": "O",
+  "name": "Set Display Message - NotSupportedMessageFormat"
+ },
+ {
+  "id": "TC_O_20_CS",
+  "block": "O",
+  "name": "Set Display Message - Persistent over reboot"
+ },
+ {
+  "id": "TC_O_22_CS",
+  "block": "O",
+  "name": "Set Display Message - Multiple In front priority"
+ },
+ {
+  "id": "TC_O_24_CS",
+  "block": "O",
+  "name": "Set Display Message - Second Alwaysfront priority"
+ },
+ {
+  "id": "TC_O_27_CS",
+  "block": "O",
+  "name": "Set Display Message - Specific transaction - Display message at"
+ },
+ {
+  "id": "TC_O_28_CS",
+  "block": "O",
+  "name": "Set Display Message - Specific transaction - Remove message after"
+ },
+ {
+  "id": "TC_O_30_CS",
+  "block": "O",
+  "name": "Set Display Message - Specific transaction - Multiple In front priority"
+ },
+ {
+  "id": "TC_O_32_CS",
+  "block": "O",
+  "name": "Set Display Message - Specific transaction - Second Alwaysfront"
+ },
+ {
+  "id": "TC_O_33_CS",
+  "block": "O",
+  "name": "Get a Specific Display Message - No DisplayMessages configured"
+ },
+ {
+  "id": "TC_O_34_CS",
+  "block": "O",
+  "name": "Get a Specific Display Message - Known Id, but not matching State"
+ },
+ {
+  "id": "TC_O_35_CS",
+  "block": "O",
+  "name": "Get a Specific Display Message - Known Id, but not matching Priority"
+ },
+ {
+  "id": "TC_O_36_CS",
+  "block": "O",
+  "name": "Set Display Message - State Charging"
+ },
+ {
+  "id": "TC_O_37_CS",
+  "block": "O",
+  "name": "Set Display Message - State Idle"
+ },
+ {
+  "id": "TC_O_38_CS",
+  "block": "O",
+  "name": "Set Display Message - State Unavailable"
+ },
+ {
+  "id": "TC_O_39_CS",
+  "block": "O",
+  "name": "Set Display Message - State Faulted"
+ },
+ {
+  "id": "TC_O_100_CS",
+  "block": "O",
+  "name": "Set Display Message - unsupported language"
+ },
+ {
+  "id": "TC_O_101_CS",
+  "block": "O",
+  "name": "Set Display Message - Language preference of the EV Driver"
+ },
+ {
+  "id": "TC_P_01_CS",
+  "block": "P",
+  "name": "Data Transfer to the Charging Station - Rejected / Unknown VendorId"
+ },
+ {
+  "id": "TC_P_03_CS",
+  "block": "P",
+  "name": "CustomData - Receive custom data"
+ },
+ {
+  "id": "TC_P_04_CS",
+  "block": "P",
+  "name": "Able to receive customData - ChargingProfile"
+ },
+ {
+  "id": "TC_Q_100_CS",
+  "block": "Q",
+  "name": "V2X Authorisation - ISO15118-20 - V2X Tx Measurands defined"
+ },
+ {
+  "id": "TC_Q_101_CS",
+  "block": "Q",
+  "name": "V2X Authorisation - ISO15118-20 - Processing charging needs"
+ },
+ {
+  "id": "TC_Q_102_CS",
+  "block": "Q",
+  "name": "V2X Authorisation - ISO15118-20 - Charging only (V2X control)"
+ },
+ {
+  "id": "TC_Q_103_CS",
+  "block": "Q",
+  "name": "V2X Authorisation - ISO15118-20 - Charging needs rejected"
+ },
+ {
+  "id": "TC_Q_104_CS",
+  "block": "Q",
+  "name": "V2X Authorisation - ISO15118-20 - Scheduled Control"
+ },
+ {
+  "id": "TC_Q_107_CS",
+  "block": "Q",
+  "name": "V2X Authorisation - ISO15118-20 - Charging only (V2X control)"
+ },
+ {
+  "id": "TC_Q_109_CS",
+  "block": "Q",
+  "name": "Central dynamic schedule control with setpoint - push"
+ },
+ {
+  "id": "TC_Q_110_CS",
+  "block": "Q",
+  "name": "Central V2X control with dynamic CSMS setpoint - pull"
+ },
+ {
+  "id": "TC_Q_111_CS",
+  "block": "Q",
+  "name": "External V2X control - with a charging profile from CSMS - setpoint"
+ },
+ {
+  "id": "TC_Q_112_CS",
+  "block": "Q",
+  "name": "External V2X control - with a charging profile from CSMS - limit"
+ },
+ {
+  "id": "TC_Q_113_CS",
+  "block": "Q",
+  "name": "External V2X control - with a charging profile from CSMS - Duration"
+ },
+ {
+  "id": "TC_Q_114_CS",
+  "block": "Q",
+  "name": "External V2X control - with a charging profile from an External"
+ },
+ {
+  "id": "TC_Q_115_CS",
+  "block": "Q",
+  "name": "External V2X control - with a charging profile from an External"
+ },
+ {
+  "id": "TC_Q_116_CS",
+  "block": "Q",
+  "name": "External V2X control - with a charging profile from an External"
+ },
+ {
+  "id": "TC_Q_117_CS",
+  "block": "Q",
+  "name": "Frequency Support - Central V2X control - push"
+ },
+ {
+  "id": "TC_Q_118_CS",
+  "block": "Q",
+  "name": "Frequency Support - Central V2X control - Duration expired"
+ },
+ {
+  "id": "TC_Q_119_CS",
+  "block": "Q",
+  "name": "Frequency Support - Local V2X control - Charging profile"
+ },
+ {
+  "id": "TC_Q_120_CS",
+  "block": "Q",
+  "name": "Frequency Support - Local V2X control - AFRR support"
+ },
+ {
+  "id": "TC_Q_122_CS",
+  "block": "Q",
+  "name": "Local V2X control for load balancing - threshold validations"
+ },
+ {
+  "id": "TC_Q_123_CS",
+  "block": "Q",
+  "name": "Local V2X control for load balancing - not supported"
+ },
+ {
+  "id": "TC_Q_125_CS",
+  "block": "Q",
+  "name": "Idle operationMode - Idle, minimizing energy consumption - Idle"
+ },
+ {
+  "id": "TC_Q_126_CS",
+  "block": "Q",
+  "name": "Idle operationMode - Idle, minimizing energy consumption - Idle"
+ },
+ {
+  "id": "TC_Q_127_CS",
+  "block": "Q",
+  "name": "Idle operationMode - Idle, minimizing energy consumption -"
+ },
+ {
+  "id": "TC_Q_128_CS",
+  "block": "Q",
+  "name": "Going offline during V2X operation - invalidAfterOfflineDuration ="
+ },
+ {
+  "id": "TC_Q_130_CS",
+  "block": "Q",
+  "name": "V2X Authorisation - ISO15118-20 - has"
+ },
+ {
+  "id": "TC_R_100_CS",
+  "block": "R",
+  "name": "Configure DER control - Persistent DERControls"
+ },
+ {
+  "id": "TC_R_101_CS",
+  "block": "R",
+  "name": "Configure DER control - Device model"
+ },
+ {
+  "id": "TC_R_102_CS",
+  "block": "R",
+  "name": "Configure DER control - Clearing controlTypes"
+ },
+ {
+  "id": "TC_R_103_CS",
+  "block": "R",
+  "name": "Configure DER control - Validations"
+ },
+ {
+  "id": "TC_R_104_CS",
+  "block": "R",
+  "name": "Configure DER control - Superseding future DER control"
+ },
+ {
+  "id": "TC_R_105_CS",
+  "block": "R",
+  "name": "Configure DER control - Superseding active DER control"
+ },
+ {
+  "id": "TC_R_106_CS",
+  "block": "R",
+  "name": "Configure DER control - Active DER control supersedes new DER"
+ },
+ {
+  "id": "TC_R_108_CS",
+  "block": "R",
+  "name": "Charging station reporting a DER event"
+ },
+ {
+  "id": "TC_S_102_CS",
+  "block": "S",
+  "name": "Battery Swap - Remote Start - not enough batteries"
+ },
+ {
+  "id": "TC_S_104_CS",
+  "block": "S",
+  "name": "Battery Swap - Charging - Variables validation"
+ },
+ {
+  "id": "TC_S_105_CS",
+  "block": "S",
+  "name": "Battery Swap - Charging - Battery Swap Charging"
+ }
+]

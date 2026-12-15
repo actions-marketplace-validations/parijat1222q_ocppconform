@@ -1,0 +1,37 @@
+"""The OCPP 2.1 case list, recorded before any of its cases exist."""
+
+from __future__ import annotations
+
+import unittest
+
+from ocppconform import coverage21
+
+
+class Inventory21Test(unittest.TestCase):
+    def test_the_inventory_is_the_documents_charge_point_cases(self) -> None:
+        rows = coverage21.inventory()
+        self.assertEqual(len(rows), 578)
+        ids = [row["id"] for row in rows]
+        self.assertEqual(len(ids), len(set(ids)), "the inventory repeats a case id")
+        for row in rows:
+            self.assertTrue(row["id"].startswith("TC_"), row["id"])
+            self.assertTrue(row["id"].endswith("_CS"), f"{row['id']} is not a charge-point case")
+            self.assertFalse(row["id"].endswith("_CSMS"), f"{row['id']} is a CSMS case")
+            self.assertIn(row["block"], "ABCDEFGHIJKLMNOPQRS", row["id"])
+            self.assertTrue(row["name"].strip(), row["id"])
+
+    def test_coverage_starts_with_every_case_unimplemented(self) -> None:
+        counts = coverage21.build([])["counts"]
+        self.assertEqual(counts["document"], 578)
+        self.assertEqual(counts["implemented"], 0)
+        self.assertEqual(counts["not_implemented"], 578)
+
+    def test_coverage_accounts_for_every_case_when_all_are_implemented(self) -> None:
+        counts = coverage21.build([row["id"] for row in coverage21.inventory()])["counts"]
+        self.assertEqual(counts["implemented"], 578)
+        self.assertEqual(counts["accounted"], 578)
+        self.assertEqual(counts["not_implemented"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

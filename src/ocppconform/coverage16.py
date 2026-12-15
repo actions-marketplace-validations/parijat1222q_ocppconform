@@ -33,12 +33,25 @@ def inventory() -> list[dict]:
     return json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
 
 
-def build(implemented: list[str], excluded: dict[str, str] | None = None) -> dict:
-    """Reconcile the document's list against the case ids the suite registers."""
+def build(
+    implemented: list[str],
+    excluded: dict[str, str] | None = None,
+    *,
+    inventory_path: Path | None = None,
+    document: str | None = None,
+    source: str | None = None,
+) -> dict:
+    """Reconcile a document's case list against the case ids the suite registers.
+
+    The defaults are this module's own 1.6 document; another protocol passes its
+    own inventory path, document name and source so one implementation serves all
+    of them and the three outcomes mean the same thing everywhere.
+    """
     excluded = excluded or {}
     have = set(implemented)
     entries: list[Entry] = []
-    for row in inventory():
+    rows = json.loads(inventory_path.read_text(encoding="utf-8")) if inventory_path else inventory()
+    for row in rows:
         case_id = row["id"]
         if case_id in have:
             entries.append(Entry(case_id, row["name"], "implemented"))
@@ -53,7 +66,12 @@ def build(implemented: list[str], excluded: dict[str, str] | None = None) -> dic
         "not_implemented": sum(1 for e in entries if e.status == "not_implemented"),
     }
     counts["accounted"] = counts["implemented"] + counts["excluded"]
-    return {"document": DOCUMENT, "source": SOURCE, "counts": counts, "cases": [e.__dict__ for e in entries]}
+    return {
+        "document": document or DOCUMENT,
+        "source": source or SOURCE,
+        "counts": counts,
+        "cases": [e.__dict__ for e in entries],
+    }
 
 
 def render_markdown(report: dict) -> str:

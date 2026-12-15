@@ -45,6 +45,10 @@ FINAL, 2023-06-30) is covered end to end.
   charge-point cases against the ones implemented (all 102 of them), and
   `fault-matrix --protocol 1.6` so the injected 1.6 faults are checked by the
   shipped command rather than by a script outside the repository.
+- The OCPP 2.1 case list is recorded: 578 charge-point cases parsed from part 6 of
+  the OCPP 2.1 specification, Edition 2 (2025-12-03), with `docs/COVERAGE-21.md`
+  showing every one of them as not implemented yet. Recording the list first keeps
+  the gap countable instead of a claim.
 
 Two honest limits, unchanged by the count:
 
