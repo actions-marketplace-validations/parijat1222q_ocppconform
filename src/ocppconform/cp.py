@@ -111,6 +111,8 @@ class ChargePointConfig:
     """Structural facts about the charge point under test."""
 
     identity: str = "CP001"
+    #: The OCPP-J subprotocol this station speaks; 2.1 changes it and the message set.
+    subprotocol: str = "ocpp2.0.1"
     vendor_name: str = "ocppconform"
     model: str = "ReferenceCP"
     serial_number: str = "SN-0001"
@@ -226,6 +228,10 @@ class EVState:
 
 class ReferenceChargePoint:
     """Charge-point side OCPP 2.0.1 state machine over one WebSocket."""
+
+    #: Actions the CSMS may send to this station. A protocol with more messages
+    #: replaces this, so one station implementation serves every version.
+    csms_actions: tuple[str, ...] = CSMS_ACTIONS
 
     def __init__(self, config: ChargePointConfig | None = None, faults: "faults_mod.Faults" | None = None) -> None:
         self.cfg = config or ChargePointConfig()
@@ -431,7 +437,7 @@ class ReferenceChargePoint:
     async def _connect_one(self, target: str) -> None:
         self.socket = await ws.connect(
             target,
-            subprotocols=("ocpp2.0.1",),
+            subprotocols=(self.cfg.subprotocol,),
             extra_headers=self._auth_headers(),
             ssl_context=self._ssl_context(),
             server_hostname=self.cfg.server_hostname,
@@ -440,7 +446,7 @@ class ReferenceChargePoint:
         self.peer = rpc.RpcPeer(
             self.socket, name=f"cp:{self.cfg.identity}", call_timeout=self.cfg.call_timeout
         )
-        for action in CSMS_ACTIONS:
+        for action in self.csms_actions:
             handler = getattr(self, f"_on_{_snake(action)}", None)
             if handler is not None:
                 self.peer.on_call(action, handler)

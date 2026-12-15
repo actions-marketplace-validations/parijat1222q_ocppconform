@@ -1,0 +1,367 @@
+{
+ "document": "OCPP 2.1 Part 3 - JSON schemas, Edition 2 (2025-12-03)",
+ "source": "https://openchargealliance.org/downloads/",
+ "note": "Actions derived from the official schema file names: one Request schema per action.",
+ "actions": [
+  {
+   "name": "AFRRSignal",
+   "new_in_2_1": true
+  },
+  {
+   "name": "AdjustPeriodicEventStream",
+   "new_in_2_1": true
+  },
+  {
+   "name": "Authorize",
+   "new_in_2_1": false
+  },
+  {
+   "name": "BatterySwap",
+   "new_in_2_1": true
+  },
+  {
+   "name": "BootNotification",
+   "new_in_2_1": false
+  },
+  {
+   "name": "CancelReservation",
+   "new_in_2_1": false
+  },
+  {
+   "name": "CertificateSigned",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ChangeAvailability",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ChangeTransactionTariff",
+   "new_in_2_1": true
+  },
+  {
+   "name": "ClearCache",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ClearChargingProfile",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ClearDERControl",
+   "new_in_2_1": true
+  },
+  {
+   "name": "ClearDisplayMessage",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ClearTariffs",
+   "new_in_2_1": true
+  },
+  {
+   "name": "ClearVariableMonitoring",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ClearedChargingLimit",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ClosePeriodicEventStream",
+   "new_in_2_1": true
+  },
+  {
+   "name": "CostUpdated",
+   "new_in_2_1": false
+  },
+  {
+   "name": "CustomerInformation",
+   "new_in_2_1": false
+  },
+  {
+   "name": "DataTransfer",
+   "new_in_2_1": false
+  },
+  {
+   "name": "DeleteCertificate",
+   "new_in_2_1": false
+  },
+  {
+   "name": "FirmwareStatusNotification",
+   "new_in_2_1": false
+  },
+  {
+   "name": "Get15118EVCertificate",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetBaseReport",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetCertificateChainStatus",
+   "new_in_2_1": true
+  },
+  {
+   "name": "GetCertificateStatus",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetChargingProfiles",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetCompositeSchedule",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetDERControl",
+   "new_in_2_1": true
+  },
+  {
+   "name": "GetDisplayMessages",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetInstalledCertificateIds",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetLocalListVersion",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetLog",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetMonitoringReport",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetPeriodicEventStream",
+   "new_in_2_1": true
+  },
+  {
+   "name": "GetReport",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetTariffs",
+   "new_in_2_1": true
+  },
+  {
+   "name": "GetTransactionStatus",
+   "new_in_2_1": false
+  },
+  {
+   "name": "GetVariables",
+   "new_in_2_1": false
+  },
+  {
+   "name": "Heartbeat",
+   "new_in_2_1": false
+  },
+  {
+   "name": "InstallCertificate",
+   "new_in_2_1": false
+  },
+  {
+   "name": "LogStatusNotification",
+   "new_in_2_1": false
+  },
+  {
+   "name": "MeterValues",
+   "new_in_2_1": false
+  },
+  {
+   "name": "NotifyAllowedEnergyTransfer",
+   "new_in_2_1": true
+  },
+  {
+   "name": "NotifyChargingLimit",
+   "new_in_2_1": false
+  },
+  {
+   "name": "NotifyCustomerInformation",
+   "new_in_2_1": false
+  },
+  {
+   "name": "NotifyDERAlarm",
+   "new_in_2_1": true
+  },
+  {
+   "name": "NotifyDERStartStop",
+   "new_in_2_1": true
+  },
+  {
+   "name": "NotifyDisplayMessages",
+   "new_in_2_1": false
+  },
+  {
+   "name": "NotifyEVChargingNeeds",
+   "new_in_2_1": false
+  },
+  {
+   "name": "NotifyEVChargingSchedule",
+   "new_in_2_1": false
+  },
+  {
+   "name": "NotifyEvent",
+   "new_in_2_1": false
+  },
+  {
+   "name": "NotifyMonitoringReport",
+   "new_in_2_1": false
+  },
+  {
+   "name": "NotifyPriorityCharging",
+   "new_in_2_1": true
+  },
+  {
+   "name": "NotifyReport",
+   "new_in_2_1": false
+  },
+  {
+   "name": "NotifySettlement",
+   "new_in_2_1": true
+  },
+  {
+   "name": "NotifyWebPaymentStarted",
+   "new_in_2_1": true
+  },
+  {
+   "name": "OpenPeriodicEventStream",
+   "new_in_2_1": true
+  },
+  {
+   "name": "PublishFirmware",
+   "new_in_2_1": false
+  },
+  {
+   "name": "PublishFirmwareStatusNotification",
+   "new_in_2_1": false
+  },
+  {
+   "name": "PullDynamicScheduleUpdate",
+   "new_in_2_1": true
+  },
+  {
+   "name": "ReportChargingProfiles",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ReportDERControl",
+   "new_in_2_1": true
+  },
+  {
+   "name": "RequestBatterySwap",
+   "new_in_2_1": true
+  },
+  {
+   "name": "RequestStartTransaction",
+   "new_in_2_1": false
+  },
+  {
+   "name": "RequestStopTransaction",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ReservationStatusUpdate",
+   "new_in_2_1": false
+  },
+  {
+   "name": "ReserveNow",
+   "new_in_2_1": false
+  },
+  {
+   "name": "Reset",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SecurityEventNotification",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SendLocalList",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SetChargingProfile",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SetDERControl",
+   "new_in_2_1": true
+  },
+  {
+   "name": "SetDefaultTariff",
+   "new_in_2_1": true
+  },
+  {
+   "name": "SetDisplayMessage",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SetMonitoringBase",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SetMonitoringLevel",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SetNetworkProfile",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SetVariableMonitoring",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SetVariables",
+   "new_in_2_1": false
+  },
+  {
+   "name": "SignCertificate",
+   "new_in_2_1": false
+  },
+  {
+   "name": "StatusNotification",
+   "new_in_2_1": false
+  },
+  {
+   "name": "TransactionEvent",
+   "new_in_2_1": false
+  },
+  {
+   "name": "TriggerMessage",
+   "new_in_2_1": false
+  },
+  {
+   "name": "UnlockConnector",
+   "new_in_2_1": false
+  },
+  {
+   "name": "UnpublishFirmware",
+   "new_in_2_1": false
+  },
+  {
+   "name": "UpdateDynamicSchedule",
+   "new_in_2_1": true
+  },
+  {
+   "name": "UpdateFirmware",
+   "new_in_2_1": false
+  },
+  {
+   "name": "UsePriorityCharging",
+   "new_in_2_1": true
+  },
+  {
+   "name": "VatNumberValidation",
+   "new_in_2_1": true
+  }
+ ]
+}

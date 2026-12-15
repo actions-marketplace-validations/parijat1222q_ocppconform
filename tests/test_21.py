@@ -7,6 +7,41 @@ import unittest
 from ocppconform import coverage21
 
 
+class Transport21Test(unittest.TestCase):
+    def test_the_station_speaks_the_2_1_subprotocol_and_boots(self) -> None:
+        import asyncio
+
+        from ocppconform.cp21 import ReferenceChargePoint21
+        from ocppconform.csms21 import MockCSMS21
+
+        async def run() -> tuple[str, str]:
+            csms = MockCSMS21()
+            cp = ReferenceChargePoint21()
+            await csms.start()
+            try:
+                await cp.connect(csms.url)
+                boot = await cp.boot()
+                subprotocol = csms.session.subprotocol if csms.session else ""
+                return subprotocol, str(boot.get("status"))
+            finally:
+                await cp.close()
+                await csms.stop()
+
+        subprotocol, status = asyncio.run(run())
+        self.assertEqual(subprotocol, "ocpp2.1")
+        self.assertEqual(status, "Accepted")
+
+    def test_the_action_set_is_the_documents_set(self) -> None:
+        from ocppconform.cp21 import ACTIONS_21, action_names, new_in_21
+
+        names = action_names()
+        self.assertEqual(len(names), 90)
+        self.assertEqual(len(set(names)), 90)
+        self.assertEqual(len(new_in_21()), 26)
+        for name in new_in_21():
+            self.assertIn(name, ACTIONS_21)
+
+
 class Inventory21Test(unittest.TestCase):
     def test_the_inventory_is_the_documents_charge_point_cases(self) -> None:
         rows = coverage21.inventory()
