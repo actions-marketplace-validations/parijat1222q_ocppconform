@@ -5,7 +5,7 @@ begun. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 77 implemented, 0 excluded, 501 not implemented.
+578 charge-point cases in the document: 81 implemented, 0 excluded, 497 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -86,11 +86,11 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_111_CS | Set new NetworkConnectionProfile - No security downgrade to | implemented |  |
 | TC_B_112_CS | Set new NetworkConnectionProfile - AllowSecurityDowngrade is | implemented |  |
 | TC_B_113_CS | Set new NetworkConnectionProfile - AllowSecurityDowngrade = | implemented |  |
-| TC_C_02_CS | Local start transaction - Authorization Invalid/Unknown | not_implemented |  |
-| TC_C_05_CS | Local start transaction - Authorization invalid - Cable lock | not_implemented |  |
+| TC_C_02_CS | Local start transaction - Authorization Invalid/Unknown | implemented |  |
+| TC_C_05_CS | Local start transaction - Authorization invalid - Cable lock | implemented |  |
 | TC_C_04_CS | Local Stop Transaction - Different idToken | implemented |  |
-| TC_C_06_CS | Local start transaction - Authorization Blocked | not_implemented |  |
-| TC_C_07_CS | Local start transaction - Authorization Expired | not_implemented |  |
+| TC_C_06_CS | Local start transaction - Authorization Blocked | implemented |  |
+| TC_C_07_CS | Local start transaction - Authorization Expired | implemented |  |
 | TC_C_08_CS | Authorization through authorization cache - Accepted | not_implemented |  |
 | TC_C_09_CS | Authorization through authorization cache - Invalid & Not Accepted | not_implemented |  |
 | TC_C_10_CS | Authorization through authorization cache - Blocked | not_implemented |  |
