@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 INVENTORY_PATH = Path(__file__).parent / "part6_inventory.json"
+PORTABILITY_PATH = Path(__file__).parent / "portability201.json"
 
 BLOCK_TITLES = {
     "A": "A - Security",
@@ -158,6 +159,67 @@ def build(cases) -> dict:
     return {"summary": summary, "blocks": blocks, "cases": [row.to_dict() for row in rows]}
 
 
+def load_portability() -> dict | None:
+    """The Edition 4 record, when the checkout has one."""
+    try:
+        return json.loads(PORTABILITY_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def render_edition4_markdown(coverage: dict, portability: dict) -> list[str]:
+    """The Edition 4 line, next to the 2023 line the rest of this report draws."""
+    edition4 = set(portability.get("edition4_ids") or [])
+    if not edition4:
+        return []
+    records = portability.get("cases") or []
+    implemented = {row["id"] for row in coverage["cases"] if row["status"] == "implemented"}
+    shared = sorted(implemented & edition4)
+    portable_pending = sorted(
+        record["id"] for record in records
+        if record["verdict"] == "portable" and record["id"] not in implemented
+    )
+    only_21 = sorted(record["id"] for record in records if record["verdict"] != "portable")
+    flagged = sorted(
+        record["id"] for record in records
+        if any(note.startswith("mentions_2_1_field:") for note in record.get("notes") or [])
+    )
+    lines = [
+        "## Coverage of the Edition 4 case list",
+        "",
+        f"Edition 4 of the same document (2025-12-03) lists {len(edition4)} charge-point cases. "
+        f"{len(shared)} of them are in our 2023 inventory and implemented. The other "
+        f"{len(records)} are recorded case by case in `src/ocppconform/portability201.json`, "
+        "with the actions each one names and whether 2.0.1 defines them:",
+        "",
+        f"- {len(portable_pending)} can run against 2.0.1 unchanged, and count toward this line as "
+        "they are written;",
+        f"- {len(only_21)} needs 2.1 messages and does not count here"
+        + (": " + ", ".join(only_21) + "." if only_21 else "."),
+    ]
+    if flagged:
+        lines.append(
+            f"- {len(flagged)} of the portable ones name a field that only 2.1 defines; each is "
+            "checked before it is written: " + ", ".join(flagged) + "."
+        )
+    lines.extend(
+        [
+            "",
+            "| Edition | Document cases | Implemented | Portable, not yet written | Not countable |",
+            "| --- | --- | --- | --- | --- |",
+            f"| FINAL, 2023-06-30 | {coverage['summary']['document_cases']} | "
+            f"{coverage['summary']['implemented']} | 0 | 0 |",
+            f"| Edition 4, 2025-12-03 | {len(edition4)} | {len(shared)} | "
+            f"{len(portable_pending)} | {len(only_21)} |",
+            "",
+            "One case runs the other way: `TC_B_08_CS` is in the 2023 inventory and implemented, "
+            "and Edition 4 lists no case with that id, so it counts on the 2023 line only.",
+            "",
+        ]
+    )
+    return lines
+
+
 def render_markdown(coverage: dict) -> str:
     summary = coverage["summary"]
     lines = ["## Coverage of the Part 6 charge-point case list", ""]
@@ -193,4 +255,7 @@ def render_markdown(coverage: dict) -> str:
                 f"| {row['id']} | {row['table']} | {row['name']} | {row['status']} | {row['reason']} |"
             )
         lines.append("")
+    portability = load_portability()
+    if portability:
+        lines.extend(render_edition4_markdown(coverage, portability))
     return "\n".join(lines)

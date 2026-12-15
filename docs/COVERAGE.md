@@ -257,4 +257,19 @@ All 230 are implemented in this repository and pass in the simulated suite.
 Blocks D, H and I contain no charge-point cases in this edition: D is marked
 "intentionally blank", H (Reservation) and I (Tariff and Cost) are reserved.
 
-Reconciliation: 230 = 230 implemented + 0 not implemented.
+Reconciliation: 230 = 230 implemented + 0 excluded + 0 not implemented.
+
+## Coverage of the Edition 4 case list
+
+Edition 4 of the same document (2025-12-03) lists 424 charge-point cases. 229 of them are in our 2023 inventory and implemented. The other 195 are recorded case by case in `src/ocppconform/portability201.json`, with the actions each one names and whether 2.0.1 defines them:
+
+- 194 can run against 2.0.1 unchanged, and count toward this line as they are written;
+- 1 needs 2.1 messages and does not count here: TC_C_127_CS.
+- 2 of the portable ones name a field that only 2.1 defines; each is checked before it is written: TC_K_37_CS, TC_K_56_CS.
+
+| Edition | Document cases | Implemented | Portable, not yet written | Not countable |
+| --- | --- | --- | --- | --- |
+| FINAL, 2023-06-30 | 230 | 230 | 0 | 0 |
+| Edition 4, 2025-12-03 | 424 | 229 | 194 | 1 |
+
+One case runs the other way: `TC_B_08_CS` is in the 2023 inventory and implemented, and Edition 4 lists no case with that id, so it counts on the 2023 line only.

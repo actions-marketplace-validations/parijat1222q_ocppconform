@@ -203,6 +203,7 @@ def main() -> int:
             ),
         },
         "summary": summary,
+        "edition4_ids": sorted(blocks_201),
         "cases": records,
     }
     with open(args.out, "w", encoding="utf-8") as handle:
