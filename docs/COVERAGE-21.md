@@ -5,15 +5,15 @@ Status: the case list is recorded and the first cases are built. A row marked
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 1 implemented, 0 excluded, 577 not implemented.
+578 charge-point cases in the document: 5 implemented, 0 excluded, 573 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
 | TC_A_01_CS | Basic Authentication - Valid username/password combination | implemented |  |
-| TC_A_04_CS | TLS - server-side certificate - Valid certificate | not_implemented |  |
-| TC_A_05_CS | TLS - server-side certificate - Invalid certificate | not_implemented |  |
-| TC_A_06_CS | TLS - server-side certificate - TLS version too low | not_implemented |  |
-| TC_A_07_CS | TLS - Client-side certificate - valid certificate | not_implemented |  |
+| TC_A_04_CS | TLS - server-side certificate - Valid certificate | implemented |  |
+| TC_A_05_CS | TLS - server-side certificate - Invalid certificate | implemented |  |
+| TC_A_06_CS | TLS - server-side certificate - TLS version too low | implemented |  |
+| TC_A_07_CS | TLS - Client-side certificate - valid certificate | implemented |  |
 | TC_A_09_CS | Update Charging Station Password for HTTP Basic Authentication - | not_implemented |  |
 | TC_A_10_CS | Update Charging Station Password for HTTP Basic Authentication - | not_implemented |  |
 | TC_A_11_CS | Update Charging Station Certificate by request of CSMS - Success - | not_implemented |  |
