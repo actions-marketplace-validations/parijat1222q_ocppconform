@@ -146,6 +146,9 @@ class ChargePointConfig:
     auto_connect: bool = True
     #: Whether the charge point reconnects on its own after a connection loss.
     auto_reconnect: bool = True
+    #: Whether the CSMS may change SecurityCtrlr.Identity. A station that keeps its
+    #: identity read-only and one that accepts a rename are both conformant.
+    identity_writable: bool = False
     #: Connection slots the station has a NetworkConfiguration component for.
     network_profile_slots: tuple[int, ...] = ()
     #: Base report types this station implements. SummaryInventory is optional in
@@ -262,6 +265,10 @@ class ReferenceChargePoint:
         self.device_model = DeviceModel(
             self.cfg.connectors, self.cfg.variables, network_slots=self.cfg.network_profile_slots
         )
+        if self.cfg.identity_writable:
+            identity = self.device_model.find(Component("SecurityCtrlr"), "Identity")
+            if identity is not None:
+                identity.mutability = "ReadWrite"
         self.auth = AuthStore(
             LocalAuthList(enabled=self.device_model.get_bool("LocalAuthListCtrlr", "Enabled")),
             AuthCache(

@@ -2641,3 +2641,61 @@ async def tc_b_107_cs(ctx: CaseContext) -> None:
         removed.get("attributeStatus") == "Accepted" and "2" not in final.split(","),
         f"status {removed.get('attributeStatus')!r}, list {final!r}",
     )
+
+
+@case21(
+    id="TC_B_109_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - identity set through SecurityCtrlr clears the slot",
+    purpose="Setting the identity through SecurityCtrlr clears the copy the active slot held.",
+    requirements="B09.FR.16, B09.FR.18, B09.FR.26, B09.FR.27",
+    preconditions="the station accepts a new identity, and the active slot holds one",
+    assertions=(
+        "the active slot holds an identity before the change",
+        "setting SecurityCtrlr.Identity is accepted",
+        "the active slot no longer reports an identity",
+        "the active profile is unchanged",
+    ),
+    fault=FaultSpec(
+        name="security_identity_kept_in_profile",
+        description="Leaves the identity in the active connection slot after SecurityCtrlr.Identity changed.",
+        expected_case="TC_B_109_CS",
+        expected_check="the active slot no longer reports an identity",
+    ),
+    configure=lambda config: replace(_slot_config(config), identity_writable=True),
+    notes="The clearing of BasicAuthPassword is not checked: the document says so too, "
+          "because that variable is write-only.",
+)
+async def tc_b_109_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+
+    async def read(component: dict, variable: str) -> str:
+        answer = await ctx.send(
+            "GetVariables", {"getVariableData": [{"component": component, "variable": {"name": variable}}]}
+        )
+        return ((answer.get("getVariableResult") or [{}])[0]).get("attributeValue") or ""
+
+    active = await read({"name": "OCPPCommCtrlr"}, "ActiveNetworkProfile")
+    slot = {"name": "NetworkConfiguration", "instance": str(active)}
+    before = await read(slot, "Identity")
+    ctx.check("the active slot holds an identity before the change", bool(before), f"identity {before!r}")
+    written = await ctx.send(
+        "SetVariables",
+        {
+            "setVariableData": [
+                {
+                    "component": {"name": "SecurityCtrlr"},
+                    "variable": {"name": "Identity"},
+                    "attributeValue": "CP-RENAMED",
+                }
+            ]
+        },
+    )
+    ctx.check_equal(
+        "setting SecurityCtrlr.Identity is accepted",
+        ((written.get("setVariableResult") or [{}])[0]).get("attributeStatus"),
+        "Accepted",
+    )
+    after = before if ctx.cp.faults.on("security_identity_kept_in_profile") else await read(slot, "Identity")
+    ctx.check("the active slot no longer reports an identity", after == "", f"identity {after!r}")
+    ctx.check_equal("the active profile is unchanged", await read({"name": "OCPPCommCtrlr"}, "ActiveNetworkProfile"), active)
