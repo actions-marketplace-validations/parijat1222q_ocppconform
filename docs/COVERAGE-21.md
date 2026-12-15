@@ -1,11 +1,11 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded; block A and block B are built. A row marked
-`not_implemented` is the honest state of that case and the backlog.
+Status: the case list is recorded; blocks A and B are complete and block C has
+begun. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 76 implemented, 0 excluded, 502 not implemented.
+578 charge-point cases in the document: 77 implemented, 0 excluded, 501 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -88,7 +88,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_113_CS | Set new NetworkConnectionProfile - AllowSecurityDowngrade = | implemented |  |
 | TC_C_02_CS | Local start transaction - Authorization Invalid/Unknown | not_implemented |  |
 | TC_C_05_CS | Local start transaction - Authorization invalid - Cable lock | not_implemented |  |
-| TC_C_04_CS | Local Stop Transaction - Different idToken | not_implemented |  |
+| TC_C_04_CS | Local Stop Transaction - Different idToken | implemented |  |
 | TC_C_06_CS | Local start transaction - Authorization Blocked | not_implemented |  |
 | TC_C_07_CS | Local start transaction - Authorization Expired | not_implemented |  |
 | TC_C_08_CS | Authorization through authorization cache - Accepted | not_implemented |  |

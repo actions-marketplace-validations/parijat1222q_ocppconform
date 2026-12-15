@@ -33,6 +33,10 @@ class FaultSpec:
     mutate: tuple[str, ...] = ()
     #: "request" (charge point -> CSMS) or "response" (the charge point's answer).
     kind: str = "request"
+    #: The switch the reference station reads, when it differs from the fault's own
+    #: name. Two protocols can then each own a fault for the same station defect
+    #: without one of them having to answer to the other's name.
+    station_switch: str | None = None
 
 
 #: Populated as the case modules are imported; ``build`` and the CLI read it.
@@ -129,7 +133,14 @@ class Faults:
     names: frozenset[str] = field(default_factory=frozenset)
 
     def on(self, name: str) -> bool:
-        return name in self.names
+        """Whether a station switch is on: by fault name, or by the switch it reads."""
+        if name in self.names:
+            return True
+        return any(
+            CATALOGUE[enabled].station_switch == name
+            for enabled in self.names
+            if enabled in CATALOGUE
+        )
 
     def any_enabled(self) -> bool:
         return bool(self.names)

@@ -1,0 +1,82 @@
+"""OCPP 2.1 block C - Authorization (charge-point side), first cases.
+
+The local start and stop cases: the station sends the token it was given, the CSMS
+answers with a status, and nothing but an accepted token may start a transaction. A
+different token must not stop one either.
+
+Each case owns its own fault name, and the fault points at the station switch it
+reads, so the same station defect can be the subject of a 2.0.1 case and a 2.1 case
+without either one borrowing the other's name.
+"""
+
+from __future__ import annotations
+
+from ..cases import _common as common
+from ..case import CaseContext
+from ..faults import FaultSpec
+from . import case21
+
+BLOCK = "C"
+
+INVALID_TOKEN = "BAD00000000001"
+BLOCKED_TOKEN = "BAD00000000002"
+EXPIRED_TOKEN = "BAD00000000003"
+OTHER_TOKEN = "04A1B2C3D4E5F7"
+
+
+def _tokens(ctx: CaseContext, since: int = 0) -> list[dict]:
+    return [((frame.payload or {}).get("idToken") or {}) for frame in ctx.cp_calls("Authorize")][since:]
+
+
+def _started(ctx: CaseContext) -> bool:
+    return any(p.get("eventType") == "Started" for p in ctx.payloads("TransactionEvent"))
+
+
+async def _refused_token(ctx: CaseContext, label: str, token: str, status: str) -> None:
+    await common.ev_connected_pre_session(ctx)
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": status}})
+    seen = len(ctx.cp_calls("Authorize"))
+    await ctx.cp.present_token(token)
+    await ctx.settle(0.4)
+    sent = _tokens(ctx, seen)
+    ctx.check(
+        f"{label}: the station asks the CSMS about the token it was given",
+        any(t.get("idToken") == token for t in sent),
+        f"tokens {[t.get('idToken') for t in sent]}",
+    )
+    ctx.check(f"{label}: no transaction starts", not _started(ctx), "a TransactionEvent Started was sent")
+
+
+@case21(
+    id="TC_C_04_CS",
+    block=BLOCK,
+    title="Local Stop Transaction - Different idToken",
+    purpose="A different, accepted token does not stop a running transaction.",
+    requirements="C01.FR.02, C01.FR.03",
+    preconditions="a transaction is running and the other token is not the one that started it",
+    assertions=(
+        "the station does not end the transaction",
+        "the transaction keeps its id",
+    ),
+    fault=FaultSpec(
+        name="stops_on_other_token",
+        description="Ends a running transaction when a different token is presented.",
+        expected_case="TC_C_04_CS",
+        expected_check="the station does not end the transaction",
+        station_switch="stop_on_any_token",
+    ),
+)
+async def tc_c_04_cs(ctx: CaseContext) -> None:
+    await common.energy_transfer_started(ctx)
+    before = ctx.payloads("TransactionEvent")
+    transaction_id = (before[-1].get("transactionInfo") or {}).get("transactionId") if before else None
+    # The other token is valid; it simply did not start this transaction.
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    await ctx.cp.present_token(OTHER_TOKEN)
+    await ctx.settle(0.4)
+    events = ctx.payloads("TransactionEvent")
+    ended = [p for p in events if p.get("eventType") == "Ended"]
+    ctx.check("the station does not end the transaction", not ended, "a TransactionEvent Ended was sent")
+    ongoing = [p for p in events if p.get("eventType") in ("Started", "Updated")]
+    last_id = ((ongoing[-1].get("transactionInfo") or {}).get("transactionId")) if ongoing else None
+    ctx.check_equal("the transaction keeps its id", last_id, transaction_id)
