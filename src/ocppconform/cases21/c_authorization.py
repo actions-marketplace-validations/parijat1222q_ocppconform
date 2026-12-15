@@ -1076,6 +1076,8 @@ async def tc_c_58_cs(ctx: CaseContext) -> None:
 from ..cases.c_edition4 import (  # noqa: E402 - grouped with the cases they serve
     _pnc_config,
     run_c_50_cs,
+    run_c_52_cs,
+    run_c_53_cs,
     run_c_51_cs,
     run_c_54_cs,
     run_c_55_cs,
@@ -1182,3 +1184,53 @@ async def tc_c_54_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_55_cs(ctx: CaseContext) -> None:
     await run_c_55_cs(ctx)
+
+
+@case21(
+    id="TC_C_52_CS",
+    block=BLOCK,
+    title="Authorization using Contract Certificates 15118 - Online - Central contract certificate validation - Accepted",
+    purpose="A station that cannot check the chain itself hands the certificate to the CSMS and charges on its answer.",
+    requirements="C07.FR.01, C07.FR.02, C07.FR.06",
+    preconditions="EVConnectedPreSession, V2GRootCertificate installed and no MORootCertificate",
+    assertions=(
+        "an AuthorizeRequest carries the EMAID as an eMAID idToken",
+        "the AuthorizeRequest carries the contract certificate for the CSMS to validate",
+        "a TransactionEventRequest reports the transaction started, triggerReason Authorized",
+    ),
+    fault=FaultSpec(
+        name="pnc_central_validation_refused_locally_21",
+        description="Refuses a chain it cannot check itself instead of handing it to the CSMS.",
+        expected_case="TC_C_52_CS",
+        expected_check="C52: an AuthorizeRequest carries the EMAID as an eMAID idToken",
+        station_switch="pnc_central_validation_refused_locally",
+    ),
+    configure=_pnc_config(central=True, offline_validation=True),
+)
+async def tc_c_52_cs(ctx: CaseContext) -> None:
+    await run_c_52_cs(ctx)
+
+
+@case21(
+    id="TC_C_53_CS",
+    block=BLOCK,
+    title="Authorization using Contract Certificates 15118 - Online - Central contract validation fails",
+    purpose="A certificate the CSMS calls revoked starts nothing.",
+    requirements="C07.FR.01, C07.FR.02, C07.FR.06",
+    preconditions="EVConnectedPreSession, V2GRootCertificate installed and no MORootCertificate",
+    assertions=(
+        "an AuthorizeRequest carries the contract certificate for the CSMS to validate",
+        "no TransactionEventRequest follows the refused contract certificate",
+        "the station holds no transaction",
+    ),
+    fault=FaultSpec(
+        name="pnc_starts_after_certificate_revoked_21",
+        description="Starts the transaction although the CSMS reported the contract certificate revoked.",
+        expected_case="TC_C_53_CS",
+        expected_check="C53: no TransactionEventRequest follows the refused contract certificate",
+        station_switch="pnc_starts_after_certificate_revoked",
+    ),
+    configure=_pnc_config(central=True, offline_validation=True),
+)
+async def tc_c_53_cs(ctx: CaseContext) -> None:
+    await run_c_53_cs(ctx)

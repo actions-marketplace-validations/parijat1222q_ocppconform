@@ -1570,6 +1570,8 @@ class ReferenceChargePoint:
             decision = pnc.Decision(pnc.INVALID, "the station refuses the contract certificate it holds")
         if not self.online and self.faults.on("pnc_offline_accepts_when_disallowed"):
             decision = pnc.Decision(pnc.ACCEPTED, "the station authorizes offline although it may not")
+        if decision.asks_csms and self.faults.on("pnc_central_validation_refused_locally"):
+            decision = pnc.Decision(pnc.INVALID, "the station refuses a chain it should hand to the CSMS")
         if decision.status != pnc.ACCEPTED:
             self.auth_state[key] = (decision.status, emaid)
             self.events.append(f"plug and charge refused {emaid}: {decision.reason}")
@@ -1582,7 +1584,11 @@ class ReferenceChargePoint:
             await self._start_or_authorize(key, emaid)
             return "Accepted"
         status = await self._authorize_contract(key, emaid, certificate_pem)
-        if status != "Accepted" and not self.faults.on("pnc_starts_after_rejection"):
+        starts_anyway = any(
+            self.faults.on(name)
+            for name in ("pnc_starts_after_rejection", "pnc_starts_after_certificate_revoked")
+        )
+        if status != "Accepted" and not starts_anyway:
             self.auth_state[key] = (status, emaid)
             return status
         self.auth_state[key] = ("Accepted", emaid)

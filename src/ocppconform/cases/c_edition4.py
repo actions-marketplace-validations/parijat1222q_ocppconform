@@ -247,6 +247,83 @@ async def run_c_55_cs(ctx: CaseContext) -> None:
     )
 
 
+async def run_c_52_cs(ctx: CaseContext) -> None:
+    """The station cannot check the chain itself, hands it to the CSMS, and charges."""
+    await common.booted(ctx)
+    # Memory State: only the V2G root. The mobility operator root is deliberately absent.
+    response = await ctx.send(
+        "InstallCertificate", {"certificateType": "V2GRootCertificate", "certificate": _pem("root-ca-1")}
+    )
+    ctx.check_equal("setup: the V2GRootCertificate is installed", response.get("status"), "Accepted")
+    ctx.check(
+        "setup: the station holds no mobility operator root",
+        not ctx.cp.installed.get("MORootCertificate"),
+        f"MORootCertificate={len(ctx.cp.installed.get('MORootCertificate') or [])}",
+    )
+    await common.ev_connected_pre_session(ctx)
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}, "certificateStatus": "Accepted"})
+    status = await ctx.cp.present_contract_certificate(_pem("contract-cert-valid"))
+    ctx.check_equal("C52: the station accepts the contract certificate", status, "Accepted")
+    payload = _authorize_payload(ctx)
+    ctx.check(
+        "C52: an AuthorizeRequest carries the EMAID as an eMAID idToken",
+        (payload.get("idToken") or {}).get("idToken") == EMAID
+        and (payload.get("idToken") or {}).get("type") == "eMAID",
+        f"AuthorizeRequest={payload.get('idToken')}",
+    )
+    ctx.check_schema("AuthorizeRequest", payload, label="C52: the AuthorizeRequest matches the 2.0.1 schema")
+    ctx.check(
+        "C52: the AuthorizeRequest carries the contract certificate for the CSMS to validate",
+        bool(payload.get("certificate")),
+        f"certificate={'present' if payload.get('certificate') else 'absent'}",
+    )
+    events = _tx(ctx)
+    ctx.check(
+        "C52: a TransactionEventRequest reports the transaction started, triggerReason Authorized",
+        any(event.get("triggerReason") == "Authorized" for event in events),
+        f"triggerReasons={[event.get('triggerReason') for event in events]}",
+    )
+    await common.energy_transfer_started(ctx)
+
+
+async def run_c_53_cs(ctx: CaseContext) -> None:
+    """Central validation reports the certificate revoked, and nothing starts."""
+    await common.booted(ctx)
+    response = await ctx.send(
+        "InstallCertificate", {"certificateType": "V2GRootCertificate", "certificate": _pem("root-ca-1")}
+    )
+    ctx.check_equal("setup: the V2GRootCertificate is installed", response.get("status"), "Accepted")
+    await common.ev_connected_pre_session(ctx)
+    ctx.csms.set_default(
+        "Authorize", {"idTokenInfo": {"status": "Invalid"}, "certificateStatus": "CertificateRevoked"}
+    )
+    before = len(ctx.cp_calls("TransactionEvent"))
+    status = await ctx.cp.present_contract_certificate(_pem("contract-cert-valid"))
+    ctx.check_equal("C53: the station reports the refused contract certificate", status, "Invalid")
+    payload = _authorize_payload(ctx)
+    ctx.check(
+        "C53: an AuthorizeRequest carries the contract certificate for the CSMS to validate",
+        bool(payload.get("certificate")),
+        f"certificate={'present' if payload.get('certificate') else 'absent'}",
+    )
+    await ctx.settle(0.4)
+    events = _tx(ctx, before)
+    ctx.check(
+        "C53: no TransactionEventRequest follows the refused contract certificate",
+        not any(
+            event.get("triggerReason") == "Authorized"
+            or (event.get("transactionInfo") or {}).get("chargingState") == "Charging"
+            for event in events
+        ),
+        f"events={[(e.get('triggerReason'), (e.get('transactionInfo') or {}).get('chargingState')) for e in events]}",
+    )
+    ctx.check(
+        "C53: the station holds no transaction",
+        ctx.cp.transaction is None,
+        f"transaction={ctx.cp.transaction.to_dict() if ctx.cp.transaction else None}",
+    )
+
+
 @case(
     id="TC_C_50_CS",
     block=BLOCK,
@@ -348,3 +425,53 @@ async def tc_c_54_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_55_cs(ctx: CaseContext) -> None:
     await run_c_55_cs(ctx)
+
+
+@case(
+    id="TC_C_52_CS",
+    block=BLOCK,
+    title="Authorization using Contract Certificates 15118 - Online - Central contract certificate validation - Accepted",
+    part6=f"{DOC}, TC_C_52_CS",
+    purpose="A station that cannot check the chain itself hands the certificate to the CSMS and charges on its answer.",
+    requirements="C07.FR.01, C07.FR.02, C07.FR.06",
+    preconditions="EVConnectedPreSession, V2GRootCertificate installed and no MORootCertificate",
+    assertions=(
+        "an AuthorizeRequest carries the EMAID as an eMAID idToken",
+        "the AuthorizeRequest carries the contract certificate for the CSMS to validate",
+        "a TransactionEventRequest reports the transaction started, triggerReason Authorized",
+    ),
+    fault=FaultSpec(
+        name="pnc_central_validation_refused_locally",
+        description="Refuses a chain it cannot check itself instead of handing it to the CSMS.",
+        expected_case="TC_C_52_CS",
+        expected_check="C52: an AuthorizeRequest carries the EMAID as an eMAID idToken",
+    ),
+    configure=_pnc_config(central=True, offline_validation=True),
+)
+async def tc_c_52_cs(ctx: CaseContext) -> None:
+    await run_c_52_cs(ctx)
+
+
+@case(
+    id="TC_C_53_CS",
+    block=BLOCK,
+    title="Authorization using Contract Certificates 15118 - Online - Central contract validation fails",
+    part6=f"{DOC}, TC_C_53_CS",
+    purpose="A certificate the CSMS calls revoked starts nothing.",
+    requirements="C07.FR.01, C07.FR.02, C07.FR.06",
+    preconditions="EVConnectedPreSession, V2GRootCertificate installed and no MORootCertificate",
+    assertions=(
+        "an AuthorizeRequest carries the contract certificate for the CSMS to validate",
+        "no TransactionEventRequest follows the refused contract certificate",
+        "the station holds no transaction",
+    ),
+    fault=FaultSpec(
+        name="pnc_starts_after_certificate_revoked",
+        description="Starts the transaction although the CSMS reported the contract certificate revoked.",
+        expected_case="TC_C_53_CS",
+        expected_check="C53: no TransactionEventRequest follows the refused contract certificate",
+    ),
+    configure=_pnc_config(central=True, offline_validation=True),
+)
+async def tc_c_53_cs(ctx: CaseContext) -> None:
+    await run_c_53_cs(ctx)
