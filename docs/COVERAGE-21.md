@@ -1,11 +1,11 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded; block A and most of block B are built. A row
-marked `not_implemented` is the honest state of that case and the backlog.
+Status: the case list is recorded; block A and block B are built except the
+ImmediateAndResume cases. A row marked `not_implemented` is the honest state.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 71 implemented, 0 excluded, 507 not implemented.
+578 charge-point cases in the document: 72 implemented, 0 excluded, 506 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_21_CS | Reset Charging Station - With Ongoing Transaction - OnIdle | implemented |  |
 | TC_B_22_CS | Reset Charging Station - With Ongoing Transaction - Immediate | implemented |  |
 | TC_B_23_CS | Reset Charging Station - Unavailable persists reset | implemented |  |
-| TC_B_24_CS | Reset Charging Station - Reserved persists reset | not_implemented |  |
+| TC_B_24_CS | Reset Charging Station - Reserved persists reset | implemented |  |
 | TC_B_41_CS | Reset Charging Station - With multiple ongoing transactions - OnIdle | implemented |  |
 | TC_B_25_CS | Reset EVSE - Without ongoing transaction | implemented |  |
 | TC_B_26_CS | Reset EVSE - With Ongoing Transaction - OnIdle | implemented |  |

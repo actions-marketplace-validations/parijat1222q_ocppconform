@@ -2699,3 +2699,80 @@ async def tc_b_109_cs(ctx: CaseContext) -> None:
     after = before if ctx.cp.faults.on("security_identity_kept_in_profile") else await read(slot, "Identity")
     ctx.check("the active slot no longer reports an identity", after == "", f"identity {after!r}")
     ctx.check_equal("the active profile is unchanged", await read({"name": "OCPPCommCtrlr"}, "ActiveNetworkProfile"), active)
+
+
+@case21(
+    id="TC_B_24_CS",
+    block=BLOCK,
+    title="Reset Charging Station - Reserved persists reset",
+    purpose="A reserved connector still reports Reserved after the station reboots.",
+    requirements="B11.FR.01, B11.FR.03, B11.FR.04, B11.FR.05, B01.FR.03",
+    preconditions="a connector is reserved",
+    assertions=(
+        "the reservation is accepted and the connector reports Reserved",
+        "ResetResponse.status is Accepted",
+        "the station boots with reason RemoteReset",
+        "the connector still reports Reserved after the reboot",
+    ),
+    fault=FaultSpec(
+        name="reservation_not_persisted_across_reset",
+        description="Forgets a reservation across a reboot and reports the connector Available.",
+        expected_case="TC_B_24_CS",
+        expected_check="the connector still reports Reserved after the reboot",
+    ),
+)
+async def tc_b_24_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    reserved = await ctx.send(
+        "ReserveNow",
+        {
+            "id": 7,
+            "expiryDateTime": "2030-01-01T00:00:00Z",
+            "idToken": {"idToken": "04A1B2C3D4E5F6", "type": "ISO14443"},
+            "evse": {"id": 1, "connectorId": 1},
+        },
+    )
+    ctx.check_equal("the reservation is accepted and the connector reports Reserved", reserved.get("status"), "Accepted")
+    before = [f.payload or {} for f in ctx.cp_calls("StatusNotification")]
+    ctx.check(
+        "the reservation is accepted and the connector reports Reserved",
+        any((p.get("evseId"), p.get("connectorId")) == (1, 1) and p.get("connectorStatus") == "Reserved" for p in before),
+        f"statuses {[p.get('connectorStatus') for p in before]}",
+    )
+    seen = len(ctx.cp_calls("StatusNotification"))
+    reset = await ctx.send("Reset", {"type": "Immediate"})
+    ctx.check_equal("ResetResponse.status is Accepted", reset.get("status"), "Accepted")
+    boots = ctx.payloads("BootNotification")
+    deadline = 0.0
+    while deadline < 3.0 and not any((b.get("reason") == "RemoteReset") for b in boots[1:]):
+        await ctx.settle(0.1)
+        deadline += 0.1
+        boots = ctx.payloads("BootNotification")
+    ctx.check(
+        "the station boots with reason RemoteReset",
+        any(b.get("reason") == "RemoteReset" for b in boots[1:]),
+        f"reasons {[b.get('reason') for b in boots]}",
+    )
+    await ctx.settle(0.4)
+    after = [f.payload or {} for f in ctx.cp_calls("StatusNotification")][seen:]
+    events = [f.payload or {} for f in ctx.cp_calls("NotifyEvent")]
+    # What counts is the status the station settles on, not the first one it sends.
+    final = {
+        (p.get("evseId"), p.get("connectorId")): p.get("connectorStatus")
+        for p in after
+    }
+    reserved_after = final.get((1, 1)) == "Reserved"
+    ctx.check(
+        "the connector still reports Reserved after the reboot",
+        reserved_after,
+        f"statuses after the reboot {[p.get('connectorStatus') for p in after]}",
+    )
+    ctx.check(
+        "a NotifyEvent reports the reserved connector",
+        any(
+            (e.get("eventData") or [{}])[0].get("component", {}).get("name") == "Connector"
+            and (e.get("eventData") or [{}])[0].get("actualValue") == "Reserved"
+            for e in events
+        ),
+        "no NotifyEvent with AvailabilityState Reserved",
+    )
