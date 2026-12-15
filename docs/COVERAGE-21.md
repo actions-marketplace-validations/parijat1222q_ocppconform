@@ -5,7 +5,7 @@ marked `not_implemented` is the honest state of that case and the backlog.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 64 implemented, 0 excluded, 514 not implemented.
+578 charge-point cases in the document: 67 implemented, 0 excluded, 511 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -73,7 +73,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_55_CS | Get Custom Report - with component/variable/instance | implemented |  |
 | TC_B_56_CS | Get Custom Report - with component/variable, but no evseId | implemented |  |
 | TC_B_57_CS | Network Reconnection - After connection loss | implemented |  |
-| TC_B_100_CS | Set new NetworkConnectionProfile - Identity and password | not_implemented |  |
+| TC_B_100_CS | Set new NetworkConnectionProfile - Identity and password | implemented |  |
 | TC_B_101_CS | Reset ImmediateAndResume - TxResumptionTimeout 0 or | not_implemented |  |
 | TC_B_102_CS | Reset ImmediateAndResume - With ongoing transaction - Energy | not_implemented |  |
 | TC_B_103_CS | Reset ImmediateAndResume - With Ongoing Transaction - | not_implemented |  |
@@ -83,9 +83,9 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_108_CS | Set new NetworkConnectionProfile - Prevent overwriting configured | not_implemented |  |
 | TC_B_109_CS | Set new NetworkConnectionProfile - When changing | not_implemented |  |
 | TC_B_110_CS | Set new NetworkConnectionProfile - No security downgrade to | implemented |  |
-| TC_B_111_CS | Set new NetworkConnectionProfile - No security downgrade to | not_implemented |  |
+| TC_B_111_CS | Set new NetworkConnectionProfile - No security downgrade to | implemented |  |
 | TC_B_112_CS | Set new NetworkConnectionProfile - AllowSecurityDowngrade is | implemented |  |
-| TC_B_113_CS | Set new NetworkConnectionProfile - AllowSecurityDowngrade = | not_implemented |  |
+| TC_B_113_CS | Set new NetworkConnectionProfile - AllowSecurityDowngrade = | implemented |  |
 | TC_C_02_CS | Local start transaction - Authorization Invalid/Unknown | not_implemented |  |
 | TC_C_05_CS | Local start transaction - Authorization invalid - Cable lock | not_implemented |  |
 | TC_C_04_CS | Local Stop Transaction - Different idToken | not_implemented |  |

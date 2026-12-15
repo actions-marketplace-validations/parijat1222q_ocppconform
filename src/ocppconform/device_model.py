@@ -178,6 +178,27 @@ def V(  # noqa: N802 - a compact table entry reads better than a long constructo
     )
 
 
+#: One NetworkConfiguration component per connection slot, addressed by the
+#: component's instance. OCPP 2.1 added the component instance; 2.0.1 has no such
+#: component, so these entries only exist for a station configured with slots.
+NETWORK_VARIABLES: tuple[tuple, ...] = (
+    V("NetworkConfiguration", "OcppCsmsUrl", "string", "ReadWrite", "wss://csms.example.org/CP001"),
+    V("NetworkConfiguration", "OcppVersion", "OptionList", "ReadWrite", "OCPP21", values="OCPP20,OCPP21"),
+    V("NetworkConfiguration", "OcppTransport", "OptionList", "ReadWrite", "JSON", values="JSON"),
+    V(
+        "NetworkConfiguration",
+        "OcppInterface",
+        "OptionList",
+        "ReadWrite",
+        "Wired0",
+        values="Wired0,Wired1,Wired2,Wired3,Wireless50,Wireless100,Wireless200,Wireless300",
+    ),
+    V("NetworkConfiguration", "MessageTimeout", "integer", "ReadWrite", "30", unit="s"),
+    V("NetworkConfiguration", "SecurityProfile", "integer", "ReadWrite", "1", maximum=3),
+    V("NetworkConfiguration", "Identity", "string", "ReadWrite", "CP001"),
+    V("NetworkConfiguration", "BasicAuthPassword", "string", "WriteOnly", ""),
+)
+
 #: Station-level variables.  Covers the mandatory table of TC_B_53_CS.
 DEFAULTS: tuple[tuple, ...] = (
     # ChargingStation
@@ -399,6 +420,7 @@ class DeviceModel:
         self,
         connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2)),
         overrides: dict[tuple[str, str], str] | None = None,
+        network_slots: tuple[int, ...] = (),
     ) -> None:
         self.connectors = connectors
         self._entries: dict[VariableKey, VariableEntry] = {}
@@ -433,6 +455,20 @@ class DeviceModel:
             for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in CONNECTOR_VARIABLES:
                 instance_component = Component(component.name, evse_id, connector_id)
                 key = VariableKey(instance_component, variable, instance)
+                self._entries[key] = VariableEntry(
+                    key=key,
+                    data_type=data_type,
+                    mutability=mutability,
+                    values={"Actual": value},
+                    unit=unit,
+                    max_limit=maximum,
+                    values_list=values,
+                    supports_monitoring=monitoring,
+                )
+        for slot in network_slots:
+            for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in NETWORK_VARIABLES:
+                slot_component = Component(component.name, None, None, instance=str(slot))
+                key = VariableKey(slot_component, variable, instance)
                 self._entries[key] = VariableEntry(
                     key=key,
                     data_type=data_type,

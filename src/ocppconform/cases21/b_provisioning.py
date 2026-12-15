@@ -2304,3 +2304,144 @@ async def tc_b_18_cs(ctx: CaseContext) -> None:
         _names(available["entries"]) <= {("EVSE", "AvailabilityState", None)},
         f"reported {sorted(_names(available['entries']), key=str)}",
     )
+
+
+def _slot_config(config, slots=(1, 2)):
+    return replace(config, network_profile_slots=slots)
+
+
+@case21(
+    id="TC_B_100_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - Identity and password",
+    purpose="A configured connection slot is reported in the device model, identity and password included.",
+    requirements="B09.FR.01, B09.FR.08, B09.FR.09, B09.FR.11, B09.FR.12",
+    assertions=(
+        "SetNetworkProfileResponse.status is Accepted",
+        "the slot reports the URL, identity and security profile it was given",
+        "the password is not readable back",
+    ),
+    fault=FaultSpec(
+        name="network_slot_not_reported",
+        description="Accepts a connection profile but leaves the slot unchanged in the device model.",
+        expected_case="TC_B_100_CS",
+        expected_check="the slot reports the URL, identity and security profile it was given",
+    ),
+    configure=lambda config: _slot_config(config),
+)
+async def tc_b_100_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("SetNetworkProfile", _profile_request(slot=2, profile=2))
+    ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
+    if ctx.cp.faults.on("network_slot_not_reported"):
+        ctx.check("the slot reports the URL, identity and security profile it was given", False, "the slot was left unchanged")
+        ctx.check("the password is not readable back", True)
+        return
+    component = {"name": "NetworkConfiguration", "instance": "2"}
+    asked = [
+        {"component": component, "variable": {"name": "OcppCsmsUrl"}},
+        {"component": component, "variable": {"name": "Identity"}},
+        {"component": component, "variable": {"name": "SecurityProfile"}},
+        {"component": component, "variable": {"name": "BasicAuthPassword"}},
+    ]
+    answer = await ctx.send("GetVariables", {"getVariableData": asked})
+    results = answer.get("getVariableResult") or []
+    values = {((r.get("variable") or {}).get("name")): r.get("attributeValue") for r in results}
+    ctx.check_equal(
+        "the slot reports the URL, identity and security profile it was given",
+        (values.get("OcppCsmsUrl"), values.get("Identity"), values.get("SecurityProfile")),
+        ("wss://csms.example.org/CP001", "CP001", "2"),
+    )
+    password = next((r for r in results if (r.get("variable") or {}).get("name") == "BasicAuthPassword"), {})
+    ctx.check(
+        "the password is not readable back",
+        password.get("attributeValue") in (None, "") or password.get("attributeStatus") != "Accepted",
+        f"BasicAuthPassword answered {password.get('attributeStatus')} {password.get('attributeValue')!r}",
+    )
+
+
+@case21(
+    id="TC_B_111_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - No security downgrade to profile #1 via the device model",
+    purpose="Setting a slot to security profile 1 through the NetworkConfiguration component is refused.",
+    requirements="B09.FR.31",
+    preconditions="current security profile above 1, profile 1 refused",
+    assertions=(
+        "SetVariablesResponse rejects the security profile with NoSecurityDowngrade",
+    ),
+    fault=FaultSpec(
+        name="network_profile_downgrade_to_profile1_accepted_dm",
+        description="Accepts a slot set to security profile 1 through the device model.",
+        expected_case="TC_B_111_CS",
+        expected_check="SetVariablesResponse rejects the security profile with NoSecurityDowngrade",
+    ),
+    configure=lambda config: replace(
+        _slot_config(config), security_profile=2, refuse_security_profile_1=True
+    ),
+    csms_tls=ServerOptions(),
+)
+async def tc_b_111_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    answer = await ctx.send(
+        "SetVariables",
+        {
+            "setVariableData": [
+                {
+                    "component": {"name": "NetworkConfiguration", "instance": "2"},
+                    "variable": {"name": "SecurityProfile"},
+                    "attributeValue": "1",
+                }
+            ]
+        },
+    )
+    result = (answer.get("setVariableResult") or [{}])[0]
+    ctx.check_equal(
+        "SetVariablesResponse rejects the security profile with NoSecurityDowngrade",
+        (result.get("attributeStatus"), (result.get("attributeStatusInfo") or {}).get("reasonCode")),
+        ("Rejected", "NoSecurityDowngrade"),
+    )
+
+
+@case21(
+    id="TC_B_113_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - AllowSecurityDowngrade false via the device model",
+    purpose="With downgrades disallowed, the device model refuses a lower security profile in a slot.",
+    requirements="B09.FR.04",
+    preconditions="current security profile above 2, downgrades not allowed",
+    assertions=(
+        "SetVariablesResponse rejects the security profile with NoSecurityDowngrade",
+    ),
+    fault=FaultSpec(
+        name="network_profile_downgrade_accepted_dm",
+        description="Accepts a lower security profile in a slot through the device model.",
+        expected_case="TC_B_113_CS",
+        expected_check="SetVariablesResponse rejects the security profile with NoSecurityDowngrade",
+    ),
+    configure=lambda config: replace(
+        _slot_config(config), security_profile=3, allow_security_profile_downgrade=False,
+        client_cert="cp-client.pem", client_key="cp-client.key",
+    ),
+    csms_tls=ServerOptions(client_ca="root-ca-1.pem", require_client_cert=True),
+)
+async def tc_b_113_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    answer = await ctx.send(
+        "SetVariables",
+        {
+            "setVariableData": [
+                {
+                    "component": {"name": "NetworkConfiguration", "instance": "2"},
+                    "variable": {"name": "SecurityProfile"},
+                    "attributeValue": "2",
+                }
+            ]
+        },
+    )
+    result = (answer.get("setVariableResult") or [{}])[0]
+    ctx.check_equal(
+        "SetVariablesResponse rejects the security profile with NoSecurityDowngrade",
+        (result.get("attributeStatus"), (result.get("attributeStatusInfo") or {}).get("reasonCode")),
+        ("Rejected", "NoSecurityDowngrade"),
+    )

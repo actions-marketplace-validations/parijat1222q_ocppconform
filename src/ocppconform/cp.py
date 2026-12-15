@@ -27,7 +27,7 @@ from pathlib import Path
 from . import faults as faults_mod
 from . import rpc, tls, ws, x509
 from .authstore import AuthCache, AuthEntry, AuthStore, LocalAuthList
-from .device_model import Component, DeviceModel, now_iso
+from .device_model import Component, DeviceModel, normalise, now_iso
 from .outbox import Outbox
 
 CERT_DIR = Path(__file__).parent / "certs"
@@ -146,6 +146,8 @@ class ChargePointConfig:
     auto_connect: bool = True
     #: Whether the charge point reconnects on its own after a connection loss.
     auto_reconnect: bool = True
+    #: Connection slots the station has a NetworkConfiguration component for.
+    network_profile_slots: tuple[int, ...] = ()
     #: Base report types this station implements. SummaryInventory is optional in
     #: 2.0.1 and the 2.1 document has a case for each answer, so it is a setting.
     base_reports: tuple[str, ...] = ("ConfigurationInventory", "FullInventory")
@@ -257,7 +259,9 @@ class ReferenceChargePoint:
         self._meter_tasks: dict[tuple[int, int], asyncio.Task] = {}
         self.errors: list[str] = []
         self.events: list[str] = []
-        self.device_model = DeviceModel(self.cfg.connectors, self.cfg.variables)
+        self.device_model = DeviceModel(
+            self.cfg.connectors, self.cfg.variables, network_slots=self.cfg.network_profile_slots
+        )
         self.auth = AuthStore(
             LocalAuthList(enabled=self.device_model.get_bool("LocalAuthListCtrlr", "Enabled")),
             AuthCache(
@@ -2122,6 +2126,33 @@ class ReferenceChargePoint:
             for item in call.payload.get("setVariableData") or []
         }
         results = self.device_model.set_variables(call.payload)
+        for item, result in zip(call.payload.get("setVariableData") or [], results):
+            component = (item.get("component") or {}).get("name")
+            variable = (item.get("variable") or {}).get("name")
+            if component != "NetworkConfiguration" or variable != "SecurityProfile":
+                continue
+            if result.get("attributeStatus") != "Accepted":
+                continue
+            try:
+                requested = int(item.get("attributeValue"))
+            except (TypeError, ValueError):
+                continue
+            current = int(self.cfg.security_profile)
+            accepts = (
+                self.faults.on("network_profile_downgrade_accepted")
+                or self.faults.on("network_profile_downgrade_accepted_dm")
+                or (
+                    self.faults.on("network_profile_downgrade_to_profile1_accepted")
+                    or self.faults.on("network_profile_downgrade_to_profile1_accepted_dm")
+                )
+                and requested == 1
+            )
+            refuses = (requested == 1 and self.cfg.refuse_security_profile_1) or not (
+                self.cfg.allow_security_profile_downgrade
+            )
+            if requested < current and not accepts and refuses:
+                result["attributeStatus"] = "Rejected"
+                result["attributeStatusInfo"] = {"reasonCode": "NoSecurityDowngrade"}
         if self.faults.on("custom_data_not_stored"):
             for result in results:
                 if result.get("attributeStatus") == "Accepted":
@@ -2470,7 +2501,27 @@ class ReferenceChargePoint:
                 if not accepts and refuses:
                     return {"status": "Rejected", "statusInfo": {"reasonCode": "NoSecurityDowngrade"}}
         self.network_profiles[slot] = data
+        self._write_network_slot(slot, data)
         return {"status": "Accepted"}
+
+    def _write_network_slot(self, slot: int, data: dict) -> None:
+        """A configured slot is visible in the device model, as 2.1 requires."""
+        component = Component("NetworkConfiguration", None, None, instance=str(slot))
+        for variable, key in (
+            ("OcppCsmsUrl", "ocppCsmsUrl"),
+            ("OcppVersion", "ocppVersion"),
+            ("OcppTransport", "ocppTransport"),
+            ("OcppInterface", "ocppInterface"),
+            ("MessageTimeout", "messageTimeout"),
+            ("SecurityProfile", "securityProfile"),
+            ("Identity", "identity"),
+            ("BasicAuthPassword", "basicAuthPassword"),
+        ):
+            if key not in data:
+                continue
+            entry = self.device_model.find(component, variable)
+            if entry is not None:
+                entry.values["Actual"] = normalise(entry.data_type, data[key])
 
     async def _on_send_local_list(self, call: rpc.Call) -> dict:
         self._guard(call.action)
