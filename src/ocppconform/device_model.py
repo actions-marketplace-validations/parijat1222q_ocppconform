@@ -49,9 +49,14 @@ class Component:
     name: str
     evse_id: int | None = None
     connector_id: int | None = None
+    #: 2.1 addresses some components by instance, such as NetworkConfiguration
+    #: slots; 2.0.1 never sends one, so this stays None there.
+    instance: str | None = None
 
     def to_json(self) -> dict:
         out: dict = {"name": self.name}
+        if self.instance is not None:
+            out["instance"] = self.instance
         if self.evse_id is not None:
             evse: dict = {"id": self.evse_id}
             if self.connector_id is not None:
@@ -67,9 +72,12 @@ class Component:
             name=payload.get("name") or "",
             evse_id=evse.get("id"),
             connector_id=evse.get("connectorId"),
+            instance=payload.get("instance"),
         )
 
     def describe(self) -> str:
+        if self.instance is not None:
+            return f"{self.name}[{self.instance}]"
         if self.evse_id is None:
             return self.name
         if self.connector_id is None:
