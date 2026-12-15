@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, K, M are in progress; blocks D, F
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 152 implemented, 0 excluded, 426 not implemented.
+578 charge-point cases in the document: 156 implemented, 0 excluded, 422 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -447,10 +447,10 @@ Source: https://openchargealliance.org/downloads/
 | TC_M_23_CS | Delete a certificate from a Charging Station - Unable to delete the | not_implemented |  |
 | TC_M_24_CS | Get Charging Station Certificate status - Success | not_implemented |  |
 | TC_M_25_CS | Get Charging Station Certificate status - Rejected | not_implemented |  |
-| TC_M_26_CS | Certificate Installation EV - ISO15118-2 - Success | not_implemented |  |
-| TC_M_27_CS | Certificate Installation EV - Failed | not_implemented |  |
-| TC_M_28_CS | Certificate Update EV - Success | not_implemented |  |
-| TC_M_29_CS | Certificate Update EV - Failed | not_implemented |  |
+| TC_M_26_CS | Certificate Installation EV - ISO15118-2 - Success | implemented |  |
+| TC_M_27_CS | Certificate Installation EV - Failed | implemented |  |
+| TC_M_28_CS | Certificate Update EV - Success | implemented |  |
+| TC_M_29_CS | Certificate Update EV - Failed | implemented |  |
 | TC_M_100_CS | Certificate Installation EV - ISO 15118-20 - Success | not_implemented |  |
 | TC_M_101_CS | Install CA certificate - OEMRootCertificate | not_implemented |  |
 | TC_N_01_CS | Get Monitoring Report - with monitoringCriteria | not_implemented |  |

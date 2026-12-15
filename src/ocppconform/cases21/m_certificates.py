@@ -8,7 +8,12 @@ identity and its own fault names.
 from __future__ import annotations
 
 from ..case import CaseContext
-from ..cases.m_edition4 import _install_then_list, _list_after_memory_state, run_m_15_cs
+from ..cases.m_edition4 import (
+    _install_then_list,
+    _list_after_memory_state,
+    run_certificate_installation_cs,
+    run_m_15_cs,
+)
 from ..faults import FaultSpec
 from . import case21
 
@@ -132,3 +137,103 @@ async def tc_m_16_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_15_cs(ctx: CaseContext) -> None:
     await run_m_15_cs(ctx)
+
+
+@case21(
+    id="TC_M_26_CS",
+    block=BLOCK,
+    title="Certificate Installation EV - ISO15118-2 - Success",
+    purpose="The EV asks to install a contract certificate, the station forwards the request, and the EV then authorizes.",
+    requirements="M01.FR.01",
+    preconditions="EVConnectedPreSession, V2GRootCertificate and MORootCertificate installed",
+    assertions=(
+        "the station sends a Get15118EVCertificateRequest",
+        "the request asks the CSMS for action Install",
+        "the station installs the contract certificate",
+        "an AuthorizeRequest follows the installation",
+    ),
+    fault=FaultSpec(
+        name="certificate_install_not_forwarded_21",
+        description="Handles the EV's installation request itself instead of forwarding it to the CSMS.",
+        expected_case="TC_M_26_CS",
+        expected_check="M26: the station sends a Get15118EVCertificateRequest",
+        station_switch="certificate_install_not_forwarded",
+    ),
+)
+async def tc_m_26_cs(ctx: CaseContext) -> None:
+    await run_certificate_installation_cs(ctx, label="M26", action="Install", accepted=True)
+
+
+@case21(
+    id="TC_M_27_CS",
+    block=BLOCK,
+    title="Certificate Installation EV - Failed",
+    purpose="A Failed answer to the installation request authorizes nothing.",
+    requirements="M01.FR.01, M01.FR.02",
+    preconditions="EVConnectedPreSession, V2GRootCertificate and MORootCertificate installed",
+    assertions=(
+        "the station sends a Get15118EVCertificateRequest",
+        "the request asks the CSMS for action Install",
+        "the station reports the Failed answer",
+        "no AuthorizeRequest follows a Failed certificate installation",
+    ),
+    fault=FaultSpec(
+        name="certificate_install_failed_accepted_21",
+        description="Reports a Failed certificate installation as accepted.",
+        expected_case="TC_M_27_CS",
+        expected_check="M27: the station reports the Failed answer",
+        station_switch="certificate_install_failed_accepted",
+    ),
+)
+async def tc_m_27_cs(ctx: CaseContext) -> None:
+    await run_certificate_installation_cs(ctx, label="M27", action="Install", accepted=False)
+
+
+@case21(
+    id="TC_M_28_CS",
+    block=BLOCK,
+    title="Certificate Update EV - Success",
+    purpose="The EV asks to update its contract certificate, and the station forwards the update, not an install.",
+    requirements="M02.FR.01",
+    preconditions="EVConnectedPreSession, V2GRootCertificate and MORootCertificate installed",
+    assertions=(
+        "the station sends a Get15118EVCertificateRequest",
+        "the request asks the CSMS for action Update",
+        "the station installs the updated contract certificate",
+        "an AuthorizeRequest follows the installation",
+    ),
+    fault=FaultSpec(
+        name="certificate_update_sent_as_install_21",
+        description="Forwards an update request as an installation request.",
+        expected_case="TC_M_28_CS",
+        expected_check="M28: the request asks the CSMS for action Update",
+        station_switch="certificate_update_sent_as_install",
+    ),
+)
+async def tc_m_28_cs(ctx: CaseContext) -> None:
+    await run_certificate_installation_cs(ctx, label="M28", action="Update", accepted=True)
+
+
+@case21(
+    id="TC_M_29_CS",
+    block=BLOCK,
+    title="Certificate Update EV - Failed",
+    purpose="A Failed answer to the update request authorizes nothing.",
+    requirements="M02.FR.01",
+    preconditions="EVConnectedPreSession, V2GRootCertificate and MORootCertificate installed",
+    assertions=(
+        "the station sends a Get15118EVCertificateRequest",
+        "the request asks the CSMS for action Update",
+        "the station reports the Failed answer",
+        "no AuthorizeRequest follows a Failed certificate installation",
+    ),
+    fault=FaultSpec(
+        name="certificate_update_failed_accepted_21",
+        description="Reports a Failed certificate update as accepted.",
+        expected_case="TC_M_29_CS",
+        expected_check="M29: the station reports the Failed answer",
+        station_switch="certificate_install_failed_accepted",
+    ),
+)
+async def tc_m_29_cs(ctx: CaseContext) -> None:
+    await run_certificate_installation_cs(ctx, label="M29", action="Update", accepted=False)

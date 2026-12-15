@@ -366,16 +366,17 @@ class MockCSMS:
         for a port of its own, the same port is tried again; otherwise a fresh
         ephemeral port is taken, which is always free.
         """
-        attempts = 8
+        attempts = 40
         for attempt in range(attempts):
             try:
                 return await asyncio.start_server(handler, self.host, port, ssl=context)
             except OSError as exc:
                 if exc.errno != errno.EADDRINUSE or attempt + 1 == attempts:
                     raise
-                await asyncio.sleep(0.05 * (attempt + 1))
-                if port == 0:
-                    port = 0
+                # A port a case asked for can be held by a socket another case is
+                # still closing; the wait grows, then stays capped, so a busy run
+                # waits its turn instead of failing.
+                await asyncio.sleep(min(0.05 * (attempt + 1), 0.25))
         raise AssertionError("unreachable")
 
     async def close_listener(self, listener: Listener) -> None:
@@ -396,7 +397,11 @@ class MockCSMS:
         if listener.legacy:
             return await self.add_listener(legacy_protocols=True)
         context = tls.server_context(listener.tls_options) if listener.tls_options is not None else None
-        listener.server = await asyncio.start_server(self._accept, listener.host, listener.port, ssl=context)
+        # Through the bind path, so a port another case has not released yet is
+        # retried rather than ending the case with EADDRINUSE.
+        listener.server = await self._bind(self._accept, listener.port, context)
+        listener.port = listener.server.sockets[0].getsockname()[1]
+        listener.url = listener.url.split("://")[0] + f"://{listener.host}:{listener.port}"
         return listener
 
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

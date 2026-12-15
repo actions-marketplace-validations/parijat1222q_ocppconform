@@ -1529,6 +1529,11 @@ class ReferenceChargePoint:
         if not self.device_model.get_bool("ISO15118Ctrlr", "ContractCertificateInstallationEnabled"):
             self.events.append("contract certificate installation is disabled")
             return {"status": "Failed", "installation": None}
+        if self.faults.on("certificate_install_not_forwarded"):
+            self.events.append("contract certificate installation: the CSMS is not asked")
+            return {"status": "Failed", "installation": None}
+        if self.faults.on("certificate_update_sent_as_install"):
+            action = "Install"
         request = {"action": action, "evseId": evse_id or self.cfg.evse_id, "schemaVersion": schema_version}
         exi_request = base64.b64encode(json.dumps(request).encode("utf-8")).decode("ascii")
         response = await self._send(
@@ -1536,6 +1541,9 @@ class ReferenceChargePoint:
             {"iso15118SchemaVersion": schema_version, "action": action, "exiRequest": exi_request},
         )
         status = response.get("status")
+        if status != "Accepted" and self.faults.on("certificate_install_failed_accepted"):
+            self.events.append("contract certificate installation: the Failed answer is treated as success")
+            status = "Accepted"
         installation = None
         if status == "Accepted":
             try:
