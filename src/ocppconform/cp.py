@@ -317,6 +317,8 @@ class ReferenceChargePoint:
         self.token_types: dict[str, str] = {}
         self.own_certificate: x509.Certificate | None = None
         self.sign_certificate_requests: list[float] = []
+        #: Which CSR fixture the station last sent, so a case can say what it saw.
+        self.last_csr_name: str | None = None
         self.firmware_status: str = "Idle"
         self.log_status: str = "Idle"
         self.messages_before_registration: list[str] = []
@@ -3194,7 +3196,13 @@ class ReferenceChargePoint:
         self._sign_task = self._spawn(self._sign_retry_loop(certificate_type), name="cp-sign-retry")
 
     async def _send_sign_certificate(self, certificate_type: str) -> dict:
-        csr = (CERT_DIR / "cp-renewal-csr.pem").read_text(encoding="utf-8")
+        csr_name = "cp-renewal-csr.pem"
+        if certificate_type == "V2GCertificate" and not self.faults.on("v2g_csr_without_secc_id"):
+            # ISO 15118 wants an elliptic curve key, and the SECC id in the common
+            # name when the station has one; the fixture is generated that way.
+            csr_name = "cp-v2g-csr.pem"
+        csr = (CERT_DIR / csr_name).read_text(encoding="utf-8")
+        self.last_csr_name = csr_name
         self.sign_certificate_requests.append(time.monotonic())
         response = await self._send("SignCertificate", {"csr": csr, "certificateType": certificate_type})
         if response.get("status") == "Rejected" and not self.faults.on("retry_after_rejected_sign_certificate"):

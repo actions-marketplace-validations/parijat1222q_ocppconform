@@ -31,6 +31,9 @@ WIDE_FROM = dt.datetime(2020, 1, 1, tzinfo=dt.timezone.utc)
 WIDE_TO = dt.datetime(2050, 1, 1, tzinfo=dt.timezone.utc)
 EMAID = "DE-8AC-1234567"
 OTHER_EMAID = "NL-TNM-7654321"
+#: The SECC id the reference station reports in ISO15118Ctrlr.SeccId, and the
+#: common name of the certificate signing request it sends for a V2G certificate.
+SECC_ID = "NL-SECC-0001"
 
 
 def _key():
@@ -86,6 +89,29 @@ def _contract(name: str, emaid: str, issuer_key, issuer_cert, *, not_before, not
     return key, cert
 
 
+def _csr(name: str, common_name: str) -> None:
+    """A certificate signing request the station sends when it asks for a V2G certificate.
+
+    ISO 15118 wants an elliptic curve key and, when the station has one, the SECC id
+    in the common name, so the fixture is generated that way rather than assembled
+    by hand.
+    """
+    key = _key()
+    csr = (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)]))
+        .sign(key, hashes.SHA256())
+    )
+    (OUT / f"{name}.key").write_bytes(
+        key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    )
+    (OUT / f"{name}.pem").write_bytes(csr.public_bytes(serialization.Encoding.PEM))
+
+
 def main() -> int:
     mo_key, mo_cert = _root("mo-root", "MO Root CA")
     other_key, other_cert = _root("mo-root-other", "Other MO Root CA")
@@ -122,6 +148,7 @@ def main() -> int:
         not_before=WIDE_FROM,
         not_after=WIDE_TO,
     )
+    _csr("cp-v2g-csr", SECC_ID)
     print(f"wrote contract certificate fixtures to {OUT}")
     return 0
 

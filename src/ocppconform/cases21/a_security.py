@@ -12,6 +12,7 @@ from dataclasses import replace
 
 from .. import tls, x509
 from ..cases import _common as common
+from ..cases.a_edition4 import run_a_12_cs
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..tls import ServerOptions
@@ -887,3 +888,32 @@ def _install_root(ctx: CaseContext) -> None:
     ctx.cp.installed.setdefault("CSMSRootCertificate", []).append(
         x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
     )
+
+
+@case21(
+    id="TC_A_12_CS",
+    block=BLOCK,
+    title="Update Charging Station Certificate by request of CSMS - Success - V2G Certificate",
+    purpose="The station renews its V2G certificate: a SECC id in the CSR, then a chain it accepts.",
+    requirements="A02.FR.02, A02.FR.03, A02.FR.06, A02.FR.13, A02.FR.15, F06.FR.04, F06.FR.05, F06.FR.10",
+    preconditions="the station reports ISO15118Ctrlr.SeccId",
+    assertions=(
+        "the station reports its ISO15118Ctrlr.SeccId in the report",
+        "TriggerMessageResponse.status is Accepted",
+        "a SignCertificateRequest follows with certificateType V2GCertificate",
+        "the CSR key is elliptic curve, at least 256 bits",
+        "the CSR names the SECC id in its common name",
+        "CertificateSignedResponse.status is Accepted",
+        "the station keeps the renewed certificate as a V2G certificate",
+    ),
+    fault=FaultSpec(
+        name="v2g_csr_without_secc_id_21",
+        description="Answers a V2G certificate request with the station CSR instead of one naming the SECC id.",
+        expected_case="TC_A_12_CS",
+        expected_check="A12: the CSR names the SECC id in its common name",
+        station_switch="v2g_csr_without_secc_id",
+    ),
+    notes="The reference station has one SECC id, so the document's repeat over every reported seccId runs once.",
+)
+async def tc_a_12_cs(ctx: CaseContext) -> None:
+    await run_a_12_cs(ctx)

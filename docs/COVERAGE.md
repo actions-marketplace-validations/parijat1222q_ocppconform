@@ -2,7 +2,7 @@
 
 Every charge-point case of Part 6 is listed below with its block, table and status.
 All 230 are implemented in this repository and pass in the simulated suite.
-On top of the 2023 list the suite also registers 41 cases that Edition 4 added to 2.0.1 (TC_C_50_CS, TC_C_51_CS, TC_C_52_CS, TC_C_53_CS, TC_C_54_CS, TC_C_55_CS, TC_K_01_CS, TC_K_02_CS, TC_K_03_CS, TC_K_04_CS, TC_K_05_CS, TC_K_06_CS, TC_K_07_CS, TC_K_08_CS, TC_K_09_CS, TC_K_10_CS, TC_K_11_CS, TC_K_12_CS, TC_K_13_CS, TC_K_14_CS, TC_K_16_CS, TC_K_19_CS, TC_K_21_CS, TC_K_22_CS, TC_K_23_CS, TC_K_28_CS, TC_K_29_CS, TC_K_30_CS, TC_K_31_CS, TC_K_32_CS, TC_K_33_CS, TC_K_34_CS, TC_K_35_CS, TC_K_36_CS, TC_K_37_CS, TC_K_39_CS, TC_K_40_CS, TC_K_41_CS, TC_K_42_CS, TC_K_47_CS, TC_K_60_CS); they count on the Edition 4 line below, not on the 2023 one.
+On top of the 2023 list the suite also registers 42 cases that Edition 4 added to 2.0.1 (TC_A_12_CS, TC_C_50_CS, TC_C_51_CS, TC_C_52_CS, TC_C_53_CS, TC_C_54_CS, TC_C_55_CS, TC_K_01_CS, TC_K_02_CS, TC_K_03_CS, TC_K_04_CS, TC_K_05_CS, TC_K_06_CS, TC_K_07_CS, TC_K_08_CS, TC_K_09_CS, TC_K_10_CS, TC_K_11_CS, TC_K_12_CS, TC_K_13_CS, TC_K_14_CS, TC_K_16_CS, TC_K_19_CS, TC_K_21_CS, TC_K_22_CS, TC_K_23_CS, TC_K_28_CS, TC_K_29_CS, TC_K_30_CS, TC_K_31_CS, TC_K_32_CS, TC_K_33_CS, TC_K_34_CS, TC_K_35_CS, TC_K_36_CS, TC_K_37_CS, TC_K_39_CS, TC_K_40_CS, TC_K_41_CS, TC_K_42_CS, TC_K_47_CS, TC_K_60_CS); they count on the Edition 4 line below, not on the 2023 one.
 
 | Case | Block | Table | Title | Status |
 | --- | --- | --- | --- | --- |
@@ -262,15 +262,15 @@ Reconciliation: 230 = 230 implemented + 0 excluded + 0 not implemented.
 
 ## Coverage of the Edition 4 case list
 
-Edition 4 of the same document (2025-12-03) lists 424 charge-point cases. 270 of them are in our 2023 inventory and implemented. The other 195 are recorded case by case in `src/ocppconform/portability201.json`, with the actions each one names and whether 2.0.1 defines them:
+Edition 4 of the same document (2025-12-03) lists 424 charge-point cases. 271 of them are in our 2023 inventory and implemented. The other 195 are recorded case by case in `src/ocppconform/portability201.json`, with the actions each one names and whether 2.0.1 defines them:
 
-- 153 can run against 2.0.1 unchanged, and count toward this line as they are written;
+- 152 can run against 2.0.1 unchanged, and count toward this line as they are written;
 - 1 needs 2.1 messages and does not count here: TC_C_127_CS.
 - 2 of the portable ones name a field that only 2.1 defines; each is checked before it is written: TC_K_37_CS, TC_K_56_CS.
 
 | Edition | Document cases | Implemented | Portable, not yet written | Not countable |
 | --- | --- | --- | --- | --- |
 | FINAL, 2023-06-30 | 230 | 230 | 0 | 0 |
-| Edition 4, 2025-12-03 | 424 | 270 | 153 | 1 |
+| Edition 4, 2025-12-03 | 424 | 271 | 152 | 1 |
 
 One case runs the other way: `TC_B_08_CS` is in the 2023 inventory and implemented, and Edition 4 lists no case with that id, so it counts on the 2023 line only.

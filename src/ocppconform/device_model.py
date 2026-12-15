@@ -282,6 +282,11 @@ DEFAULTS: tuple[tuple, ...] = (
     V("ISO15118Ctrlr", "ContractCertificateInstallationEnabled", "boolean", "ReadWrite", "true"),
     V("ISO15118Ctrlr", "ContractValidationOffline", "boolean", "ReadWrite", "true"),
     V("ISO15118Ctrlr", "V2GCertificateInstallationEnabled", "boolean", "ReadWrite", "true"),
+    # The station's SECC identity: the id it reports here is the one a V2G
+    # certificate signing request has to name in its common name.
+    V("ISO15118Ctrlr", "SeccId", "string", "ReadOnly", "NL-SECC-0001"),
+    V("ISO15118Ctrlr", "CountryName", "string", "ReadWrite", "NL"),
+    V("ISO15118Ctrlr", "OrganizationName", "string", "ReadWrite", "ocppconform"),
     # Local authorization list
     # The reference station declares smart charging and the amp rate unit: these are its own
     # capabilities, so they are configuration, not an assumption about the specification.

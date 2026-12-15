@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..case import CASES, Case
 from . import (  # noqa: F401  (imported for their registration side effect)
+    a_edition4,
     a_security,
     b_provisioning,
     c_authorization,

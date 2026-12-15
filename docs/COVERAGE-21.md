@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: block B is complete; blocks A, C, K are in progress; blocks D, E, F, G, H, I, J, L, M, N, O, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B are complete; blocks C, K are in progress; blocks D, E, F, G, H, I, J, L, M, N, O, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 145 implemented, 0 excluded, 433 not implemented.
+578 charge-point cases in the document: 146 implemented, 0 excluded, 432 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_A_09_CS | Update Charging Station Password for HTTP Basic Authentication - | implemented |  |
 | TC_A_10_CS | Update Charging Station Password for HTTP Basic Authentication - | implemented |  |
 | TC_A_11_CS | Update Charging Station Certificate by request of CSMS - Success - | implemented |  |
-| TC_A_12_CS | Update Charging Station Certificate by request of CSMS - Success - | not_implemented |  |
+| TC_A_12_CS | Update Charging Station Certificate by request of CSMS - Success - | implemented |  |
 | TC_A_14_CS | Update Charging Station Certificate by request of CSMS - Invalid | implemented |  |
 | TC_A_15_CS | Update Charging Station Certificate by request of CSMS - | implemented |  |
 | TC_A_23_CS | Update Charging Station Certificate by request of CSMS - | implemented |  |

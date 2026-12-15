@@ -38,6 +38,20 @@ class SmokeTest(unittest.TestCase):
         for case_id, status in statuses.items():
             self.assertEqual(status, "pass", f"{case_id} did not pass")
 
+    def test_assertion_counts_are_deterministic(self) -> None:
+        """Two runs of the same cases must assert the same number of things.
+
+        A count that moves between runs means a case's assertions depend on
+        timing or on a race, which would make a report untrustworthy: the same
+        tree would describe itself differently each time it is run.
+        """
+        cases = ("TC_A_11_CS", "TC_B_06_CS", "TC_C_50_CS", "TC_C_54_CS", "TC_E_10_CS", "TC_K_04_CS")
+        first = run_suite(*cases)
+        second = run_suite(*cases)
+        counts = lambda report: {case["id"]: len(case["checks"]) for case in report["cases"]}
+        self.assertEqual(counts(first), counts(second), "a case asserted a different number of things on the second run")
+        self.assertEqual(first["summary"]["checks"], second["summary"]["checks"])
+
     def test_one_fault_is_caught(self) -> None:
         out = Path(tempfile.mkdtemp())
         env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
