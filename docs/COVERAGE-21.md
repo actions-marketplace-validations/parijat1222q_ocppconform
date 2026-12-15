@@ -4,7 +4,7 @@ Status: block B is complete; blocks A, C, K are in progress; blocks D, E, F, G, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 137 implemented, 0 excluded, 441 not implemented.
+578 charge-point cases in the document: 139 implemented, 0 excluded, 439 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -347,7 +347,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_10_CS | Set Charging Profile - TxDefaultProfile - All EVSE | implemented |  |
 | TC_K_11_CS | Set Charging Profile - Unable to set TxProfile on all EVSE at once | implemented |  |
 | TC_K_12_CS | Set Charging Profile - ChargerRateUnit Rejected | implemented |  |
-| TC_K_13_CS | Set Charging Profile - Persistent over reboot | not_implemented |  |
+| TC_K_13_CS | Set Charging Profile - Persistent over reboot | implemented |  |
 | TC_K_14_CS | Set Charging Profile - Unexisting EVSEid | implemented |  |
 | TC_K_15_CS | Set Charging Profile - Not Supported | not_implemented |  |
 | TC_K_16_CS | Set Charging Profile - Unknown transactionId | implemented |  |
@@ -356,7 +356,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_22_CS | Set Charging Profile - ValidTo | implemented |  |
 | TC_K_23_CS | Set Charging Profile - StartSchedule | implemented |  |
 | TC_K_24_CS | Clear Charging Profile - With stackLevel/purpose combination for | not_implemented |  |
-| TC_K_28_CS | Set Charging Profile - TxDefaultProfile with transaction ongoing | not_implemented |  |
+| TC_K_28_CS | Set Charging Profile - TxDefaultProfile with transaction ongoing | implemented |  |
 | TC_K_29_CS | Get Charging Profile - EvseId 0 | implemented |  |
 | TC_K_30_CS | Get Charging Profile - EvseId > 0 | implemented |  |
 | TC_K_31_CS | Get Charging Profile - No EvseId | implemented |  |

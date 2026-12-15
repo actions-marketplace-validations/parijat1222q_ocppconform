@@ -691,6 +691,8 @@ class ReferenceChargePoint:
     async def boot(self, reason: str = "PowerUp") -> dict:
         if self.faults.on("cache_lost_on_reboot"):
             self.auth.cache.clear()
+        if self.faults.on("profiles_lost_on_reboot"):
+            self.charging_profiles.clear()
         if any(
             self.faults.on(name)
             for name in ("evse_unavailable_lost_on_reboot", "connector_unavailable_lost_on_reboot",
@@ -2913,6 +2915,8 @@ class ReferenceChargePoint:
                 "chargingRateUnit": unit,
                 "chargingSchedulePeriod": [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}],
             }
+        if self.faults.on("profile_ignored_for_running_transaction") and self.transactions.get((evse_id, 1)) is not None:
+            applicable = [p for p in applicable if p.get("chargingProfilePurpose") != "TxDefaultProfile"]
         if self.faults.on("max_profile_not_applied"):
             applicable = [p for p in applicable if p.get("chargingProfilePurpose") != "ChargingStationMaxProfile"]
         if self.faults.on("tx_profile_not_applied"):

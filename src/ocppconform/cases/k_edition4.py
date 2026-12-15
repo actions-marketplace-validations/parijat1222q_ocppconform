@@ -1290,3 +1290,83 @@ async def run_k_37_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_37_cs(ctx: CaseContext) -> None:
     await run_k_37_cs(ctx)
+
+
+async def run_k_13_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    await _install(ctx, profile_id=141, evse_id=ctx.cp.cfg.evse_id, limit=8.0)
+    await ctx.cp.boot(reason="PowerUp")
+    await ctx.settle(0.6)
+    response = await ctx.send(
+        "GetChargingProfiles", {"requestId": 113, "chargingProfile": {"chargingProfileId": 141}}
+    )
+    ctx.check_equal("the profile is still there after the reboot", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    ids = [profile.get("id") for report in _reports(ctx) for profile in report.get("chargingProfile") or []]
+    ctx.check("the station reports the profile it kept", ids == [141], f"ids={ids}")
+
+
+@case(
+    id="TC_K_13_CS",
+    block=BLOCK,
+    title="Set Charging Profile - Persistent over reboot",
+    part6=f"{DOC}, TC_K_13_CS",
+    purpose="An installed profile survives a reboot of the station and is still reported afterwards.",
+    requirements="K01.FR.02",
+    preconditions="a TxDefaultProfile is installed",
+    assertions=("the profile is still there after the reboot", "the station reports the profile it kept"),
+    fault=FaultSpec(
+        name="profiles_lost_on_reboot",
+        description="Forgets every installed profile when it reboots.",
+        expected_case="TC_K_13_CS",
+        expected_check="the profile is still there after the reboot",
+        station_switch="profiles_lost_on_reboot",
+    ),
+)
+async def tc_k_13_cs(ctx: CaseContext) -> None:
+    await run_k_13_cs(ctx)
+
+
+async def run_k_28_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.energy_transfer_started(ctx)
+    evse = ctx.cp.cfg.evse_id
+    profile = _profile(profile_id=151, limit=6.0)
+    profile["chargingProfileKind"] = "Absolute"
+    profile["chargingSchedule"]["duration"] = 400
+    profile["chargingSchedule"]["startSchedule"] = _past(5)
+    response = await ctx.send("SetChargingProfile", {"evseId": evse, "csChargingProfiles": profile})
+    ctx.check_equal("the profile is accepted while the transaction runs", response.get("status"), "Accepted")
+    composite = await ctx.send("GetCompositeSchedule", {"evseId": evse, "duration": 300})
+    ctx.check_equal("the composite request is accepted", composite.get("status"), "Accepted")
+    schedule = composite.get("schedule") or {}
+    periods = [(period.get("startPeriod"), period.get("limit")) for period in schedule.get("chargingSchedulePeriod") or []]
+    ctx.check_equal("the schedule lasts the requested 300 seconds", schedule.get("duration"), 300)
+    ctx.check("the running transaction follows the new profile", periods == [(0, 6.0)], f"periods={periods}")
+
+
+@case(
+    id="TC_K_28_CS",
+    block=BLOCK,
+    title="Set Charging Profile - TxDefaultProfile with transaction ongoing",
+    part6=f"{DOC}, TC_K_28_CS",
+    purpose="A TxDefaultProfile installed while a transaction runs is accepted and the running charge "
+            "follows it.",
+    requirements="K01.FR.02",
+    preconditions="a transaction is running on the EVSE",
+    assertions=(
+        "the profile is accepted while the transaction runs",
+        "the schedule lasts the requested 300 seconds",
+        "the running transaction follows the new profile",
+    ),
+    fault=FaultSpec(
+        name="profile_ignored_for_running_transaction",
+        description="Accepts a TxDefaultProfile during a transaction and leaves the running charge on its old limit.",
+        expected_case="TC_K_28_CS",
+        expected_check="the running transaction follows the new profile",
+        station_switch="profile_ignored_for_running_transaction",
+    ),
+)
+async def tc_k_28_cs(ctx: CaseContext) -> None:
+    await run_k_28_cs(ctx)

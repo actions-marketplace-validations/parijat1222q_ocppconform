@@ -12,6 +12,8 @@ from __future__ import annotations
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..cases.k_edition4 import (
+    run_k_13_cs,
+    run_k_28_cs,
     run_k_03_cs,
     run_k_06_cs,
     run_k_09_cs,
@@ -733,3 +735,46 @@ async def tc_k_41_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_37_cs_21(ctx: CaseContext) -> None:
     await run_k_37_cs(ctx)
+
+
+@case21(    id="TC_K_13_CS",
+    block=BLOCK,
+    title="Set Charging Profile - Persistent over reboot",
+    purpose="An installed profile survives a reboot of the station and is still reported afterwards.",
+    requirements="K01.FR.02",
+    preconditions="a TxDefaultProfile is installed",
+    assertions=("the profile is still there after the reboot", "the station reports the profile it kept"),
+    fault=FaultSpec(
+        name="profiles_lost_on_reboot_21",
+        description="Forgets every installed profile when it reboots.",
+        expected_case="TC_K_13_CS",
+        expected_check="the profile is still there after the reboot",
+        station_switch="profiles_lost_on_reboot",
+    ),
+)
+async def tc_k_13_cs_21(ctx: CaseContext) -> None:
+    await run_k_13_cs(ctx)
+
+
+@case21(    id="TC_K_28_CS",
+    block=BLOCK,
+    title="Set Charging Profile - TxDefaultProfile with transaction ongoing",
+    purpose="A TxDefaultProfile installed while a transaction runs is accepted and the running charge "
+            "follows it.",
+    requirements="K01.FR.02",
+    preconditions="a transaction is running on the EVSE",
+    assertions=(
+        "the profile is accepted while the transaction runs",
+        "the schedule lasts the requested 300 seconds",
+        "the running transaction follows the new profile",
+    ),
+    fault=FaultSpec(
+        name="profile_ignored_for_running_transaction_21",
+        description="Accepts a TxDefaultProfile during a transaction and leaves the running charge on its old limit.",
+        expected_case="TC_K_28_CS",
+        expected_check="the running transaction follows the new profile",
+        station_switch="profile_ignored_for_running_transaction",
+    ),
+)
+async def tc_k_28_cs_21(ctx: CaseContext) -> None:
+    await run_k_28_cs(ctx)
