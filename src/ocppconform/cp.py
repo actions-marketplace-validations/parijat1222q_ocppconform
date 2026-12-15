@@ -1625,6 +1625,27 @@ class ReferenceChargePoint:
         self.auth_state[key] = (status, emaid)
         return status
 
+    async def ev_session_stop(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        """The EV ended the ISO 15118 session: a SessionStopReq with Terminate.
+
+        Whether that ends the transaction is not the EV's decision: it is the
+        station's TxStopPoint. With Authorized, PowerPathClosed or EnergyTransfer
+        among the stop points the transaction ends; with none of them the station
+        only reports that the authorization stopped.
+        """
+        key = self._key(evse_id, connector_id)
+        if self.transactions.get(key) is None:
+            return
+        ends = bool({"Authorized", "PowerPathClosed", "EnergyTransfer"} & self.tx_stop_points)
+        if self.faults.on("session_stop_keeps_transaction"):
+            ends = False
+        if self.faults.on("session_stop_ends_transaction"):
+            ends = True
+        if ends:
+            await self._tx_stop(key, "StopAuthorized", "StoppedByEV", charging_state="EVConnected")
+        else:
+            await self._tx_update(key, "StopAuthorized", "EVConnected")
+
     def _cache_lookup(self, token: str) -> AuthEntry | None:
         """The authorization cache, with the faults that bend its rules."""
         cache = self.auth.cache

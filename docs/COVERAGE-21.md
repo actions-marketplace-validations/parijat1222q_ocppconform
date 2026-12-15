@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B are complete; blocks C, K are in progress; blocks D, E, F, G, H, I, J, L, M, N, O, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B are complete; blocks C, E, K are in progress; blocks D, F, G, H, I, J, L, M, N, O, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 146 implemented, 0 excluded, 432 not implemented.
+578 charge-point cases in the document: 147 implemented, 0 excluded, 431 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -218,7 +218,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_E_43_CS | Offline Behaviour - Transaction during offline period | not_implemented |  |
 | TC_E_44_CS | Offline Behaviour - Stop transaction during offline period | not_implemented |  |
 | TC_E_45_CS | Offline Behaviour - Stop transaction during offline period - Same | not_implemented |  |
-| TC_E_46_CS | End of charging process 15118 | not_implemented |  |
+| TC_E_46_CS | End of charging process 15118 | implemented |  |
 | TC_E_100_CS | Transactions with fixed cost, energy or time - CSMS specifies | not_implemented |  |
 | TC_E_101_CS | Transactions with fixed cost, energy or time - CSMS calculates | not_implemented |  |
 | TC_E_102_CS | Transactions with fixed cost, energy or time - CSMS and CS both | not_implemented |  |
