@@ -146,6 +146,11 @@ class ChargePointConfig:
     auto_connect: bool = True
     #: Whether the charge point reconnects on its own after a connection loss.
     auto_reconnect: bool = True
+    #: Base report types this station implements. SummaryInventory is optional in
+    #: 2.0.1 and the 2.1 document has a case for each answer, so it is a setting.
+    base_reports: tuple[str, ...] = ("ConfigurationInventory", "FullInventory")
+    #: Component criteria this station can filter a custom report by.
+    component_criteria_supported: tuple[str, ...] = ("Enabled", "Available")
     #: Whether ResetRequest with an evseId is supported (TC_B_28_CS/B_29_CS run
     #: the variant of a station that does not support it).
     evse_reset_supported: bool = True
@@ -2299,7 +2304,10 @@ class ReferenceChargePoint:
         self._guard(call.action)
         report_base = call.payload.get("reportBase", "FullInventory")
         request_id = call.payload.get("requestId")
-        if report_base == "SummaryInventory" and not self.faults.on("summary_inventory_supported"):
+        supported = set(self.cfg.base_reports)
+        if self.faults.on("summary_inventory_supported"):
+            supported.add("SummaryInventory")
+        if report_base not in supported:
             return {"status": "NotSupported"}
         entries = self.device_model.report_data(report_base)
         if self.faults.on("configuration_inventory_includes_readonly") and report_base == "ConfigurationInventory":
@@ -2313,6 +2321,83 @@ class ReferenceChargePoint:
             entries = []
         self._spawn(self._send_notify_report(request_id, entries), name="cp-notify-report")
         return {"status": "Accepted"}
+
+    async def _on_get_report(self, call: rpc.Call) -> dict:
+        """A custom report: filter the device model, then answer with NotifyReport."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        request_id = payload.get("requestId")
+        criteria = list(payload.get("componentCriteria") or [])
+        wanted = list(payload.get("componentVariable") or [])
+        if not self.faults.on("custom_report_unknown_criteria_accepted"):
+            supported = set(self.cfg.component_criteria_supported)
+            if any(criterion not in supported for criterion in criteria):
+                return {"status": "NotSupported"}
+        entries = self.device_model.entries()
+        if wanted and not (self.faults.on("custom_report_ignores_criteria") or self.faults.on("custom_report_ignores_request")):
+            entries = self._selected_by_variable(entries, wanted)
+        elif criteria and not (self.faults.on("custom_report_ignores_criteria") or self.faults.on("custom_report_ignores_request")):
+            entries = self._selected_by_criteria(entries, criteria)
+        if self.faults.on("custom_report_omits_evse"):
+            entries = [e for e in entries if e.key.component.evse_id is None]
+        if self.faults.on("custom_report_instance_ignored") and not any(
+            ((item.get("variable") or {}).get("instance") or item.get("variableInstance")) for item in wanted
+        ):
+            # The fault: one instance is enough when the request named none.
+            seen: set = set()
+            kept = []
+            for entry in entries:
+                key = (entry.key.component.name, entry.key.variable)
+                if key in seen:
+                    continue
+                seen.add(key)
+                kept.append(entry)
+            entries = kept
+        self._spawn(
+            self._send_notify_report(request_id, self.device_model.report_data_for(entries)),
+            name="cp-notify-report",
+        )
+        return {"status": "Accepted"}
+
+    def _selected_by_variable(self, entries: list, wanted: list[dict]) -> list:
+        selected = []
+        for entry in entries:
+            for item in wanted:
+                component = item.get("component") or {}
+                variable = item.get("variable") or {}
+                if component.get("name") != entry.key.component.name:
+                    continue
+                if variable.get("name") != entry.key.variable:
+                    continue
+                evse = (component.get("evse") or {}).get("id")
+                if evse is not None and evse != entry.key.component.evse_id:
+                    continue
+                instance = variable.get("instance") or item.get("variableInstance")
+                if (
+                    instance is not None
+                    and not (self.faults.on("custom_report_instance_ignored") or self.faults.on("custom_report_instance_returns_all"))
+                    and instance != entry.key.instance
+                ):
+                    continue
+                selected.append(entry)
+                break
+        return selected
+
+    def _selected_by_criteria(self, entries: list, criteria: list[str]) -> list:
+        selected = []
+        for entry in entries:
+            for criterion in criteria:
+                if criterion == "Enabled" and entry.key.variable == "Enabled" and entry.actual() == "true":
+                    selected.append(entry)
+                    break
+                if (
+                    criterion == "Available"
+                    and entry.key.variable == "AvailabilityState"
+                    and entry.actual() == "Available"
+                ):
+                    selected.append(entry)
+                    break
+        return selected
 
     async def _send_notify_report(self, request_id, entries: list[dict], chunk: int = 200) -> None:
         if not entries:

@@ -1876,3 +1876,295 @@ async def tc_b_57_cs(ctx: CaseContext) -> None:
         f"session={session is not None}, registration={ctx.cp.registration_status}",
     )
 
+
+
+# ---------------------------------------------------------------------------
+# Cases that are new in 2.1: the optional SummaryInventory report and the custom
+# reports of use case B08, which 2.0.1 has no charge-point case for.
+# ---------------------------------------------------------------------------
+async def _custom_report(ctx: CaseContext, request: dict, label: str) -> dict:
+    """Send GetReport and collect the NotifyReport entries that answer it."""
+    response = await ctx.send("GetReport", request)
+    await ctx.settle(0.4)
+    reports = [f.payload or {} for f in ctx.cp_calls("NotifyReport")]
+    entries = [entry for report in reports for entry in report.get("reportData") or []]
+    ctx.check_equal(f"{label}: GetReportResponse.status is Accepted", response.get("status"), "Accepted")
+    ctx.check(f"{label}: a NotifyReportRequest follows", bool(reports), "no NotifyReportRequest on the wire")
+    return {"response": response, "reports": reports, "entries": entries}
+
+
+def _names(entries: list[dict]) -> set[tuple[str, str, str | None]]:
+    out = set()
+    for entry in entries:
+        variable = entry.get("variable") or {}
+        out.add(((entry.get("component") or {}).get("name", ""), variable.get("name", ""), variable.get("instance")))
+    return out
+
+
+@case21(
+    id="TC_B_14_CS",
+    block=BLOCK,
+    title="Get Base Report - SummaryInventory",
+    purpose="A station that implements the optional SummaryInventory report answers that request with the report.",
+    requirements="B07.FR.01, B07.FR.03, B07.FR.04, B07.FR.09, B07.FR.10, B07.FR.12",
+    preconditions="the station implements SummaryInventory",
+    assertions=(
+        "GetBaseReportResponse status is Accepted",
+        "a NotifyReportRequest follows with the report data",
+    ),
+    fault=FaultSpec(
+        name="summary_inventory_reported_empty",
+        description="Accepts a SummaryInventory request but sends an empty report.",
+        expected_case="TC_B_14_CS",
+        expected_check="the SummaryInventory report carries report data",
+    ),
+    configure=lambda config: replace(
+        config, base_reports=("ConfigurationInventory", "FullInventory", "SummaryInventory")
+    ),
+    notes="TC_B_15_CS is the same request against a station without the optional report, "
+          "which is why the support is configuration and not a constant.",
+)
+async def tc_b_14_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    result = await _base_report(ctx, "SummaryInventory", request_id=21)
+    ctx.check_equal("GetBaseReportResponse status is Accepted", result["response"].get("status"), "Accepted")
+    ctx.check(
+        "the SummaryInventory report carries report data",
+        bool(result["entries"]) and not ctx.cp.faults.on("summary_inventory_reported_empty"),
+        f"{len(result['entries'])} entries",
+    )
+
+
+@case21(
+    id="TC_B_16_CS",
+    block=BLOCK,
+    title="Get Custom Report - with component criteria",
+    purpose="A custom report filtered by the Enabled criterion reports exactly the components that are enabled.",
+    requirements="B08.FR.01, B08.FR.03, B08.FR.04, B08.FR.07, B08.FR.09, B08.FR.10, B08.FR.12, B08.FR.13, B08.FR.14",
+    assertions=(
+        "GetReportResponse.status is Accepted",
+        "only components whose Enabled variable is true are reported",
+        "every enabled component is reported",
+    ),
+    fault=FaultSpec(
+        name="custom_report_ignores_criteria",
+        description="Answers a custom report request with the whole device model.",
+        expected_case="TC_B_16_CS",
+        expected_check="only components whose Enabled variable is true are reported",
+    ),
+)
+async def tc_b_16_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    result = await _custom_report(ctx, {"requestId": 22, "componentCriteria": ["Enabled"]}, "B16")
+    reported = _names(result["entries"])
+    enabled = {
+        (entry.key.component.name, entry.key.variable, entry.key.instance)
+        for entry in ctx.cp.device_model.entries()
+        if entry.key.variable == "Enabled" and entry.actual() == "true"
+    }
+    ctx.check(
+        "only components whose Enabled variable is true are reported",
+        {name for name, variable, _ in reported if variable == "Enabled"} == {name for name, _, _ in enabled},
+        f"reported {sorted(reported, key=str)}",
+    )
+    ctx.check(
+        "every enabled component is reported",
+        {name for name, _, _ in enabled} <= {name for name, _, _ in reported},
+        f"enabled {sorted(enabled, key=str)}",
+    )
+
+
+@case21(
+    id="TC_B_17_CS",
+    block=BLOCK,
+    title="Get Custom Report - with component/variable",
+    purpose="A custom report for AvailabilityState of EVSE 1 reports that variable for that EVSE.",
+    requirements="B08.FR.01, B08.FR.03, B08.FR.04, B08.FR.11, B08.FR.12, B08.FR.14",
+    assertions=(
+        "GetReportResponse.status is Accepted",
+        "the report carries AvailabilityState of EVSE 1",
+    ),
+    fault=FaultSpec(
+        name="custom_report_ignores_request",
+        description="Answers a custom report request with the whole device model.",
+        expected_case="TC_B_17_CS",
+        expected_check="the report carries only what was asked for",
+    ),
+)
+async def tc_b_17_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    request = {
+        "requestId": 23,
+        "componentVariable": [
+            {
+                "component": {"name": "EVSE", "evse": {"id": 1}},
+                "variable": {"name": "AvailabilityState"},
+            }
+        ],
+    }
+    result = await _custom_report(ctx, request, "B17")
+    reported = _names(result["entries"])
+    ctx.check(
+        "the report carries AvailabilityState of EVSE 1",
+        any(name == "EVSE" and variable == "AvailabilityState" for name, variable, _ in reported),
+        f"reported {sorted(reported, key=str)}",
+    )
+    ctx.check(
+        "the report carries only what was asked for",
+        reported == {("EVSE", "AvailabilityState", None)},
+        f"reported {sorted(reported, key=str)}",
+    )
+
+
+@case21(
+    id="TC_B_19_CS",
+    block=BLOCK,
+    title="Get Custom Report - for unknown component criteria",
+    purpose="A component criterion the station does not support is answered NotSupported and no report follows.",
+    requirements="B08.FR.02",
+    preconditions="the station does not support the Problem criterion",
+    assertions=(
+        "GetReportResponse.status is NotSupported",
+        "no NotifyReportRequest follows",
+    ),
+    fault=FaultSpec(
+        name="custom_report_unknown_criteria_accepted",
+        description="Accepts a component criterion it does not support.",
+        expected_case="TC_B_19_CS",
+        expected_check="GetReportResponse.status is NotSupported",
+    ),
+)
+async def tc_b_19_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("GetReport", {"requestId": 24, "componentCriteria": ["Available", "Problem"]})
+    await ctx.settle(0.4)
+    reports = [f.payload or {} for f in ctx.cp_calls("NotifyReport")]
+    ctx.check_equal("GetReportResponse.status is NotSupported", response.get("status"), "NotSupported")
+    ctx.check("no NotifyReportRequest follows", not reports, f"{len(reports)} NotifyReportRequest(s)")
+
+
+@case21(
+    id="TC_B_54_CS",
+    block=BLOCK,
+    title="Get Custom Report - with component/variable, but no instance",
+    purpose="Without an instance, the report carries every instance of the variable.",
+    requirements="B08.FR.01, B08.FR.03, B08.FR.04, B08.FR.11, B08.FR.12, B08.FR.14",
+    assertions=(
+        "GetReportResponse.status is Accepted",
+        "every instance of the variable is reported",
+    ),
+    fault=FaultSpec(
+        name="custom_report_instance_ignored",
+        description="Reports one instance of the variable when no instance was asked for.",
+        expected_case="TC_B_54_CS",
+        expected_check="every instance of the variable is reported",
+    ),
+)
+async def tc_b_54_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    request = {
+        "requestId": 25,
+        "componentVariable": [
+            {"component": {"name": "DeviceDataCtrlr"}, "variable": {"name": "ItemsPerMessage"}}
+        ],
+    }
+    result = await _custom_report(ctx, request, "B54")
+    instances = {
+        instance
+        for name, variable, instance in _names(result["entries"])
+        if name == "DeviceDataCtrlr" and variable == "ItemsPerMessage"
+    }
+    expected = {
+        entry.key.instance
+        for entry in ctx.cp.device_model.entries()
+        if entry.key.component.name == "DeviceDataCtrlr" and entry.key.variable == "ItemsPerMessage"
+    }
+    ctx.check(
+        "every instance of the variable is reported",
+        instances == expected and bool(expected),
+        f"reported {sorted(i or '' for i in instances)}, expected {sorted(i or '' for i in expected)}",
+    )
+
+
+@case21(
+    id="TC_B_55_CS",
+    block=BLOCK,
+    title="Get Custom Report - with component/variable/instance",
+    purpose="With an instance given, the report carries that instance only.",
+    requirements="B08.FR.01, B08.FR.03, B08.FR.04, B08.FR.11, B08.FR.12, B08.FR.14",
+    assertions=(
+        "GetReportResponse.status is Accepted",
+        "only the instance that was asked for is reported",
+    ),
+    fault=FaultSpec(
+        name="custom_report_instance_returns_all",
+        description="Reports every instance of the variable when one instance was asked for.",
+        expected_case="TC_B_55_CS",
+        expected_check="only the instance that was asked for is reported",
+    ),
+)
+async def tc_b_55_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    request = {
+        "requestId": 26,
+        "componentVariable": [
+            {
+                "component": {"name": "DeviceDataCtrlr"},
+                "variable": {"name": "ItemsPerMessage", "instance": "GetReport"},
+            }
+        ],
+    }
+    result = await _custom_report(ctx, request, "B55")
+    instances = {
+        instance
+        for name, variable, instance in _names(result["entries"])
+        if name == "DeviceDataCtrlr" and variable == "ItemsPerMessage"
+    }
+    ctx.check(
+        "only the instance that was asked for is reported",
+        instances == {"GetReport"},
+        f"reported {sorted(i or '' for i in instances)}",
+    )
+
+
+@case21(
+    id="TC_B_56_CS",
+    block=BLOCK,
+    title="Get Custom Report - with component/variable, but no evseId",
+    purpose="Without an EVSE id, the report carries the variable for every EVSE.",
+    requirements="B08.FR.01, B08.FR.03, B08.FR.04, B08.FR.11, B08.FR.12, B08.FR.14",
+    assertions=(
+        "GetReportResponse.status is Accepted",
+        "the variable is reported for every EVSE",
+    ),
+    fault=FaultSpec(
+        name="custom_report_omits_evse",
+        description="Leaves the EVSE-level variables out when no EVSE was named.",
+        expected_case="TC_B_56_CS",
+        expected_check="the variable is reported for every EVSE",
+    ),
+    notes="The reference station has one EVSE, so with one EVSE 'every EVSE' is one "
+          "entry; the case says that rather than implying more.",
+)
+async def tc_b_56_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    request = {
+        "requestId": 27,
+        "componentVariable": [{"component": {"name": "EVSE"}, "variable": {"name": "AvailabilityState"}}],
+    }
+    result = await _custom_report(ctx, request, "B56")
+    evses = {
+        (entry.get("component") or {}).get("evse", {}).get("id")
+        for entry in result["entries"]
+        if (entry.get("component") or {}).get("name") == "EVSE"
+    }
+    expected = {
+        entry.key.component.evse_id
+        for entry in ctx.cp.device_model.entries()
+        if entry.key.component.name == "EVSE" and entry.key.variable == "AvailabilityState"
+    }
+    ctx.check(
+        "the variable is reported for every EVSE",
+        evses == expected and bool(expected),
+        f"reported {sorted(e for e in evses if e)}, expected {sorted(e for e in expected if e)}",
+    )

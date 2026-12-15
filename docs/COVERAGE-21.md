@@ -1,11 +1,12 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded, block A and the block B cases that 2.0.1 also
-has are built. A row marked `not_implemented` is the honest state of that case.
+Status: the case list is recorded; block A and the block B cases are built except
+the network-profile and ImmediateAndResume ones. A row marked `not_implemented` is
+the honest state of that case and the backlog.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 54 implemented, 0 excluded, 524 not implemented.
+578 charge-point cases in the document: 61 implemented, 0 excluded, 517 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -43,12 +44,12 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_39_CS | Set Variables - Read-only | implemented |  |
 | TC_B_12_CS | Get Base Report - ConfigurationInventory | implemented |  |
 | TC_B_13_CS | Get Base Report - FullInventory | implemented |  |
-| TC_B_14_CS | Get Base Report - SummaryInventory | not_implemented |  |
+| TC_B_14_CS | Get Base Report - SummaryInventory | implemented |  |
 | TC_B_15_CS | Get Base Report - Not Supported base report | implemented |  |
-| TC_B_16_CS | Get Custom Report - with component criteria | not_implemented |  |
-| TC_B_17_CS | Get Custom Report - with component/variable | not_implemented |  |
+| TC_B_16_CS | Get Custom Report - with component criteria | implemented |  |
+| TC_B_17_CS | Get Custom Report - with component/variable | implemented |  |
 | TC_B_18_CS | Get Custom Report - with component criteria and | not_implemented |  |
-| TC_B_19_CS | Get Custom Report - for unknown component criteria | not_implemented |  |
+| TC_B_19_CS | Get Custom Report - for unknown component criteria | implemented |  |
 | TC_B_20_CS | Reset Charging Station - Without ongoing transaction - OnIdle | implemented |  |
 | TC_B_21_CS | Reset Charging Station - With Ongoing Transaction - OnIdle | implemented |  |
 | TC_B_22_CS | Reset Charging Station - With Ongoing Transaction - Immediate | implemented |  |
@@ -69,9 +70,9 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_51_CS | Status change during offline period - > Offline Threshold | implemented |  |
 | TC_B_52_CS | Status change during offline period - < Offline Threshold | implemented |  |
 | TC_B_53_CS | Get Base Report - Test mandatory DM variables via FullInventory | implemented |  |
-| TC_B_54_CS | Get Custom Report - with component/variable, but no instance | not_implemented |  |
-| TC_B_55_CS | Get Custom Report - with component/variable/instance | not_implemented |  |
-| TC_B_56_CS | Get Custom Report - with component/variable, but no evseId | not_implemented |  |
+| TC_B_54_CS | Get Custom Report - with component/variable, but no instance | implemented |  |
+| TC_B_55_CS | Get Custom Report - with component/variable/instance | implemented |  |
+| TC_B_56_CS | Get Custom Report - with component/variable, but no evseId | implemented |  |
 | TC_B_57_CS | Network Reconnection - After connection loss | implemented |  |
 | TC_B_100_CS | Set new NetworkConnectionProfile - Identity and password | not_implemented |  |
 | TC_B_101_CS | Reset ImmediateAndResume - TxResumptionTimeout 0 or | not_implemented |  |
