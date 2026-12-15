@@ -564,46 +564,51 @@ class DeviceModel:
         return results
 
     # -------------------------------------------------------------- base report
-    def report_data(self, report_base: str = "FullInventory") -> list[dict]:
-        entries = []
-        for entry in sorted(
-            self._entries.values(),
+    def _render(self, entry: VariableEntry) -> dict:
+        """One reportData entry: the variable, its attributes and its characteristics."""
+        attribute: dict = {"type": "Actual", "mutability": entry.mutability}
+        if entry.mutability != "WriteOnly":
+            attribute["value"] = entry.actual()
+        if entry.persistent:
+            attribute["persistent"] = True
+        if entry.constant:
+            attribute["constant"] = True
+        characteristics: dict = {
+            "dataType": entry.data_type,
+            "supportsMonitoring": entry.supports_monitoring,
+        }
+        if entry.unit:
+            characteristics["unit"] = entry.unit
+        if entry.min_limit is not None:
+            characteristics["minLimit"] = entry.min_limit
+        if entry.max_limit is not None:
+            characteristics["maxLimit"] = entry.max_limit
+        if entry.values_list:
+            # OCPP 2.0.1 types valuesList as a comma-separated string.
+            characteristics["valuesList"] = ",".join(entry.values_list)
+        variable: dict = {"name": entry.key.variable}
+        if entry.key.instance:
+            variable["instance"] = entry.key.instance
+        return {
+            "component": entry.key.component.to_json(),
+            "variable": variable,
+            "variableAttribute": [attribute],
+            "variableCharacteristics": characteristics,
+        }
+
+    def report_data_for(self, entries: list[VariableEntry]) -> list[dict]:
+        """Report entries for a chosen set of variables, in the report order."""
+        ordered = sorted(
+            entries,
             key=lambda e: (e.key.component.name, e.key.component.evse_id or 0, e.key.variable, e.key.instance or ""),
-        ):
-            if report_base == "ConfigurationInventory" and entry.mutability == "ReadOnly":
-                continue
-            attribute: dict = {"type": "Actual", "mutability": entry.mutability}
-            if entry.mutability != "WriteOnly":
-                attribute["value"] = entry.actual()
-            if entry.persistent:
-                attribute["persistent"] = True
-            if entry.constant:
-                attribute["constant"] = True
-            characteristics: dict = {
-                "dataType": entry.data_type,
-                "supportsMonitoring": entry.supports_monitoring,
-            }
-            if entry.unit:
-                characteristics["unit"] = entry.unit
-            if entry.min_limit is not None:
-                characteristics["minLimit"] = entry.min_limit
-            if entry.max_limit is not None:
-                characteristics["maxLimit"] = entry.max_limit
-            if entry.values_list:
-                # OCPP 2.0.1 types valuesList as a comma-separated string.
-                characteristics["valuesList"] = ",".join(entry.values_list)
-            variable: dict = {"name": entry.key.variable}
-            if entry.key.instance:
-                variable["instance"] = entry.key.instance
-            entries.append(
-                {
-                    "component": entry.key.component.to_json(),
-                    "variable": variable,
-                    "variableAttribute": [attribute],
-                    "variableCharacteristics": characteristics,
-                }
-            )
-        return entries
+        )
+        return [self._render(entry) for entry in ordered]
+
+    def report_data(self, report_base: str = "FullInventory") -> list[dict]:
+        entries = list(self._entries.values())
+        if report_base == "ConfigurationInventory":
+            entries = [entry for entry in entries if entry.mutability != "ReadOnly"]
+        return self.report_data_for(entries)
 
     def report_variable_names(self) -> set[tuple[str, str, str | None]]:
         return {(e.key.component.name, e.key.variable, e.key.instance) for e in self._entries.values()}
