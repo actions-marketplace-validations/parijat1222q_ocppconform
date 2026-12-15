@@ -12,6 +12,11 @@ from __future__ import annotations
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..cases.k_edition4 import (
+    run_k_31_cs,
+    run_k_33_cs,
+    run_k_35_cs,
+    run_k_36_cs,
+    run_k_19_cs,
     run_k_01_cs,
     run_k_10_cs,
     run_k_29_cs,
@@ -394,3 +399,98 @@ async def tc_k_30_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_32_cs_21(ctx: CaseContext) -> None:
     await run_k_32_cs(ctx)
+
+
+@case21(    id="TC_K_31_CS",
+    block=BLOCK,
+    title="Get Charging Profile - No EvseId",
+    purpose="A request that names no EVSE reports the profiles of every EVSE, not just one.",
+    requirements="K09.FR.01",
+    preconditions="profiles are installed for evseId 0 and for one EVSE",
+    assertions=("the request is accepted", "the station reports for every EVSE it holds a profile for"),
+    fault=FaultSpec(
+        name="charging_profiles_reported_for_one_evse_only_21",
+        description="Reports only the first EVSE although the request named none.",
+        expected_case="TC_K_31_CS",
+        expected_check="the station reports for every EVSE it holds a profile for",
+        station_switch="charging_profiles_reported_for_one_evse_only",
+    ),
+)
+async def tc_k_31_cs_21(ctx: CaseContext) -> None:
+    await run_k_31_cs(ctx)
+
+
+@case21(    id="TC_K_33_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId > 0 + stackLevel",
+    purpose="A stack level in the request narrows the report to the profile at that level.",
+    requirements="K09.FR.01",
+    preconditions="two profiles with different stack levels are installed on the EVSE",
+    assertions=("the request is accepted", "only the profile at that stack level is reported"),
+    fault=FaultSpec(
+        name="charging_profile_stack_filter_ignored_21",
+        description="Reports every profile although the request named a stack level.",
+        expected_case="TC_K_33_CS",
+        expected_check="only the profile at that stack level is reported",
+        station_switch="charging_profile_stack_filter_ignored",
+    ),
+)
+async def tc_k_33_cs_21(ctx: CaseContext) -> None:
+    await run_k_33_cs(ctx)
+
+
+@case21(    id="TC_K_35_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId > 0 + chargingProfilePurpose",
+    purpose="A purpose in the request narrows the report to the profiles of that purpose.",
+    requirements="K09.FR.01",
+    preconditions="a max profile and a TxDefaultProfile are installed",
+    assertions=("the request is accepted", "only the profile with that purpose is reported"),
+    fault=FaultSpec(
+        name="charging_profile_purpose_filter_ignored_21",
+        description="Reports every profile although the request named a purpose.",
+        expected_case="TC_K_35_CS",
+        expected_check="only the profile with that purpose is reported",
+        station_switch="charging_profile_purpose_filter_ignored",
+    ),
+)
+async def tc_k_35_cs_21(ctx: CaseContext) -> None:
+    await run_k_35_cs(ctx)
+
+
+@case21(    id="TC_K_36_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId > 0 + chargingProfilePurpose + stackLevel",
+    purpose="Purpose and stack level together narrow the report to one profile.",
+    requirements="K09.FR.01",
+    preconditions="three profiles are installed with different purposes and stack levels",
+    assertions=("the request is accepted", "purpose and stack level together narrow the report"),
+    fault=FaultSpec(
+        name="charging_profile_combined_filter_ignored_21",
+        description="Ignores the stack level when a purpose is also given.",
+        expected_case="TC_K_36_CS",
+        expected_check="purpose and stack level together narrow the report",
+        station_switch="charging_profile_combined_filter_ignored",
+    ),
+)
+async def tc_k_36_cs_21(ctx: CaseContext) -> None:
+    await run_k_36_cs(ctx)
+
+
+@case21(    id="TC_K_19_CS",
+    block=BLOCK,
+    title="Set Charging Profile - ChargingProfileKind is Recurring",
+    purpose="A recurring profile is accepted and kept with its kind and recurrency.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the recurring profile is accepted", "the station keeps the profile and its kind"),
+    fault=FaultSpec(
+        name="recurring_profile_rejected_21",
+        description="Rejects a profile whose kind is Recurring.",
+        expected_case="TC_K_19_CS",
+        expected_check="the recurring profile is accepted",
+        station_switch="recurring_profile_rejected",
+    ),
+)
+async def tc_k_19_cs_21(ctx: CaseContext) -> None:
+    await run_k_19_cs(ctx)

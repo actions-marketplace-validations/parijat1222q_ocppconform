@@ -644,3 +644,183 @@ async def run_k_32_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_32_cs(ctx: CaseContext) -> None:
     await run_k_32_cs(ctx)
+
+
+async def run_k_31_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    await _install(ctx, profile_id=11, evse_id=0)
+    await _install(ctx, profile_id=12, evse_id=1)
+    response = await ctx.send("GetChargingProfiles", {"requestId": 131, "chargingProfile": {}})
+    ctx.check_equal("the request is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    evses = sorted({report.get("evseId") for report in _reports(ctx)})
+    ctx.check("the station reports for every EVSE it holds a profile for", evses == [0, 1], f"evseIds={evses}")
+
+
+@case(
+    id="TC_K_31_CS",
+    block=BLOCK,
+    title="Get Charging Profile - No EvseId",
+    part6=f"{DOC}, TC_K_31_CS",
+    purpose="A request that names no EVSE reports the profiles of every EVSE, not just one.",
+    requirements="K09.FR.01",
+    preconditions="profiles are installed for evseId 0 and for one EVSE",
+    assertions=("the request is accepted", "the station reports for every EVSE it holds a profile for"),
+    fault=FaultSpec(
+        name="charging_profiles_reported_for_one_evse_only",
+        description="Reports only the first EVSE although the request named none.",
+        expected_case="TC_K_31_CS",
+        expected_check="the station reports for every EVSE it holds a profile for",
+        station_switch="charging_profiles_reported_for_one_evse_only",
+    ),
+)
+async def tc_k_31_cs(ctx: CaseContext) -> None:
+    await run_k_31_cs(ctx)
+
+
+async def run_k_33_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    await _install(ctx, profile_id=21, evse_id=1, stack_level=0, limit=16.0)
+    await _install(ctx, profile_id=22, evse_id=1, stack_level=1, limit=8.0)
+    response = await ctx.send(
+        "GetChargingProfiles", {"requestId": 133, "chargingProfile": {"evseId": 1, "stackLevel": 1}}
+    )
+    ctx.check_equal("the request is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    ids = [profile.get("id") for report in _reports(ctx) for profile in report.get("chargingProfile") or []]
+    ctx.check("only the profile at that stack level is reported", ids == [22], f"ids={ids}")
+
+
+@case(
+    id="TC_K_33_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId > 0 + stackLevel",
+    part6=f"{DOC}, TC_K_33_CS",
+    purpose="A stack level in the request narrows the report to the profile at that level.",
+    requirements="K09.FR.01",
+    preconditions="two profiles with different stack levels are installed on the EVSE",
+    assertions=("the request is accepted", "only the profile at that stack level is reported"),
+    fault=FaultSpec(
+        name="charging_profile_stack_filter_ignored",
+        description="Reports every profile although the request named a stack level.",
+        expected_case="TC_K_33_CS",
+        expected_check="only the profile at that stack level is reported",
+        station_switch="charging_profile_stack_filter_ignored",
+    ),
+)
+async def tc_k_33_cs(ctx: CaseContext) -> None:
+    await run_k_33_cs(ctx)
+
+
+async def run_k_35_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    await _install(ctx, profile_id=31, evse_id=0, purpose="ChargingStationMaxProfile", limit=32.0)
+    await _install(ctx, profile_id=32, evse_id=0, purpose="TxDefaultProfile", limit=16.0)
+    response = await ctx.send(
+        "GetChargingProfiles",
+        {"requestId": 135, "chargingProfile": {"chargingProfilePurpose": "ChargingStationMaxProfile"}},
+    )
+    ctx.check_equal("the request is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    ids = [profile.get("id") for report in _reports(ctx) for profile in report.get("chargingProfile") or []]
+    ctx.check("only the profile with that purpose is reported", ids == [31], f"ids={ids}")
+
+
+@case(
+    id="TC_K_35_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId > 0 + chargingProfilePurpose",
+    part6=f"{DOC}, TC_K_35_CS",
+    purpose="A purpose in the request narrows the report to the profiles of that purpose.",
+    requirements="K09.FR.01",
+    preconditions="a max profile and a TxDefaultProfile are installed",
+    assertions=("the request is accepted", "only the profile with that purpose is reported"),
+    fault=FaultSpec(
+        name="charging_profile_purpose_filter_ignored",
+        description="Reports every profile although the request named a purpose.",
+        expected_case="TC_K_35_CS",
+        expected_check="only the profile with that purpose is reported",
+        station_switch="charging_profile_purpose_filter_ignored",
+    ),
+)
+async def tc_k_35_cs(ctx: CaseContext) -> None:
+    await run_k_35_cs(ctx)
+
+
+async def run_k_36_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    await _install(ctx, profile_id=41, evse_id=0, purpose="TxDefaultProfile", stack_level=0, limit=16.0)
+    await _install(ctx, profile_id=42, evse_id=0, purpose="TxDefaultProfile", stack_level=1, limit=8.0)
+    await _install(ctx, profile_id=43, evse_id=0, purpose="ChargingStationMaxProfile", limit=32.0)
+    response = await ctx.send(
+        "GetChargingProfiles",
+        {
+            "requestId": 136,
+            "chargingProfile": {"chargingProfilePurpose": "TxDefaultProfile", "stackLevel": 1},
+        },
+    )
+    ctx.check_equal("the request is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    ids = [profile.get("id") for report in _reports(ctx) for profile in report.get("chargingProfile") or []]
+    ctx.check("purpose and stack level together narrow the report", ids == [42], f"ids={ids}")
+
+
+@case(
+    id="TC_K_36_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId > 0 + chargingProfilePurpose + stackLevel",
+    part6=f"{DOC}, TC_K_36_CS",
+    purpose="Purpose and stack level together narrow the report to one profile.",
+    requirements="K09.FR.01",
+    preconditions="three profiles are installed with different purposes and stack levels",
+    assertions=("the request is accepted", "purpose and stack level together narrow the report"),
+    fault=FaultSpec(
+        name="charging_profile_combined_filter_ignored",
+        description="Ignores the stack level when a purpose is also given.",
+        expected_case="TC_K_36_CS",
+        expected_check="purpose and stack level together narrow the report",
+        station_switch="charging_profile_combined_filter_ignored",
+    ),
+)
+async def tc_k_36_cs(ctx: CaseContext) -> None:
+    await run_k_36_cs(ctx)
+
+
+async def run_k_19_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    profile = _profile(profile_id=51, purpose="TxDefaultProfile", limit=16.0)
+    profile["chargingProfileKind"] = "Recurring"
+    profile["recurrencyKind"] = "Daily"
+    response = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": profile})
+    ctx.check_equal("the recurring profile is accepted", response.get("status"), "Accepted")
+    ctx.check(
+        "the station keeps the profile and its kind",
+        (ctx.cp.charging_profiles.get(51) or {}).get("chargingProfileKind") == "Recurring",
+        f"stored={ctx.cp.charging_profiles.get(51)}",
+    )
+
+
+@case(
+    id="TC_K_19_CS",
+    block=BLOCK,
+    title="Set Charging Profile - ChargingProfileKind is Recurring",
+    part6=f"{DOC}, TC_K_19_CS",
+    purpose="A recurring profile is accepted and kept with its kind and recurrency.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the recurring profile is accepted", "the station keeps the profile and its kind"),
+    fault=FaultSpec(
+        name="recurring_profile_rejected",
+        description="Rejects a profile whose kind is Recurring.",
+        expected_case="TC_K_19_CS",
+        expected_check="the recurring profile is accepted",
+        station_switch="recurring_profile_rejected",
+    ),
+)
+async def tc_k_19_cs(ctx: CaseContext) -> None:
+    await run_k_19_cs(ctx)

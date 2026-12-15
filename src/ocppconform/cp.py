@@ -2733,6 +2733,8 @@ class ReferenceChargePoint:
                 return "Rejected"
         if purpose == "ChargingStationMaxProfile" and evse_id != 0:
             return "Rejected"
+        if profile.get("chargingProfileKind") == "Recurring" and self.faults.on("recurring_profile_rejected"):
+            return "Rejected"
         return None
 
     async def _on_set_charging_profile(self, call: rpc.Call) -> dict:
@@ -2792,11 +2794,18 @@ class ReferenceChargePoint:
                 and not self.faults.on("charging_profile_id_filter_ignored")
             ):
                 continue
-            if criteria.get("stackLevel") is not None and profile.get("stackLevel") != criteria["stackLevel"]:
+            if (
+                criteria.get("stackLevel") is not None
+                and profile.get("stackLevel") != criteria["stackLevel"]
+                and not self.faults.on("charging_profile_stack_filter_ignored")
+                and not self.faults.on("charging_profile_combined_filter_ignored")
+            ):
                 continue
-            if criteria.get("chargingProfilePurpose") and profile.get("chargingProfilePurpose") != criteria[
-                "chargingProfilePurpose"
-            ]:
+            if (
+                criteria.get("chargingProfilePurpose")
+                and profile.get("chargingProfilePurpose") != criteria["chargingProfilePurpose"]
+                and not self.faults.on("charging_profile_purpose_filter_ignored")
+            ):
                 continue
             if criteria.get("evseId") is not None and profile.get("evseId") != criteria["evseId"]:
                 continue
@@ -2809,6 +2818,8 @@ class ReferenceChargePoint:
         return {"status": "Accepted"}
 
     async def _report_charging_profiles(self, request_id: int, profiles: list[dict]) -> None:
+        if self.faults.on("charging_profiles_reported_for_one_evse_only") and len(profiles) > 1:
+            profiles = profiles[:1]
         by_evse: dict[int, list[dict]] = {}
         for profile in profiles:
             by_evse.setdefault(int(profile.get("evseId") or 0), []).append(profile)
