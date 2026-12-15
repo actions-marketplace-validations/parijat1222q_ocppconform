@@ -2211,7 +2211,9 @@ class ReferenceChargePoint:
                     result["attributeStatus"] = "Rejected"
                     result["attributeStatusInfo"] = {"reasonCode": verdict}
                 else:
-                    result["attributeStatus"] = "RebootRequired"
+                    # A valid new list is accepted and applied; the 2.1 document's
+                    # B_107 case asks for Accepted, and 2.0.1's cases accept either.
+                    result["attributeStatus"] = "Accepted"
                     self._pending_priority = str(value)
                     self._spawn(self._apply_network_priority(), name="cp-network-profile")
             elif (component, variable) == ("AuthCacheCtrlr", "Enabled"):
@@ -2259,7 +2261,14 @@ class ReferenceChargePoint:
                 return "InvalidValue"
             profile = self.network_profiles.get(slot)
             if profile is None:
-                return "InvalidValue"
+                # A slot configured through the NetworkConfiguration component is a
+                # slot all the same; one with no configuration at all is invalid.
+                entry = self.device_model.find(
+                    Component("NetworkConfiguration", None, None, instance=str(slot)), "SecurityProfile"
+                )
+                if entry is None:
+                    return "InvalidNetworkConf"
+                profile = {"securityProfile": int(entry.actual() or 1)}
             target_profile = profile.get("securityProfile", 1)
             if target_profile > self.cfg.security_profile:
                 if self.faults.on("accept_upgrade_without_root"):

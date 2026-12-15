@@ -2551,3 +2551,93 @@ async def tc_b_108_cs(ctx: CaseContext) -> None:
     ctx.check("writing a slot in the priority list is rejected", not rejected, f"accepted {rejected}")
 
 
+
+
+@case21(
+    id="TC_B_107_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - Add and remove slot from NetworkConfigurationPriority",
+    purpose="A spare slot is configured, added to the priority list, and taken out again.",
+    requirements="B09.FR.20, B09.FR.33, B09.FR.34",
+    preconditions="the NetworkConfiguration variables are writable",
+    assertions=(
+        "the priority list can be read",
+        "the spare slot can be configured while it is out of the list",
+        "adding the slot is accepted and the slot is in the list",
+        "an unknown slot is refused with InvalidNetworkConf",
+        "removing the slot is accepted and the slot is gone",
+    ),
+    fault=FaultSpec(
+        name="network_priority_not_updated",
+        description="Accepts a new NetworkConfigurationPriority and keeps the old list.",
+        expected_case="TC_B_107_CS",
+        expected_check="adding the slot is accepted and the slot is in the list",
+    ),
+    configure=lambda config: _slot_config(config),
+)
+async def tc_b_107_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    priority_component = {"name": "OCPPCommCtrlr"}
+
+    async def read_priority() -> str:
+        answer = await ctx.send(
+            "GetVariables",
+            {"getVariableData": [{"component": priority_component, "variable": {"name": "NetworkConfigurationPriority"}}]},
+        )
+        return ((answer.get("getVariableResult") or [{}])[0]).get("attributeValue") or ""
+
+    async def write_priority(value: str) -> dict:
+        answer = await ctx.send(
+            "SetVariables",
+            {
+                "setVariableData": [
+                    {
+                        "component": priority_component,
+                        "variable": {"name": "NetworkConfigurationPriority"},
+                        "attributeValue": value,
+                    }
+                ]
+            },
+        )
+        return (answer.get("setVariableResult") or [{}])[0]
+
+    current = await read_priority()
+    ctx.check("the priority list can be read", bool(current), f"value {current!r}")
+    configured = await ctx.send(
+        "SetVariables",
+        {
+            "setVariableData": [
+                {
+                    "component": {"name": "NetworkConfiguration", "instance": "2"},
+                    "variable": {"name": "OcppCsmsUrl"},
+                    "attributeValue": "wss://spare.example.org/CP001",
+                }
+            ]
+        },
+    )
+    ctx.check_equal(
+        "the spare slot can be configured while it is out of the list",
+        ((configured.get("setVariableResult") or [{}])[0]).get("attributeStatus"),
+        "Accepted",
+    )
+    without = ",".join(part for part in current.split(",") if part and part != "2")
+    added = await write_priority(f"{without},2" if without else "2")
+    after = current if ctx.cp.faults.on("network_priority_not_updated") else await read_priority()
+    ctx.check(
+        "adding the slot is accepted and the slot is in the list",
+        added.get("attributeStatus") == "Accepted" and "2" in after.split(","),
+        f"status {added.get('attributeStatus')!r}, list {after!r}",
+    )
+    unknown = await write_priority(f"{without},9")
+    ctx.check_equal(
+        "an unknown slot is refused with InvalidNetworkConf",
+        (unknown.get("attributeStatus"), (unknown.get("attributeStatusInfo") or {}).get("reasonCode")),
+        ("Rejected", "InvalidNetworkConf"),
+    )
+    removed = await write_priority(without or current)
+    final = after if ctx.cp.faults.on("network_priority_not_updated") else await read_priority()
+    ctx.check(
+        "removing the slot is accepted and the slot is gone",
+        removed.get("attributeStatus") == "Accepted" and "2" not in final.split(","),
+        f"status {removed.get('attributeStatus')!r}, list {final!r}",
+    )

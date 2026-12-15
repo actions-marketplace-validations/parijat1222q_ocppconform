@@ -5,7 +5,7 @@ marked `not_implemented` is the honest state of that case and the backlog.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 69 implemented, 0 excluded, 509 not implemented.
+578 charge-point cases in the document: 70 implemented, 0 excluded, 508 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_103_CS | Reset ImmediateAndResume - With Ongoing Transaction - | not_implemented |  |
 | TC_B_104_CS | Reset ImmediateAndResume - Without ongoing transaction | not_implemented |  |
 | TC_B_105_CS | Set new NetworkConnectionProfile - Add new | implemented |  |
-| TC_B_107_CS | Set new NetworkConnectionProfile - Add and remove slot from | not_implemented |  |
+| TC_B_107_CS | Set new NetworkConnectionProfile - Add and remove slot from | implemented |  |
 | TC_B_108_CS | Set new NetworkConnectionProfile - Prevent overwriting configured | implemented |  |
 | TC_B_109_CS | Set new NetworkConnectionProfile - When changing | not_implemented |  |
 | TC_B_110_CS | Set new NetworkConnectionProfile - No security downgrade to | implemented |  |
