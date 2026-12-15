@@ -1891,6 +1891,9 @@ class ReferenceChargePoint:
         self._guard(call.action)
         if self.faults.on("remote_start_with_profile_rejected") and call.payload.get("chargingProfile"):
             return {"status": "Rejected"}
+        if self.faults.on("remote_start_with_profile_ignored") and call.payload.get("chargingProfile"):
+            # Accepts the request and starts nothing: the defect this case names.
+            return {"status": "Accepted"}
         if self.faults.on("remote_start_rejected") or self.faults.on("remote_start_after_cable_ignored"):
             return {"status": "Rejected"}
         if self.faults.on("remote_start_without_authorize_rejected") and not self.device_model.get_bool(
@@ -2757,6 +2760,9 @@ class ReferenceChargePoint:
     async def _on_clear_charging_profile(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         payload = call.payload or {}
+        if self.faults.on("clear_ends_transaction"):
+            for key, transaction in list(self.transactions.items()):
+                await self._tx_stop(key, "StopAuthorized", "Local", charging_state="EVConnected")
         profile_id = payload.get("chargingProfileId")
         if profile_id is not None:
             present = profile_id in self.charging_profiles
@@ -2767,6 +2773,8 @@ class ReferenceChargePoint:
             return {"status": "Accepted"}
         criteria = payload.get("chargingProfileCriteria") or {}
         removed = 0
+        if self.faults.on("clear_criteria_match_too_much"):
+            criteria = {"chargingProfilePurpose": criteria.get("chargingProfilePurpose")}
         for stored_id, profile in list(self.charging_profiles.items()):
             if criteria.get("evseId") is not None and profile.get("evseId") != criteria["evseId"]:
                 continue
@@ -2905,6 +2913,8 @@ class ReferenceChargePoint:
                 "chargingRateUnit": unit,
                 "chargingSchedulePeriod": [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}],
             }
+        if self.faults.on("max_profile_not_applied"):
+            applicable = [p for p in applicable if p.get("chargingProfilePurpose") != "ChargingStationMaxProfile"]
         if self.faults.on("tx_profile_not_applied"):
             applicable = [p for p in applicable if p.get("chargingProfilePurpose") != "TxProfile"]
         if self.faults.on("composite_ignores_stacking") and len(applicable) > 1:
@@ -2937,7 +2947,13 @@ class ReferenceChargePoint:
                         break
                 if active is not None:
                     limits.append(active)
-            periods.append({"startPeriod": int(offset), "limit": min(limits) if limits else self.cfg.local_limit_amps})
+            if not limits:
+                chosen = self.cfg.local_limit_amps
+            elif self.faults.on("composite_uses_highest_limit"):
+                chosen = max(limits)
+            else:
+                chosen = min(limits)
+            periods.append({"startPeriod": int(offset), "limit": chosen})
         return {
             "evseId": evse_id,
             "duration": duration,

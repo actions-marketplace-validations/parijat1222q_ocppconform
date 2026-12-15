@@ -4,7 +4,7 @@ Status: block B is complete; blocks A, C, K are in progress; blocks D, E, F, G, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 132 implemented, 0 excluded, 446 not implemented.
+578 charge-point cases in the document: 137 implemented, 0 excluded, 441 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -337,13 +337,13 @@ Source: https://openchargealliance.org/downloads/
 | TC_J_11_CS | Sampled Meter Values - Signed | not_implemented |  |
 | TC_K_01_CS | Set Charging Profile - TxDefaultProfile - Specific EVSE | implemented |  |
 | TC_K_02_CS | Set Charging Profile - TxProfile without ongoing transaction on the | implemented |  |
-| TC_K_03_CS | Set Charging Profile - ChargingStationMaxProfile | not_implemented |  |
+| TC_K_03_CS | Set Charging Profile - ChargingStationMaxProfile | implemented |  |
 | TC_K_04_CS | Replace charging profile - With chargingProfileId | implemented |  |
 | TC_K_05_CS | Clear Charging Profile - With chargingProfileId | implemented |  |
-| TC_K_06_CS | Clear Charging Profile - With stackLevel/purpose combination for | not_implemented |  |
+| TC_K_06_CS | Clear Charging Profile - With stackLevel/purpose combination for | implemented |  |
 | TC_K_07_CS | Clear Charging Profile - With unknown stackLevel/purpose | implemented |  |
 | TC_K_08_CS | Clear Charging Profile - Without previous charging profile | implemented |  |
-| TC_K_09_CS | Clear Charging Profile - Clearing a TxDefaultProfile - With ongoing | not_implemented |  |
+| TC_K_09_CS | Clear Charging Profile - Clearing a TxDefaultProfile - With ongoing | implemented |  |
 | TC_K_10_CS | Set Charging Profile - TxDefaultProfile - All EVSE | implemented |  |
 | TC_K_11_CS | Set Charging Profile - Unable to set TxProfile on all EVSE at once | implemented |  |
 | TC_K_12_CS | Set Charging Profile - ChargerRateUnit Rejected | implemented |  |
@@ -366,11 +366,11 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_35_CS | Get Charging Profile - EvseId > 0 + chargingProfilePurpose | implemented |  |
 | TC_K_36_CS | Get Charging Profile - EvseId > 0 + chargingProfilePurpose + | implemented |  |
 | TC_K_60_CS | Set Charging Profile - TxProfile with ongoing transaction on the | implemented |  |
-| TC_K_37_CS | Remote start transaction with charging profile - Success | not_implemented |  |
+| TC_K_37_CS | Remote start transaction with charging profile - Success | implemented |  |
 | TC_K_38_CS | Remote start transaction with charging profile - Ignore | not_implemented |  |
 | TC_K_39_CS | Get Composite Schedule - No ChargingProfile installed on Charging | implemented |  |
 | TC_K_40_CS | Get Composite Schedule - Stacking ChargingProfiles | implemented |  |
-| TC_K_41_CS | Get Composite Schedule - Combining chargingProfilePurposes | not_implemented |  |
+| TC_K_41_CS | Get Composite Schedule - Combining chargingProfilePurposes | implemented |  |
 | TC_K_42_CS | Get Composite Schedule - chargingRateUnit not supported | implemented |  |
 | TC_K_47_CS | Get Composite Schedule - Unknown EVSEId | implemented |  |
 | TC_K_52_CS | EMS Control - Set / Update External Charging Limit (not on a | not_implemented |  |

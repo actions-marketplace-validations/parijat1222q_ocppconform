@@ -12,6 +12,11 @@ from __future__ import annotations
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..cases.k_edition4 import (
+    run_k_03_cs,
+    run_k_06_cs,
+    run_k_09_cs,
+    run_k_41_cs,
+    run_k_37_cs,
     run_k_21_cs,
     run_k_22_cs,
     run_k_23_cs,
@@ -619,3 +624,112 @@ async def tc_k_42_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_60_cs_21(ctx: CaseContext) -> None:
     await run_k_60_cs(ctx)
+
+
+@case21(    id="TC_K_03_CS",
+    block=BLOCK,
+    title="Set Charging Profile - ChargingStationMaxProfile",
+    purpose="A ChargingStationMaxProfile for the whole station is accepted and caps the schedule of an EVSE.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the max profile is accepted", "the station's schedule follows the max profile"),
+    fault=FaultSpec(
+        name="max_profile_not_applied_21",
+        description="Accepts a station max profile and ignores it in the composite schedule.",
+        expected_case="TC_K_03_CS",
+        expected_check="the station's schedule follows the max profile",
+        station_switch="max_profile_not_applied",
+    ),
+)
+async def tc_k_03_cs_21(ctx: CaseContext) -> None:
+    await run_k_03_cs(ctx)
+
+
+@case21(    id="TC_K_06_CS",
+    block=BLOCK,
+    title="Clear Charging Profile - With stackLevel/purpose combination",
+    purpose="A clear by purpose and stack level removes exactly the profile that matches both.",
+    requirements="K01.FR.02",
+    preconditions="two TxDefaultProfiles at different stack levels are installed",
+    assertions=(
+        "the clear is accepted",
+        "the later request finds nothing",
+        "the profile at the other stack level is untouched",
+    ),
+    fault=FaultSpec(
+        name="clear_criteria_match_too_much_21",
+        description="Clears every profile with that purpose, not just the one at that stack level.",
+        expected_case="TC_K_06_CS",
+        expected_check="the profile at the other stack level is untouched",
+        station_switch="clear_criteria_match_too_much",
+    ),
+)
+async def tc_k_06_cs_21(ctx: CaseContext) -> None:
+    await run_k_06_cs(ctx)
+
+
+@case21(    id="TC_K_09_CS",
+    block=BLOCK,
+    title="Clear Charging Profile - Clearing a TxDefaultProfile - With ongoing transaction",
+    purpose="Clearing the TxDefaultProfile while a transaction runs is accepted, the schedule falls back "
+            "to the station's own limit, and the transaction keeps running.",
+    requirements="K01.FR.02",
+    preconditions="a transaction runs and a TxDefaultProfile is installed",
+    assertions=(
+        "the clear is accepted",
+        "the schedule falls back to the station's own limit",
+        "the transaction is still running",
+    ),
+    fault=FaultSpec(
+        name="clear_ends_transaction_21",
+        description="Ends the transaction when its TxDefaultProfile is cleared.",
+        expected_case="TC_K_09_CS",
+        expected_check="the transaction is still running",
+        station_switch="clear_ends_transaction",
+    ),
+)
+async def tc_k_09_cs_21(ctx: CaseContext) -> None:
+    await run_k_09_cs(ctx)
+
+
+@case21(    id="TC_K_41_CS",
+    block=BLOCK,
+    title="Get Composite Schedule - Combining chargingProfilePurposes",
+    purpose="A composite schedule combines the purposes: the max profile, the TxDefaultProfile and the "
+            "TxProfile all apply, and the lowest limit wins.",
+    requirements="K05.FR.02",
+    preconditions="a transaction runs, a max profile and a TxDefaultProfile are installed",
+    assertions=(
+        "the lower of the max and TxDefault limits wins",
+        "the transaction profile caps them both",
+    ),
+    fault=FaultSpec(
+        name="composite_uses_highest_limit_21",
+        description="Combines the purposes but keeps the highest limit instead of the lowest.",
+        expected_case="TC_K_41_CS",
+        expected_check="the lower of the max and TxDefault limits wins",
+        station_switch="composite_uses_highest_limit",
+    ),
+)
+async def tc_k_41_cs_21(ctx: CaseContext) -> None:
+    await run_k_41_cs(ctx)
+
+
+@case21(    id="TC_K_37_CS",
+    block=BLOCK,
+    title="Remote start transaction with charging profile - Success",
+    purpose="A remote start carrying a TxProfile is accepted, the transaction starts, and it is reported "
+            "as a remote start.",
+    requirements="K01.FR.01",
+    preconditions="the EV is connected and no transaction runs",
+    assertions=("the remote start is accepted", "a transaction starts", "the started event says RemoteStart"),
+    fault=FaultSpec(
+        name="remote_start_with_profile_ignored_21",
+        description="Accepts the remote start and never starts the transaction.",
+        expected_case="TC_K_37_CS",
+        expected_check="a transaction starts",
+        station_switch="remote_start_with_profile_ignored",
+    ),
+)
+async def tc_k_37_cs_21(ctx: CaseContext) -> None:
+    await run_k_37_cs(ctx)

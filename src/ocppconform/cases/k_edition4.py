@@ -1071,3 +1071,222 @@ async def run_k_60_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_60_cs(ctx: CaseContext) -> None:
     await run_k_60_cs(ctx)
+
+
+async def run_k_03_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    profile = _profile(profile_id=91, purpose="ChargingStationMaxProfile", limit=10.0)
+    profile["chargingProfileKind"] = "Absolute"
+    response = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": profile})
+    ctx.check_equal("the max profile is accepted", response.get("status"), "Accepted")
+    periods = await _composite(ctx, 300)
+    ctx.check(
+        "the station's schedule follows the max profile",
+        any(limit == 10.0 for _offset, limit in periods),
+        f"periods={periods}",
+    )
+
+
+@case(
+    id="TC_K_03_CS",
+    block=BLOCK,
+    title="Set Charging Profile - ChargingStationMaxProfile",
+    part6=f"{DOC}, TC_K_03_CS",
+    purpose="A ChargingStationMaxProfile for the whole station is accepted and caps the schedule of an EVSE.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=("the max profile is accepted", "the station's schedule follows the max profile"),
+    fault=FaultSpec(
+        name="max_profile_not_applied",
+        description="Accepts a station max profile and ignores it in the composite schedule.",
+        expected_case="TC_K_03_CS",
+        expected_check="the station's schedule follows the max profile",
+        station_switch="max_profile_not_applied",
+    ),
+)
+async def tc_k_03_cs(ctx: CaseContext) -> None:
+    await run_k_03_cs(ctx)
+
+
+async def run_k_06_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    await _install(ctx, profile_id=101, evse_id=1, stack_level=0, limit=16.0)
+    await _install(ctx, profile_id=102, evse_id=1, stack_level=1, limit=8.0)
+    cleared = await ctx.send(
+        "ClearChargingProfile",
+        {"chargingProfileCriteria": {"chargingProfilePurpose": "TxDefaultProfile", "stackLevel": 1}},
+    )
+    ctx.check_equal("the clear is accepted", cleared.get("status"), "Accepted")
+    response = await ctx.send(
+        "GetChargingProfiles",
+        {"requestId": 106, "chargingProfile": {"chargingProfilePurpose": "TxDefaultProfile", "stackLevel": 1}},
+    )
+    ctx.check_equal("the later request finds nothing", response.get("status"), "NoProfiles")
+    ctx.check(
+        "the profile at the other stack level is untouched",
+        101 in ctx.cp.charging_profiles and 102 not in ctx.cp.charging_profiles,
+        f"profiles={sorted(ctx.cp.charging_profiles)}",
+    )
+
+
+@case(
+    id="TC_K_06_CS",
+    block=BLOCK,
+    title="Clear Charging Profile - With stackLevel/purpose combination",
+    part6=f"{DOC}, TC_K_06_CS",
+    purpose="A clear by purpose and stack level removes exactly the profile that matches both.",
+    requirements="K01.FR.02",
+    preconditions="two TxDefaultProfiles at different stack levels are installed",
+    assertions=(
+        "the clear is accepted",
+        "the later request finds nothing",
+        "the profile at the other stack level is untouched",
+    ),
+    fault=FaultSpec(
+        name="clear_criteria_match_too_much",
+        description="Clears every profile with that purpose, not just the one at that stack level.",
+        expected_case="TC_K_06_CS",
+        expected_check="the profile at the other stack level is untouched",
+        station_switch="clear_criteria_match_too_much",
+    ),
+)
+async def tc_k_06_cs(ctx: CaseContext) -> None:
+    await run_k_06_cs(ctx)
+
+
+async def run_k_09_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.energy_transfer_started(ctx)
+    evse = ctx.cp.cfg.evse_id
+    await _install(ctx, profile_id=111, evse_id=evse, limit=8.0)
+    before = await _composite(ctx, 300)
+    ctx.check("the schedule follows the TxDefaultProfile", any(limit == 8.0 for _o, limit in before), f"periods={before}")
+    cleared = await ctx.send(
+        "ClearChargingProfile", {"chargingProfileCriteria": {"chargingProfilePurpose": "TxDefaultProfile"}}
+    )
+    ctx.check_equal("the clear is accepted", cleared.get("status"), "Accepted")
+    after = await _composite(ctx, 300)
+    ctx.check(
+        "the schedule falls back to the station's own limit",
+        all(limit == ctx.cp.cfg.local_limit_amps for _o, limit in after),
+        f"periods={after}",
+    )
+    ctx.check("the transaction is still running", ctx.cp.transaction is not None, "the transaction ended")
+
+
+@case(
+    id="TC_K_09_CS",
+    block=BLOCK,
+    title="Clear Charging Profile - Clearing a TxDefaultProfile - With ongoing transaction",
+    part6=f"{DOC}, TC_K_09_CS",
+    purpose="Clearing the TxDefaultProfile while a transaction runs is accepted, the schedule falls back "
+            "to the station's own limit, and the transaction keeps running.",
+    requirements="K01.FR.02",
+    preconditions="a transaction runs and a TxDefaultProfile is installed",
+    assertions=(
+        "the clear is accepted",
+        "the schedule falls back to the station's own limit",
+        "the transaction is still running",
+    ),
+    fault=FaultSpec(
+        name="clear_ends_transaction",
+        description="Ends the transaction when its TxDefaultProfile is cleared.",
+        expected_case="TC_K_09_CS",
+        expected_check="the transaction is still running",
+        station_switch="clear_ends_transaction",
+    ),
+)
+async def tc_k_09_cs(ctx: CaseContext) -> None:
+    await run_k_09_cs(ctx)
+
+
+async def run_k_41_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.energy_transfer_started(ctx)
+    evse = ctx.cp.cfg.evse_id
+    max_profile = _profile(profile_id=121, purpose="ChargingStationMaxProfile", limit=32.0)
+    await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": max_profile})
+    await _install(ctx, profile_id=122, evse_id=evse, limit=16.0)
+    two = await _composite(ctx, 300)
+    ctx.check("the lower of the max and TxDefault limits wins", all(limit == 16.0 for _o, limit in two), f"periods={two}")
+    transaction_id = getattr(ctx.cp.transaction, "transaction_id", None)
+    tx_profile = _profile(profile_id=123, purpose="TxProfile", limit=8.0, transaction_id=transaction_id)
+    await ctx.send("SetChargingProfile", {"evseId": evse, "csChargingProfiles": tx_profile})
+    three = await _composite(ctx, 300)
+    ctx.check("the transaction profile caps them both", all(limit == 8.0 for _o, limit in three), f"periods={three}")
+
+
+@case(
+    id="TC_K_41_CS",
+    block=BLOCK,
+    title="Get Composite Schedule - Combining chargingProfilePurposes",
+    part6=f"{DOC}, TC_K_41_CS",
+    purpose="A composite schedule combines the purposes: the max profile, the TxDefaultProfile and the "
+            "TxProfile all apply, and the lowest limit wins.",
+    requirements="K05.FR.02",
+    preconditions="a transaction runs, a max profile and a TxDefaultProfile are installed",
+    assertions=(
+        "the lower of the max and TxDefault limits wins",
+        "the transaction profile caps them both",
+    ),
+    fault=FaultSpec(
+        name="composite_uses_highest_limit",
+        description="Combines the purposes but keeps the highest limit instead of the lowest.",
+        expected_case="TC_K_41_CS",
+        expected_check="the lower of the max and TxDefault limits wins",
+        station_switch="composite_uses_highest_limit",
+    ),
+)
+async def tc_k_41_cs(ctx: CaseContext) -> None:
+    await run_k_41_cs(ctx)
+
+
+async def run_k_37_cs(ctx: CaseContext) -> None:
+    """The case body, shared with the 2.1 list."""
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    profile = _profile(profile_id=131, purpose="TxProfile", limit=8.0)
+    profile["chargingProfileKind"] = "Relative"
+    profile.pop("transactionId", None)
+    response = await ctx.send(
+        "RequestStartTransaction",
+        {
+            "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": ctx.cp.cfg.id_token_type},
+            "remoteStartId": 37,
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": profile,
+        },
+    )
+    ctx.check_equal("the remote start is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    ctx.check("a transaction starts", ctx.cp.transaction is not None, "no transaction")
+    events = ctx.payloads("TransactionEvent")
+    ctx.check(
+        "the started event says RemoteStart",
+        any(event.get("eventType") == "Started" and event.get("triggerReason") == "RemoteStart" for event in events),
+        f"triggerReasons={[e.get('triggerReason') for e in events]}",
+    )
+
+
+@case(
+    id="TC_K_37_CS",
+    block=BLOCK,
+    title="Remote start transaction with charging profile - Success",
+    part6=f"{DOC}, TC_K_37_CS",
+    purpose="A remote start carrying a TxProfile is accepted, the transaction starts, and it is reported "
+            "as a remote start.",
+    requirements="K01.FR.01",
+    preconditions="the EV is connected and no transaction runs",
+    assertions=("the remote start is accepted", "a transaction starts", "the started event says RemoteStart"),
+    fault=FaultSpec(
+        name="remote_start_with_profile_ignored",
+        description="Accepts the remote start and never starts the transaction.",
+        expected_case="TC_K_37_CS",
+        expected_check="a transaction starts",
+        station_switch="remote_start_with_profile_ignored",
+    ),
+)
+async def tc_k_37_cs(ctx: CaseContext) -> None:
+    await run_k_37_cs(ctx)
