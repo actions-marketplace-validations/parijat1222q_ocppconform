@@ -1,11 +1,11 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded and block A is being built. A row marked
-`not_implemented` is the honest state of that case and the backlog for this work.
+Status: the case list is recorded and block A and the first of block B are built.
+A row marked `not_implemented` is the honest state of that case and the backlog.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 15 implemented, 0 excluded, 563 not implemented.
+578 charge-point cases in the document: 28 implemented, 0 excluded, 550 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -25,19 +25,19 @@ Source: https://openchargealliance.org/downloads/
 | TC_A_20_CS | Upgrade Charging Station Security Profile - No valid | implemented |  |
 | TC_A_21_CS | Upgrade Charging Station Security Profile - No valid | implemented |  |
 | TC_A_22_CS | Upgrade Charging Station Security Profile - Downgrade security | implemented |  |
-| TC_B_01_CS | Cold Boot Charging Station - Accepted | not_implemented |  |
-| TC_B_02_CS | Cold Boot Charging Station - Pending | not_implemented |  |
-| TC_B_03_CS | Cold Boot Charging Station - Rejected | not_implemented |  |
-| TC_B_30_CS | Cold Boot Charging Station - Pending/Rejected - SecurityError | not_implemented |  |
-| TC_B_06_CS | Get Variables - single value | not_implemented |  |
-| TC_B_07_CS | Get Variables - multiple values | not_implemented |  |
-| TC_B_32_CS | Get Variables - Unknown component | not_implemented |  |
-| TC_B_33_CS | Get Variables - Unknown variable | not_implemented |  |
-| TC_B_34_CS | Get Variables - Not supported attribute type | not_implemented |  |
-| TC_B_09_CS | Set Variables - single value | not_implemented |  |
-| TC_B_10_CS | Set Variables - multiple values | not_implemented |  |
-| TC_B_35_CS | Set Variables - Unknown component | not_implemented |  |
-| TC_B_36_CS | Set Variables - Unknown variable | not_implemented |  |
+| TC_B_01_CS | Cold Boot Charging Station - Accepted | implemented |  |
+| TC_B_02_CS | Cold Boot Charging Station - Pending | implemented |  |
+| TC_B_03_CS | Cold Boot Charging Station - Rejected | implemented |  |
+| TC_B_30_CS | Cold Boot Charging Station - Pending/Rejected - SecurityError | implemented |  |
+| TC_B_06_CS | Get Variables - single value | implemented |  |
+| TC_B_07_CS | Get Variables - multiple values | implemented |  |
+| TC_B_32_CS | Get Variables - Unknown component | implemented |  |
+| TC_B_33_CS | Get Variables - Unknown variable | implemented |  |
+| TC_B_34_CS | Get Variables - Not supported attribute type | implemented |  |
+| TC_B_09_CS | Set Variables - single value | implemented |  |
+| TC_B_10_CS | Set Variables - multiple values | implemented |  |
+| TC_B_35_CS | Set Variables - Unknown component | implemented |  |
+| TC_B_36_CS | Set Variables - Unknown variable | implemented |  |
 | TC_B_37_CS | Set Variables - Not supported attribute type | not_implemented |  |
 | TC_B_11_CS | Set Variables - invalidly formatted values | not_implemented |  |
 | TC_B_39_CS | Set Variables - Read-only | not_implemented |  |

@@ -34,6 +34,9 @@ def case21(
     csms_tls=None,
     prepare=None,
     notes: str = "",
+    needs_cold_boot: bool = False,
+    needs_physical_action: bool = False,
+    extension: bool = False,
 ) -> Callable[[Callable[[CaseContext], Awaitable[None]]], Case]:
     """Register one 2.1 charge-point case, in the 2.1 list only."""
 
@@ -56,6 +59,9 @@ def case21(
             csms_tls=csms_tls,
             prepare=prepare,
             notes=notes,
+            needs_cold_boot=needs_cold_boot,
+            needs_physical_action=needs_physical_action,
+            extension=extension,
         )
         entry.protocol = "2.1"  # type: ignore[attr-defined]
         CASES21.append(entry)
@@ -65,6 +71,6 @@ def case21(
 
 
 def all_cases21() -> list[Case]:
-    from . import a_security  # noqa: F401 - importing registers the cases
+    from . import a_security, b_provisioning  # noqa: F401 - importing registers the cases
 
     return list(CASES21)
