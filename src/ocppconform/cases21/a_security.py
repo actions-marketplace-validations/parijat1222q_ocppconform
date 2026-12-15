@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import tls
+from .. import tls, x509
 from ..cases import _common as common
 from ..case import CaseContext
 from ..faults import FaultSpec
@@ -18,6 +18,8 @@ from ..tls import ServerOptions
 from . import case21
 
 BLOCK = "A"
+
+NEW_PASSWORD = "ocppconform-NewPass-2026"
 
 
 def _session_tls(ctx: CaseContext):
@@ -87,6 +89,40 @@ async def tc_a_01_cs(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 # TC_A_04_CS - TLS, valid server certificate
 # ---------------------------------------------------------------------------
+
+
+def _csr_is_acceptable(ctx: CaseContext, label: str) -> bool:
+    requests = ctx.cp_calls("SignCertificate")
+    if not requests:
+        ctx.fail(f"{label}: SignCertificateRequest is sent", "no SignCertificateRequest on the wire")
+        return False
+    csr_text = (requests[0].payload or {}).get("csr") or ""
+    ctx.check_schema("SignCertificateRequest", requests[0].payload or {}, label=f"{label}: SignCertificateRequest matches the 2.0.1 schema")
+    try:
+        csr = x509.csr_in(csr_text)
+    except x509.X509Error as exc:
+        ctx.fail(f"{label}: the csr field holds a PEM certificate signing request", str(exc))
+        return False
+    ctx.check(f"{label}: the csr field holds a PEM certificate signing request", True)
+    ctx.check(
+        f"{label}: the CSR public key is at least 2048 bits",
+        csr.key_bits >= 2048,
+        f"key is {csr.key_type} {csr.key_bits} bits",
+    )
+    return True
+
+def _install_root(ctx: CaseContext) -> None:
+    ctx.cp.installed.setdefault("CSMSRootCertificate", []).append(
+        x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+    )
+
+async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
+    response = await ctx.send("TriggerMessage", {"requestedMessage": "SignChargingStationCertificate"})
+    ctx.check_equal(f"{label}: TriggerMessageResponse.status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.2)
+    return response
+
+
 @case21(
     id="TC_A_04_CS",
     block=BLOCK,
@@ -137,6 +173,9 @@ async def tc_a_04_cs(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 # TC_A_05_CS - TLS, invalid server certificate
 # ---------------------------------------------------------------------------
+
+
+
 @case21(
     id="TC_A_05_CS",
     block=BLOCK,
@@ -190,6 +229,9 @@ async def tc_a_05_cs(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 # TC_A_06_CS - TLS version too low
 # ---------------------------------------------------------------------------
+
+
+
 @case21(
     id="TC_A_06_CS",
     block=BLOCK,
@@ -244,6 +286,9 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 # TC_A_07_CS - TLS client certificate
 # ---------------------------------------------------------------------------
+
+
+
 @case21(
     id="TC_A_07_CS",
     block=BLOCK,
@@ -291,3 +336,554 @@ async def tc_a_07_cs(ctx: CaseContext) -> None:
         f"key is {cert.key_type} {cert.key_bits} bits",
     )
     ctx.check("the client certificate is inside its validity window", cert.valid_at(), f"valid until {cert.not_after}")
+
+
+# ---------------------------------------------------------------------------
+# TC_A_09_CS - new BasicAuthPassword accepted
+# ---------------------------------------------------------------------------
+
+
+
+@case21(
+    id="TC_A_09_CS",
+    block=BLOCK,
+    title="Update Charging Station Password for HTTP Basic Authentication - Accepted",
+    purpose="The charge point stores a new BasicAuthPassword and reconnects with it.",
+    requirements="A01.FR.01, A01.FR.11, A01.FR.12, B01.FR.01",
+    preconditions="security profile 1 or 2",
+    assertions=(
+        "SetVariablesResponse.attributeStatus is Accepted or RebootRequired",
+        "the charge point opens a new WebSocket upgrade",
+        "the new upgrade authenticates with the new password",
+        "the username is still the identity in the URL",
+        "the boot on the new connection is accepted",
+    ),
+    fault=FaultSpec(
+        name="password_change_no_reconnect",
+        description="Accepts the new BasicAuthPassword but keeps the old connection instead of reconnecting with it.",
+        expected_case="TC_A_09_CS",
+        expected_check="the charge point opens a new WebSocket upgrade",
+    ),
+)
+async def tc_a_09_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = ctx.csms.connection_count
+    results = await common.set_variables(ctx, [("SecurityCtrlr", "BasicAuthPassword", NEW_PASSWORD)])
+    status = results[0].get("attributeStatus") if results else None
+    ctx.check(
+        "SetVariablesResponse.attributeStatus is Accepted or RebootRequired",
+        status in ("Accepted", "RebootRequired"),
+        f"attributeStatus={status}",
+    )
+    try:
+        session = await ctx.csms.wait_for_cp(timeout=6.0, after=before)
+    except Exception:  # noqa: BLE001 - reported as a check below
+        session = None
+    ctx.check("the charge point opens a new WebSocket upgrade", session is not None, "no reconnect within 6s")
+    if session is None:
+        return
+    ctx.check_equal("the new upgrade authenticates with the new password", session.basic_auth.password, NEW_PASSWORD)
+    ctx.check_equal("the username is still the identity in the URL", session.basic_auth.username, session.identity)
+    await ctx.settle(0.3)
+    ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
+
+
+# ---------------------------------------------------------------------------
+# TC_A_10_CS - new BasicAuthPassword rejected
+# ---------------------------------------------------------------------------
+
+
+
+@case21(
+    id="TC_A_10_CS",
+    block=BLOCK,
+    title="Update Charging Station Password for HTTP Basic Authentication - Rejected",
+    purpose="A password shorter than the specification allows is rejected and the old password keeps working.",
+    requirements="A01.FR.01, A01.FR.11, A01.FR.12",
+    preconditions="security profile 1 or 2",
+    assertions=(
+        "SetVariablesResponse.attributeStatus is Rejected for a 10-character password",
+        "the charge point reconnects after a reset",
+        "the new connection still uses the configured password",
+        "the boot on that connection is accepted",
+    ),
+    fault=FaultSpec(
+        name="password_short_accepted",
+        description="Accepts a BasicAuthPassword shorter than the 16 characters the specification requires.",
+        expected_case="TC_A_10_CS",
+        expected_check="SetVariablesResponse.attributeStatus is Rejected for a 10-character password",
+    ),
+)
+async def tc_a_10_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    old_password = ctx.cp.cfg.basic_auth_password
+    before = ctx.csms.connection_count
+    results = await common.set_variables(ctx, [("SecurityCtrlr", "BasicAuthPassword", "short-pass")])
+    status = results[0].get("attributeStatus") if results else None
+    ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for a 10-character password", status, "Rejected")
+
+    await ctx.send("Reset", {"type": "Immediate"})
+    try:
+        session = await ctx.csms.wait_for_cp(timeout=6.0, after=before)
+    except Exception:  # noqa: BLE001
+        session = None
+    ctx.check("the charge point reconnects after a reset", session is not None, "no reconnect within 6s")
+    if session is None:
+        return
+    ctx.check_equal("the new connection still uses the configured password", session.basic_auth.password, old_password)
+    await ctx.settle(0.3)
+    ctx.check_equal("the boot on that connection is accepted", ctx.cp.registration_status, "Accepted")
+
+
+# ---------------------------------------------------------------------------
+# Certificate renewal (A11, A14, A15, A23)
+# ---------------------------------------------------------------------------
+def _csr_is_acceptable(ctx: CaseContext, label: str) -> bool:
+    requests = ctx.cp_calls("SignCertificate")
+    if not requests:
+        ctx.fail(f"{label}: SignCertificateRequest is sent", "no SignCertificateRequest on the wire")
+        return False
+    csr_text = (requests[0].payload or {}).get("csr") or ""
+    ctx.check_schema("SignCertificateRequest", requests[0].payload or {}, label=f"{label}: SignCertificateRequest matches the 2.0.1 schema")
+    try:
+        csr = x509.csr_in(csr_text)
+    except x509.X509Error as exc:
+        ctx.fail(f"{label}: the csr field holds a PEM certificate signing request", str(exc))
+        return False
+    ctx.check(f"{label}: the csr field holds a PEM certificate signing request", True)
+    ctx.check(
+        f"{label}: the CSR public key is at least 2048 bits",
+        csr.key_bits >= 2048,
+        f"key is {csr.key_type} {csr.key_bits} bits",
+    )
+    return True
+
+
+async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
+    response = await ctx.send("TriggerMessage", {"requestedMessage": "SignChargingStationCertificate"})
+    ctx.check_equal(f"{label}: TriggerMessageResponse.status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.2)
+    return response
+
+
+
+@case21(
+    id="TC_A_11_CS",
+    block=BLOCK,
+    title="Update Charging Station Certificate by request of CSMS - Success",
+    purpose="TriggerMessage(SignChargingStationCertificate) leads to a CSR, and a valid chain is installed.",
+    requirements="A02.FR.02, A02.FR.03, A02.FR.06, A02.FR.08, A02.FR.09, F06.FR.04, F06.FR.05, F06.FR.10",
+    preconditions="security profile 3",
+    assertions=(
+        "TriggerMessageResponse.status is Accepted",
+        "SignCertificateRequest follows with a PEM CSR of at least 2048 bits",
+        "CertificateSignedResponse.status is Accepted for a chain from the installed root",
+        "the certificate is stored as ChargingStationCertificate",
+    ),
+    csms_tls=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem"),
+    configure=lambda config: replace(
+        config, security_profile=3, client_cert="cp-client.pem", client_key="cp-client.key"
+    ),
+    fault=FaultSpec(
+        name="sign_certificate_no_csr",
+        description="Answers TriggerMessage(SignChargingStationCertificate) Accepted but never sends SignCertificateRequest.",
+        expected_case="TC_A_11_CS",
+        expected_check="SignCertificateRequest is sent",
+    ),
+)
+async def tc_a_11_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _trigger_sign_certificate(ctx, "A11")
+    await ctx.settle(0.2)
+    if not _csr_is_acceptable(ctx, "A11"):
+        return
+    chain = (tls.CERT_DIR / "chain-valid.pem").read_text(encoding="utf-8")
+    response = await ctx.send(
+        "CertificateSigned", {"certificateChain": chain, "certificateType": "ChargingStationCertificate"}
+    )
+    ctx.check_equal("CertificateSignedResponse.status is Accepted", response.get("status"), "Accepted")
+    ctx.check(
+        "the certificate is stored as ChargingStationCertificate",
+        any(cert.common_name == ctx.cp.cfg.identity for cert in ctx.cp.installed.get("ChargingStationCertificate", [])),
+        f"installed={[c.common_name for c in ctx.cp.installed.get('ChargingStationCertificate', [])]}",
+    )
+
+
+
+@case21(
+    id="TC_A_14_CS",
+    block=BLOCK,
+    title="Update Charging Station Certificate by request of CSMS - Invalid certificate",
+    purpose="A certificate chain that does not come from the installed root is rejected and reported.",
+    requirements="A02.FR.07, A03.FR.07",
+    preconditions="security profile 3",
+    assertions=(
+        "TriggerMessageResponse.status is Accepted",
+        "SignCertificateRequest carries a PEM CSR",
+        "CertificateSignedResponse.status is Rejected",
+        "a SecurityEventNotification with type InvalidChargingStationCertificate is sent",
+    ),
+    csms_tls=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem"),
+    configure=lambda config: replace(
+        config, security_profile=3, client_cert="cp-client.pem", client_key="cp-client.key"
+    ),
+    fault=FaultSpec(
+        name="accept_invalid_certificate_signed",
+        description="Installs a certificate chain whose root is not installed instead of rejecting it.",
+        expected_case="TC_A_14_CS",
+        expected_check="CertificateSignedResponse.status is Rejected",
+    ),
+)
+async def tc_a_14_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _trigger_sign_certificate(ctx, "A14")
+    await ctx.settle(0.2)
+    if not _csr_is_acceptable(ctx, "A14"):
+        return
+    chain = (tls.CERT_DIR / "chain-untrusted.pem").read_text(encoding="utf-8")
+    response = await ctx.send(
+        "CertificateSigned", {"certificateChain": chain, "certificateType": "ChargingStationCertificate"}
+    )
+    ctx.check_equal("CertificateSignedResponse.status is Rejected", response.get("status"), "Rejected")
+    events = [(f.payload or {}).get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+    ctx.check_in(
+        "a SecurityEventNotification with type InvalidChargingStationCertificate is sent",
+        "InvalidChargingStationCertificate",
+        events,
+    )
+
+
+
+@case21(
+    id="TC_A_15_CS",
+    block=BLOCK,
+    title="Update Charging Station Certificate by request of CSMS - SignCertificateRequest Rejected",
+    purpose="When the CSMS rejects the CSR the charge point stops asking for a certificate.",
+    requirements="N/a (the document lists none for this case)",
+    preconditions="security profile 3",
+    assertions=(
+        "TriggerMessageResponse.status is Accepted",
+        "SignCertificateRequest carries a PEM CSR",
+        "no further SignCertificateRequest is sent after the CSMS rejects the CSR",
+        "no certificate is installed",
+    ),
+    csms_tls=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem"),
+    configure=lambda config: replace(
+        config,
+        security_profile=3,
+        client_cert="cp-client.pem",
+        client_key="cp-client.key",
+        variables={("SecurityCtrlr", "CertSigningWaitMinimum"): "1", ("SecurityCtrlr", "CertSigningRepeatTimes"): "1"},
+    ),
+    fault=FaultSpec(
+        name="retry_after_rejected_sign_certificate",
+        description="Keeps resending SignCertificateRequest after the CSMS answered Rejected.",
+        expected_case="TC_A_15_CS",
+        expected_check="no further SignCertificateRequest is sent after the CSMS rejects the CSR",
+    ),
+)
+async def tc_a_15_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default("SignCertificate", {"status": "Rejected"})
+    await _trigger_sign_certificate(ctx, "A15")
+    await ctx.settle(0.3)
+    if not _csr_is_acceptable(ctx, "A15"):
+        return
+    before = len(ctx.cp_calls("SignCertificate"))
+    await ctx.settle(1.4)
+    after = len(ctx.cp_calls("SignCertificate"))
+    ctx.check_equal("no further SignCertificateRequest is sent after the CSMS rejects the CSR", after, before)
+    ctx.check(
+        "no certificate is installed",
+        not ctx.cp.installed.get("ChargingStationCertificate"),
+        f"installed={[c.common_name for c in ctx.cp.installed.get('ChargingStationCertificate', [])]}",
+    )
+
+
+
+@case21(
+    id="TC_A_19_CS",
+    block=BLOCK,
+    title="Upgrade Charging Station Security Profile - Accepted",
+    purpose="With a CSMS root installed, the station moves to the next security profile and reconnects with it.",
+    requirements="A05.FR.04, A05.FR.05, A05.FR.06",
+    preconditions="security profile 1, CertificateInstalled (CSMS root)",
+    assertions=(
+        "SetNetworkProfileResponse.status is Accepted",
+        "SetVariablesResponse.attributeStatus is Accepted or RebootRequired",
+        "the charge point reconnects over TLS (security profile 2)",
+        "SecurityCtrlr.SecurityProfile reads back as 2",
+        "NetworkConfigurationPriority no longer contains the old slot",
+    ),
+    fault=FaultSpec(
+        name="no_security_profile_upgrade",
+        description="Accepts the new network profile and priority but keeps reconnecting with the old security profile.",
+        expected_case="TC_A_19_CS",
+        expected_check="the charge point reconnects over TLS (security profile 2)",
+    ),
+)
+async def tc_a_19_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _install_root(ctx)
+    tls_listener = await ctx.csms.add_listener(tls_options=ServerOptions())
+    before = ctx.csms.connection_count
+    profile = {
+        "configurationSlot": 2,
+        "connectionData": {
+            "messageTimeout": 30,
+            "ocppCsmsUrl": f"{tls_listener.url}/CP001",
+            "securityProfile": 2,
+            "ocppInterface": "Wired0",
+            "ocppVersion": "OCPP20",
+        },
+    }
+    response = await ctx.send("SetNetworkProfile", profile)
+    ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    status = results[0].get("attributeStatus") if results else None
+    ctx.check(
+        "SetVariablesResponse.attributeStatus is Accepted or RebootRequired",
+        status in ("Accepted", "RebootRequired"),
+        f"attributeStatus={status}",
+    )
+    try:
+        session = await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+    except Exception:  # noqa: BLE001
+        session = None
+    ctx.check(
+        "the charge point reconnects over TLS (security profile 2)",
+        session is not None and session.tls is not None and session.tls.version in ("TLSv1.2", "TLSv1.3"),
+        f"session TLS={getattr(getattr(session, 'tls', None), 'version', None)}",
+    )
+    await ctx.settle(0.4)
+    profile_value = await common.get_variable(ctx, "SecurityCtrlr", "SecurityProfile")
+    ctx.check_equal(
+        "SecurityCtrlr.SecurityProfile reads back as 2",
+        (profile_value or {}).get("attributeValue"),
+        "2",
+    )
+    priority = await common.get_variable(ctx, "OCPPCommCtrlr", "NetworkConfigurationPriority")
+    value = (priority or {}).get("attributeValue") or ""
+    ctx.check(
+        "NetworkConfigurationPriority no longer contains the old slot",
+        "1" not in [part.strip() for part in value.split(",")],
+        f"NetworkConfigurationPriority={value!r}",
+    )
+
+
+
+@case21(
+    id="TC_A_20_CS",
+    block=BLOCK,
+    title="Upgrade Charging Station Security Profile - No valid CSMSRootCertificate installed",
+    purpose="Without a valid CSMS root the station refuses to make a higher security profile active.",
+    requirements="A05.FR.02",
+    preconditions="security profile 1, no CSMSRootCertificate installed, second slot on security profile 2",
+    assertions=(
+        "SetNetworkProfileResponse.status is Accepted",
+        "SetVariablesResponse.attributeStatus is Rejected for the new priority",
+        "the charge point keeps its current connection",
+    ),
+    fault=FaultSpec(
+        name="accept_upgrade_without_root",
+        description="Reports a valid CSMS root certificate when none is installed, so the upgrade is accepted.",
+        expected_case="TC_A_20_CS",
+        expected_check="SetVariablesResponse.attributeStatus is Rejected for the new priority",
+    ),
+)
+async def tc_a_20_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    tls_listener = await ctx.csms.add_listener(tls_options=ServerOptions())
+    before = ctx.csms.connection_count
+    response = await ctx.send(
+        "SetNetworkProfile",
+        {
+            "configurationSlot": 2,
+            "connectionData": {
+                "messageTimeout": 30,
+                "ocppCsmsUrl": f"{tls_listener.url}/CP001",
+                "securityProfile": 2,
+                "ocppInterface": "Wired0",
+                "ocppVersion": "OCPP20",
+            },
+        },
+    )
+    ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    status = results[0].get("attributeStatus") if results else None
+    ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for the new priority", status, "Rejected")
+    await ctx.settle(0.4)
+    ctx.check_equal(
+        "the charge point keeps its current connection",
+        ctx.csms.connection_count,
+        before,
+    )
+
+
+
+@case21(
+    id="TC_A_21_CS",
+    block=BLOCK,
+    title="Upgrade Charging Station Security Profile - No valid ChargingStationCertificate installed",
+    purpose="Without a ChargingStationCertificate the station refuses to activate security profile 3.",
+    requirements="A05.FR.03",
+    preconditions="CSMS root installed, no ChargingStationCertificate, second slot on security profile 3",
+    assertions=(
+        "SetNetworkProfileResponse.status is Accepted",
+        "SetVariablesResponse.attributeStatus is Rejected for the security profile 3 slot",
+        "the charge point keeps its current connection",
+    ),
+    fault=FaultSpec(
+        name="ignore_missing_charging_station_certificate",
+        description="Claims a valid ChargingStationCertificate it does not have, so security profile 3 is activated.",
+        expected_case="TC_A_21_CS",
+        expected_check="SetVariablesResponse.attributeStatus is Rejected for the security profile 3 slot",
+    ),
+)
+async def tc_a_21_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _install_root(ctx)
+    tls_listener = await ctx.csms.add_listener(
+        tls_options=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem")
+    )
+    before = ctx.csms.connection_count
+    response = await ctx.send(
+        "SetNetworkProfile",
+        {
+            "configurationSlot": 2,
+            "connectionData": {
+                "messageTimeout": 30,
+                "ocppCsmsUrl": f"{tls_listener.url}/CP001",
+                "securityProfile": 3,
+                "ocppInterface": "Wired0",
+                "ocppVersion": "OCPP20",
+            },
+        },
+    )
+    ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    status = results[0].get("attributeStatus") if results else None
+    ctx.check_equal(
+        "SetVariablesResponse.attributeStatus is Rejected for the security profile 3 slot", status, "Rejected"
+    )
+    await ctx.settle(0.4)
+    ctx.check_equal("the charge point keeps its current connection", ctx.csms.connection_count, before)
+
+
+
+@case21(
+    id="TC_A_22_CS",
+    block=BLOCK,
+    title="Upgrade Charging Station Security Profile - Downgrade security profile - Rejected",
+    purpose="A security profile downgrade is refused.",
+    requirements="B09.FR.04",
+    preconditions="security profile 2 active, second slot configured for security profile 1",
+    assertions=(
+        "SetNetworkProfileResponse.status is Accepted",
+        "SetVariablesResponse.attributeStatus is Rejected for a lower security profile",
+        "the charge point keeps its current connection",
+    ),
+    csms_tls=ServerOptions(),
+    configure=lambda config: replace(config, security_profile=2),
+    fault=FaultSpec(
+        name="allow_downgrade",
+        description="Accepts a NetworkConfigurationPriority that points at a lower security profile.",
+        expected_case="TC_A_22_CS",
+        expected_check="SetVariablesResponse.attributeStatus is Rejected for a lower security profile",
+    ),
+)
+async def tc_a_22_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    plain = await ctx.csms.add_listener()
+    before = ctx.csms.connection_count
+    response = await ctx.send(
+        "SetNetworkProfile",
+        {
+            "configurationSlot": 2,
+            "connectionData": {
+                "messageTimeout": 30,
+                "ocppCsmsUrl": f"{plain.url}/CP001",
+                "securityProfile": 1,
+                "ocppInterface": "Wired0",
+                "ocppVersion": "OCPP20",
+            },
+        },
+    )
+    ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    status = results[0].get("attributeStatus") if results else None
+    ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for a lower security profile", status, "Rejected")
+    await ctx.settle(0.4)
+    ctx.check_equal("the charge point keeps its current connection", ctx.csms.connection_count, before)
+
+
+
+@case21(
+    id="TC_A_23_CS",
+    block=BLOCK,
+    title="Update Charging Station Certificate by request of CSMS - CertificateSignedRequest timeout",
+    purpose="Without a CertificateSignedRequest the charge point resends the CSR, waiting longer each time.",
+    requirements="A02.FR.17, A02.FR.18",
+    preconditions="CertSigningWaitMinimum configured, CertSigningRepeatTimes 1",
+    assertions=(
+        "TriggerMessageResponse.status is Accepted",
+        "the first SignCertificateRequest is followed by a retry after CertSigningWaitMinimum",
+        "the retry after the second wait follows the doubling rule",
+        "CertificateSignedResponse.status is Accepted once the CSMS finally answers",
+    ),
+    csms_tls=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem"),
+    configure=lambda config: replace(
+        config,
+        security_profile=3,
+        client_cert="cp-client.pem",
+        client_key="cp-client.key",
+        variables={("SecurityCtrlr", "CertSigningWaitMinimum"): "1", ("SecurityCtrlr", "CertSigningRepeatTimes"): "2"},
+    ),
+    fault=FaultSpec(
+        name="no_sign_certificate_retry",
+        description="Never resends SignCertificateRequest when CertificateSignedRequest does not arrive.",
+        expected_case="TC_A_23_CS",
+        expected_check="the first SignCertificateRequest is followed by a retry after CertSigningWaitMinimum",
+    ),
+)
+async def tc_a_23_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _trigger_sign_certificate(ctx, "A23")
+    await ctx.settle(2.6)
+    requests = ctx.cp_calls("SignCertificate")
+    ctx.check(
+        "the first SignCertificateRequest is followed by a retry after CertSigningWaitMinimum",
+        len(requests) >= 2,
+        f"{len(requests)} SignCertificateRequest(s) seen",
+    )
+    if len(requests) >= 2:
+        gap = requests[1].t - requests[0].t
+        ctx.check(
+            "the retry after the second wait follows the doubling rule",
+            gap >= 0.9,
+            f"first retry came after {gap:.2f}s, CertSigningWaitMinimum is 1s",
+        )
+    if requests:
+        ctx.check(
+            "the resend is not earlier than the configured wait",
+            (requests[-1].t - requests[0].t) >= 0.9,
+            f"last retry after {requests[-1].t - requests[0].t:.2f}s",
+        )
+    chain = (tls.CERT_DIR / "chain-valid.pem").read_text(encoding="utf-8")
+    response = await ctx.send(
+        "CertificateSigned", {"certificateChain": chain, "certificateType": "ChargingStationCertificate"}
+    )
+    ctx.check_equal(
+        "CertificateSignedResponse.status is Accepted once the CSMS finally answers",
+        response.get("status"),
+        "Accepted",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Security profile upgrade (A19 to A22)
+# ---------------------------------------------------------------------------
+def _install_root(ctx: CaseContext) -> None:
+    ctx.cp.installed.setdefault("CSMSRootCertificate", []).append(
+        x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+    )

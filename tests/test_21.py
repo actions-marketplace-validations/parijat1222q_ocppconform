@@ -42,6 +42,39 @@ class Transport21Test(unittest.TestCase):
             self.assertIn(name, ACTIONS_21)
 
 
+class Cases21Test(unittest.TestCase):
+    def test_every_case_passes_and_its_fault_fails_the_check_it_names(self) -> None:
+        """The rule that makes a green case mean something, checked for every 2.1 case."""
+        import asyncio
+
+        from ocppconform import runner21
+        from ocppconform.faults import build
+
+        cases = runner21.register_all()
+        self.assertTrue(cases)
+
+        async def run() -> list[tuple[str, str, list[str], str]]:
+            out = []
+            for case in cases:
+                clean = await runner21.SuiteRunner21(case_timeout=30).run_case(case)
+                faulted: list[str] = []
+                if case.fault is not None:
+                    result = await runner21.SuiteRunner21(
+                        case_timeout=30, faults=build([case.fault.name])
+                    ).run_case(case)
+                    faulted = [check.name for check in result.checks if not check.ok]
+                out.append((case.id, clean.status, faulted, case.fault.expected_check if case.fault else ""))
+            return out
+
+        for case_id, status, failed, expected in asyncio.run(run()):
+            self.assertEqual(status, "pass", f"{case_id} did not pass clean")
+            self.assertTrue(expected, f"{case_id} declares no fault")
+            self.assertTrue(
+                any(expected in name for name in failed),
+                f"{case_id}: the declared fault did not fail {expected!r}",
+            )
+
+
 class Inventory21Test(unittest.TestCase):
     def test_the_inventory_is_the_documents_charge_point_cases(self) -> None:
         rows = coverage21.inventory()

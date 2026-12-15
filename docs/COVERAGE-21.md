@@ -1,11 +1,11 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded and the first cases are built. A row marked
+Status: the case list is recorded and block A is being built. A row marked
 `not_implemented` is the honest state of that case and the backlog for this work.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 5 implemented, 0 excluded, 573 not implemented.
+578 charge-point cases in the document: 15 implemented, 0 excluded, 563 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -14,17 +14,17 @@ Source: https://openchargealliance.org/downloads/
 | TC_A_05_CS | TLS - server-side certificate - Invalid certificate | implemented |  |
 | TC_A_06_CS | TLS - server-side certificate - TLS version too low | implemented |  |
 | TC_A_07_CS | TLS - Client-side certificate - valid certificate | implemented |  |
-| TC_A_09_CS | Update Charging Station Password for HTTP Basic Authentication - | not_implemented |  |
-| TC_A_10_CS | Update Charging Station Password for HTTP Basic Authentication - | not_implemented |  |
-| TC_A_11_CS | Update Charging Station Certificate by request of CSMS - Success - | not_implemented |  |
+| TC_A_09_CS | Update Charging Station Password for HTTP Basic Authentication - | implemented |  |
+| TC_A_10_CS | Update Charging Station Password for HTTP Basic Authentication - | implemented |  |
+| TC_A_11_CS | Update Charging Station Certificate by request of CSMS - Success - | implemented |  |
 | TC_A_12_CS | Update Charging Station Certificate by request of CSMS - Success - | not_implemented |  |
-| TC_A_14_CS | Update Charging Station Certificate by request of CSMS - Invalid | not_implemented |  |
-| TC_A_15_CS | Update Charging Station Certificate by request of CSMS - | not_implemented |  |
-| TC_A_23_CS | Update Charging Station Certificate by request of CSMS - | not_implemented |  |
-| TC_A_19_CS | Upgrade Charging Station Security Profile - Accepted | not_implemented |  |
-| TC_A_20_CS | Upgrade Charging Station Security Profile - No valid | not_implemented |  |
-| TC_A_21_CS | Upgrade Charging Station Security Profile - No valid | not_implemented |  |
-| TC_A_22_CS | Upgrade Charging Station Security Profile - Downgrade security | not_implemented |  |
+| TC_A_14_CS | Update Charging Station Certificate by request of CSMS - Invalid | implemented |  |
+| TC_A_15_CS | Update Charging Station Certificate by request of CSMS - | implemented |  |
+| TC_A_23_CS | Update Charging Station Certificate by request of CSMS - | implemented |  |
+| TC_A_19_CS | Upgrade Charging Station Security Profile - Accepted | implemented |  |
+| TC_A_20_CS | Upgrade Charging Station Security Profile - No valid | implemented |  |
+| TC_A_21_CS | Upgrade Charging Station Security Profile - No valid | implemented |  |
+| TC_A_22_CS | Upgrade Charging Station Security Profile - Downgrade security | implemented |  |
 | TC_B_01_CS | Cold Boot Charging Station - Accepted | not_implemented |  |
 | TC_B_02_CS | Cold Boot Charging Station - Pending | not_implemented |  |
 | TC_B_03_CS | Cold Boot Charging Station - Rejected | not_implemented |  |
