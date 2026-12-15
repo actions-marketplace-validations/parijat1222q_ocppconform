@@ -274,6 +274,14 @@ DEFAULTS: tuple[tuple, ...] = (
     V("AuthCacheCtrlr", "Policy", "string", "ReadWrite", "FullCache"),
     V("AuthCacheCtrlr", "Storage", "integer", "ReadOnly", "10"),
     V("AuthCacheCtrlr", "Available", "boolean", "ReadOnly", "true"),
+    # ISO 15118 plug and charge. The document addresses ISO15118Ctrlr per EVSE; the
+    # reference station keeps one set of values for the whole station and says so,
+    # rather than pretending to a per-EVSE model it does not have.
+    V("ISO15118Ctrlr", "PnCEnabled", "boolean", "ReadWrite", "true"),
+    V("ISO15118Ctrlr", "CentralContractValidationAllowed", "boolean", "ReadWrite", "false"),
+    V("ISO15118Ctrlr", "ContractCertificateInstallationEnabled", "boolean", "ReadWrite", "true"),
+    V("ISO15118Ctrlr", "ContractValidationOffline", "boolean", "ReadWrite", "true"),
+    V("ISO15118Ctrlr", "V2GCertificateInstallationEnabled", "boolean", "ReadWrite", "true"),
     # Local authorization list
     # The reference station declares smart charging and the amp rate unit: these are its own
     # capabilities, so they are configuration, not an assumption about the specification.

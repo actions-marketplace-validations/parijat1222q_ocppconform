@@ -261,6 +261,10 @@ report prints the same reconciliation. Current state:
 | P | Data transfer | 2 | 2 | 2 |
 | **Total** | | **230** | **230** | **230** |
 
+On top of the 2023 list the suite runs the cases Edition 4 (2025-12-03) added,
+so a run reports more than 230 cases; `docs/COVERAGE.md` names which ones those
+are and which of them the 2023 document does not contain.
+
 Blocks D, H and I contain no charge-point cases in this edition (D is marked
 "intentionally blank", H and I are reserved). The two certificate cases that need
 a second CSMS root (`TC_M_30_CS`, `TC_M_31_CS`) run against a second listener
@@ -277,17 +281,22 @@ claim cites: it says, profile by profile, which of those cases a charge point ha
 to pass. `docs/COVERAGE-PART5.md` joins the two on the case id and shows the
 Charging Station column of the Edition 4 matrix against what this suite runs:
 
+<!-- BEGIN GENERATED: part5-profiles -->
 | Profile | Mandatory cases | Implemented |
 | --- | --- | --- |
 | Core | 103 | 103 |
+| ISO 15118 Support | 54 | 36 |
+| Smart Charging | 33 | 33 |
 | Advanced Security | 5 | 5 |
-| Smart Charging | 33 | 0 |
-| ISO 15118 Support | 54 | 0 |
 
-So the suite covers all of the Core and Advanced Security mandatory cases and
-none of the two optional profiles yet: Smart Charging is block K, and the ISO
-15118 mandatory cases sit in blocks A, C, E, K and M. That is the honest
-certification picture, and it is generated from the matrix rather than typed.
+Of the 163 distinct mandatory charge-point cases across the profiles,
+145 are implemented. The table is generated from the Part 5 matrix by
+`scripts/coverage_docs.py`, and `tests/test_coverage_docs.py` fails if it drifts.
+<!-- END GENERATED: part5-profiles -->
+
+The ISO 15118 mandatory cases sit in blocks A, C, E, K and M, so that profile
+fills in a case at a time; the Smart Charging and Core lines are complete. What
+is left in each profile is listed by case ID in `docs/COVERAGE-PART5.md`.
 
 ## Limitations, stated plainly
 

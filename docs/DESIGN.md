@@ -188,11 +188,19 @@ fault bends.
 - **Certificates are fixtures, not a PKI.** The PEM files in
   `src/ocppconform/certs` are generated test certificates. The station checks
   structure, validity window and CA flag; it does not verify a signature chain.
+  The contract certificates carry a validity window wide enough that the suite does
+  not go red on a calendar date.
 - **Timing is compressed.** Intervals the specification describes in minutes are
   configured to seconds in the cases. Message content and order are what is
   checked, not real-world pacing.
-- **One authorization method in practice.** EIM with an ISO14443 idToken, group
-  idTokens and the authorization cache. Plug and Charge is not exercised.
+- **Plug and Charge is exercised, but its certificate checks are structural.** The
+  station validates a contract certificate chain the way it can without a crypto
+  library: it parses, every certificate is valid now, a trusted mobility operator
+  root issued the leaf, and the leaf names an EMAID. It does not verify the
+  signature and it does not call the OCSP responder it names, so the plug-and-charge
+  cases assert the decision and the messages, not proof of the chain. Authorization
+  is otherwise EIM with an ISO14443 idToken, group idTokens and the authorization
+  cache.
 - **One charge point at a time.** The mock CSMS serves a single session per run.
 - The trace records OCPP-J frames, not WebSocket pings. Ping/pong behaviour is
   exercised in the transport tests but not asserted per case.

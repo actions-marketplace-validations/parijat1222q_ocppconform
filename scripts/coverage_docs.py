@@ -167,6 +167,66 @@ def render_21(coverage: dict) -> str:
 PART5_PATH = ROOT / "src" / "ocppconform" / "part5_matrix.json"
 
 
+README_BEGIN = "<!-- BEGIN GENERATED: part5-profiles -->"
+README_END = "<!-- END GENERATED: part5-profiles -->"
+
+
+def _part5_tally(registered: set[str]):
+    """The Part 5 numbers, in one place so the report and the README agree."""
+    matrix = json.loads(PART5_PATH.read_text(encoding="utf-8"))
+    cs_rows = [row for row in matrix["rows"] if row["cs"]]
+    have = {case_id[:-3] if case_id.endswith("_CS") else case_id for case_id in registered}
+    tables: dict[str, dict[str, dict]] = {}
+    for flag in ("M", "C"):
+        out: dict[str, dict] = {}
+        for row in cs_rows:
+            if row["cs"] != flag:
+                continue
+            bucket = out.setdefault(row["profile"], {"rows": 0, "implemented": 0, "ids": set()})
+            bucket["rows"] += 1
+            bucket["ids"].add(row["id"])
+            if row["id"] in have:
+                bucket["implemented"] += 1
+        tables[flag] = out
+    distinct = {flag: {row["id"] for row in cs_rows if row["cs"] == flag} for flag in ("M", "C")}
+    done = {flag: {case_id for case_id in distinct[flag] if case_id in have} for flag in ("M", "C")}
+    return tables, distinct, done
+
+
+def render_readme_part5(registered: set[str]) -> str:
+    """The block the README shows, so a stale number cannot survive in it."""
+    tables, distinct, done = _part5_tally(registered)
+    mandatory = tables["M"]
+    order = sorted(mandatory, key=lambda name: (-mandatory[name]["rows"], name))
+    lines = [
+        README_BEGIN,
+        "| Profile | Mandatory cases | Implemented |",
+        "| --- | --- | --- |",
+    ]
+    for profile in order:
+        bucket = mandatory[profile]
+        lines.append(f"| {profile} | {bucket['rows']} | {bucket['implemented']} |")
+    lines.extend(
+        [
+            "",
+            f"Of the {len(distinct['M'])} distinct mandatory charge-point cases across the profiles,",
+            f"{len(done['M'])} are implemented. The table is generated from the Part 5 matrix by",
+            "`scripts/coverage_docs.py`, and `tests/test_coverage_docs.py` fails if it drifts.",
+            README_END,
+        ]
+    )
+    return "\n".join(lines)
+
+
+def replace_readme_block(text: str, block: str) -> str:
+    """Swap the generated block in and out of the README, leaving everything else alone."""
+    if README_BEGIN not in text or README_END not in text:
+        raise SystemExit("README.md is missing the generated Part 5 block markers")
+    head = text[: text.index(README_BEGIN)]
+    tail = text[text.index(README_END) + len(README_END) :]
+    return head + block + tail
+
+
 def render_part5(registered: set[str]) -> str:
     """The certification view: what Part 5 asks of a charge point, and what we run."""
     matrix = json.loads(PART5_PATH.read_text(encoding="utf-8"))
@@ -308,7 +368,18 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="report drift, change nothing")
     args = parser.parse_args()
 
+    registered = {case.id for case in all_cases()}
+    readme_path = ROOT / "README.md"
+    readme_now = readme_path.read_text(encoding="utf-8")
+    readme_wanted = replace_readme_block(readme_now, render_readme_part5(registered))
     stale = []
+    if readme_now != readme_wanted:
+        stale.append("README.md")
+        if not args.check:
+            readme_path.write_text(readme_wanted, encoding="utf-8")
+            print("README.md: rewritten")
+    else:
+        print("README.md: up to date")
     for relative, build in DOCS.items():
         path = ROOT / relative
         text = build()

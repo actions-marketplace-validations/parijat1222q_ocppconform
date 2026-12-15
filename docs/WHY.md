@@ -88,6 +88,11 @@ conformance result that depends on a hidden constant is not reproducible.
   for its declared reason. It cannot prove the set of faults is representative.
 - **Signed meter values are structural.** The reference station holds no signing
   key, so the cases assert the shape of a `signedMeterValue`, never a signature.
+- **Plug and Charge validates structure, not signatures.** The contract certificate
+  chain is parsed, checked against its validity window and against a trusted
+  mobility operator root, and read for its EMAID. No signature is verified and no
+  OCSP responder is called, so the plug-and-charge cases prove the station's
+  decision and its messages, not the chain.
 - **Physical actions are simulated.** Cable in and out, a card at a reader, a
   firmware install and a reboot are driven by the reference station's own state
   machine. A case that would need hardware to behave differently is not written,

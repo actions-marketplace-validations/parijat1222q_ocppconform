@@ -4,7 +4,7 @@ Status: block B is complete; blocks A, C, K are in progress; blocks D, E, F, G, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 139 implemented, 0 excluded, 439 not implemented.
+578 charge-point cases in the document: 143 implemented, 0 excluded, 435 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -131,12 +131,12 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_24_CS | Offline authorization through local authorization list - Expired | implemented |  |
 | TC_C_25_CS | Offline authorization through local authorization list - Local | implemented |  |
 | TC_C_26_CS | Offline Authorization - Unknown Id | not_implemented |  |
-| TC_C_50_CS | Authorization using Contract Certificates 15118 - Online - Local | not_implemented |  |
-| TC_C_51_CS | Authorization using Contract Certificates 15118 - Online - Local | not_implemented |  |
+| TC_C_50_CS | Authorization using Contract Certificates 15118 - Online - Local | implemented |  |
+| TC_C_51_CS | Authorization using Contract Certificates 15118 - Online - Local | implemented |  |
 | TC_C_52_CS | Authorization using Contract Certificates 15118 - Online - Central | not_implemented |  |
 | TC_C_53_CS | Authorization using Contract Certificates 15118 - Online - Central | not_implemented |  |
-| TC_C_54_CS | Authorization using Contract Certificates 15118 - Offline - | not_implemented |  |
-| TC_C_55_CS | Authorization using Contract Certificates 15118 - Offline - | not_implemented |  |
+| TC_C_54_CS | Authorization using Contract Certificates 15118 - Offline - | implemented |  |
+| TC_C_55_CS | Authorization using Contract Certificates 15118 - Offline - | implemented |  |
 | TC_C_56_CS | Local start transaction - Authorization Unknown | not_implemented |  |
 | TC_C_100_CS | Local start transaction - Authorization first - Cable plugin timeout | not_implemented |  |
 | TC_C_103_CS | Authorization with prepaid card - success | not_implemented |  |

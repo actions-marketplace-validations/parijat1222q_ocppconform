@@ -10,7 +10,7 @@ so nobody reads them as proof of a signature check.
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ocppconform import pnc, x509
@@ -107,10 +107,69 @@ class PlugAndChargePolicyTest(unittest.TestCase):
     def test_an_installed_emaid_whose_certificate_expired_is_refused(self) -> None:
         store = _store()
         store.install(_pem("contract-cert-valid"), now=NOW)
-        later = NOW + timedelta(days=400)
+        later = datetime(2051, 1, 1, tzinfo=timezone.utc)
         decision = pnc.PlugAndCharge(store).authorize(EMAID, online=True, now=later)
         self.assertEqual(decision.status, pnc.INVALID)
         self.assertIn("validity window", decision.reason)
+
+    def test_offline_validation_can_be_turned_off_by_configuration(self) -> None:
+        store = _store()
+        store.install(_pem("contract-cert-valid"), now=NOW)
+        policy = pnc.PlugAndCharge(store, contract_validation_offline=False)
+        decision = policy.authorize(EMAID, online=False, now=NOW)
+        self.assertEqual(decision.status, pnc.INVALID)
+        self.assertIn("offline", decision.reason)
+        # Online the same station still validates the certificate it holds.
+        self.assertEqual(policy.authorize(EMAID, online=True, now=NOW).status, pnc.ACCEPTED)
+
+
+class PresentedCertificateTest(unittest.TestCase):
+    """What the EV hands over at plug-in, and what the station makes of it."""
+
+    def test_a_chain_the_station_can_check_is_accepted_online_and_not_installed(self) -> None:
+        store = _store()
+        decision = pnc.PlugAndCharge(store).present(_pem("contract-cert-valid"), online=True, now=NOW)
+        self.assertEqual(decision.status, pnc.ACCEPTED)
+        self.assertEqual(decision.emaid, EMAID)
+        # Presenting is not installing: the store only holds what was installed.
+        self.assertIsNone(store.lookup(EMAID))
+
+    def test_a_chain_from_an_untrusted_root_is_refused_when_the_station_must_decide(self) -> None:
+        decision = pnc.PlugAndCharge(_store()).present(_pem("contract-cert-unknown-root"), online=True, now=NOW)
+        self.assertEqual(decision.status, pnc.INVALID)
+        self.assertEqual(decision.emaid, EMAID)
+
+    def test_an_expired_chain_is_refused_when_the_station_must_decide(self) -> None:
+        decision = pnc.PlugAndCharge(_store()).present(_pem("contract-cert-expired"), online=True, now=NOW)
+        self.assertEqual(decision.status, pnc.INVALID)
+
+    def test_an_untrusted_chain_goes_to_the_csms_when_central_validation_is_allowed(self) -> None:
+        policy = pnc.PlugAndCharge(_store(), central_validation_allowed=True)
+        decision = policy.present(_pem("contract-cert-unknown-root"), online=True, now=NOW)
+        self.assertEqual(decision.status, pnc.ACCEPTED)
+        self.assertTrue(decision.asks_csms)
+
+    def test_offline_a_valid_chain_alone_is_not_enough(self) -> None:
+        # The station cannot check revocation offline, so a chain it has not
+        # cached is refused even though the chain itself would pass.
+        decision = pnc.PlugAndCharge(_store()).present(_pem("contract-cert-valid"), online=False, now=NOW)
+        self.assertEqual(decision.status, pnc.INVALID)
+
+    def test_offline_a_cached_emaid_is_accepted(self) -> None:
+        policy = pnc.PlugAndCharge(_store(), local_cache={EMAID})
+        decision = policy.present(_pem("contract-cert-valid"), online=False, now=NOW)
+        self.assertEqual(decision.status, pnc.ACCEPTED)
+        self.assertEqual(decision.emaid, EMAID)
+
+    def test_offline_a_cached_emaid_is_refused_when_offline_validation_is_off(self) -> None:
+        policy = pnc.PlugAndCharge(_store(), local_cache={EMAID}, contract_validation_offline=False)
+        decision = policy.present(_pem("contract-cert-valid"), online=False, now=NOW)
+        self.assertEqual(decision.status, pnc.INVALID)
+
+    def test_something_that_is_not_a_certificate_is_refused(self) -> None:
+        decision = pnc.PlugAndCharge(_store()).present("not a certificate", online=True, now=NOW)
+        self.assertEqual(decision.status, pnc.INVALID)
+        self.assertIsNone(decision.emaid)
 
 
 class EmaidTest(unittest.TestCase):

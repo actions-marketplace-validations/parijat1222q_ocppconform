@@ -138,6 +138,8 @@ class Decision:
     status: str
     reason: str
     asks_csms: bool = False
+    #: The EMAID the decision was about, when the presented material named one.
+    emaid: str | None = None
 
 
 class PlugAndCharge:
@@ -149,12 +151,16 @@ class PlugAndCharge:
         *,
         central_validation_allowed: bool = False,
         installation_enabled: bool = True,
+        contract_validation_offline: bool = True,
         offline_unknown_allowed: bool = False,
         local_cache: set[str] | None = None,
     ) -> None:
         self.store = store
         self.central_validation_allowed = central_validation_allowed
         self.installation_enabled = installation_enabled
+        #: Whether a contract certificate may be validated while the station is offline
+        #: at all (``ISO15118Ctrlr.ContractValidationOffline``).
+        self.contract_validation_offline = contract_validation_offline
         self.offline_unknown_allowed = offline_unknown_allowed
         self.local_cache = set(local_cache or ())
 
@@ -171,6 +177,8 @@ class PlugAndCharge:
                 return Decision(INVALID, "the EMAID is not installed and validation is local")
             return Decision(ACCEPTED, "validated locally against a trusted mobility operator root")
         # Offline: only what the station already holds can start a charge.
+        if not self.contract_validation_offline:
+            return Decision(INVALID, "the station does not validate contract certificates offline")
         if known is not None:
             return Decision(ACCEPTED, "known contract certificate, offline")
         if emaid in self.local_cache:
@@ -178,6 +186,56 @@ class PlugAndCharge:
         if self.offline_unknown_allowed:
             return Decision(ACCEPTED, "unknown EMAID allowed offline by configuration")
         return Decision(INVALID, "unknown EMAID while offline")
+
+    def present(self, pem_text: str, *, online: bool = True, now: datetime | None = None) -> Decision:
+        """The EV presented a contract certificate chain at plug-in; decide.
+
+        Online the chain is checked the way :meth:`ContractCertificateStore.install`
+        checks it: it parses, every certificate is valid now, a trusted mobility
+        operator root issued the leaf, and the leaf names an EMAID. A chain that
+        passes is accepted locally; one that does not is refused, unless central
+        contract validation is allowed, in which case the CSMS decides.
+
+        Offline the chain check is not enough, because the station cannot check
+        revocation: the EMAID has to be one the station already holds (an
+        installed contract certificate, or an entry in the authorization cache or
+        local list), and ``contract_validation_offline`` has to allow it at all.
+
+        Presenting a chain does not add it to the store. The store holds what was
+        installed through ISO 15118 certificate installation, so an EMAID that is
+        merely presented while offline cannot vouch for itself.
+        """
+        when = now or _now()
+        emaid: str | None = None
+        acceptable = False
+        try:
+            chain = x509.certificates_in(pem_text)
+        except x509.X509Error:
+            chain = []
+        if chain:
+            leaf = chain[0]
+            emaid = emaid_of(leaf)
+            acceptable = (
+                emaid is not None
+                and all(certificate.valid_at(when) for certificate in chain)
+                and self.store._trusted(leaf, chain, when)
+            )
+        if online:
+            if self.central_validation_allowed:
+                return Decision(
+                    ACCEPTED,
+                    "central contract validation: the station cannot check this chain itself",
+                    asks_csms=True,
+                    emaid=emaid,
+                )
+            if acceptable:
+                return Decision(ACCEPTED, "validated locally against a trusted mobility operator root", emaid=emaid)
+            return Decision(INVALID, "the presented contract certificate chain is not acceptable here", emaid=emaid)
+        if emaid is None:
+            return Decision(INVALID, "the presented contract certificate names no EMAID")
+        decision = self.authorize(emaid, online=False, now=when)
+        decision.emaid = emaid
+        return decision
 
     def install(self, pem_text: str, *, now: datetime | None = None) -> str:
         if not self.installation_enabled:

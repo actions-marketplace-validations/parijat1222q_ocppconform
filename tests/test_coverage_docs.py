@@ -40,6 +40,13 @@ class CoverageDocTest(unittest.TestCase):
                     f"{relative} is out of date: run scripts/coverage_docs.py",
                 )
 
+    def test_readme_profile_table_matches_the_matrix(self) -> None:
+        script = _load_script()
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        registered = {case.id for case in all_cases()}
+        expected = script.replace_readme_block(readme, script.render_readme_part5(registered))
+        self.assertEqual(readme, expected, "README.md is out of date: run scripts/coverage_docs.py")
+
     def test_edition4_counts_are_consistent(self) -> None:
         portability = coverage_mod.load_portability()
         self.assertIsNotNone(portability, "portability201.json is missing")

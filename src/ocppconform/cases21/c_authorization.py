@@ -1067,3 +1067,118 @@ async def tc_c_58_cs(ctx: CaseContext) -> None:
         f"{len(ctx.cp_calls('Authorize')) - asked} AuthorizeRequest(s)",
     )
     ctx.check("no transaction starts", not _started(ctx), "a TransactionEvent Started was sent")
+
+
+# ---------------------------------------------------------------------------
+# Plug and charge: the 2.1 text asks for what the Edition 4 2.0.1 cases ask for,
+# so the case bodies live once, in ``cases/c_edition4.py``.
+# ---------------------------------------------------------------------------
+from ..cases.c_edition4 import (  # noqa: E402 - grouped with the cases they serve
+    _pnc_config,
+    run_c_50_cs,
+    run_c_51_cs,
+    run_c_54_cs,
+    run_c_55_cs,
+)
+
+
+@case21(
+    id="TC_C_50_CS",
+    block=BLOCK,
+    title="Authorization using Contract Certificates 15118 - Online - Local contract certificate validation - Accepted",
+    purpose="A station that validates a contract certificate itself starts the transaction after the CSMS accepts it.",
+    requirements="C07.FR.01, C07.FR.02",
+    preconditions="EVConnectedPreSession, V2GRootCertificate and MORootCertificate installed",
+    assertions=(
+        "an AuthorizeRequest carries the EMAID as an eMAID idToken",
+        "the AuthorizeRequest carries the contract certificate hash data",
+        "a TransactionEventRequest reports the transaction started, triggerReason Authorized",
+        "the transaction reaches chargingState Charging",
+    ),
+    fault=FaultSpec(
+        name="pnc_starts_without_authorize_21",
+        description="Starts the transaction on the presented contract certificate without asking the CSMS.",
+        expected_case="TC_C_50_CS",
+        expected_check="C50: an AuthorizeRequest carries the EMAID as an eMAID idToken",
+        station_switch="pnc_starts_without_authorize",
+    ),
+    configure=_pnc_config(central=False, offline_validation=True),
+    notes="The chain checks are structural: parse, validity window, issuing mobility operator root, EMAID present.",
+)
+async def tc_c_50_cs(ctx: CaseContext) -> None:
+    await run_c_50_cs(ctx)
+
+
+@case21(
+    id="TC_C_51_CS",
+    block=BLOCK,
+    title="Authorization using Contract Certificates 15118 - Online - Local contract certificate validation - Rejected",
+    purpose="A contract certificate the CSMS calls invalid starts nothing.",
+    requirements="C07.FR.01, C07.FR.02",
+    preconditions="EVConnectedPreSession, V2GRootCertificate and MORootCertificate installed",
+    assertions=(
+        "an AuthorizeRequest carries the EMAID as an eMAID idToken",
+        "no TransactionEventRequest follows the refused contract certificate",
+        "the station holds no transaction",
+    ),
+    fault=FaultSpec(
+        name="pnc_starts_after_rejection_21",
+        description="Starts the transaction although the CSMS refused the contract certificate.",
+        expected_case="TC_C_51_CS",
+        expected_check="C51: no TransactionEventRequest follows the refused contract certificate",
+        station_switch="pnc_starts_after_rejection",
+    ),
+    configure=_pnc_config(central=False, offline_validation=True),
+)
+async def tc_c_51_cs(ctx: CaseContext) -> None:
+    await run_c_51_cs(ctx)
+
+
+@case21(
+    id="TC_C_54_CS",
+    block=BLOCK,
+    title="Authorization using Contract Certificates 15118 - Offline - ContractValidationOffline is true",
+    purpose="Offline, the station authorizes a contract certificate whose EMAID it has cached.",
+    requirements="C07.FR.08, C07.FR.09, C07.FR.10, C07.FR.11, C07.FR.12",
+    preconditions="IdTokenCached15118, V2GRootCertificate and MORootCertificate installed",
+    assertions=(
+        "a TransactionEventRequest reports the cable plugged in, offline",
+        "a TransactionEventRequest reports the EMAID authorized, offline",
+        "no AuthorizeRequest is sent while the station is offline",
+    ),
+    fault=FaultSpec(
+        name="pnc_offline_ignores_cached_emaid_21",
+        description="Refuses a contract certificate whose EMAID is in the authorization cache while offline.",
+        expected_case="TC_C_54_CS",
+        expected_check="C54: a TransactionEventRequest reports the EMAID authorized, offline",
+        station_switch="pnc_offline_ignores_cached_emaid",
+    ),
+    configure=_pnc_config(central=False, offline_validation=True, tx_start="EVConnected,Authorized"),
+)
+async def tc_c_54_cs(ctx: CaseContext) -> None:
+    await run_c_54_cs(ctx)
+
+
+@case21(
+    id="TC_C_55_CS",
+    block=BLOCK,
+    title="Authorization using Contract Certificates 15118 - Offline - ContractValidationOffline is false",
+    purpose="Offline, a station configured not to validate contract certificates starts nothing.",
+    requirements="C07.FR.07",
+    preconditions="IdTokenCached15118, V2GRootCertificate and MORootCertificate installed",
+    assertions=(
+        "a TransactionEventRequest reports the cable plugged in, offline",
+        "no TransactionEventRequest reports the EMAID authorized or the transaction charging",
+        "the station holds no authorization for the EMAID",
+    ),
+    fault=FaultSpec(
+        name="pnc_offline_accepts_when_disallowed_21",
+        description="Authorizes a contract certificate offline although ContractValidationOffline is false.",
+        expected_case="TC_C_55_CS",
+        expected_check="C55: no TransactionEventRequest reports the EMAID authorized or the transaction charging",
+        station_switch="pnc_offline_accepts_when_disallowed",
+    ),
+    configure=_pnc_config(central=False, offline_validation=False, tx_start="EVConnected,Authorized"),
+)
+async def tc_c_55_cs(ctx: CaseContext) -> None:
+    await run_c_55_cs(ctx)

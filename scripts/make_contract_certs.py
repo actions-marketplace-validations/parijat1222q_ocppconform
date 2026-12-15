@@ -24,6 +24,11 @@ from cryptography.x509.oid import NameOID
 OUT = Path(__file__).resolve().parent.parent / "src" / "ocppconform" / "certs"
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
+#: The fixtures that are meant to be usable carry a window wide enough that the
+#: suite does not go red on a calendar date: a test certificate that expires
+#: turns a passing case into a failing one for no reason of the station's.
+WIDE_FROM = dt.datetime(2020, 1, 1, tzinfo=dt.timezone.utc)
+WIDE_TO = dt.datetime(2050, 1, 1, tzinfo=dt.timezone.utc)
 EMAID = "DE-8AC-1234567"
 OTHER_EMAID = "NL-TNM-7654321"
 
@@ -52,8 +57,8 @@ def _root(name: str, common_name: str):
         .issuer_name(subject)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(NOW - dt.timedelta(days=30))
-        .not_valid_after(NOW + dt.timedelta(days=3650))
+        .not_valid_before(WIDE_FROM)
+        .not_valid_after(WIDE_TO)
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
         .sign(key, hashes.SHA256())
     )
@@ -90,8 +95,8 @@ def main() -> int:
         EMAID,
         mo_key,
         mo_cert,
-        not_before=NOW - dt.timedelta(days=1),
-        not_after=NOW + dt.timedelta(days=365),
+        not_before=WIDE_FROM,
+        not_after=WIDE_TO,
     )
     _contract(
         "contract-cert-expired",
@@ -106,16 +111,16 @@ def main() -> int:
         EMAID,
         other_key,
         other_cert,
-        not_before=NOW - dt.timedelta(days=1),
-        not_after=NOW + dt.timedelta(days=365),
+        not_before=WIDE_FROM,
+        not_after=WIDE_TO,
     )
     _contract(
         "contract-cert-other-emaid",
         OTHER_EMAID,
         mo_key,
         mo_cert,
-        not_before=NOW - dt.timedelta(days=1),
-        not_after=NOW + dt.timedelta(days=365),
+        not_before=WIDE_FROM,
+        not_after=WIDE_TO,
     )
     print(f"wrote contract certificate fixtures to {OUT}")
     return 0

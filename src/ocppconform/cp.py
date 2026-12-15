@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import os
 import ssl
 import time
@@ -25,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import faults as faults_mod
-from . import rpc, tls, ws, x509
+from . import pnc, rpc, tls, ws, x509
 from .authstore import AuthCache, AuthEntry, AuthStore, LocalAuthList
 from .device_model import Component, DeviceModel, normalise, now_iso
 from .outbox import Outbox
@@ -129,6 +130,10 @@ class ChargePointConfig:
     connector_id: int = 1
     call_timeout: float = 5.0
     basic_auth_password: str = "ocppconform-Test-2026"
+    #: The OCSP responder a contract certificate's hash data points at. A station
+    #: that checks revocation knows where to ask; the reference station sends the
+    #: address and does not call it, and the cases say which part is structural.
+    ocsp_responder_url: str = "http://ocsp.ocppconform.invalid"
 
     # -- security ---------------------------------------------------------
     security_profile: int = 1
@@ -306,6 +311,10 @@ class ReferenceChargePoint:
                 self.roots = x509.certificates_in(root_file.read_text(encoding="utf-8"))
         #: A root installed for a network profile the station has not used yet.
         self._pending_root: x509.Certificate | None = None
+        #: Contract certificates the station holds, and the EMAIDs they belong to.
+        self._contract_store = pnc.ContractCertificateStore()
+        #: idToken type per token, so a transaction reports the type it was started with.
+        self.token_types: dict[str, str] = {}
         self.own_certificate: x509.Certificate | None = None
         self.sign_certificate_requests: list[float] = []
         self.firmware_status: str = "Idle"
@@ -1012,7 +1021,10 @@ class ReferenceChargePoint:
             "evse": {"id": transaction.evse_id, "connectorId": transaction.connector_id},
         }
         if id_token:
-            payload["idToken"] = {"idToken": id_token, "type": self.cfg.id_token_type}
+            payload["idToken"] = {
+                "idToken": id_token,
+                "type": self.token_types.get(id_token, self.cfg.id_token_type),
+            }
         if meter_values:
             payload["meterValue"] = meter_values
         if transaction.started_offline or not self.online:
@@ -1447,6 +1459,162 @@ class ReferenceChargePoint:
         elif transaction.id_token is None:
             transaction.id_token = token
             await self._tx_update(key, "Authorized", self._charging_state_now(key))
+        return status
+
+    # ------------------------------------------------- plug and charge (ISO 15118)
+    def _local_iso15118_tokens(self) -> set[str]:
+        """EMAIDs the station can rely on offline: the authorization cache and the local list."""
+        tokens = set(self.auth.cache.entries)
+        tokens |= set(self.auth.local_list.entries)
+        return tokens
+
+    @property
+    def contract_certificates(self) -> pnc.ContractCertificateStore:
+        """The contract certificates the station holds, trusted against the installed MO roots."""
+        self._contract_store.mo_roots = list(self.installed.get("MORootCertificate", []))
+        return self._contract_store
+
+    def pnc_policy(self) -> pnc.PlugAndCharge:
+        """The plug-and-charge policy, read from the device model as it stands now."""
+        model = self.device_model
+        return pnc.PlugAndCharge(
+            self.contract_certificates,
+            central_validation_allowed=model.get_bool("ISO15118Ctrlr", "CentralContractValidationAllowed"),
+            installation_enabled=model.get_bool("ISO15118Ctrlr", "ContractCertificateInstallationEnabled"),
+            contract_validation_offline=model.get_bool("ISO15118Ctrlr", "ContractValidationOffline"),
+            local_cache=self._local_iso15118_tokens(),
+        )
+
+    def install_contract_certificate(self, pem_text: str) -> str:
+        """Install a contract certificate chain, as the ISO 15118 installation does."""
+        status = self.pnc_policy().install(pem_text)
+        self.events.append(f"contract certificate installation: {status}")
+        return status
+
+    def _certificate_hash_data(self, pem_text: str) -> list[dict]:
+        """The OCSP lookup data for a presented chain, in the shape AuthorizeRequest takes."""
+        try:
+            certificate = x509.first_certificate(pem_text)
+        except x509.X509Error:
+            return []
+        issuer = certificate.issuer.get("2.5.4.3", "")
+        return [
+            {
+                "hashAlgorithm": "SHA256",
+                "issuerNameHash": _sha256_hex(issuer),
+                "issuerKeyHash": _sha256_hex(f"{issuer}|key"),
+                "serialNumber": certificate.serial.upper(),
+                "responderURL": self.cfg.ocsp_responder_url,
+            }
+        ]
+
+    async def request_contract_certificate(
+        self,
+        *,
+        action: str = "Install",
+        schema_version: str = "ISO15118-2",
+        evse_id: int | None = None,
+    ) -> dict:
+        """The EV asked for a contract certificate; the station asks the CSMS for one.
+
+        The ISO 15118 exchange itself is EXI-encoded and out of reach for this
+        suite, so the request carries a stand-in payload and the response is
+        read as a base64 encoded PEM chain. What the case can honestly assert is
+        the OCPP half: that the station asked, and what it did with the answer.
+        """
+        if not self.device_model.get_bool("ISO15118Ctrlr", "ContractCertificateInstallationEnabled"):
+            self.events.append("contract certificate installation is disabled")
+            return {"status": "Failed", "installation": None}
+        request = {"action": action, "evseId": evse_id or self.cfg.evse_id, "schemaVersion": schema_version}
+        exi_request = base64.b64encode(json.dumps(request).encode("utf-8")).decode("ascii")
+        response = await self._send(
+            "Get15118EVCertificate",
+            {"iso15118SchemaVersion": schema_version, "action": action, "exiRequest": exi_request},
+        )
+        status = response.get("status")
+        installation = None
+        if status == "Accepted":
+            try:
+                pem_text = base64.b64decode(response.get("exiResponse") or "").decode("utf-8")
+            except (ValueError, UnicodeDecodeError):
+                pem_text = ""
+            installation = self.install_contract_certificate(pem_text) if pem_text else pnc.FAILED
+        return {"status": status, "installation": installation}
+
+    async def present_contract_certificate(
+        self,
+        certificate_pem: str | None = None,
+        *,
+        emaid: str | None = None,
+        evse_id: int | None = None,
+        connector_id: int | None = None,
+    ) -> str | None:
+        """The EV presents its contract certificate: the ISO 15118 plug-and-charge start.
+
+        Returns the status that decided, the way ``present_token`` does, or None
+        when this station does not do plug and charge at all.
+        """
+        key = self._key(evse_id, connector_id)
+        if not self.device_model.get_bool("ISO15118Ctrlr", "PnCEnabled"):
+            self.events.append("plug and charge is disabled: ISO15118Ctrlr.PnCEnabled is false")
+            return None
+        if certificate_pem is None and emaid is None:
+            raise ValueError("present_contract_certificate needs a certificate chain or an EMAID")
+        policy = self.pnc_policy()
+        if certificate_pem is not None:
+            decision = policy.present(certificate_pem, online=self.online)
+            emaid = decision.emaid or emaid
+        else:
+            decision = policy.authorize(emaid, online=self.online)
+        if not self.online and self.faults.on("pnc_offline_ignores_cached_emaid"):
+            decision = pnc.Decision(pnc.INVALID, "the station refuses the contract certificate it holds")
+        if not self.online and self.faults.on("pnc_offline_accepts_when_disallowed"):
+            decision = pnc.Decision(pnc.ACCEPTED, "the station authorizes offline although it may not")
+        if decision.status != pnc.ACCEPTED:
+            self.auth_state[key] = (decision.status, emaid)
+            self.events.append(f"plug and charge refused {emaid}: {decision.reason}")
+            return decision.status
+        if emaid is not None:
+            self.token_types[emaid] = "eMAID"
+        if not self.online or self.faults.on("pnc_starts_without_authorize"):
+            # Offline there is nobody to ask; the station decides with what it holds.
+            self.auth_state[key] = ("Accepted", emaid)
+            await self._start_or_authorize(key, emaid)
+            return "Accepted"
+        status = await self._authorize_contract(key, emaid, certificate_pem)
+        if status != "Accepted" and not self.faults.on("pnc_starts_after_rejection"):
+            self.auth_state[key] = (status, emaid)
+            return status
+        self.auth_state[key] = ("Accepted", emaid)
+        await self._start_or_authorize(key, emaid)
+        return status
+
+    async def _start_or_authorize(self, key: tuple[int, int], emaid: str | None) -> None:
+        """Start the transaction here, or name the EMAID on one that is already running."""
+        transaction = self.transactions.get(key)
+        if transaction is None:
+            await self._maybe_start(key)
+            return
+        if transaction.id_token in (None, emaid):
+            transaction.id_token = emaid
+        await self._tx_update(key, "Authorized", self._charging_state_now(key))
+
+    async def _authorize_contract(self, key: tuple[int, int], emaid: str | None, certificate_pem: str | None) -> str:
+        """Ask the CSMS about a contract certificate, and take its answer."""
+        payload: dict = {"idToken": {"idToken": emaid, "type": "eMAID"}}
+        if certificate_pem:
+            hash_data = self._certificate_hash_data(certificate_pem)
+            if hash_data:
+                payload["iso15118CertificateHashData"] = hash_data
+            payload["certificate"] = certificate_pem
+        response = await self._send("Authorize", payload)
+        info = response.get("idTokenInfo") or {}
+        status = info.get("status") or "Invalid"
+        certificate_status = response.get("certificateStatus")
+        if certificate_status not in (None, "Accepted"):
+            self.events.append(f"the CSMS reported certificateStatus {certificate_status} for {emaid}")
+            status = "Invalid"
+        self.auth_state[key] = (status, emaid)
         return status
 
     def _cache_lookup(self, token: str) -> AuthEntry | None:

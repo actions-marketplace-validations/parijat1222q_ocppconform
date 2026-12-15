@@ -7,6 +7,7 @@ from . import (  # noqa: F401  (imported for their registration side effect)
     a_security,
     b_provisioning,
     c_authorization,
+    c_edition4,
     e_transactions,
     f_remote_control,
     g_availability,
