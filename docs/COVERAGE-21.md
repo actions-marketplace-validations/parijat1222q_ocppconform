@@ -4,7 +4,7 @@ Status: block B is complete; blocks A, C are in progress; blocks D, E, F, G, H, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 91 implemented, 0 excluded, 487 not implemented.
+578 charge-point cases in the document: 95 implemented, 0 excluded, 483 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -125,10 +125,10 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_47_CS | Stop Transaction with a Master Pass - With UI - All transactions | not_implemented |  |
 | TC_C_48_CS | Stop Transaction with a Master Pass - With UI - With UI - Specific | not_implemented |  |
 | TC_C_49_CS | Stop Transaction with a Master Pass - Without UI | not_implemented |  |
-| TC_C_21_CS | Offline authorization through local authorization list - Accepted | not_implemented |  |
-| TC_C_22_CS | Offline authorization through local authorization list - Invalid | not_implemented |  |
-| TC_C_23_CS | Offline authorization through local authorization list - Blocked | not_implemented |  |
-| TC_C_24_CS | Offline authorization through local authorization list - Expired | not_implemented |  |
+| TC_C_21_CS | Offline authorization through local authorization list - Accepted | implemented |  |
+| TC_C_22_CS | Offline authorization through local authorization list - Invalid | implemented |  |
+| TC_C_23_CS | Offline authorization through local authorization list - Blocked | implemented |  |
+| TC_C_24_CS | Offline authorization through local authorization list - Expired | implemented |  |
 | TC_C_25_CS | Offline authorization through local authorization list - Local | not_implemented |  |
 | TC_C_26_CS | Offline Authorization - Unknown Id | not_implemented |  |
 | TC_C_50_CS | Authorization using Contract Certificates 15118 - Online - Local | not_implemented |  |

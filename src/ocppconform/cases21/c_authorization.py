@@ -578,3 +578,161 @@ async def tc_c_10_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_11_cs(ctx: CaseContext) -> None:
     await _cached_refusal(ctx, "C11", "Expired", "Expired")
+
+
+def _offline_list_config(config):
+    """A station that authorizes offline from its local list, and not from unknown ids."""
+    variables = dict(config.variables)
+    variables[("LocalAuthListCtrlr", "Enabled")] = "true"
+    variables[("LocalAuthListCtrlr", "Available")] = "true"
+    variables[("AuthCtrlr", "LocalPreAuthorize")] = "true"
+    variables[("AuthCtrlr", "LocalAuthorizeOffline")] = "true"
+    variables[("AuthCtrlr", "OfflineTxForUnknownIdEnabled")] = "false"
+    variables[("OCPPCommCtrlr", "RetryBackOffWaitMinimum")] = "1"
+    variables[("OCPPCommCtrlr", "OfflineThreshold")] = "60"
+    variables[("OCPPCommCtrlr", "RetryBackOffRandomRange")] = "0"
+    return replace(config, variables=variables)
+
+
+def _seed_local_list(ctx: CaseContext, token: str, status: str) -> None:
+    """Memory state IdTokenLocalAuthList: the token is in the station's local list."""
+    ctx.cp.auth.local_list.enabled = True
+    ctx.cp.auth.local_list.entries[token] = AuthEntry(id_token=token, status=status)
+
+
+async def _offline_local_list_start(ctx: CaseContext) -> None:
+    """Go offline, then present a token the local list knows, and reconnect."""
+    await common.booted(ctx)
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.3)
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.5)
+
+
+@case21(
+    id="TC_C_21_CS",
+    block=BLOCK,
+    title="Offline authorization through local authorization list - Accepted",
+    purpose="A token the local list holds as accepted starts the charge while the station is offline, "
+            "and the queued event says so when the station reconnects.",
+    requirements="C13.FR.02",
+    preconditions="the station has a local authorization list holding the token as accepted and is offline",
+    assertions=(
+        "the charge starts while the station is offline",
+        "the queued events are marked offline",
+    ),
+    fault=FaultSpec(
+        name="offline_local_list_event_not_queued",
+        description="Starts the charge offline but does not queue the transaction events.",
+        expected_case="TC_C_21_CS",
+        expected_check="the queued events are marked offline",
+        station_switch="offline_transaction_not_queued",
+    ),
+    configure=_offline_list_config,
+)
+async def tc_c_21_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_local_list(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.3)
+    ctx.check(
+        "the charge starts while the station is offline",
+        ctx.cp.transaction is not None,
+        f"transaction={ctx.cp.transaction} errors={ctx.cp.errors[-2:]}",
+    )
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.5)
+    events = ctx.payloads("TransactionEvent")
+    ctx.check(
+        "the queued events are marked offline",
+        any(event.get("offline") is True for event in events),
+        f"events={[(e.get('triggerReason'), e.get('offline')) for e in events]}",
+    )
+
+
+async def _offline_list_refusal(ctx: CaseContext, label: str, status: str) -> None:
+    """The local list holds a refusal: nothing may start while the station is offline."""
+    await common.booted(ctx)
+    _seed_local_list(ctx, ctx.cp.cfg.valid_id_token, status)
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.4)
+    ctx.check(
+        f"{label}: no transaction starts while the station is offline",
+        not _started(ctx) and ctx.cp.transaction is None,
+        f"transaction={ctx.cp.transaction} events={[e.get('eventType') for e in ctx.payloads('TransactionEvent')]}",
+    )
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.2)
+    ctx.check(f"{label}: no transaction starts after the reconnect either", not _started(ctx),
+              "a TransactionEvent Started was sent")
+
+
+def _list_refusal_case(case_id: str, status: str, label: str, fault_name: str):
+    return case21(
+        id=case_id,
+        block=BLOCK,
+        title=f"Offline authorization through local authorization list - {status}",
+        purpose=f"A token the local list holds as {status.lower()} starts nothing while the station is "
+                "offline, and nothing after it reconnects.",
+        requirements="C13.FR.02",
+        preconditions=f"the station has a local authorization list holding the token as {status.lower()} and is offline",
+        assertions=(
+            "no transaction starts while the station is offline",
+            "no transaction starts after the reconnect either",
+        ),
+        fault=FaultSpec(
+            name=fault_name,
+            description=f"Starts a charge offline on a local list entry that says {status.lower()}.",
+            expected_case=case_id,
+            expected_check=f"{label}: no transaction starts while the station is offline",
+            station_switch="offline_starts_on_refused_list_entry",
+        ),
+        configure=_offline_list_config,
+    )
+
+
+@_list_refusal_case("TC_C_22_CS", "Invalid", "C22", "offline_starts_on_invalid_list_entry_21")
+async def tc_c_22_cs(ctx: CaseContext) -> None:
+    await _offline_list_refusal(ctx, "C22", "Invalid")
+
+
+@_list_refusal_case("TC_C_23_CS", "Blocked", "C23", "offline_starts_on_blocked_list_entry_21")
+async def tc_c_23_cs(ctx: CaseContext) -> None:
+    await _offline_list_refusal(ctx, "C23", "Blocked")
+
+
+@_list_refusal_case("TC_C_24_CS", "Expired", "C24", "offline_starts_on_expired_list_entry_21")
+async def tc_c_24_cs(ctx: CaseContext) -> None:
+    await _offline_list_refusal(ctx, "C24", "Expired")

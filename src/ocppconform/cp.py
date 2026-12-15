@@ -1468,6 +1468,13 @@ class ReferenceChargePoint:
             return "Accepted"
         local = self.auth.local_list.lookup(token)
         if local is not None and not local.expired():
+            if (
+                not self.online
+                and local.status != "Accepted"
+                and self.faults.on("offline_starts_on_refused_list_entry")
+            ):
+                self.auth_state[key] = ("Accepted", token)
+                return "Accepted"
             self.auth_state[key] = (local.status, token)
             if local.group_id_token:
                 self.group_tokens[token] = local.group_id_token
