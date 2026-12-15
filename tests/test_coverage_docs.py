@@ -29,16 +29,16 @@ def _load_script():
 
 
 class CoverageDocTest(unittest.TestCase):
-    def test_report_matches_the_registry(self) -> None:
+    def test_reports_match_the_registries(self) -> None:
         script = _load_script()
-        coverage = coverage_mod.build(all_cases())
-        expected = script.render(coverage)
-        actual = (ROOT / "docs" / "COVERAGE.md").read_text(encoding="utf-8")
-        self.assertEqual(
-            actual,
-            expected,
-            "docs/COVERAGE.md is out of date: run scripts/coverage_docs.py",
-        )
+        for relative, build in script.DOCS.items():
+            with self.subTest(document=relative):
+                actual = (ROOT / relative).read_text(encoding="utf-8")
+                self.assertEqual(
+                    actual,
+                    build(),
+                    f"{relative} is out of date: run scripts/coverage_docs.py",
+                )
 
     def test_edition4_counts_are_consistent(self) -> None:
         portability = coverage_mod.load_portability()

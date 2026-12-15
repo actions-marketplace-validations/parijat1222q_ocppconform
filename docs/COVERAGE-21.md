@@ -1,11 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded; blocks A and B are complete and block C has
-begun. A row marked `not_implemented` is the honest state of that case.
+Status: block B is complete; blocks A, C are in progress; blocks D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 81 implemented, 0 excluded, 497 not implemented.
+578 charge-point cases in the document: 82 implemented, 0 excluded, 496 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -91,7 +90,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_04_CS | Local Stop Transaction - Different idToken | implemented |  |
 | TC_C_06_CS | Local start transaction - Authorization Blocked | implemented |  |
 | TC_C_07_CS | Local start transaction - Authorization Expired | implemented |  |
-| TC_C_08_CS | Authorization through authorization cache - Accepted | not_implemented |  |
+| TC_C_08_CS | Authorization through authorization cache - Accepted | implemented |  |
 | TC_C_09_CS | Authorization through authorization cache - Invalid & Not Accepted | not_implemented |  |
 | TC_C_10_CS | Authorization through authorization cache - Blocked | not_implemented |  |
 | TC_C_11_CS | Authorization through authorization cache - Expired | not_implemented |  |
