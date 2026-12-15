@@ -1724,6 +1724,9 @@ class ReferenceChargePoint:
         """The EV handed the station its charging needs; the station asks the CSMS what it may have."""
         key = self._key(evse_id, connector_id)
         self.iso15118_session = True
+        if renegotiation and self.faults.on("renegotiation_not_forwarded"):
+            self.events.append("renegotiation: the new charging needs are not forwarded")
+            return {}
         if ac:
             needs: dict = {
                 "requestedEnergyTransfer": "AC_single_phase",

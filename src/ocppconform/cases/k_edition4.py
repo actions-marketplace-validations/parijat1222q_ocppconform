@@ -1566,3 +1566,149 @@ async def tc_k_53_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_54_cs(ctx: CaseContext) -> None:
     await run_k_54_cs(ctx)
+
+
+async def run_k_57_cs(ctx: CaseContext) -> None:
+    """The EV renegotiates: new needs reach the CSMS, and the new profile reaches the EV."""
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await _authorized_15118(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("NotifyEVChargingNeeds"))
+    await ctx.cp.notify_ev_charging_needs(renegotiation=True)
+    calls = ctx.cp_calls("NotifyEVChargingNeeds")
+    ctx.check(
+        "K57: a NotifyEVChargingNeedsRequest carries the new needs",
+        len(calls) > before,
+        f"{len(calls) - before} new NotifyEVChargingNeedsRequest(s)",
+    )
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        ctx.fail("K57: the transaction is still running", "no transaction")
+        return
+    profile = _tx_profile(transaction_id=transaction.transaction_id, limit=64.0, profile_id=9)
+    reply = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    ctx.check_equal("K57: SetChargingProfileResponse status is Accepted", reply.get("status"), "Accepted")
+    await ctx.settle(0.8)
+    schedules = ctx.cp_calls("NotifyEVChargingSchedule")
+    ctx.check(
+        "K57: a NotifyEVChargingScheduleRequest carries the renegotiated schedule",
+        bool(schedules),
+        f"NotifyEVChargingScheduleRequests={[f.payload for f in schedules]}",
+    )
+    if schedules:
+        periods = ((schedules[-1].payload or {}).get("chargingSchedule") or {}).get("chargingSchedulePeriod") or []
+        limits = [period.get("limit") for period in periods]
+        ctx.check(
+            "K57: the renegotiated schedule stays within the limit the CSMS set",
+            bool(limits) and all(limit is not None and limit <= 64.0 for limit in limits),
+            f"limits={limits}",
+        )
+
+
+async def run_k_58_cs(ctx: CaseContext) -> None:
+    """The CSMS starts the renegotiation, and the EV is given a schedule inside the new profile."""
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await _authorized_15118(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        ctx.fail("K58: the transaction is running", "no transaction")
+        return
+    profile = _tx_profile(transaction_id=transaction.transaction_id, limit=64.0, profile_id=11)
+    reply = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    ctx.check_equal("K58: SetChargingProfileResponse status is Accepted", reply.get("status"), "Accepted")
+    await ctx.settle(0.8)
+    schedules = ctx.cp_calls("NotifyEVChargingSchedule")
+    ctx.check(
+        "K58: a NotifyEVChargingScheduleRequest follows the charging profile",
+        bool(schedules),
+        f"NotifyEVChargingScheduleRequests={[f.payload for f in schedules]}",
+    )
+    if not schedules:
+        return
+    schedule = schedules[-1].payload or {}
+    ctx.check_schema(
+        "NotifyEVChargingScheduleRequest", schedule, label="K58: the NotifyEVChargingScheduleRequest matches the 2.0.1 schema"
+    )
+    ctx.check_equal("K58: the schedule names the EVSE", schedule.get("evseId"), ctx.cp.cfg.evse_id)
+    unit = (schedule.get("chargingSchedule") or {}).get("chargingRateUnit")
+    ctx.check_equal("K58: the schedule keeps the profile's charging rate unit", unit, "A")
+    periods = (schedule.get("chargingSchedule") or {}).get("chargingSchedulePeriod") or []
+    ctx.check(
+        "K58: the schedule starts at period 0 and stays within the profile limit",
+        bool(periods)
+        and periods[0].get("startPeriod") == 0
+        and all((period.get("limit") or 0) <= 64.0 for period in periods),
+        f"periods={periods}",
+    )
+
+
+@case(
+    id="TC_K_57_CS",
+    block=BLOCK,
+    title="Renegotiating a Charging Schedule - Initiated by EV",
+    part6=f"{DOC}, TC_K_57_CS",
+    purpose="The EV's new charging needs reach the CSMS and the renegotiated profile reaches the EV.",
+    requirements="K17.FR.01, K17.FR.06, K17.FR.09, K17.FR.10",
+    preconditions="EVConnectedPreSession, Authorized15118, EnergyTransferStarted",
+    assertions=(
+        "a NotifyEVChargingNeedsRequest carries the new needs",
+        "SetChargingProfileResponse status is Accepted",
+        "a NotifyEVChargingScheduleRequest carries the renegotiated schedule",
+        "the renegotiated schedule stays within the limit the CSMS set",
+    ),
+    fault=FaultSpec(
+        name="renegotiation_not_forwarded",
+        description="Keeps the EV's renegotiation to itself instead of asking the CSMS for a new schedule.",
+        expected_case="TC_K_57_CS",
+        expected_check="K57: a NotifyEVChargingNeedsRequest carries the new needs",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+)
+async def tc_k_57_cs(ctx: CaseContext) -> None:
+    await run_k_57_cs(ctx)
+
+
+@case(
+    id="TC_K_58_CS",
+    block=BLOCK,
+    title="Renegotiating a Charging Schedule - Initiated by CSMS",
+    part6=f"{DOC}, TC_K_58_CS",
+    purpose="A transaction profile the CSMS sets mid-session reaches the EV as a schedule inside its limit.",
+    requirements="K17.FR.01, K17.FR.06, K17.FR.09, K17.FR.10",
+    preconditions="EVConnectedPreSession, Authorized15118, EnergyTransferStarted",
+    assertions=(
+        "SetChargingProfileResponse status is Accepted",
+        "a NotifyEVChargingScheduleRequest follows the charging profile",
+        "the schedule keeps the profile's charging rate unit",
+        "the schedule starts at period 0 and stays within the profile limit",
+    ),
+    fault=FaultSpec(
+        name="no_schedule_after_csms_renegotiation",
+        description="Accepts a transaction profile mid-session and never hands the new schedule to the EV.",
+        expected_case="TC_K_58_CS",
+        expected_check="K58: a NotifyEVChargingScheduleRequest follows the charging profile",
+        station_switch="no_schedule_after_tx_profile",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+)
+async def tc_k_58_cs(ctx: CaseContext) -> None:
+    await run_k_58_cs(ctx)
