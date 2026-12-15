@@ -4,7 +4,7 @@ Status: block B is complete; blocks A, C, K are in progress; blocks D, E, F, G, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 113 implemented, 0 excluded, 465 not implemented.
+578 charge-point cases in the document: 116 implemented, 0 excluded, 462 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -368,11 +368,11 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_60_CS | Set Charging Profile - TxProfile with ongoing transaction on the | not_implemented |  |
 | TC_K_37_CS | Remote start transaction with charging profile - Success | not_implemented |  |
 | TC_K_38_CS | Remote start transaction with charging profile - Ignore | not_implemented |  |
-| TC_K_39_CS | Get Composite Schedule - No ChargingProfile installed on Charging | not_implemented |  |
-| TC_K_40_CS | Get Composite Schedule - Stacking ChargingProfiles | not_implemented |  |
+| TC_K_39_CS | Get Composite Schedule - No ChargingProfile installed on Charging | implemented |  |
+| TC_K_40_CS | Get Composite Schedule - Stacking ChargingProfiles | implemented |  |
 | TC_K_41_CS | Get Composite Schedule - Combining chargingProfilePurposes | not_implemented |  |
 | TC_K_42_CS | Get Composite Schedule - chargingRateUnit not supported | not_implemented |  |
-| TC_K_47_CS | Get Composite Schedule - Unknown EVSEId | not_implemented |  |
+| TC_K_47_CS | Get Composite Schedule - Unknown EVSEId | implemented |  |
 | TC_K_52_CS | EMS Control - Set / Update External Charging Limit (not on a | not_implemented |  |
 | TC_K_53_CS | Charging with load leveling based on High Level Communication - | not_implemented |  |
 | TC_K_54_CS | Charging with load leveling based on High Level Communication - No | not_implemented |  |

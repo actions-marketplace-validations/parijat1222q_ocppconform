@@ -12,6 +12,9 @@ from __future__ import annotations
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..cases.k_edition4 import (
+    run_k_39_cs,
+    run_k_40_cs,
+    run_k_47_cs,
     run_k_04_cs,
     run_k_05_cs,
     run_k_11_cs,
@@ -205,3 +208,73 @@ async def tc_k_07_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_08_cs(ctx: CaseContext) -> None:
     await run_k_08_cs(ctx)
+
+
+@case21(
+    id="TC_K_39_CS",
+    block=BLOCK,
+    title="Get Composite Schedule - No ChargingProfile installed",
+    purpose="With no profile installed the station still answers with a schedule: its own limit from "
+            "period 0 for the requested duration.",
+    requirements="K05.FR.01",
+    preconditions="no charging profile is installed",
+    assertions=(
+        "the request is accepted",
+        "the schedule lasts the requested 300 seconds",
+        "the schedule starts at period 0",
+    ),
+    fault=FaultSpec(
+        name="composite_schedule_without_profiles_rejected_21",
+        description="Rejects a composite schedule request because no profile is installed.",
+        expected_case="TC_K_39_CS",
+        expected_check="the request is accepted",
+        station_switch="composite_schedule_without_profiles_rejected",
+    ),
+)
+async def tc_k_39_cs_21(ctx: CaseContext) -> None:
+    await run_k_39_cs(ctx)
+
+
+@case21(
+    id="TC_K_40_CS",
+    block=BLOCK,
+    title="Get Composite Schedule - Stacking ChargingProfiles",
+    purpose="Two profiles with different stack levels stack: at every step the lower limit wins, "
+            "whichever profile it comes from.",
+    requirements="K05.FR.02",
+    preconditions="a stackLevel 0 and a stackLevel 1 TxDefaultProfile are installed on the EVSE",
+    assertions=(
+        "each profile is accepted",
+        "the composite request is accepted",
+        "the composite takes the lowest limit that applies at each step",
+    ),
+    fault=FaultSpec(
+        name="composite_ignores_stacking_21",
+        description="Returns only the highest stack level instead of the lower of the two limits.",
+        expected_case="TC_K_40_CS",
+        expected_check="the composite takes the lowest limit that applies at each step",
+        station_switch="composite_ignores_stacking",
+    ),
+)
+async def tc_k_40_cs_21(ctx: CaseContext) -> None:
+    await run_k_40_cs(ctx)
+
+
+@case21(
+    id="TC_K_47_CS",
+    block=BLOCK,
+    title="Get Composite Schedule - Unknown EVSEId",
+    purpose="A composite schedule for an EVSE the station does not have is rejected, with no schedule.",
+    requirements="K05.FR.01",
+    preconditions="the station has fewer EVSE than the one addressed",
+    assertions=("the request is rejected", "no schedule is returned"),
+    fault=FaultSpec(
+        name="composite_schedule_unknown_evse_accepted_21",
+        description="Answers with a schedule for an EVSE that does not exist.",
+        expected_case="TC_K_47_CS",
+        expected_check="the request is rejected",
+        station_switch="composite_schedule_unknown_evse_accepted",
+    ),
+)
+async def tc_k_47_cs_21(ctx: CaseContext) -> None:
+    await run_k_47_cs(ctx)

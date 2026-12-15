@@ -172,6 +172,9 @@ class ChargePointConfig:
     #: Whether ResetRequest with an evseId is supported (TC_B_28_CS/B_29_CS run
     #: the variant of a station that does not support it).
     evse_reset_supported: bool = True
+    #: The station's own charging limit per connector, in amps: what a composite schedule
+    #: falls back to when no profile lowers it.
+    local_limit_amps: float = 32.0
 
 
 @dataclass
@@ -2797,6 +2800,86 @@ class ReferenceChargePoint:
         if not found:
             return {"status": "NoProfiles"}
         return {"status": "Accepted", "chargingProfile": found}
+
+    def _profile_periods(self, profile: dict, start: datetime) -> list[tuple[float, float]]:
+        """(offset seconds, limit) pairs for one profile, relative to the schedule start."""
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        base = 0.0
+        if profile.get("chargingProfileKind") == "Absolute" and schedule.get("startSchedule"):
+            try:
+                when = datetime.fromisoformat(str(schedule["startSchedule"]).replace("Z", "+00:00"))
+                base = max(0.0, (when - start).total_seconds())
+            except ValueError:
+                base = 0.0
+        periods = []
+        for period in schedule.get("chargingSchedulePeriod") or []:
+            offset = base + float(period.get("startPeriod") or 0)
+            periods.append((offset, float(period.get("limit") or 0.0)))
+        return periods or [(0.0, 0.0)]
+
+    def composite_schedule(self, evse_id: int, duration: int, unit: str) -> dict:
+        """The schedule a charge on this EVSE would follow: the lowest limit that applies."""
+        applicable = [
+            profile
+            for profile in self.charging_profiles.values()
+            if profile.get("evseId") in (0, evse_id)
+            and profile.get("chargingProfilePurpose")
+            in ("ChargingStationMaxProfile", "TxDefaultProfile", "TxProfile")
+        ]
+        start = datetime.now(timezone.utc)
+        if not applicable:
+            return {
+                "evseId": evse_id,
+                "duration": duration,
+                "scheduleStart": start.isoformat().replace("+00:00", "Z"),
+                "chargingRateUnit": unit,
+                "chargingSchedulePeriod": [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}],
+            }
+        if self.faults.on("composite_ignores_stacking") and len(applicable) > 1:
+            applicable = [max(applicable, key=lambda profile: profile.get("stackLevel") or 0)]
+        boundaries = {0.0}
+        for profile in applicable:
+            for offset, _limit in self._profile_periods(profile, start):
+                if 0 <= offset < duration:
+                    boundaries.add(offset)
+        periods = []
+        for offset in sorted(boundaries):
+            limits = []
+            for profile in applicable:
+                active = None
+                for period_offset, limit in self._profile_periods(profile, start):
+                    if period_offset <= offset:
+                        active = limit
+                    else:
+                        break
+                if active is not None:
+                    limits.append(active)
+            periods.append({"startPeriod": int(offset), "limit": min(limits) if limits else self.cfg.local_limit_amps})
+        return {
+            "evseId": evse_id,
+            "duration": duration,
+            "scheduleStart": start.isoformat().replace("+00:00", "Z"),
+            "chargingRateUnit": unit,
+            "chargingSchedulePeriod": periods,
+        }
+
+    async def _on_get_composite_schedule(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        payload = call.payload or {}
+        evse_id = payload.get("evseId", 0)
+        evse_count = max((key[0] for key in self.evs), default=0)
+        if evse_id > evse_count and not self.faults.on("composite_schedule_unknown_evse_accepted"):
+            return {"status": "Rejected"}
+        duration = int(payload.get("duration") or 0)
+        unit = payload.get("chargingRateUnit") or (self.device_model.get_value("SmartChargingCtrlr", "RateUnit") or "A")
+        if unit not in self._supported_rate_units():
+            return {"status": "Rejected"}
+        if self.faults.on("composite_schedule_without_profiles_rejected") and not self.charging_profiles:
+            # The defect this case names: no profile installed means no answer.
+            return {"status": "Rejected"}
+        return {"status": "Accepted", "schedule": self.composite_schedule(evse_id, duration, unit)}
 
     async def _on_send_local_list(self, call: rpc.Call) -> dict:
         self._guard(call.action)
