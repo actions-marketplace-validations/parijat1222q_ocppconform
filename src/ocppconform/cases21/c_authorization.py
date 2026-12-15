@@ -736,3 +736,174 @@ async def tc_c_23_cs(ctx: CaseContext) -> None:
 @_list_refusal_case("TC_C_24_CS", "Expired", "C24", "offline_starts_on_expired_list_entry_21")
 async def tc_c_24_cs(ctx: CaseContext) -> None:
     await _offline_list_refusal(ctx, "C24", "Expired")
+
+
+@case21(
+    id="TC_C_25_CS",
+    block=BLOCK,
+    title="Offline authorization through local authorization list - Local Authorization List > Authorization Cache",
+    purpose="The local list beats the cache: a token the cache holds as accepted but the list holds as "
+            "invalid starts nothing while the station is offline.",
+    requirements="C13_FR_01, C14_FR_01",
+    preconditions="the cache holds the token as accepted, the local list holds it as invalid, and the station is offline",
+    assertions=(
+        "no transaction starts while the station is offline",
+        "no transaction starts after the reconnect either",
+    ),
+    fault=FaultSpec(
+        name="offline_cache_beats_list_21",
+        description="Starts a charge offline on a cache entry the local list overrules.",
+        expected_case="TC_C_25_CS",
+        expected_check="C25: no transaction starts while the station is offline",
+        station_switch="offline_starts_on_refused_list_entry",
+    ),
+    configure=_offline_list_config,
+)
+async def tc_c_25_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.auth.cache.enabled = True
+    ctx.cp.auth.cache.store(AuthEntry(id_token=ctx.cp.cfg.valid_id_token, status="Accepted"))
+    _seed_local_list(ctx, ctx.cp.cfg.valid_id_token, "Invalid")
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.4)
+    ctx.check(
+        "C25: no transaction starts while the station is offline",
+        not _started(ctx) and ctx.cp.transaction is None,
+        f"transaction={ctx.cp.transaction}",
+    )
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.2)
+    ctx.check("C25: no transaction starts after the reconnect either", not _started(ctx),
+              "a TransactionEvent Started was sent")
+
+
+@case21(
+    id="TC_C_27_CS",
+    block=BLOCK,
+    title="Online authorization through local authorization list - Accepted",
+    purpose="A token the local list holds as accepted is authorized without asking the CSMS, and the "
+            "charge starts.",
+    requirements="C14_FR_02",
+    preconditions="the station is online and its local list holds the token as accepted",
+    assertions=(
+        "no AuthorizeRequest is sent for a token the local list accepts",
+        "energy transfer is started",
+    ),
+    fault=FaultSpec(
+        name="local_list_ignored_21",
+        description="Asks the CSMS although the local list already accepts the token.",
+        expected_case="TC_C_27_CS",
+        expected_check="no AuthorizeRequest is sent for a token the local list accepts",
+        station_switch="local_list_ignored",
+    ),
+    configure=_offline_list_config,
+)
+async def tc_c_27_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_local_list(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    seen = len(ctx.cp_calls("Authorize"))
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.4)
+    ctx.check(
+        "no AuthorizeRequest is sent for a token the local list accepts",
+        len(ctx.cp_calls("Authorize")) == seen,
+        f"{len(ctx.cp_calls('Authorize')) - seen} AuthorizeRequest(s)",
+    )
+    ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")
+
+
+async def _online_list_refusal(ctx: CaseContext, label: str, status: str) -> None:
+    """The list refuses online; the CSMS refuses too, and nothing starts."""
+    await common.booted(ctx)
+    _seed_local_list(ctx, ctx.cp.cfg.valid_id_token, status)
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": status}})
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.4)
+    ctx.check(f"{label}: no transaction starts", not _started(ctx), "a TransactionEvent Started was sent")
+
+
+def _online_list_refusal_case(case_id: str, status: str, label: str, fault_name: str):
+    return case21(
+        id=case_id,
+        block=BLOCK,
+        title=f"Online authorization through local authorization list - {status}",
+        purpose=f"A token the local list holds as {status.lower()} starts nothing while the station is online.",
+        requirements="C14_FR_03",
+        preconditions=f"the station is online and its local list holds the token as {status.lower()}",
+        assertions=("no transaction starts",),
+        fault=FaultSpec(
+            name=fault_name,
+            description=f"Starts a charge on a local list entry that says {status.lower()}.",
+            expected_case=case_id,
+            expected_check=f"{label}: no transaction starts",
+            station_switch="online_starts_on_refused_list_entry",
+        ),
+        configure=_offline_list_config,
+    )
+
+
+@_online_list_refusal_case("TC_C_28_CS", "Invalid", "C28", "online_starts_on_invalid_list_entry_21")
+async def tc_c_28_cs(ctx: CaseContext) -> None:
+    await _online_list_refusal(ctx, "C28", "Invalid")
+
+
+@_online_list_refusal_case("TC_C_29_CS", "Blocked", "C29", "online_starts_on_blocked_list_entry_21")
+async def tc_c_29_cs(ctx: CaseContext) -> None:
+    await _online_list_refusal(ctx, "C29", "Blocked")
+
+
+@_online_list_refusal_case("TC_C_30_CS", "Expired", "C30", "online_starts_on_expired_list_entry_21")
+async def tc_c_30_cs(ctx: CaseContext) -> None:
+    await _online_list_refusal(ctx, "C30", "Expired")
+
+
+@case21(
+    id="TC_C_31_CS",
+    block=BLOCK,
+    title="Online authorization through local authorization list - Invalid & Accepted",
+    purpose="A local list entry that says invalid does not settle the token while the station is online: "
+            "the station asks the CSMS, which accepts, and the charge starts.",
+    requirements="C14_FR_03",
+    preconditions="the station is online, its local list holds the token as invalid, and the CSMS accepts it",
+    assertions=(
+        "the station asks the CSMS although its local list refuses",
+        "energy transfer is started",
+    ),
+    fault=FaultSpec(
+        name="local_list_refusal_settles_21",
+        description="Refuses the token on the local list entry without asking the CSMS.",
+        expected_case="TC_C_31_CS",
+        expected_check="the station asks the CSMS although its local list refuses",
+        station_switch="local_list_refusal_settles",
+    ),
+    configure=_offline_list_config,
+)
+async def tc_c_31_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _seed_local_list(ctx, ctx.cp.cfg.valid_id_token, "Invalid")
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    seen = len(ctx.cp_calls("Authorize"))
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.4)
+    ctx.check(
+        "the station asks the CSMS although its local list refuses",
+        len(ctx.cp_calls("Authorize")) > seen,
+        "the station decided on the local list entry",
+    )
+    ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")

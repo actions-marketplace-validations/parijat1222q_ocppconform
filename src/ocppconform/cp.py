@@ -1466,6 +1466,7 @@ class ReferenceChargePoint:
             # A master pass is a stop credential: it never starts a transaction.
             self.auth_state[key] = ("MasterPass", token)
             return "Accepted"
+        local_refusal: str | None = None
         local = self.auth.local_list.lookup(token)
         if local is not None and not local.expired():
             if (
@@ -1475,16 +1476,29 @@ class ReferenceChargePoint:
             ):
                 self.auth_state[key] = ("Accepted", token)
                 return "Accepted"
-            self.auth_state[key] = (local.status, token)
-            if local.group_id_token:
-                self.group_tokens[token] = local.group_id_token
-            return local.status
+            if local.status == "Accepted" and self.faults.on("local_list_ignored"):
+                # The station asks the CSMS although its local list already accepts the token.
+                pass
+            elif local.status == "Accepted" or not self.online:
+                self.auth_state[key] = (local.status, token)
+                if local.group_id_token:
+                    self.group_tokens[token] = local.group_id_token
+                return local.status
+            elif self.faults.on("local_list_refusal_settles"):
+                self.auth_state[key] = (local.status, token)
+                return local.status
+            elif self.faults.on("online_starts_on_refused_list_entry"):
+                self.auth_state[key] = ("Accepted", token)
+                return "Accepted"
+            else:
+                # Online, and the list refuses: the list does not settle the token, the CSMS does.
+                local_refusal = local.status
         pre = self.device_model.get_bool("AuthCtrlr", "LocalPreAuthorize")
         if self.faults.on("preauthorize_ignored"):
             pre = True
         if self.faults.on("cache_ignored"):
             pre = False
-        cached = self._cache_lookup(token) if pre else None
+        cached = self._cache_lookup(token) if (pre and local_refusal is None) else None
         refused_by_cache: str | None = None
         if cached is not None and (self.faults.on("cache_serves_expired_entry") or not cached.expired()):
             if cached.group_id_token and not self.faults.on("cached_group_id_ignored"):
@@ -1531,6 +1545,8 @@ class ReferenceChargePoint:
             status = "Accepted"
         if status == "Accepted" and refused_by_cache and self.faults.on("csms_accepted_ignored"):
             status = refused_by_cache
+        if status == "Accepted" and local_refusal and self.faults.on("csms_accepted_ignored"):
+            status = local_refusal
         self.auth_state[key] = (status, token)
         group = (info.get("groupIdToken") or {}).get("idToken")
         if group and not self.faults.on("group_id_ignored"):

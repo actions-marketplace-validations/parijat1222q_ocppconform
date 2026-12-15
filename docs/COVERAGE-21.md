@@ -4,7 +4,7 @@ Status: block B is complete; blocks A, C are in progress; blocks D, E, F, G, H, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 95 implemented, 0 excluded, 483 not implemented.
+578 charge-point cases in the document: 101 implemented, 0 excluded, 477 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -102,11 +102,11 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_17_CS | Authorization through authorization cache - StopTxOnInvalidId = | implemented |  |
 | TC_C_18_CS | Authorization through authorization cache - StopTxOnInvalidId = | implemented |  |
 | TC_C_57_CS | Authorization through authorization cache - | not_implemented |  |
-| TC_C_27_CS | Online authorization through local authorization list - Accepted | not_implemented |  |
-| TC_C_28_CS | Online authorization through local authorization list - Invalid & Not | not_implemented |  |
-| TC_C_29_CS | Online authorization through local authorization list - Blocked | not_implemented |  |
-| TC_C_30_CS | Online authorization through local authorization list - Expired | not_implemented |  |
-| TC_C_31_CS | Online authorization through local authorization list - Invalid & | not_implemented |  |
+| TC_C_27_CS | Online authorization through local authorization list - Accepted | implemented |  |
+| TC_C_28_CS | Online authorization through local authorization list - Invalid & Not | implemented |  |
+| TC_C_29_CS | Online authorization through local authorization list - Blocked | implemented |  |
+| TC_C_30_CS | Online authorization through local authorization list - Expired | implemented |  |
+| TC_C_31_CS | Online authorization through local authorization list - Invalid & | implemented |  |
 | TC_C_58_CS | Online authorization through local authorization list - | not_implemented |  |
 | TC_C_32_CS | Store Authorization Data in the Authorization Cache - Persistent over | not_implemented |  |
 | TC_C_33_CS | Store Authorization Data in the Authorization Cache - Update on | not_implemented |  |
@@ -129,7 +129,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_22_CS | Offline authorization through local authorization list - Invalid | implemented |  |
 | TC_C_23_CS | Offline authorization through local authorization list - Blocked | implemented |  |
 | TC_C_24_CS | Offline authorization through local authorization list - Expired | implemented |  |
-| TC_C_25_CS | Offline authorization through local authorization list - Local | not_implemented |  |
+| TC_C_25_CS | Offline authorization through local authorization list - Local | implemented |  |
 | TC_C_26_CS | Offline Authorization - Unknown Id | not_implemented |  |
 | TC_C_50_CS | Authorization using Contract Certificates 15118 - Online - Local | not_implemented |  |
 | TC_C_51_CS | Authorization using Contract Certificates 15118 - Online - Local | not_implemented |  |
