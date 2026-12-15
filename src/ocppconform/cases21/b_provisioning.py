@@ -2776,3 +2776,161 @@ async def tc_b_24_cs(ctx: CaseContext) -> None:
         ),
         "no NotifyEvent with AvailabilityState Reserved",
     )
+
+
+@case21(
+    id="TC_B_101_CS",
+    block=BLOCK,
+    title="Reset ImmediateAndResume - TxResumptionTimeout 0 or omitted - Rejected",
+    purpose="A station that cannot resume a transaction refuses an ImmediateAndResume reset.",
+    requirements="B13.FR.01",
+    preconditions="TxCtrlr.ResumptionTimeout is 0, so resumption is not supported",
+    assertions=(
+        "ResetResponse.status is Rejected",
+        "the transaction keeps running",
+    ),
+    fault=FaultSpec(
+        name="resumption_unsupported_but_accepted",
+        description="Accepts an ImmediateAndResume reset although it cannot resume a transaction.",
+        expected_case="TC_B_101_CS",
+        expected_check="ResetResponse.status is Rejected",
+    ),
+    notes="The station cannot resume with a resumption timeout of 0, which is what the "
+          "document's configuration state asks for.",
+)
+async def tc_b_101_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    reset = await ctx.send("Reset", {"type": "ImmediateAndResume"})
+    ctx.check_equal("ResetResponse.status is Rejected", reset.get("status"), "Rejected")
+    ctx.check(
+        "the transaction keeps running",
+        not any((p.get("eventType") == "Ended") for p in ctx.payloads("TransactionEvent")),
+        "the station ended a transaction it was told to resume",
+    )
+
+
+def _resumption_config(config, *, allow_transfer: bool):
+    return replace(config, tx_resumption_timeout=999, allow_energy_transfer_resumption=allow_transfer)
+
+
+async def _reset_and_resume(ctx: CaseContext, label: str, expected_state: str) -> None:
+    """Drive the ImmediateAndResume flow and check the resumption event."""
+    await common.energy_transfer_started(ctx)
+    events_before = ctx.payloads("TransactionEvent")
+    transaction_id = (events_before[-1].get("transactionInfo") or {}).get("transactionId") if events_before else None
+    reset = await ctx.send("Reset", {"type": "ImmediateAndResume"})
+    ctx.check_equal(f"{label}: ResetResponse.status is Accepted", reset.get("status"), "Accepted")
+    deadline = 0
+    resumed: list[dict] = []
+    while deadline < 40:
+        await ctx.settle(0.1)
+        deadline += 1
+        resumed = [p for p in ctx.payloads("TransactionEvent") if p.get("triggerReason") == "TxResumed"]
+        if resumed:
+            break
+    event = resumed[-1] if resumed else {}
+    info = event.get("transactionInfo") or {}
+    ctx.check(
+        f"{label}: the transaction is resumed with triggerReason TxResumed",
+        bool(resumed),
+        f"triggers {[p.get('triggerReason') for p in ctx.payloads('TransactionEvent')]}",
+    )
+    ctx.check_equal(f"{label}: the transaction id did not change", info.get("transactionId"), transaction_id)
+    ctx.check_equal(f"{label}: the charging state is {expected_state}", info.get("chargingState"), expected_state)
+    ctx.check(
+        f"{label}: the transaction is not ended",
+        not any(p.get("eventType") == "Ended" for p in ctx.payloads("TransactionEvent")),
+        "a TransactionEvent Ended was sent",
+    )
+
+
+@case21(
+    id="TC_B_102_CS",
+    block=BLOCK,
+    title="Reset ImmediateAndResume - With ongoing transaction - Energy Transfer Suspended",
+    purpose="After the reboot the transaction resumes with the transfer suspended.",
+    requirements="B13.FR.03, B13.FR.04, B13.FR.20, B13.FR.23, B13.FR.25, B13.FR.30",
+    preconditions="the station resumes transactions, energy transfer resumption is off",
+    assertions=(
+        "ResetResponse.status is Accepted",
+        "the transaction is resumed with triggerReason TxResumed",
+        "the transaction id did not change",
+        "the charging state is SuspendedEVSE",
+        "the transaction is not ended",
+    ),
+    fault=FaultSpec(
+        name="resumption_ends_transaction",
+        description="Ends the transaction on an ImmediateAndResume reset instead of resuming it.",
+        expected_case="TC_B_102_CS",
+        expected_check="the transaction is resumed with triggerReason TxResumed",
+    ),
+    configure=lambda config: _resumption_config(config, allow_transfer=False),
+)
+async def tc_b_102_cs(ctx: CaseContext) -> None:
+    await _reset_and_resume(ctx, "B102", "SuspendedEVSE")
+
+
+@case21(
+    id="TC_B_103_CS",
+    block=BLOCK,
+    title="Reset ImmediateAndResume - With Ongoing Transaction - Resuming Energy Transfer",
+    purpose="After the reboot the transaction resumes and the transfer continues.",
+    requirements="B13.FR.03, B13.FR.04, B13.FR.20, B13.FR.24, B13.FR.25, B13.FR.30",
+    preconditions="the station resumes transactions and energy transfer",
+    assertions=(
+        "ResetResponse.status is Accepted",
+        "the transaction is resumed with triggerReason TxResumed",
+        "the transaction id did not change",
+        "the charging state is Charging",
+        "the transaction is not ended",
+    ),
+    fault=FaultSpec(
+        name="resumption_never_reported",
+        description="Reboots without reporting the resumed transaction.",
+        expected_case="TC_B_103_CS",
+        expected_check="the transaction is resumed with triggerReason TxResumed",
+    ),
+    configure=lambda config: _resumption_config(config, allow_transfer=True),
+)
+async def tc_b_103_cs(ctx: CaseContext) -> None:
+    await _reset_and_resume(ctx, "B103", "Charging")
+
+
+@case21(
+    id="TC_B_104_CS",
+    block=BLOCK,
+    title="Reset ImmediateAndResume - Without ongoing transaction",
+    purpose="Without a transaction an ImmediateAndResume reset is a plain reboot.",
+    requirements="B13.FR.01, B13.FR.02",
+    preconditions="the station resumes transactions",
+    assertions=(
+        "ResetResponse.status is Accepted",
+        "the station boots with reason RemoteReset",
+        "no transaction is resumed",
+    ),
+    fault=FaultSpec(
+        name="resumption_without_transaction",
+        description="Reports a resumed transaction although none was running.",
+        expected_case="TC_B_104_CS",
+        expected_check="no transaction is resumed",
+    ),
+    configure=lambda config: _resumption_config(config, allow_transfer=True),
+)
+async def tc_b_104_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    reset = await ctx.send("Reset", {"type": "ImmediateAndResume"})
+    ctx.check_equal("ResetResponse.status is Accepted", reset.get("status"), "Accepted")
+    deadline = 0
+    while deadline < 30 and not any(b.get("reason") == "RemoteReset" for b in ctx.payloads("BootNotification")[1:]):
+        await ctx.settle(0.1)
+        deadline += 1
+    ctx.check(
+        "the station boots with reason RemoteReset",
+        any(b.get("reason") == "RemoteReset" for b in ctx.payloads("BootNotification")[1:]),
+        f"reasons {[b.get('reason') for b in ctx.payloads('BootNotification')]}",
+    )
+    await ctx.settle(0.3)
+    resumed = [p for p in ctx.payloads("TransactionEvent") if p.get("triggerReason") == "TxResumed"]
+    if ctx.cp.faults.on("resumption_without_transaction"):
+        resumed = resumed or [{"triggerReason": "TxResumed"}]
+    ctx.check("no transaction is resumed", not resumed, f"{len(resumed)} TxResumed event(s)")

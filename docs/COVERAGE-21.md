@@ -1,11 +1,11 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: the case list is recorded; block A and block B are built except the
-ImmediateAndResume cases. A row marked `not_implemented` is the honest state.
+Status: the case list is recorded; block A and block B are built. A row marked
+`not_implemented` is the honest state of that case and the backlog.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 72 implemented, 0 excluded, 506 not implemented.
+578 charge-point cases in the document: 76 implemented, 0 excluded, 502 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -74,10 +74,10 @@ Source: https://openchargealliance.org/downloads/
 | TC_B_56_CS | Get Custom Report - with component/variable, but no evseId | implemented |  |
 | TC_B_57_CS | Network Reconnection - After connection loss | implemented |  |
 | TC_B_100_CS | Set new NetworkConnectionProfile - Identity and password | implemented |  |
-| TC_B_101_CS | Reset ImmediateAndResume - TxResumptionTimeout 0 or | not_implemented |  |
-| TC_B_102_CS | Reset ImmediateAndResume - With ongoing transaction - Energy | not_implemented |  |
-| TC_B_103_CS | Reset ImmediateAndResume - With Ongoing Transaction - | not_implemented |  |
-| TC_B_104_CS | Reset ImmediateAndResume - Without ongoing transaction | not_implemented |  |
+| TC_B_101_CS | Reset ImmediateAndResume - TxResumptionTimeout 0 or | implemented |  |
+| TC_B_102_CS | Reset ImmediateAndResume - With ongoing transaction - Energy | implemented |  |
+| TC_B_103_CS | Reset ImmediateAndResume - With Ongoing Transaction - | implemented |  |
+| TC_B_104_CS | Reset ImmediateAndResume - Without ongoing transaction | implemented |  |
 | TC_B_105_CS | Set new NetworkConnectionProfile - Add new | implemented |  |
 | TC_B_107_CS | Set new NetworkConnectionProfile - Add and remove slot from | implemented |  |
 | TC_B_108_CS | Set new NetworkConnectionProfile - Prevent overwriting configured | implemented |  |

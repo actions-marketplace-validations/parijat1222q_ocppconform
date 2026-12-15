@@ -148,6 +148,11 @@ class ChargePointConfig:
     auto_connect: bool = True
     #: Whether the charge point reconnects on its own after a connection loss.
     auto_reconnect: bool = True
+    #: TxCtrlr.ResumptionTimeout: 0 means the station cannot resume a transaction
+    #: after a reset, which the 2.1 document has its own case for.
+    tx_resumption_timeout: int = 0
+    #: TxCtrlr.AllowEnergyTransferResumption: whether the transfer itself resumes.
+    allow_energy_transfer_resumption: bool = False
     #: Whether the CSMS may change SecurityCtrlr.Identity. A station that keeps its
     #: identity read-only and one that accepts a rename are both conformant.
     identity_writable: bool = False
@@ -1963,6 +1968,20 @@ class ReferenceChargePoint:
         if self.faults.on("reset_no_reboot"):
             return {"status": "Accepted"}
         active = list(self.transactions)
+        if reset_type == "ImmediateAndResume":
+            if self.cfg.tx_resumption_timeout <= 0 and not self.faults.on("resumption_unsupported_but_accepted"):
+                return {"status": "Rejected"}
+            if self.faults.on("resumption_ends_transaction"):
+                for key in active:
+                    await self._tx_stop(key, "ResetCommand", "ImmediateReset", charging_state="EVConnected")
+                self._spawn(self._reboot("RemoteReset"), name="cp-reset")
+                return {"status": "Accepted"}
+            for key in active:
+                transaction = self.transactions.get(key)
+                if transaction is not None:
+                    transaction.charging_state = "SuspendedEVSE"
+            self._spawn(self._reboot_and_resume(active), name="cp-reset-resume")
+            return {"status": "Accepted"}
         if self.faults.on("reset_on_idle_immediate"):
             reset_type = "Immediate"
         if reset_type == "OnIdle" and active:
@@ -2068,6 +2087,27 @@ class ReferenceChargePoint:
             if self.faults.on("reservation_not_persisted_across_reset") and key in self.reservations:
                 status = "Available"
             await self.status_notification(key[0], key[1], status)
+
+    async def _reboot_and_resume(self, keys: list[tuple[int, int]]) -> None:
+        """Reboot and bring the transactions back, as ImmediateAndResume asks."""
+        self.registration_status = None
+        await asyncio.sleep(0.05)
+        try:
+            await self._reconnect(boot_reason="RemoteReset")
+            await self._report_statuses_after_reboot()
+        except Exception as exc:  # noqa: BLE001
+            self.errors.append(f"reconnect after resume failed: {exc!r}")
+            return
+        state = "Charging" if self.cfg.allow_energy_transfer_resumption else "SuspendedEVSE"
+        for key in keys:
+            transaction = self.transactions.get(key)
+            if transaction is None:
+                continue
+            if self.faults.on("resumption_new_transaction"):
+                transaction.transaction_id = transaction.transaction_id + 100
+            if self.faults.on("resumption_never_reported"):
+                continue
+            await self._tx_update(key, "TxResumed", charging_state=state)
 
     async def _on_change_availability(self, call: rpc.Call) -> dict:
         self._guard(call.action)
