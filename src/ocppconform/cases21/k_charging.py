@@ -50,7 +50,7 @@ from ..cases.k_edition4 import (
     run_k_07_cs,
     run_k_08_cs,
 )
-from ..cases.k_edition4 import run_k_53_cs, run_k_54_cs, run_k_57_cs, run_k_58_cs
+from ..cases.k_edition4 import run_k_53_cs, run_k_54_cs, run_k_56_cs, run_k_57_cs, run_k_58_cs
 from . import case21
 
 BLOCK = "K"
@@ -919,3 +919,38 @@ async def tc_k_57_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_58_cs(ctx: CaseContext) -> None:
     await run_k_58_cs(ctx)
+
+
+@case21(
+    id="TC_K_56_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - Offline",
+    purpose="Offline the station charges within its own stored profile and reports the state when it reconnects.",
+    requirements="K15.FR.15, K17.FR.15",
+    preconditions="EVConnectedPreSession, Authorized15118, a TxDefaultProfile in memory",
+    assertions=(
+        "the station is offline",
+        "the NotifyEVChargingScheduleRequest names the EVSE",
+        "the transaction reports chargingState Charging, offline",
+    ),
+    fault=FaultSpec(
+        name="no_offline_schedule_after_needs_21",
+        description="Never starts charging when the EV's charging needs cannot reach the CSMS.",
+        expected_case="TC_K_56_CS",
+        expected_check="K56: the transaction reports chargingState Charging, offline",
+        station_switch="no_offline_schedule_after_needs",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+            ("OCPPCommCtrlr", "OfflineThreshold"): "60",
+        },
+    ),
+)
+async def tc_k_56_cs(ctx: CaseContext) -> None:
+    await run_k_56_cs(ctx)

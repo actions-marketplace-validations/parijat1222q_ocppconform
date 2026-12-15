@@ -1751,7 +1751,10 @@ class ReferenceChargePoint:
             "NotifyEVChargingNeeds",
             {"evseId": key[0], "chargingNeeds": needs, "maxScheduleTuples": 3},
         )
-        if response.get("status") != "Accepted" and not self.faults.on("no_charging_after_rejected_needs"):
+        offline_fallback_off = self.faults.on("no_charging_after_rejected_needs") or (
+            not self.online and self.faults.on("no_offline_schedule_after_needs")
+        )
+        if response.get("status") != "Accepted" and not offline_fallback_off:
             # No schedule from the CSMS: the station charges within its own limit and says so.
             local = {
                 "chargingSchedule": {

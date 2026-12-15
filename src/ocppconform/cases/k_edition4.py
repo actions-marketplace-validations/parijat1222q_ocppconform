@@ -1712,3 +1712,90 @@ async def tc_k_57_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_58_cs(ctx: CaseContext) -> None:
     await run_k_58_cs(ctx)
+
+
+async def run_k_56_cs(ctx: CaseContext) -> None:
+    """Offline, the station charges within its own limit and reports it once it is back."""
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await _authorized_15118(ctx)
+    default_profile = {
+        "id": 5,
+        "stackLevel": 0,
+        "chargingProfilePurpose": "TxDefaultProfile",
+        "chargingProfileKind": "Absolute",
+        "chargingSchedule": {
+            "id": 5,
+            "duration": 400,
+            "chargingRateUnit": "A",
+            "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 96.0, "numberPhases": 3}],
+        },
+    }
+    stored = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": default_profile})
+    ctx.check_equal("setup: the default profile is accepted", stored.get("status"), "Accepted")
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    await ctx.cp.notify_ev_charging_needs()
+    await ctx.settle(0.3)
+    ctx.check("K56: the station is offline", not ctx.cp.online, f"online={ctx.cp.online}")
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001 - the station may already be back
+        pass
+    await ctx.settle(1.5)
+    schedules = ctx.cp_calls("NotifyEVChargingSchedule")
+    ctx.check(
+        "K56: the NotifyEVChargingScheduleRequest names the EVSE",
+        bool(schedules) and (schedules[-1].payload or {}).get("evseId") == ctx.cp.cfg.evse_id,
+        f"NotifyEVChargingScheduleRequests={[f.payload for f in schedules]}",
+    )
+    events = common.tx_events(ctx)
+    charging = [
+        event
+        for event in events
+        if event.get("triggerReason") == "ChargingStateChanged"
+        and (event.get("transactionInfo") or {}).get("chargingState") == "Charging"
+    ]
+    ctx.check(
+        "K56: the transaction reports chargingState Charging, offline",
+        bool(charging) and charging[-1].get("offline") is True,
+        f"events={[(e.get('triggerReason'), (e.get('transactionInfo') or {}).get('chargingState'), e.get('offline')) for e in events]}",
+    )
+
+
+@case(
+    id="TC_K_56_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - Offline",
+    part6=f"{DOC}, TC_K_56_CS",
+    purpose="Offline the station charges within its own stored profile and reports the state when it reconnects.",
+    requirements="K15.FR.15, K17.FR.15",
+    preconditions="EVConnectedPreSession, Authorized15118, a TxDefaultProfile in memory",
+    assertions=(
+        "the station is offline",
+        "the NotifyEVChargingScheduleRequest names the EVSE",
+        "the transaction reports chargingState Charging, offline",
+    ),
+    fault=FaultSpec(
+        name="no_offline_schedule_after_needs",
+        description="Never starts charging when the EV's charging needs cannot reach the CSMS.",
+        expected_case="TC_K_56_CS",
+        expected_check="K56: the transaction reports chargingState Charging, offline",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+            ("OCPPCommCtrlr", "OfflineThreshold"): "60",
+        },
+    ),
+)
+async def tc_k_56_cs(ctx: CaseContext) -> None:
+    await run_k_56_cs(ctx)

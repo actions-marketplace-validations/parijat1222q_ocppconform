@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, K, M are in progress; blocks D, F
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 162 implemented, 0 excluded, 416 not implemented.
+578 charge-point cases in the document: 163 implemented, 0 excluded, 415 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -376,7 +376,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_52_CS | EMS Control - Set / Update External Charging Limit (not on a | not_implemented |  |
 | TC_K_53_CS | Charging with load leveling based on High Level Communication - | implemented |  |
 | TC_K_54_CS | Charging with load leveling based on High Level Communication - No | implemented |  |
-| TC_K_56_CS | Charging with load leveling based on High Level Communication - | not_implemented |  |
+| TC_K_56_CS | Charging with load leveling based on High Level Communication - | implemented |  |
 | TC_K_57_CS | Renegotiating a Charging Schedule ISO 15118-2 - Initiated by EV | implemented |  |
 | TC_K_58_CS | Renegotiating a Charging Schedule ISO 15118-2 - Initiated by CSMS | implemented |  |
 | TC_K_100_CS | Set Charging Profile - maxOfflineDuration | not_implemented |  |
