@@ -2445,3 +2445,109 @@ async def tc_b_113_cs(ctx: CaseContext) -> None:
         (result.get("attributeStatus"), (result.get("attributeStatusInfo") or {}).get("reasonCode")),
         ("Rejected", "NoSecurityDowngrade"),
     )
+
+
+@case21(
+    id="TC_B_105_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - Add new NetworkConfiguration using SetVariables",
+    purpose="A non-active slot is configured through the NetworkConfiguration component.",
+    requirements="B09.FR.10, B09.FR.23",
+    preconditions="the NetworkConfiguration variables are writable",
+    assertions=(
+        "every connection variable of the slot is accepted",
+        "the slot reports what was set",
+    ),
+    fault=FaultSpec(
+        name="network_slot_variable_not_writable",
+        description="Refuses to write a connection variable of a slot that is not in use.",
+        expected_case="TC_B_105_CS",
+        expected_check="every connection variable of the slot is accepted",
+    ),
+    configure=lambda config: _slot_config(config),
+)
+async def tc_b_105_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = {"name": "NetworkConfiguration", "instance": "2"}
+    wanted = {
+        "OcppCsmsUrl": "wss://new-csms.example.org/CP001",
+        "OcppVersion": "OCPP21",
+        "OcppTransport": "JSON",
+        "OcppInterface": "Wired0",
+        "MessageTimeout": "45",
+        "SecurityProfile": "1",
+        "Identity": "CP001",
+        "BasicAuthPassword": "ocppconform-Test-2026",
+    }
+    answer = await ctx.send(
+        "SetVariables",
+        {
+            "setVariableData": [
+                {"component": component, "variable": {"name": name}, "attributeValue": value}
+                for name, value in wanted.items()
+            ]
+        },
+    )
+    results = answer.get("setVariableResult") or []
+    rejected = [
+        (r.get("variable") or {}).get("name")
+        for r in results
+        if r.get("attributeStatus") != "Accepted"
+    ]
+    ctx.check("every connection variable of the slot is accepted", not rejected, f"rejected {rejected}")
+    read = await ctx.send(
+        "GetVariables",
+        {"getVariableData": [{"component": component, "variable": {"name": "OcppCsmsUrl"}}]},
+    )
+    value = ((read.get("getVariableResult") or [{}])[0]).get("attributeValue")
+    ctx.check_equal("the slot reports what was set", value, wanted["OcppCsmsUrl"])
+
+
+@case21(
+    id="TC_B_108_CS",
+    block=BLOCK,
+    title="Set new NetworkConnectionProfile - Prevent overwriting configured Network Profile slot",
+    purpose="A slot the station may reconnect with cannot be reconfigured through the device model.",
+    requirements="B09.FR.22",
+    preconditions="the NetworkConfiguration variables are writable",
+    assertions=(
+        "every slot in the priority list is known",
+        "writing a slot in the priority list is rejected",
+    ),
+    fault=FaultSpec(
+        name="network_slot_overwrite_accepted",
+        description="Reconfigures a connection slot that is still in the priority list.",
+        expected_case="TC_B_108_CS",
+        expected_check="writing a slot in the priority list is rejected",
+    ),
+    configure=lambda config: _slot_config(config),
+)
+async def tc_b_108_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    answer = await ctx.send(
+        "GetVariables",
+        {"getVariableData": [{"component": {"name": "OCPPCommCtrlr"}, "variable": {"name": "NetworkConfigurationPriority"}}]},
+    )
+    priority = ((answer.get("getVariableResult") or [{}])[0]).get("attributeValue") or ""
+    slots = [part for part in priority.split(",") if part]
+    ctx.check("every slot in the priority list is known", bool(slots), f"priority {priority!r}")
+    rejected = []
+    for slot in slots:
+        written = await ctx.send(
+            "SetVariables",
+            {
+                "setVariableData": [
+                    {
+                        "component": {"name": "NetworkConfiguration", "instance": slot},
+                        "variable": {"name": "MessageTimeout"},
+                        "attributeValue": "123",
+                    }
+                ]
+            },
+        )
+        result = (written.get("setVariableResult") or [{}])[0]
+        if result.get("attributeStatus") != "Rejected":
+            rejected.append((slot, result.get("attributeStatus")))
+    ctx.check("writing a slot in the priority list is rejected", not rejected, f"accepted {rejected}")
+
+

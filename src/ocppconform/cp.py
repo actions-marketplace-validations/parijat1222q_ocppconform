@@ -2161,10 +2161,38 @@ class ReferenceChargePoint:
                         (call.payload.get("setVariableData") or [{}])[0].get("variable", {}).get("name"),
                         "0",
                     )
+        priority = self.device_model.get_value("OCPPCommCtrlr", "NetworkConfigurationPriority")
+        in_use = {part.strip() for part in (priority or "").split(",") if part.strip()}
+        for item, result in zip(call.payload.get("setVariableData") or [], results):
+            component_json = item.get("component") or {}
+            if component_json.get("name") == "NetworkConfiguration" and result.get("attributeStatus") == "Accepted":
+                if self.faults.on("network_slot_variable_not_writable"):
+                    result["attributeStatus"] = "Rejected"
+                    result["attributeStatusInfo"] = {"reasonCode": "Rejected"}
+                    continue
+                if component_json.get("instance") in in_use and not self.faults.on(
+                    "network_slot_overwrite_accepted"
+                ):
+                    # A slot the station may still reconnect with is not reconfigured
+                    # behind its back.
+                    result["attributeStatus"] = "Rejected"
+                    result["attributeStatusInfo"] = {"reasonCode": "Rejected"}
         for item, result in zip(call.payload.get("setVariableData") or [], results):
             if result.get("attributeStatus") != "Accepted":
                 continue
             component = (item.get("component") or {}).get("name")
+            if component == "SecurityCtrlr" and (item.get("variable") or {}).get("name") in (
+                "Identity",
+                "BasicAuthPassword",
+            ) and not self.faults.on("security_identity_kept_in_profile"):
+                # The identity lives in one place: setting it here clears the copy the
+                # connection slot held.
+                active = self.device_model.get_value("OCPPCommCtrlr", "ActiveNetworkProfile")
+                slot_component = Component("NetworkConfiguration", None, None, instance=str(active))
+                for variable in ("Identity", "BasicAuthPassword"):
+                    entry = self.device_model.find(slot_component, variable)
+                    if entry is not None:
+                        entry.values["Actual"] = ""
             variable = (item.get("variable") or {}).get("name")
             value = item.get("attributeValue")
             if (component, variable) == ("SecurityCtrlr", "BasicAuthPassword"):
