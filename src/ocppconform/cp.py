@@ -323,6 +323,8 @@ class ReferenceChargePoint:
         self.last_csr_name: str | None = None
         #: The revocation status the CSMS gave for each certificate, by serial number.
         self.certificate_statuses: dict[str, str] = {}
+        #: Whether an ISO 15118 session is running: only then do charging schedules go to the EV.
+        self.iso15118_session = False
         self.firmware_status: str = "Idle"
         self.log_status: str = "Idle"
         self.messages_before_registration: list[str] = []
@@ -1592,6 +1594,7 @@ class ReferenceChargePoint:
             return decision.status
         if emaid is not None:
             self.token_types[emaid] = "eMAID"
+        self.iso15118_session = True
         if not self.online or self.faults.on("pnc_starts_without_authorize"):
             # Offline there is nobody to ask; the station decides with what it holds.
             self.auth_state[key] = ("Accepted", emaid)
@@ -1665,6 +1668,99 @@ class ReferenceChargePoint:
             self.certificate_statuses[certificate.serial.upper()] = status
             results.append({"serialNumber": certificate.serial.upper(), "status": status})
         return results
+
+    # ------------------------------------------- 15118 charging schedules (K)
+    def _profile_schedule(self, profile: dict) -> dict:
+        """The charging schedule inside a charging profile, whichever shape it arrived in."""
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        return schedule
+
+    def ev_schedule_for(self, profile: dict, evse_id: int) -> dict:
+        """The schedule the station hands the EV: the CSMS limit, at the profile's own rate unit.
+
+        ISO 15118 lets the EV answer with its own schedule, but the station's job is
+        to stay inside what the CSMS allowed, and that is what the cases check.
+        """
+        schedule = self._profile_schedule(profile)
+        unit = schedule.get("chargingRateUnit") or self.device_model.get_value("SmartChargingCtrlr", "RateUnit", "A")
+        periods = [
+            {"startPeriod": period.get("startPeriod", 0), "limit": period.get("limit")}
+            for period in schedule.get("chargingSchedulePeriod") or []
+        ]
+        if not periods:
+            periods = [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}]
+        return {
+            "evseId": evse_id,
+            "timeBase": utc_now(),
+            "chargingSchedule": {
+                "id": schedule.get("id", 1),
+                "chargingRateUnit": unit,
+                "chargingSchedulePeriod": periods,
+            },
+        }
+
+    async def send_ev_charging_schedule(self, profile: dict, *, evse_id: int | None = None) -> dict:
+        """Hand a schedule to the EV; offline this queues, as every CP->CSMS message does."""
+        payload = self.ev_schedule_for(profile, evse_id or self.cfg.evse_id)
+        return await self._send("NotifyEVChargingSchedule", payload)
+
+    async def _after_tx_profile(self, profile: dict, evse_id: int | None) -> None:
+        """A transaction profile arrived: tell the EV, then report the state it puts the EV in."""
+        await self.send_ev_charging_schedule(profile, evse_id=evse_id or self.cfg.evse_id)
+        key = self._key()
+        if self.transactions.get(key) is not None:
+            await self._tx_update(key, "ChargingStateChanged", "Charging")
+
+    async def notify_ev_charging_needs(
+        self,
+        *,
+        evse_id: int | None = None,
+        connector_id: int | None = None,
+        ac: bool = True,
+        renegotiation: bool = False,
+    ) -> dict:
+        """The EV handed the station its charging needs; the station asks the CSMS what it may have."""
+        key = self._key(evse_id, connector_id)
+        self.iso15118_session = True
+        if ac:
+            needs: dict = {
+                "requestedEnergyTransfer": "AC_single_phase",
+                "acChargingParameters": {
+                    "energyAmount": 40000,
+                    "evMaxCurrent": 16 if renegotiation else 32,
+                    "evMinCurrent": 6,
+                    "evMaxVoltage": 400,
+                },
+            }
+        else:
+            needs = {
+                "requestedEnergyTransfer": "DC",
+                "dcChargingParameters": {
+                    "evMaxCurrent": 200,
+                    "evMaxVoltage": 500,
+                    "evEnergyCapacity": 60000,
+                    "energyAmount": 40000,
+                }
+            }
+        response = await self._send(
+            "NotifyEVChargingNeeds",
+            {"evseId": key[0], "chargingNeeds": needs, "maxScheduleTuples": 3},
+        )
+        if response.get("status") != "Accepted" and not self.faults.on("no_charging_after_rejected_needs"):
+            # No schedule from the CSMS: the station charges within its own limit and says so.
+            local = {
+                "chargingSchedule": {
+                    "id": 0,
+                    "chargingRateUnit": self.device_model.get_value("SmartChargingCtrlr", "RateUnit", "A"),
+                    "chargingSchedulePeriod": [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}],
+                }
+            }
+            await self.send_ev_charging_schedule(local, evse_id=key[0])
+            if self.transactions.get(key) is not None:
+                await self._tx_update(key, "ChargingStateChanged", "Charging")
+        return response
 
     async def ev_session_stop(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         """The EV ended the ISO 15118 session: a SessionStopReq with Terminate.
@@ -2995,6 +3091,8 @@ class ReferenceChargePoint:
         if self.faults.on("charging_profile_replace_appends"):
             profile_id = max(self.charging_profiles, default=0) + 1
         self.charging_profiles[profile_id] = dict(profile, evseId=evse_id)
+        if profile.get("chargingProfilePurpose") == "TxProfile" and not self.faults.on("no_schedule_after_tx_profile"):
+            self._spawn(self._after_tx_profile(profile, evse_id), name="cp-ev-schedule")
         return {"status": "Accepted"}
 
     async def _on_clear_charging_profile(self, call: rpc.Call) -> dict:

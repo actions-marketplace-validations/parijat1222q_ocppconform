@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, K, M are in progress; blocks D, F
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 158 implemented, 0 excluded, 420 not implemented.
+578 charge-point cases in the document: 160 implemented, 0 excluded, 418 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -374,8 +374,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_42_CS | Get Composite Schedule - chargingRateUnit not supported | implemented |  |
 | TC_K_47_CS | Get Composite Schedule - Unknown EVSEId | implemented |  |
 | TC_K_52_CS | EMS Control - Set / Update External Charging Limit (not on a | not_implemented |  |
-| TC_K_53_CS | Charging with load leveling based on High Level Communication - | not_implemented |  |
-| TC_K_54_CS | Charging with load leveling based on High Level Communication - No | not_implemented |  |
+| TC_K_53_CS | Charging with load leveling based on High Level Communication - | implemented |  |
+| TC_K_54_CS | Charging with load leveling based on High Level Communication - No | implemented |  |
 | TC_K_56_CS | Charging with load leveling based on High Level Communication - | not_implemented |  |
 | TC_K_57_CS | Renegotiating a Charging Schedule ISO 15118-2 - Initiated by EV | not_implemented |  |
 | TC_K_58_CS | Renegotiating a Charging Schedule ISO 15118-2 - Initiated by CSMS | not_implemented |  |

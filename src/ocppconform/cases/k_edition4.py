@@ -13,7 +13,12 @@ from __future__ import annotations
 
 from ..case import CaseContext, case
 from ..faults import FaultSpec
+from dataclasses import replace
+from pathlib import Path
+
 from . import _common as common
+
+CERT_DIR = Path(__file__).resolve().parent.parent / "certs"
 
 BLOCK = "K"
 DOC = "OCPP 2.0.1 Part 6, Edition 4 (2025-12-03)"
@@ -1370,3 +1375,194 @@ async def run_k_28_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_28_cs(ctx: CaseContext) -> None:
     await run_k_28_cs(ctx)
+
+
+# ---------------------------------------------------------------------------
+# Load leveling over high level communication (K_53 onwards)
+# ---------------------------------------------------------------------------
+EMAID = "DE-8AC-1234567"
+
+
+async def _authorized_15118(ctx: CaseContext) -> None:
+    """Reusable state Authorized15118."""
+    response = await ctx.send(
+        "InstallCertificate",
+        {
+            "certificateType": "MORootCertificate",
+            "certificate": (CERT_DIR / "mo-root.pem").read_text(encoding="utf-8"),
+        },
+    )
+    ctx.check_equal("setup: the MORootCertificate is installed", response.get("status"), "Accepted")
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}, "certificateStatus": "Accepted"})
+    status = await ctx.cp.present_contract_certificate(
+        (CERT_DIR / "contract-cert-valid.pem").read_text(encoding="utf-8")
+    )
+    ctx.check_equal("Authorized15118: the station accepts the contract certificate", status, "Accepted")
+
+
+def _tx_profile(*, transaction_id: str, limit: float, profile_id: int = 7) -> dict:
+    return {
+        "id": profile_id,
+        "stackLevel": 0,
+        "chargingProfilePurpose": "TxProfile",
+        "chargingProfileKind": "Absolute",
+        "transactionId": transaction_id,
+        "chargingSchedule": {
+            "id": 3,
+            "chargingRateUnit": "A",
+            "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
+        },
+    }
+
+
+async def run_k_53_cs(ctx: CaseContext) -> None:
+    """The EV's charging needs reach the CSMS, and the profile it sets reaches the EV."""
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await _authorized_15118(ctx)
+    response = await ctx.cp.notify_ev_charging_needs()
+    ctx.check_equal("K53: the CSMS accepts the charging needs", response.get("status"), "Accepted")
+    needs_calls = ctx.cp_calls("NotifyEVChargingNeeds")
+    needs = (needs_calls[-1].payload or {}) if needs_calls else {}
+    ctx.check_schema("NotifyEVChargingNeedsRequest", needs, label="K53: the NotifyEVChargingNeedsRequest matches the 2.0.1 schema")
+    charging_needs = needs.get("chargingNeeds") or {}
+    ctx.check(
+        "K53: the charging needs name AC or DC parameters",
+        bool(charging_needs.get("acChargingParameters") or charging_needs.get("dcChargingParameters")),
+        f"chargingNeeds={charging_needs}",
+    )
+    transaction = ctx.cp.transaction
+    ctx.check("K53: the transaction is running", transaction is not None, "no transaction")
+    if transaction is None:
+        return
+    profile = _tx_profile(transaction_id=transaction.transaction_id, limit=96.0)
+    reply = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    ctx.check_equal("K53: SetChargingProfileResponse status is Accepted", reply.get("status"), "Accepted")
+    await ctx.settle(0.8)
+    schedules = ctx.cp_calls("NotifyEVChargingSchedule")
+    ctx.check(
+        "K53: a NotifyEVChargingScheduleRequest follows the charging profile",
+        bool(schedules),
+        f"NotifyEVChargingScheduleRequests={[f.payload for f in schedules]}",
+    )
+    if schedules:
+        schedule = schedules[-1].payload or {}
+        ctx.check_schema(
+            "NotifyEVChargingScheduleRequest",
+            schedule,
+            label="K53: the NotifyEVChargingScheduleRequest matches the 2.0.1 schema",
+        )
+        periods = ((schedule.get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or []
+        limits = [period.get("limit") for period in periods]
+        ctx.check(
+            "K53: the schedule the EV is given stays within the limit the CSMS set",
+            bool(limits) and all(limit is not None and limit <= 96.0 for limit in limits),
+            f"limits={limits}",
+        )
+    event = common.last_tx_event(ctx)
+    ctx.check_equal("K53: the transaction reports ChargingStateChanged", event.get("triggerReason"), "ChargingStateChanged")
+    ctx.check_equal(
+        "K53: the transaction reports chargingState Charging",
+        (event.get("transactionInfo") or {}).get("chargingState"),
+        "Charging",
+    )
+
+
+async def run_k_54_cs(ctx: CaseContext) -> None:
+    """A rejected charging-needs request does not stop the station charging within its own limit."""
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await _authorized_15118(ctx)
+    ctx.csms.set_default("NotifyEVChargingNeeds", {"status": "Rejected"})
+    response = await ctx.cp.notify_ev_charging_needs()
+    ctx.check_equal("K54: the station reports the Rejected answer", response.get("status"), "Rejected")
+    needs_calls = ctx.cp_calls("NotifyEVChargingNeeds")
+    ctx.check_equal(
+        "K54: the NotifyEVChargingNeedsRequest names the EVSE",
+        ((needs_calls[-1].payload or {}) if needs_calls else {}).get("evseId"),
+        ctx.cp.cfg.evse_id,
+    )
+    await ctx.settle(0.6)
+    schedules = ctx.cp_calls("NotifyEVChargingSchedule")
+    ctx.check(
+        "K54: the NotifyEVChargingScheduleRequest names the EVSE",
+        bool(schedules) and (schedules[-1].payload or {}).get("evseId") == ctx.cp.cfg.evse_id,
+        f"NotifyEVChargingScheduleRequests={[f.payload for f in schedules]}",
+    )
+    event = common.last_tx_event(ctx)
+    ctx.check_equal("K54: the transaction reports ChargingStateChanged", event.get("triggerReason"), "ChargingStateChanged")
+    ctx.check_equal(
+        "K54: the transaction reports chargingState Charging",
+        (event.get("transactionInfo") or {}).get("chargingState"),
+        "Charging",
+    )
+
+
+@case(
+    id="TC_K_53_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - Success",
+    part6=f"{DOC}, TC_K_53_CS",
+    purpose="The EV's charging needs reach the CSMS, and the profile the CSMS sets reaches the EV as a schedule.",
+    requirements="K15.FR.01, K15.FR.06, K15.FR.09, K15.FR.10",
+    preconditions="EVConnectedPreSession, Authorized15118",
+    assertions=(
+        "the CSMS accepts the charging needs",
+        "the charging needs name AC or DC parameters",
+        "SetChargingProfileResponse status is Accepted",
+        "a NotifyEVChargingScheduleRequest follows the charging profile",
+        "the schedule the EV is given stays within the limit the CSMS set",
+        "the transaction reports chargingState Charging",
+    ),
+    fault=FaultSpec(
+        name="no_schedule_after_tx_profile",
+        description="Accepts a transaction profile and never hands the schedule to the EV.",
+        expected_case="TC_K_53_CS",
+        expected_check="K53: a NotifyEVChargingScheduleRequest follows the charging profile",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+)
+async def tc_k_53_cs(ctx: CaseContext) -> None:
+    await run_k_53_cs(ctx)
+
+
+@case(
+    id="TC_K_54_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - No SASchedule (rejected)",
+    part6=f"{DOC}, TC_K_54_CS",
+    purpose="A rejected charging-needs request still ends in the station charging within its own limit.",
+    requirements="K15.FR.01, K17.FR.04",
+    preconditions="EVConnectedPreSession, Authorized15118",
+    assertions=(
+        "the station reports the Rejected answer",
+        "the NotifyEVChargingNeedsRequest names the EVSE",
+        "the NotifyEVChargingScheduleRequest names the EVSE",
+        "the transaction reports chargingState Charging",
+    ),
+    fault=FaultSpec(
+        name="no_charging_after_rejected_needs",
+        description="Never starts charging after the CSMS rejects the EV's charging needs.",
+        expected_case="TC_K_54_CS",
+        expected_check="K54: the transaction reports chargingState Charging",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+)
+async def tc_k_54_cs(ctx: CaseContext) -> None:
+    await run_k_54_cs(ctx)

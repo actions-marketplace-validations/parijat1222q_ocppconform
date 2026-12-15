@@ -9,6 +9,8 @@ from the 2.0.1 one, it is written here in full instead.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..cases.k_edition4 import (
@@ -48,6 +50,7 @@ from ..cases.k_edition4 import (
     run_k_07_cs,
     run_k_08_cs,
 )
+from ..cases.k_edition4 import run_k_53_cs, run_k_54_cs
 from . import case21
 
 BLOCK = "K"
@@ -778,3 +781,73 @@ async def tc_k_13_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_28_cs_21(ctx: CaseContext) -> None:
     await run_k_28_cs(ctx)
+
+
+@case21(
+    id="TC_K_53_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - Success",
+    purpose="The EV's charging needs reach the CSMS, and the profile the CSMS sets reaches the EV as a schedule.",
+    requirements="K15.FR.01, K15.FR.06, K15.FR.09, K15.FR.10",
+    preconditions="EVConnectedPreSession, Authorized15118",
+    assertions=(
+        "the CSMS accepts the charging needs",
+        "the charging needs name AC or DC parameters",
+        "SetChargingProfileResponse status is Accepted",
+        "a NotifyEVChargingScheduleRequest follows the charging profile",
+        "the schedule the EV is given stays within the limit the CSMS set",
+        "the transaction reports chargingState Charging",
+    ),
+    fault=FaultSpec(
+        name="no_schedule_after_tx_profile_21",
+        description="Accepts a transaction profile and never hands the schedule to the EV.",
+        expected_case="TC_K_53_CS",
+        expected_check="K53: a NotifyEVChargingScheduleRequest follows the charging profile",
+        station_switch="no_schedule_after_tx_profile",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+)
+async def tc_k_53_cs(ctx: CaseContext) -> None:
+    await run_k_53_cs(ctx)
+
+
+@case21(
+    id="TC_K_54_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - No SASchedule (rejected)",
+    purpose="A rejected charging-needs request still ends in the station charging within its own limit.",
+    requirements="K15.FR.01, K17.FR.04",
+    preconditions="EVConnectedPreSession, Authorized15118",
+    assertions=(
+        "the station reports the Rejected answer",
+        "the NotifyEVChargingNeedsRequest names the EVSE",
+        "the NotifyEVChargingScheduleRequest names the EVSE",
+        "the transaction reports chargingState Charging",
+    ),
+    fault=FaultSpec(
+        name="no_charging_after_rejected_needs_21",
+        description="Never starts charging after the CSMS rejects the EV's charging needs.",
+        expected_case="TC_K_54_CS",
+        expected_check="K54: the transaction reports chargingState Charging",
+        station_switch="no_charging_after_rejected_needs",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+)
+async def tc_k_54_cs(ctx: CaseContext) -> None:
+    await run_k_54_cs(ctx)
