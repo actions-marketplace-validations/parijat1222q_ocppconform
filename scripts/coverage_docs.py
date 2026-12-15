@@ -102,6 +102,12 @@ def render_201(coverage: dict) -> str:
             f"{summary['excluded']} are excluded with a reason and "
             f"{summary['not_implemented']} are not written yet."
         )
+    extras = coverage["summary"].get("extra_cases_not_in_document") or []
+    if extras:
+        lines.append(
+            f"On top of the 2023 list the suite also registers {len(extras)} cases that Edition 4 added to "
+            f"2.0.1 ({', '.join(sorted(extras))}); they count on the Edition 4 line below, not on the 2023 one."
+        )
     lines.append("")
     lines.extend(_rows(coverage["cases"], with_block=True))
     lines.extend(["", "## Per block", "", "| Block | Cases | Implemented |", "| --- | --- | --- |"])

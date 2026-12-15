@@ -174,6 +174,8 @@ def render_edition4_markdown(coverage: dict, portability: dict) -> list[str]:
         return []
     records = portability.get("cases") or []
     implemented = {row["id"] for row in coverage["cases"] if row["status"] == "implemented"}
+    # Cases the suite registers that the 2023 inventory does not list are the Edition 4 ones.
+    implemented |= set(coverage["summary"].get("extra_cases_not_in_document") or [])
     shared = sorted(implemented & edition4)
     portable_pending = sorted(
         record["id"] for record in records

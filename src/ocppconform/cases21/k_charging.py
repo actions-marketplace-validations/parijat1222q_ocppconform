@@ -1,37 +1,30 @@
 """OCPP 2.1 block K - Smart charging, the charging-profile cases.
 
-These cases are about the profile store: what the station accepts, what it
-rejects, and what it still holds afterwards. The schedule arithmetic that a
-composite schedule needs is a separate capability and gets its own cases.
+The 2.1 document asks for the same behaviour as the Edition 4 2.0.1 cases for
+these nine: same actions, same expected statuses, no 2.1-only field. So the case
+body lives once, in ``cases/k_edition4.py``, and each 2.1 case here carries its
+own fault and its own identity while calling that body. Where a 2.1 case differs
+from the 2.0.1 one, it is written here in full instead.
 """
 
 from __future__ import annotations
 
 from ..case import CaseContext
 from ..faults import FaultSpec
+from ..cases.k_edition4 import (
+    run_k_04_cs,
+    run_k_05_cs,
+    run_k_11_cs,
+    run_k_12_cs,
+    run_k_14_cs,
+    run_k_16_cs,
+    run_k_02_cs,
+    run_k_07_cs,
+    run_k_08_cs,
+)
 from . import case21
-from ..cases import _common as common
 
 BLOCK = "K"
-
-
-def _profile(*, profile_id: int = 1, purpose: str = "TxDefaultProfile", unit: str = "A",
-             limit: float = 16.0, stack_level: int = 0, transaction_id: str | None = None) -> dict:
-    profile = {
-        "id": profile_id,
-        "stackLevel": stack_level,
-        "chargingProfilePurpose": purpose,
-        "chargingProfileKind": "Absolute",
-        "chargingSchedule": {
-            "id": 1,
-            "chargingRateUnit": unit,
-            "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
-        },
-    }
-    if transaction_id is not None:
-        profile["transactionId"] = transaction_id
-    return profile
-
 
 @case21(
     id="TC_K_04_CS",
@@ -54,25 +47,7 @@ def _profile(*, profile_id: int = 1, purpose: str = "TxDefaultProfile", unit: st
     ),
 )
 async def tc_k_04_cs(ctx: CaseContext) -> None:
-    await common.booted(ctx)
-    first = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": _profile(limit=10.0)})
-    ctx.check_equal("the first profile is accepted", first.get("status"), "Accepted")
-    second = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": _profile(limit=20.0)})
-    ctx.check_equal("the replacement is accepted", second.get("status"), "Accepted")
-    stored = ctx.cp.charging_profiles
-    limit = None
-    if 1 in stored:
-        schedule = stored[1].get("chargingSchedule") or {}
-        if isinstance(schedule, list):
-            schedule = schedule[0] if schedule else {}
-        periods = schedule.get("chargingSchedulePeriod") or []
-        limit = periods[0].get("limit") if periods else None
-    ctx.check(
-        "the station holds one profile for that id, with the new limit",
-        len(stored) == 1 and limit == 20.0,
-        f"profiles={list(stored)} limit={limit}",
-    )
-
+    await run_k_04_cs(ctx)
 
 @case21(
     id="TC_K_05_CS",
@@ -94,19 +69,7 @@ async def tc_k_04_cs(ctx: CaseContext) -> None:
     ),
 )
 async def tc_k_05_cs(ctx: CaseContext) -> None:
-    await common.booted(ctx)
-    await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": _profile()})
-    cleared = await ctx.send("ClearChargingProfile", {"chargingProfileId": 1})
-    ctx.check_equal("the clear is accepted", cleared.get("status"), "Accepted")
-    found = await ctx.send(
-        "GetChargingProfiles", {"requestId": 5, "chargingProfile": {"chargingProfileId": 1}}
-    )
-    ctx.check(
-        "the station no longer holds the profile",
-        found.get("status") == "NoProfiles",
-        f"status={found.get('status')} profiles={found.get('chargingProfile')}",
-    )
-
+    await run_k_05_cs(ctx)
 
 @case21(
     id="TC_K_11_CS",
@@ -125,14 +88,7 @@ async def tc_k_05_cs(ctx: CaseContext) -> None:
     ),
 )
 async def tc_k_11_cs(ctx: CaseContext) -> None:
-    await common.energy_transfer_started(ctx)
-    response = await ctx.send(
-        "SetChargingProfile",
-        {"evseId": 0, "csChargingProfiles": _profile(purpose="TxProfile", limit=16.0)},
-    )
-    ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
-    ctx.check("the station stores nothing", not ctx.cp.charging_profiles, f"profiles={list(ctx.cp.charging_profiles)}")
-
+    await run_k_11_cs(ctx)
 
 @case21(
     id="TC_K_12_CS",
@@ -152,12 +108,7 @@ async def tc_k_11_cs(ctx: CaseContext) -> None:
     configure=lambda config: config,
 )
 async def tc_k_12_cs(ctx: CaseContext) -> None:
-    await common.booted(ctx)
-    response = await ctx.send(
-        "SetChargingProfile", {"evseId": 0, "csChargingProfiles": _profile(unit="W", limit=6000.0)}
-    )
-    ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
-
+    await run_k_12_cs(ctx)
 
 @case21(
     id="TC_K_14_CS",
@@ -176,13 +127,7 @@ async def tc_k_12_cs(ctx: CaseContext) -> None:
     ),
 )
 async def tc_k_14_cs(ctx: CaseContext) -> None:
-    await common.booted(ctx)
-    response = await ctx.send(
-        "SetChargingProfile",
-        {"evseId": max((key[0] for key in ctx.cp.evs), default=1) + 1, "csChargingProfiles": _profile()},
-    )
-    ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
-
+    await run_k_14_cs(ctx)
 
 @case21(
     id="TC_K_16_CS",
@@ -201,16 +146,7 @@ async def tc_k_14_cs(ctx: CaseContext) -> None:
     ),
 )
 async def tc_k_16_cs(ctx: CaseContext) -> None:
-    await common.energy_transfer_started(ctx)
-    response = await ctx.send(
-        "SetChargingProfile",
-        {
-            "evseId": ctx.cp.cfg.evse_id,
-            "csChargingProfiles": _profile(purpose="TxProfile", transaction_id="UNKNOWN-TRANSACTION-ID"),
-        },
-    )
-    ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
-
+    await run_k_16_cs(ctx)
 
 @case21(
     id="TC_K_02_CS",
@@ -230,19 +166,7 @@ async def tc_k_16_cs(ctx: CaseContext) -> None:
     ),
 )
 async def tc_k_02_cs(ctx: CaseContext) -> None:
-    await common.booted(ctx)
-    await ctx.cp.enter_parking_bay()
-    await ctx.cp.plug_in()
-    response = await ctx.send(
-        "SetChargingProfile",
-        {
-            "evseId": ctx.cp.cfg.evse_id,
-            "csChargingProfiles": _profile(purpose="TxProfile", transaction_id="UNKNOWN-TRANSACTION-ID"),
-        },
-    )
-    ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
-    ctx.check("the station stores nothing", not ctx.cp.charging_profiles, f"profiles={list(ctx.cp.charging_profiles)}")
-
+    await run_k_02_cs(ctx)
 
 @case21(
     id="TC_K_07_CS",
@@ -261,13 +185,7 @@ async def tc_k_02_cs(ctx: CaseContext) -> None:
     ),
 )
 async def tc_k_07_cs(ctx: CaseContext) -> None:
-    await common.booted(ctx)
-    response = await ctx.send(
-        "ClearChargingProfile",
-        {"chargingProfileCriteria": {"chargingProfilePurpose": "ChargingStationMaxProfile", "stackLevel": 0}},
-    )
-    ctx.check_equal("the clear answers Unknown", response.get("status"), "Unknown")
-
+    await run_k_07_cs(ctx)
 
 @case21(
     id="TC_K_08_CS",
@@ -286,6 +204,4 @@ async def tc_k_07_cs(ctx: CaseContext) -> None:
     ),
 )
 async def tc_k_08_cs(ctx: CaseContext) -> None:
-    await common.booted(ctx)
-    response = await ctx.send("ClearChargingProfile", {"chargingProfileId": 424242})
-    ctx.check_equal("the clear answers Unknown", response.get("status"), "Unknown")
+    await run_k_08_cs(ctx)

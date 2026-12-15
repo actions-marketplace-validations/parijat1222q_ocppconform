@@ -12,6 +12,7 @@ from . import (  # noqa: F401  (imported for their registration side effect)
     g_availability,
     j_meter_values,
     k_charging_profiles,
+    k_edition4,
     l_firmware,
     m_certificates,
     n_diagnostics,
