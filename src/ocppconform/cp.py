@@ -322,6 +322,7 @@ class ReferenceChargePoint:
         self._boot_retry_task: asyncio.Task | None = None
         self._sign_task: asyncio.Task | None = None
         self.transaction_history: list[Transaction] = []
+        self.charging_profiles: dict[int, dict] = {}
         self.network_profiles: dict[int, dict] = {
             1: {
                 "ocppCsmsUrl": "",
@@ -2685,6 +2686,117 @@ class ReferenceChargePoint:
             entry = self.device_model.find(component, variable)
             if entry is not None:
                 entry.values["Actual"] = normalise(entry.data_type, data[key])
+
+    # ----------------------------------------------------------------- charging profiles
+    def _supported_rate_units(self) -> set[str]:
+        declared = self.device_model.get_value("SmartChargingCtrlr", "RateUnit") or "A"
+        return {part.strip() for part in str(declared).split(",") if part.strip()}
+
+    def _charging_profile_error(self, evse_id, profile: dict) -> str | None:
+        """Why a profile is rejected, or None when it is acceptable."""
+        if not self.device_model.get_bool("SmartChargingCtrlr", "Enabled"):
+            return "NotSupported"
+        purpose = profile.get("chargingProfilePurpose")
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        unit = schedule.get("chargingRateUnit")
+        if unit and unit not in self._supported_rate_units() and not self.faults.on(
+            "unsupported_rate_unit_accepted"
+        ):
+            return "Rejected"
+        if evse_id is None or evse_id < 0:
+            return "Rejected"
+        evse_count = max((key[0] for key in self.evs), default=0)
+        if evse_id > evse_count and not self.faults.on("unknown_evse_profile_accepted"):
+            return "Rejected"
+        if purpose == "TxProfile":
+            if evse_id == 0 and not self.faults.on("tx_profile_all_evse_accepted"):
+                # A TxProfile belongs to one EVSE; all EVSE at once cannot be honoured.
+                return "Rejected"
+            transaction_id = profile.get("transactionId")
+            transaction = self.transactions.get((evse_id, 1)) if evse_id else None
+            lenient = self.faults.on("unknown_transaction_profile_accepted") or self.faults.on(
+                "tx_profile_all_evse_accepted"
+            )
+            if transaction is None and not lenient:
+                return "Rejected"
+            if (
+                transaction_id
+                and transaction is not None
+                and transaction_id != transaction.transaction_id
+                and not lenient
+            ):
+                return "Rejected"
+        if purpose == "ChargingStationMaxProfile" and evse_id != 0:
+            return "Rejected"
+        return None
+
+    async def _on_set_charging_profile(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        payload = call.payload or {}
+        evse_id = payload.get("evseId")
+        profile = payload.get("csChargingProfiles") or {}
+        error = self._charging_profile_error(evse_id, profile)
+        if error:
+            return {"status": error}
+        profile_id = profile.get("id")
+        if profile_id is None:
+            return {"status": "Rejected"}
+        # A profile with the same id replaces the old one.
+        if self.faults.on("charging_profile_replace_appends"):
+            profile_id = max(self.charging_profiles, default=0) + 1
+        self.charging_profiles[profile_id] = dict(profile, evseId=evse_id)
+        return {"status": "Accepted"}
+
+    async def _on_clear_charging_profile(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        payload = call.payload or {}
+        profile_id = payload.get("chargingProfileId")
+        if profile_id is not None:
+            present = profile_id in self.charging_profiles
+            if not self.faults.on("charging_profile_clear_ignored"):
+                self.charging_profiles.pop(profile_id, None)
+            if not present and not self.faults.on("clear_profile_unknown_accepted"):
+                return {"status": "Unknown"}
+            return {"status": "Accepted"}
+        criteria = payload.get("chargingProfileCriteria") or {}
+        removed = 0
+        for stored_id, profile in list(self.charging_profiles.items()):
+            if criteria.get("evseId") is not None and profile.get("evseId") != criteria["evseId"]:
+                continue
+            if criteria.get("stackLevel") is not None and profile.get("stackLevel") != criteria["stackLevel"]:
+                continue
+            if criteria.get("chargingProfilePurpose") and profile.get("chargingProfilePurpose") != criteria[
+                "chargingProfilePurpose"
+            ]:
+                continue
+            self.charging_profiles.pop(stored_id, None)
+            removed += 1
+        if removed or self.faults.on("clear_profile_unknown_accepted"):
+            return {"status": "Accepted"}
+        return {"status": "Unknown"}
+
+    async def _on_get_charging_profiles(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        payload = call.payload or {}
+        criteria = payload.get("chargingProfile") or {}
+        found = []
+        for profile in self.charging_profiles.values():
+            if criteria.get("chargingProfileId") is not None and profile.get("id") != criteria["chargingProfileId"]:
+                continue
+            if criteria.get("stackLevel") is not None and profile.get("stackLevel") != criteria["stackLevel"]:
+                continue
+            if criteria.get("chargingProfilePurpose") and profile.get("chargingProfilePurpose") != criteria[
+                "chargingProfilePurpose"
+            ]:
+                continue
+            if criteria.get("evseId") is not None and profile.get("evseId") != criteria["evseId"]:
+                continue
+            found.append(profile)
+        if not found:
+            return {"status": "NoProfiles"}
+        return {"status": "Accepted", "chargingProfile": found}
 
     async def _on_send_local_list(self, call: rpc.Call) -> dict:
         self._guard(call.action)

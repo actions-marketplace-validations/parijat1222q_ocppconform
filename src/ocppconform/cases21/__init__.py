@@ -71,6 +71,6 @@ def case21(
 
 
 def all_cases21() -> list[Case]:
-    from . import a_security, b_provisioning, c_authorization  # noqa: F401 - importing registers the cases
+    from . import a_security, b_provisioning, c_authorization, k_charging  # noqa: F401 - importing registers the cases
 
     return list(CASES21)

@@ -275,6 +275,10 @@ DEFAULTS: tuple[tuple, ...] = (
     V("AuthCacheCtrlr", "Storage", "integer", "ReadOnly", "10"),
     V("AuthCacheCtrlr", "Available", "boolean", "ReadOnly", "true"),
     # Local authorization list
+    # The reference station declares smart charging and the amp rate unit: these are its own
+    # capabilities, so they are configuration, not an assumption about the specification.
+    V("SmartChargingCtrlr", "Enabled", "boolean", "ReadOnly", "true"),
+    V("SmartChargingCtrlr", "RateUnit", "string", "ReadOnly", "A"),
     V("LocalAuthListCtrlr", "DisablePostAuthorize", "boolean", "ReadWrite", "false"),
     V("LocalAuthListCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
     V("LocalAuthListCtrlr", "Available", "boolean", "ReadOnly", "true"),
