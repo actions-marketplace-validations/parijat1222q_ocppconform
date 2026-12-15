@@ -45,6 +45,7 @@ CHARGING_STATION_ACTIONS = (
     "ClearedChargingLimit",
     "CostUpdated",
     "PublishFirmwareStatusNotification",
+    "ReportChargingProfiles",
 )
 
 ResponseSpec = dict | Callable[[rpc.Call], Awaitable[dict]] | rpc.CallErrorResponse
@@ -234,6 +235,8 @@ class Session:
             return {}
         if call.action == "DataTransfer":
             return {"status": "Accepted"}
+        if call.action == "ReportChargingProfiles":
+            return {}
         return rpc.CallErrorResponse("NotImplemented", f"Action {call.action} is not implemented")
 
     # ------------------------------------------------------------------ calls

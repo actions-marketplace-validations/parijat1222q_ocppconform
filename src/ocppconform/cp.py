@@ -2786,7 +2786,11 @@ class ReferenceChargePoint:
         criteria = payload.get("chargingProfile") or {}
         found = []
         for profile in self.charging_profiles.values():
-            if criteria.get("chargingProfileId") is not None and profile.get("id") != criteria["chargingProfileId"]:
+            if (
+                criteria.get("chargingProfileId") is not None
+                and profile.get("id") != criteria["chargingProfileId"]
+                and not self.faults.on("charging_profile_id_filter_ignored")
+            ):
                 continue
             if criteria.get("stackLevel") is not None and profile.get("stackLevel") != criteria["stackLevel"]:
                 continue
@@ -2799,7 +2803,20 @@ class ReferenceChargePoint:
             found.append(profile)
         if not found:
             return {"status": "NoProfiles"}
-        return {"status": "Accepted", "chargingProfile": found}
+        if not self.faults.on("charging_profiles_not_reported"):
+            # The station answers first and then pushes the profiles back, one call per EVSE.
+            asyncio.create_task(self._report_charging_profiles(int(payload.get("requestId") or 0), found))
+        return {"status": "Accepted"}
+
+    async def _report_charging_profiles(self, request_id: int, profiles: list[dict]) -> None:
+        by_evse: dict[int, list[dict]] = {}
+        for profile in profiles:
+            by_evse.setdefault(int(profile.get("evseId") or 0), []).append(profile)
+        for evse_id, items in by_evse.items():
+            await self._send(
+                "ReportChargingProfiles",
+                {"requestId": request_id, "evseId": evse_id, "chargingProfile": items, "tbc": False},
+            )
 
     def _profile_periods(self, profile: dict, start: datetime) -> list[tuple[float, float]]:
         """(offset seconds, limit) pairs for one profile, relative to the schedule start."""

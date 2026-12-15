@@ -12,6 +12,11 @@ from __future__ import annotations
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..cases.k_edition4 import (
+    run_k_01_cs,
+    run_k_10_cs,
+    run_k_29_cs,
+    run_k_30_cs,
+    run_k_32_cs,
     run_k_39_cs,
     run_k_40_cs,
     run_k_47_cs,
@@ -278,3 +283,114 @@ async def tc_k_40_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_47_cs_21(ctx: CaseContext) -> None:
     await run_k_47_cs(ctx)
+
+
+@case21(
+    id="TC_K_01_CS",
+    block=BLOCK,
+    title="Set Charging Profile - TxDefaultProfile - Specific EVSE",
+    purpose="A TxDefaultProfile for one EVSE is accepted, and the station reports it back when the "
+            "CSMS asks for the profiles of that EVSE.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed on the EVSE",
+    assertions=(
+        "the request is accepted",
+        "the station reports the profiles it holds",
+        "the report carries the installed profile",
+    ),
+    fault=FaultSpec(
+        name="charging_profiles_not_reported_21",
+        description="Answers GetChargingProfiles and never sends the profiles back.",
+        expected_case="TC_K_01_CS",
+        expected_check="the station reports the profiles it holds",
+        station_switch="charging_profiles_not_reported",
+    ),
+)
+async def tc_k_01_cs_21(ctx: CaseContext) -> None:
+    await run_k_01_cs(ctx)
+
+
+@case21(
+    id="TC_K_10_CS",
+    block=BLOCK,
+    title="Set Charging Profile - TxDefaultProfile - All EVSE",
+    purpose="A TxDefaultProfile for all EVSE at once is accepted and reported with evseId 0.",
+    requirements="K01.FR.02",
+    preconditions="no profile is installed",
+    assertions=(
+        "the request is accepted",
+        "the station reports the profiles it holds",
+        "the report names evseId 0",
+    ),
+    fault=FaultSpec(
+        name="charging_profiles_not_reported_all_evse_21",
+        description="Answers GetChargingProfiles for all EVSE and never sends the profiles back.",
+        expected_case="TC_K_10_CS",
+        expected_check="the station reports the profiles it holds",
+        station_switch="charging_profiles_not_reported",
+    ),
+)
+async def tc_k_10_cs_21(ctx: CaseContext) -> None:
+    await run_k_10_cs(ctx)
+
+
+@case21(
+    id="TC_K_29_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId 0",
+    purpose="Asking for the profiles of evseId 0 is accepted, and the station answers with a report for "
+            "that EVSE.",
+    requirements="K09.FR.01",
+    preconditions="a TxDefaultProfile for all EVSE is installed",
+    assertions=("the request is accepted", "a report is sent for evseId 0"),
+    fault=FaultSpec(
+        name="charging_profiles_not_reported_evse0_21",
+        description="Answers the request for evseId 0 and sends no report.",
+        expected_case="TC_K_29_CS",
+        expected_check="a report is sent for evseId 0",
+        station_switch="charging_profiles_not_reported",
+    ),
+)
+async def tc_k_29_cs_21(ctx: CaseContext) -> None:
+    await run_k_29_cs(ctx)
+
+
+@case21(
+    id="TC_K_30_CS",
+    block=BLOCK,
+    title="Get Charging Profile - EvseId > 0",
+    purpose="Asking for the profiles of one EVSE is accepted, and the station answers with a report for "
+            "that EVSE.",
+    requirements="K09.FR.01",
+    preconditions="a TxDefaultProfile is installed on that EVSE",
+    assertions=("the request is accepted", "a report is sent for that EVSE"),
+    fault=FaultSpec(
+        name="charging_profiles_not_reported_evse1_21",
+        description="Answers the request for one EVSE and sends no report.",
+        expected_case="TC_K_30_CS",
+        expected_check="a report is sent for that EVSE",
+        station_switch="charging_profiles_not_reported",
+    ),
+)
+async def tc_k_30_cs_21(ctx: CaseContext) -> None:
+    await run_k_30_cs(ctx)
+
+
+@case21(
+    id="TC_K_32_CS",
+    block=BLOCK,
+    title="Get Charging Profile - chargingProfileId",
+    purpose="A request for one profile id reports that profile and no other.",
+    requirements="K09.FR.01",
+    preconditions="two profiles are installed on the EVSE",
+    assertions=("the request is accepted", "only the profile asked for is reported"),
+    fault=FaultSpec(
+        name="charging_profile_id_filter_ignored_21",
+        description="Reports every installed profile instead of the one asked for.",
+        expected_case="TC_K_32_CS",
+        expected_check="only the profile asked for is reported",
+        station_switch="charging_profile_id_filter_ignored",
+    ),
+)
+async def tc_k_32_cs_21(ctx: CaseContext) -> None:
+    await run_k_32_cs(ctx)
