@@ -321,10 +321,11 @@ station's own memory: a case that expects every connector Available at boot fail
 if the station's connector is Unavailable, and the report shows the status it
 actually reported.
 
-Run against the suite's own reference station, 39 of the block B and C cases that
-need no physical action came out 25 passed, 13 skipped with a reason, 1 failed on a
-value the station had kept from an earlier case, and 3 failed on the connector
-precondition above. Nothing errored.
+One run on 16 December 2026, against the suite's own reference station, took the 39
+block B and C cases that need no physical action: 25 passed, 13 were skipped with a
+reason, 1 failed on a value the station had kept from an earlier case, and 3 failed
+on the connector precondition above. Nothing errored. That is one measurement on one
+day, not a standing promise about your station.
 
 In external mode the suite waits for the station to dial in and then drives it.
 Cases that need a physical action (plugging a cable, presenting a card, driving
