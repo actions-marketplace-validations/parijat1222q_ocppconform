@@ -56,8 +56,9 @@ command. The OCTT Suite is
 [hosted and sold as a subscription](https://openchargealliance.org/test-tool/),
 which is the right shape for a certification run and the wrong shape for a
 developer at 2am or for a pipeline on every commit. This suite runs the whole
-1.6 list in about 35 seconds and the whole 2.1 list in under a minute on one
-machine.
+1.6 list in about 35 seconds and the 570 runnable 2.1 cases in about 90 seconds
+at `--concurrency 8` on one machine; the seven 2.1 cases that need minutes of
+real charging time are named in the README rather than counted.
 
 **3. Every case owns a fault that must fail its own named check.** A conformance
 suite can pass for the wrong reason: an assertion that would hold even if the
@@ -70,14 +71,19 @@ for all three documents at once by `tests/test_fault_coverage.py`: no case may
 register without a fault, and every fault must name its own case and its own
 check.
 
-The claim has been run, not just argued. At the commit that added the protocol
-stamp to a fault, `--scope expected` reports every fault caught and none missed:
+The claim has been run, not just argued. `ocppconform fault-matrix --scope expected`
+reports every fault caught and none missed:
 
 | Document | Faults caught | Not run |
 | --- | --- | --- |
 | 1.6 OCTT 2026-02 | 107 of 107 | - |
-| 2.0.1 Part 6 Edition 4 | 423 of 423 | - |
+| 2.0.1 Part 6 Edition 4 | 424 of 424 | - |
 | 2.1 Part 6 Edition 2 | 570 of 577 | 7 |
+
+The 1.6 and 2.0.1 rows were measured on this tree. The 2.1 row is the last full
+measurement of that document: its seven not-run faults belong to the seven cases
+that need minutes of real charging time, and a full 2.1 matrix does not complete
+inside a single command here, so re-running it takes several passes.
 
 The seven 2.1 entries not run are the cases that need real charging time:
 C_121, C_122, I_116, I_118, I_119, I_120 and I_121. They are named here rather
