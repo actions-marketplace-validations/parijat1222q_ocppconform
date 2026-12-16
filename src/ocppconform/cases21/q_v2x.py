@@ -390,3 +390,87 @@ async def tc_q_110_cs_21(ctx: CaseContext) -> None:
         bool(profile.get("dynUpdateTime")),
         f"profile={profile}",
     )
+
+
+@case21(
+    id="TC_Q_127_CS",
+    block="Q",
+    title="Set Charging Profile - Idle period values",
+    purpose=(
+        "An Idle period says the EVSE does nothing, so a period that asks for a limit, a discharge "
+        "limit or a setpoint is refused, and an Idle period that asks for nothing is accepted."
+    ),
+    requirements="Q01.FR.05",
+    preconditions="V2XChargingCtrlr.SupportedOperationModes contains Idle, a transaction is running",
+    assertions=(
+        "a period with limits is rejected",
+        "a period with discharge limits is rejected",
+        "a period with setpoints is rejected",
+        "a period with reactive setpoints is rejected",
+        "an Idle period that asks for nothing is accepted",
+    ),
+    fault=FaultSpec(
+        name="idle_period_values_accepted_21",
+        description="Takes a limit in a period that tells the EVSE to idle.",
+        expected_case="TC_Q_127_CS",
+        expected_check="Q127: a period with limits is rejected",
+        station_switch="idle_period_values_accepted",
+    ),
+    configure=lambda config: replace(
+        config, v2x_session=True, variables={("SmartChargingCtrlr", "RateUnit"): "W"}
+    ),
+)
+async def tc_q_127_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction_id = ctx.cp.transaction.transaction_id
+
+    def payload(profile_id: int, **period_values) -> dict:
+        period = {"startPeriod": 0, "operationMode": "Idle"}
+        period.update(period_values)
+        return {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": profile_id,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": transaction_id,
+                "chargingSchedule": {
+                    "id": profile_id,
+                    "chargingRateUnit": "W",
+                    "chargingSchedulePeriod": [period],
+                },
+            },
+        }
+
+    families = (
+        ("limits", {"limit": 1000.0, "limit_L2": 1000.0, "limit_L3": 1000.0}),
+        (
+            "discharge limits",
+            {
+                "dischargeLimit": 1000.0,
+                "dischargeLimit_L2": 1000.0,
+                "dischargeLimit_L3": 1000.0,
+            },
+        ),
+        ("setpoints", {"setpoint": 1000.0, "setpoint_L2": 1000.0, "setpoint_L3": 1000.0}),
+        (
+            "reactive setpoints",
+            {
+                "setpointReactive": 1000.0,
+                "setpointReactive_L2": 1000.0,
+                "setpointReactive_L3": 1000.0,
+            },
+        ),
+    )
+    for index, (label, values) in enumerate(families, start=1):
+        answer = await ctx.send("SetChargingProfile", payload(1270 + index, **values))
+        ctx.check_equal(f"Q127: a period with {label} is rejected", answer.get("status"), "Rejected")
+        ctx.check_equal(
+            f"Q127: the {label} rejection names an invalid schedule",
+            (answer.get("statusInfo") or {}).get("reasonCode"),
+            "InvalidSchedule",
+        )
+    empty = await ctx.send("SetChargingProfile", payload(1279))
+    ctx.check_equal("Q127: an Idle period that asks for nothing is accepted", empty.get("status"), "Accepted")

@@ -4058,6 +4058,30 @@ class ReferenceChargePoint:
         ):
             # An update interval is a property of a dynamic schedule.
             return "Rejected"
+        if not self.faults.on("idle_period_values_accepted"):
+            # An Idle period says the EVSE does nothing; a limit, a discharge limit or a setpoint
+            # in it is a schedule the CSMS cannot have meant (Q27).
+            for period in schedule.get("chargingSchedulePeriod") or []:
+                if (period.get("operationMode") or "") != "Idle":
+                    continue
+                if any(
+                    period.get(key) is not None
+                    for key in (
+                        "limit",
+                        "limit_L2",
+                        "limit_L3",
+                        "dischargeLimit",
+                        "dischargeLimit_L2",
+                        "dischargeLimit_L3",
+                        "setpoint",
+                        "setpoint_L2",
+                        "setpoint_L3",
+                        "setpointReactive",
+                        "setpointReactive_L2",
+                        "setpointReactive_L3",
+                    )
+                ):
+                    return invalid_schedule()
         # A randomized delay spreads the start of a transaction schedule over time. It means
         # nothing on a station-wide or a local-generation profile, which no transaction follows.
         delay = schedule.get("randomizedDelay")

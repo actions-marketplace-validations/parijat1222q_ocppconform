@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 465 implemented, 0 excluded, 113 not implemented.
+578 charge-point cases in the document: 466 implemented, 0 excluded, 112 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -572,7 +572,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_Q_123_CS | Local V2X control for load balancing - not supported | not_implemented |  |
 | TC_Q_125_CS | Idle operationMode - Idle, minimizing energy consumption - Idle | not_implemented |  |
 | TC_Q_126_CS | Idle operationMode - Idle, minimizing energy consumption - Idle | not_implemented |  |
-| TC_Q_127_CS | Idle operationMode - Idle, minimizing energy consumption - | not_implemented |  |
+| TC_Q_127_CS | Idle operationMode - Idle, minimizing energy consumption - | implemented |  |
 | TC_Q_128_CS | Going offline during V2X operation - invalidAfterOfflineDuration = | implemented |  |
 | TC_Q_130_CS | V2X Authorisation - ISO15118-20 - has | not_implemented |  |
 | TC_R_100_CS | Configure DER control - Persistent DERControls | implemented |  |
