@@ -4376,17 +4376,26 @@ class ReferenceChargePoint:
             return {"status": "Rejected"}
         if self.faults.on("display_message_not_stored"):
             return {"status": "Accepted"}
+        if self.faults.on("display_message_transaction_ignored"):
+            message.pop("transactionId", None)
         self.display_messages[message_id] = message
-        self._show_message(message, "csms", "display_message_not_shown")
+        # A DisplayMessage nests its text one level down; the driver display takes the text.
+        self._show_message(message.get("message"), "csms", "display_message_not_shown")
         return {"status": "Accepted"}
 
     async def _on_get_display_messages(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         payload = call.payload or {}
         wanted = payload.get("id") or []
+        priorities = payload.get("priority") or []
+        if self.faults.on("get_display_messages_ignores_id"):
+            wanted = []
+        if self.faults.on("get_display_messages_ignores_priority"):
+            priorities = []
         found = [
             message for message_id, message in sorted(self.display_messages.items())
-            if not wanted or message_id in wanted
+            if (not wanted or message_id in wanted)
+            and (not priorities or message.get("priority") in priorities)
         ]
         if not found:
             if self.faults.on("get_display_messages_always_accepted"):
@@ -4408,6 +4417,8 @@ class ReferenceChargePoint:
         self._guard(call.action)
         message_id = (call.payload or {}).get("id")
         if message_id not in self.display_messages:
+            if self.faults.on("clear_unknown_display_message_accepted"):
+                return {"status": "Accepted"}
             return {"status": "Unknown"}
         if not self.faults.on("clear_display_message_ignored"):
             self.display_messages.pop(message_id, None)

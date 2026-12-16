@@ -167,3 +167,135 @@ async def run_o_04_cs(ctx: CaseContext) -> None:
     ctx.check_equal(
         "O04: the cleared message is no longer reported", response.get("status"), "Unknown"
     )
+
+
+@case(
+    id="TC_O_05_CS",
+    block=BLOCK,
+    table="Table 234",
+    title="Clear Display Message - Unknown Key",
+    part6=f"{DOC} Table 234, TC_O_05_CS",
+    purpose="Clearing a message the station does not hold answers Unknown.",
+    requirements="O05.FR.02",
+    assertions=("ClearDisplayMessageResponse status is Unknown",),
+    fault=FaultSpec(
+        name="clear_unknown_display_message_accepted",
+        description="Answers Accepted for a display message id it does not hold.",
+        expected_case="TC_O_05_CS",
+        expected_check="O05: ClearDisplayMessageResponse status is Unknown",
+    ),
+)
+async def run_o_05_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("ClearDisplayMessage", {"id": 4242})
+    ctx.check_equal("O05: ClearDisplayMessageResponse status is Unknown", response.get("status"), "Unknown")
+
+
+@case(
+    id="TC_O_06_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Specific transaction - Success",
+    part6=f"{DOC} Table 231, TC_O_06_CS",
+    purpose="A message tied to a transaction is accepted and shown while that transaction runs.",
+    requirements="O02.FR.02, O02.FR.14",
+    preconditions="a transaction is in energy transfer",
+    assertions=(
+        "SetDisplayMessageResponse status is Accepted",
+        "the station keeps the message with its transaction id",
+        "the driver display shows the message",
+    ),
+    fault=FaultSpec(
+        name="display_message_transaction_ignored",
+        description="Drops the transaction id from an installed display message.",
+        expected_case="TC_O_06_CS",
+        expected_check="O06: the station keeps the message with its transaction id",
+    ),
+)
+async def run_o_06_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction_id = ctx.cp.transaction.transaction_id
+    message = _message(6, "Normal", "Charging in progress")
+    message["transactionId"] = transaction_id
+    response = await ctx.send("SetDisplayMessage", {"message": message})
+    ctx.check_equal("O06: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
+    stored = ctx.cp.display_messages.get(6) or {}
+    ctx.check_equal(
+        "O06: the station keeps the message with its transaction id", stored.get("transactionId"), transaction_id
+    )
+    ctx.check(
+        "O06: the driver display shows the message",
+        ctx.cp.driver_display.get("message") == "Charging in progress",
+        f"display={ctx.cp.driver_display}",
+    )
+
+
+@case(
+    id="TC_O_07_CS",
+    block=BLOCK,
+    table="Table 233",
+    title="Get a Specific Display Message - Id",
+    part6=f"{DOC} Table 233, TC_O_07_CS",
+    purpose="A request that names one id reports that message and no other.",
+    requirements="O04.FR.01, O04.FR.03, O04.FR.04, O04.FR.05, O04.FR.06",
+    assertions=(
+        "GetDisplayMessagesResponse status is Accepted",
+        "only the requested message is reported",
+    ),
+    fault=FaultSpec(
+        name="get_display_messages_ignores_id",
+        description="Reports every message although the request names one id.",
+        expected_case="TC_O_07_CS",
+        expected_check="O07: only the requested message is reported",
+    ),
+)
+async def run_o_07_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _installed(ctx, 1)
+    await _installed(ctx, 2)
+    response = await ctx.send("GetDisplayMessages", {"requestId": 107, "id": [2]})
+    ctx.check_equal("O07: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    messages = [message for report in _notified(ctx, 107) for message in report.get("messageInfo") or []]
+    ctx.check(
+        "O07: only the requested message is reported",
+        [message.get("id") for message in messages] == [2],
+        f"ids={[message.get('id') for message in messages]}",
+    )
+
+
+@case(
+    id="TC_O_08_CS",
+    block=BLOCK,
+    table="Table 233",
+    title="Get a Specific Display Message - Priority",
+    part6=f"{DOC} Table 233, TC_O_08_CS",
+    purpose="A request that names a priority reports the messages of that priority and no other.",
+    requirements="O04.FR.01, O04.FR.03, O04.FR.04, O04.FR.05, O04.FR.06",
+    assertions=(
+        "GetDisplayMessagesResponse status is Accepted",
+        "only the messages of the requested priority are reported",
+    ),
+    fault=FaultSpec(
+        name="get_display_messages_ignores_priority",
+        description="Reports every message although the request names a priority.",
+        expected_case="TC_O_08_CS",
+        expected_check="O08: only the messages of the requested priority are reported",
+    ),
+)
+async def run_o_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    for message_id, priority in ((1, "Normal"), (2, "InFront"), (3, "Normal")):
+        response = await ctx.send(
+            "SetDisplayMessage", {"message": _message(message_id, priority, f"message {message_id}")}
+        )
+        ctx.check_equal(f"setup: message {message_id} is accepted", response.get("status"), "Accepted")
+    response = await ctx.send("GetDisplayMessages", {"requestId": 108, "priority": ["Normal"]})
+    ctx.check_equal("O08: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    messages = [message for report in _notified(ctx, 108) for message in report.get("messageInfo") or []]
+    ids = sorted(message.get("id") for message in messages)
+    ctx.check(
+        "O08: only the messages of the requested priority are reported", ids == [1, 3], f"ids={ids}"
+    )
