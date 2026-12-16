@@ -1003,3 +1003,101 @@ async def tc_k_105_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "K105: GetChargingProfiles reports the profile after the reboot", report.get("status"), "Accepted"
     )
+
+
+@case21(
+    id="TC_K_100_CS",
+    block="K",
+    title="Set Charging Profile - maxOfflineDuration",
+    purpose=(
+        "A profile that may not outlive an offline period stops applying once the station has been "
+        "offline longer than its maxOfflineDuration, and the profile below it takes over."
+    ),
+    requirements="K01.FR.101, K01.FR.102, K01.FR.103",
+    assertions=(
+        "both profiles are accepted",
+        "the profile with maxOfflineDuration applies while the station has not been offline too long",
+        "it stops applying once the offline period passed maxOfflineDuration",
+        "a profile set again after the reconnect applies",
+    ),
+    fault=FaultSpec(
+        name="max_offline_duration_ignored_21",
+        description="Keeps using a profile after the station was offline longer than its maxOfflineDuration.",
+        expected_case="TC_K_100_CS",
+        expected_check="K100: it stops applying once the offline period passed maxOfflineDuration",
+        station_switch="max_offline_duration_ignored",
+    ),
+    notes=(
+        "The document's own numbers (7, 6, 8, 6) assume its configured limits. The limits here are chosen so "
+        "the property the case is about is visible in a composite schedule that takes the lowest limit of the "
+        "valid profiles: the profile with maxOfflineDuration carries the lower limit while it is valid, so its "
+        "expiry raises the composite. The offline period is the station's own measure, from the connection loss "
+        "to the reconnect."
+    ),
+)
+async def tc_k_100_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    listener = ctx.csms.listeners[0]
+
+    def profile(profile_id: int, stack_level: int, limit: float, max_offline: int | None = None) -> dict:
+        payload = {
+            "id": profile_id,
+            "stackLevel": stack_level,
+            "chargingProfilePurpose": "TxDefaultProfile",
+            "chargingProfileKind": "Absolute",
+            "chargingSchedule": {
+                "id": 1,
+                "chargingRateUnit": "A",
+                "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
+            },
+        }
+        if max_offline is not None:
+            payload["maxOfflineDuration"] = max_offline
+            payload["invalidAfterOfflineDuration"] = True
+        return payload
+
+    async def set_profile(payload: dict, label: str) -> None:
+        response = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": payload})
+        ctx.check_equal(f"K100: {label} is accepted", response.get("status"), "Accepted")
+
+    async def limit_now() -> float | None:
+        response = await ctx.send(
+            "GetCompositeSchedule", {"evseId": ctx.cp.cfg.evse_id, "duration": 900, "chargingRateUnit": "A"}
+        )
+        schedule = response.get("schedule") or {}
+        periods = schedule.get("chargingSchedulePeriod") or []
+        return periods[0].get("limit") if periods else None
+
+    async def offline_for(seconds: float) -> None:
+        before = ctx.csms.connection_count
+        await ctx.csms.go_away(listener)
+        await ctx.settle(0.2)
+        ctx.check(f"K100: the station is offline ({seconds}s)", not ctx.cp.online, f"online={ctx.cp.online}")
+        waited = 0.0
+        while waited < seconds:
+            await ctx.settle(0.2)
+            waited += 0.2
+        await ctx.csms.come_back(listener)
+        try:
+            await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+        except Exception:  # noqa: BLE001
+            pass
+        await ctx.settle(0.5)
+
+    await set_profile(profile(1, 0, 10.0), "the profile without maxOfflineDuration")
+    await set_profile(profile(2, 1, 6.0, max_offline=2), "the profile with maxOfflineDuration")
+    await common.energy_transfer_started(ctx)
+    await offline_for(0.4)
+    ctx.check_equal(
+        "K100: the profile with maxOfflineDuration applies while the station has not been offline too long",
+        await limit_now(),
+        6.0,
+    )
+    await offline_for(2.4)
+    ctx.check_equal(
+        "K100: it stops applying once the offline period passed maxOfflineDuration",
+        await limit_now(),
+        10.0,
+    )
+    await set_profile(profile(2, 1, 4.0, max_offline=2), "the refreshed profile with maxOfflineDuration")
+    ctx.check_equal("K100: a profile set again after the reconnect applies", await limit_now(), 4.0)

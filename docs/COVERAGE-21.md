@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, K, M, O are in progress; blocks D
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 194 implemented, 0 excluded, 384 not implemented.
+578 charge-point cases in the document: 195 implemented, 0 excluded, 383 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -379,7 +379,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_56_CS | Charging with load leveling based on High Level Communication - | implemented |  |
 | TC_K_57_CS | Renegotiating a Charging Schedule ISO 15118-2 - Initiated by EV | implemented |  |
 | TC_K_58_CS | Renegotiating a Charging Schedule ISO 15118-2 - Initiated by CSMS | implemented |  |
-| TC_K_100_CS | Set Charging Profile - maxOfflineDuration | not_implemented |  |
+| TC_K_100_CS | Set Charging Profile - maxOfflineDuration | implemented |  |
 | TC_K_101_CS | Set Charging Profile - Change operation mode | not_implemented |  |
 | TC_K_102_CS | Set Charging Profile - limitAtSoc | not_implemented |  |
 | TC_K_103_CS | Set Charging Profile - Local time - TimeOffset | not_implemented |  |

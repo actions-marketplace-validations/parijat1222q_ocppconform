@@ -409,6 +409,9 @@ class ReferenceChargePoint:
         self._sign_task: asyncio.Task | None = None
         self.transaction_history: list[Transaction] = []
         self.charging_profiles: dict[int, dict] = {}
+        #: Profiles that an offline period longer than their maxOfflineDuration invalidated.
+        self.invalid_profiles: set = set()
+        self._offline_since: float | None = None
         self.network_profiles: dict[int, dict] = {
             1: {
                 "ocppCsmsUrl": "",
@@ -570,6 +573,7 @@ class ReferenceChargePoint:
                 self.peer.on_call(action, handler)
         self.peer.start()
         self._online.set()
+        self._apply_max_offline_duration()
         if self.socket.tls and self.socket.tls.peer_certificate:
             self.own_certificate = None
         self._spawn(self._watch_connection(), name="cp-connection-watch")
@@ -582,6 +586,7 @@ class ReferenceChargePoint:
         if self._closing or self._controlled_disconnect:
             return
         self._online.clear()
+        self._offline_since = time.monotonic()
         self.connection_losses += 1
         self.events.append(f"connection lost: {peer.close_reason}")
         if self.cfg.auto_reconnect and not self._closing:
@@ -3887,6 +3892,7 @@ class ReferenceChargePoint:
         profile_id = profile.get("id")
         if profile_id is None:
             return {"status": "Rejected"}
+        self.invalid_profiles.discard(profile_id)
         # A profile with the same id replaces the old one.
         if self.faults.on("charging_profile_replace_appends"):
             profile_id = max(self.charging_profiles, default=0) + 1
@@ -4036,6 +4042,24 @@ class ReferenceChargePoint:
             periods.append((offset, float(period.get("limit") or 0.0)))
         return periods or [(0.0, 0.0)]
 
+    def _apply_max_offline_duration(self) -> None:
+        """A profile that may not outlive an offline period is invalid once it has (K01.FR.101)."""
+        if self._offline_since is None:
+            return
+        offline_for = time.monotonic() - self._offline_since
+        self._offline_since = None
+        if self.faults.on("max_offline_duration_ignored"):
+            return
+        for profile_id, profile in self.charging_profiles.items():
+            limit = profile.get("maxOfflineDuration")
+            if not profile.get("invalidAfterOfflineDuration") or limit is None:
+                continue
+            if offline_for >= float(limit):
+                self.invalid_profiles.add(profile_id)
+                self.events.append(
+                    f"profile {profile_id} invalid: offline for {offline_for:.1f}s, maxOfflineDuration {limit}"
+                )
+
     def composite_schedule(self, evse_id: int, duration: int, unit: str) -> dict:
         """The schedule a charge on this EVSE would follow: the lowest limit that applies."""
         applicable = [
@@ -4044,7 +4068,10 @@ class ReferenceChargePoint:
             if profile.get("evseId") in (0, evse_id)
             and profile.get("chargingProfilePurpose")
             in ("ChargingStationMaxProfile", "TxDefaultProfile", "TxProfile")
+            and profile.get("id") not in self.invalid_profiles
         ]
+        # Every valid profile contributes and the lowest limit wins at each step,
+        # whatever its stack level (TC_K_40_CS, TC_K_39_CS).
         start = datetime.now(timezone.utc)
         if not applicable:
             return {
