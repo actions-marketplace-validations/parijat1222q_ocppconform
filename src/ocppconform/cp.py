@@ -333,6 +333,9 @@ class ReferenceChargePoint:
             ),
         )
         self.group_tokens: dict[str, str] = {}
+        #: What the station shows the EV driver: the last message it was given, and the
+        #: running or final total cost. A case reads this to see what the driver sees.
+        self.driver_display: dict[str, Any] = {}
         self._firmware_task: asyncio.Task | None = None
         self._log_task: asyncio.Task | None = None
         self.outbox = Outbox()
@@ -1093,6 +1096,17 @@ class ReferenceChargePoint:
     def _apply_tx_response(self, payload: dict, response: dict | None, transaction) -> None:
         """What the station does with a TransactionEventResponse (C11.FR.01, C11.FR.02)."""
         info = (response or {}).get("idTokenInfo") or {}
+        body = response or {}
+        self._show_message(
+            body.get("updatedPersonalMessage"), "TransactionEventResponse", "updated_personal_message_not_displayed"
+        )
+        self._show_message(info.get("personalMessage"), "TransactionEventResponse", "personal_message_not_displayed")
+        # The last transaction event of a session shows the final cost; the ones before
+        # it show the running cost. The two cases name the two situations.
+        cost_fault = (
+            "final_cost_not_displayed" if payload.get("eventType") == "Ended" else "transaction_cost_not_displayed"
+        )
+        self._show_cost(body.get("totalCost"), "TransactionEventResponse", cost_fault)
         status = info.get("status")
         token = (payload.get("idToken") or {}).get("idToken") or (transaction.id_token if transaction else None)
         if status and token and self.auth.cache.enabled and not self.faults.on("cache_not_updated_from_tx_response"):
@@ -1948,6 +1962,7 @@ class ReferenceChargePoint:
         if status == "Accepted" and local_refusal and self.faults.on("csms_accepted_ignored"):
             status = local_refusal
         self.auth_state[key] = (status, token)
+        self._show_message(info.get("personalMessage"), "AuthorizeResponse", "personal_message_not_displayed")
         group = (info.get("groupIdToken") or {}).get("idToken")
         if group and not self.faults.on("group_id_ignored"):
             self.group_tokens[token] = group
@@ -2481,6 +2496,33 @@ class ReferenceChargePoint:
             await self._report_statuses_after_reboot()
         except Exception as exc:  # noqa: BLE001
             self.errors.append(f"reconnect after reset failed: {exc!r}")
+
+    # ------------------------------------------------------------- driver display
+    def _show_message(self, message: dict | None, source: str, fault: str) -> None:
+        """Show a personal message the CSMS sent (I02.FR.01, I03.FR.02)."""
+        if not message:
+            return
+        if self.faults.on(fault):
+            return
+        self.driver_display["message"] = message.get("content")
+        self.driver_display["message_source"] = source
+
+    def _show_cost(self, total: object, source: str, fault: str) -> None:
+        """Show a total cost the CSMS sent."""
+        if total is None:
+            return
+        if self.faults.on(fault):
+            return
+        self.driver_display["total_cost"] = total
+        self.driver_display["cost_source"] = source
+
+    async def _on_cost_updated(self, call: rpc.Call) -> dict:
+        """The CSMS updates the running total cost; the station shows it and answers with it (I02.FR.02)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        total = payload.get("totalCost")
+        self._show_cost(total, "CostUpdatedRequest", "cost_updated_not_displayed")
+        return {"totalCost": total}
 
     # ------------------------------------------------------------ reservations
     def _evse_keys(self, evse_id: int) -> list[tuple[int, int]]:
