@@ -80,10 +80,11 @@ reports every fault caught and none missed:
 | 2.0.1 Part 6 Edition 4 | 424 of 424 | - |
 | 2.1 Part 6 Edition 2 | 570 of 577 | 7 |
 
-The 1.6 and 2.0.1 rows were measured on this tree. The 2.1 row is the last full
-measurement of that document: its seven not-run faults belong to the seven cases
-that need minutes of real charging time, and a full 2.1 matrix does not complete
-inside a single command here, so re-running it takes several passes.
+All three rows were measured on this tree. The 2.1 matrix does not complete inside
+a single command here, so it was run in seven passes by block and the passes add
+up: A-B 78, C-D 84, E 61, F-M 195, N-P 97, Q-S 35, I 20 - 570 fault runs, all
+caught - with the seven faults belonging to the cases that need minutes of real
+charging time left out and counted in the "not run" column rather than passed.
 
 The seven 2.1 entries not run are the cases that need real charging time:
 C_121, C_122, I_116, I_118, I_119, I_120 and I_121. They are named here rather
