@@ -4,7 +4,7 @@ Status: blocks A, B, D, E, F, H, I, J, L, R are complete; blocks C, G, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 540 implemented, 0 excluded, 38 not implemented.
+578 charge-point cases in the document: 541 implemented, 0 excluded, 37 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -453,7 +453,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_M_29_CS | Certificate Update EV - Failed | implemented |  |
 | TC_M_100_CS | Certificate Installation EV - ISO 15118-20 - Success | not_implemented |  |
 | TC_M_101_CS | Install CA certificate - OEMRootCertificate | not_implemented |  |
-| TC_N_01_CS | Get Monitoring Report - with monitoringCriteria | not_implemented |  |
+| TC_N_01_CS | Get Monitoring Report - with monitoringCriteria | implemented |  |
 | TC_N_02_CS | Get Monitoring Report - with component/variable | implemented |  |
 | TC_N_03_CS | Get Monitoring Report - with component criteria and | implemented |  |
 | TC_N_04_CS | Get Monitoring Report - for unknown component criteria | not_implemented |  |

@@ -202,3 +202,91 @@ async def tc_n_108_cs_21(ctx: CaseContext) -> None:
         bool(closed) and closed[-1].get("id") == monitor_id,
         f"close requests={closed}",
     )
+
+
+async def _install_monitor(ctx: CaseContext, type_: str, value: float) -> None:
+    await ctx.csms.call(
+        "SetVariableMonitoring",
+        {
+            "setMonitoringData": [
+                {
+                    "value": value,
+                    "type": type_,
+                    "severity": 4,
+                    "component": {"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}},
+                    "variable": {"name": "Power"},
+                }
+            ]
+        },
+    )
+
+
+async def _monitoring_report(ctx: CaseContext, criteria: list[str], request_id: int) -> list[str]:
+    await ctx.csms.call("GetMonitoringReport", {"requestId": request_id, "monitoringCriteria": criteria})
+    await ctx.settle(0.6)
+    types: list[str] = []
+    for payload in ctx.payloads("NotifyMonitoringReport"):
+        if payload.get("requestId") != request_id:
+            continue
+        for entry in payload.get("monitor") or []:
+            for monitoring in entry.get("variableMonitoring") or []:
+                if monitoring.get("type"):
+                    types.append(str(monitoring["type"]))
+    return types
+
+
+@case21(
+    id="TC_N_01_CS",
+    block="N",
+    title="Get Monitoring Report - with monitoringCriteria",
+    purpose=(
+        "The station reports the monitors it holds, filtered by the criteria the CSMS asks for: thresholds first, "
+        "then thresholds and deltas, then deltas and periodic monitors."
+    ),
+    requirements="N02.FR.02, N02.FR.03",
+    preconditions="MonitoringCtrlr.Enabled is true and monitors are installed",
+    assertions=(
+        "the report is accepted",
+        "a threshold report carries only thresholds",
+        "a report for thresholds and deltas carries both",
+        "a report for deltas and periodic monitors carries both",
+    ),
+    fault=FaultSpec(
+        name="monitoring_report_ignores_criteria_21",
+        description="Reports every monitor whatever criteria the CSMS asked for.",
+        expected_case="TC_N_01_CS",
+        expected_check="TC_N_01: a threshold report carries only thresholds",
+        station_switch="monitoring_report_ignores_criteria",
+    ),
+)
+async def tc_n_01_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _install_monitor(ctx, "LowerThreshold", 1000)
+    await _install_monitor(ctx, "UpperThreshold", 20000)
+    await _install_monitor(ctx, "Delta", 500)
+    await _install_monitor(ctx, "Periodic", 60)
+    await ctx.settle(0.4)
+    answer = await ctx.csms.call(
+        "GetMonitoringReport", {"requestId": 21, "monitoringCriteria": ["ThresholdMonitoring"]}
+    )
+    ctx.check_equal("TC_N_01: the report is accepted", answer.get("status"), "Accepted")
+    thresholds = await _monitoring_report(ctx, ["ThresholdMonitoring"], 21)
+    ctx.check(
+        "TC_N_01: a threshold report carries only thresholds",
+        bool(thresholds) and all(item in ("UpperThreshold", "LowerThreshold") for item in thresholds),
+        f"types={thresholds}",
+    )
+    mixed = await _monitoring_report(ctx, ["ThresholdMonitoring", "DeltaMonitoring"], 22)
+    ctx.check(
+        "TC_N_01: a report for thresholds and deltas carries both",
+        any(item in ("UpperThreshold", "LowerThreshold") for item in mixed)
+        and "Delta" in mixed
+        and "Periodic" not in mixed,
+        f"types={mixed}",
+    )
+    periodic = await _monitoring_report(ctx, ["DeltaMonitoring", "PeriodicMonitoring"], 23)
+    ctx.check(
+        "TC_N_01: a report for deltas and periodic monitors carries both",
+        "Delta" in periodic and "Periodic" in periodic,
+        f"types={periodic}",
+    )
