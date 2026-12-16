@@ -334,7 +334,9 @@ def render_part5(
     if tail is not None:
         lines.extend(tail)
         return "\n".join(lines)
-    profiled = {row["id"] for row in rows}
+    # Only rows with a Charging Station flag put the case in a charge-point profile: a case that
+    # appears in the matrix solely as a CSMS row is in no profile this suite can run.
+    profiled = {row["id"] for row in rows if row["cs"]}
     in_no_profile = sorted(
         case_id for case_id in registered
         if (case_id[:-3] if case_id.endswith("_CS") else case_id) not in profiled
@@ -360,8 +362,9 @@ def render_part5(
             else "They are worth running, and they do not move a certification profile.",
             "",
             "A certification claim should cite Part 5. Part 6 is the catalogue: "
-            f"{len(matrix['rows'])} rows over {len(profiled)} distinct case ids, and "
-            f"{edition4_unprofiled} of the Edition 4 charging-station cases appear in no profile at all.",
+            f"{len(matrix['rows'])} rows over {len({row['id'] for row in rows})} distinct case ids, of which "
+            f"{len(profiled)} are charge-point cases, and {edition4_unprofiled} of the Edition 4 "
+            "charging-station cases appear in no profile at all.",
             "",
         ]
     )
