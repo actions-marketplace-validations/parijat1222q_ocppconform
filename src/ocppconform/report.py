@@ -63,6 +63,12 @@ def render_markdown(result: SuiteResult) -> str:
     if result.coverage:
         lines.append(_render_coverage(result))
         lines.append("")
+    profile_report = result.profiles()
+    if profile_report:
+        from . import profiles as profiles_mod
+
+        lines.append(profiles_mod.render_markdown(profile_report))
+        lines.append("")
 
     for case in result.cases:
         lines.append(f"## {case.case.id} - {case.case.title}")

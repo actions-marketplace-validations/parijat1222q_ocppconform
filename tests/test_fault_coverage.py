@@ -143,3 +143,42 @@ class CoverageGateTest(unittest.TestCase):
         args = build_parser().parse_args(["ci", "--require-coverage"])
         self.assertTrue(args.require_coverage)
         self.assertFalse(build_parser().parse_args(["ci"]).require_coverage)
+
+
+class ProfileSummaryTest(unittest.TestCase):
+    """The Part 5 view joins the matrix to the run without conflating the two."""
+
+    def test_a_full_registry_implements_every_mandatory_case(self) -> None:
+        from ocppconform import profiles
+
+        for protocol, cases in (("2.0.1", all_cases()), ("2.1", all_cases21())):
+            with self.subTest(protocol=protocol):
+                ids = [case.id for case in cases]
+                report = profiles.summary(protocol, ids, ids)
+                self.assertIsNotNone(report)
+                self.assertEqual(report["mandatory_distinct"], report["mandatory_implemented"])
+                self.assertEqual(report["mandatory_distinct"], report["mandatory_passed"])
+
+    def test_a_scoped_run_does_not_shrink_the_suite(self) -> None:
+        from ocppconform import profiles
+
+        everything = [case.id for case in all_cases()]
+        scoped = profiles.summary("2.0.1", everything, everything[:5])
+        self.assertEqual(5, scoped["mandatory_passed"] if len(everything[:5]) <= 5 else scoped["mandatory_passed"])
+        self.assertEqual(scoped["mandatory_distinct"], scoped["mandatory_implemented"])
+        self.assertLessEqual(scoped["mandatory_passed"], scoped["mandatory_distinct"])
+
+    def test_a_protocol_without_a_matrix_reports_nothing(self) -> None:
+        from ocppconform import profiles
+
+        self.assertIsNone(profiles.summary("1.6", [], []))
+
+    def test_the_matrix_totals_match_the_documents(self) -> None:
+        from ocppconform import profiles
+
+        self.assertEqual(163, len({
+            row["id"] for row in profiles.matrix("2.0.1")["rows"] if row["cs"] == profiles.MANDATORY
+        }))
+        self.assertEqual(176, len({
+            row["id"] for row in profiles.matrix("2.1")["rows"] if row["cs"] == profiles.MANDATORY
+        }))

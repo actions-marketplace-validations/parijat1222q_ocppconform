@@ -99,6 +99,32 @@ class SuiteResult:
     #: Cases the declaration left out, with the capability each needs.
     not_run: list[dict] = field(default_factory=list)
 
+    def profiles(self) -> dict:
+        """The Part 5 view of this run: per profile, what was mandatory and how it went.
+
+        ``registered`` is the protocol's whole registry, not the cases this run was
+        scoped to: "implemented" is a fact about the suite, while "passed" is a fact
+        about this run, and a scoped run must not make the suite look smaller.
+        """
+        from . import profiles as profiles_mod
+
+        if self.ocpp_version == "2.1":
+            from . import cases21
+
+            registered = [case.id for case in cases21.all_cases21()]
+        elif self.ocpp_version == "2.0.1":
+            from .cases import all_cases
+
+            registered = [case.id for case in all_cases()]
+        else:
+            return {}
+        passed = [case.case.id for case in self.cases if case.status == "pass"]
+        report = profiles_mod.summary(self.ocpp_version, registered, passed)
+        if report is None:
+            return {}
+        report["run_cases"] = len(self.cases)
+        return report
+
     @property
     def summary(self) -> dict:
         statuses = [c.status for c in self.cases]
@@ -147,6 +173,7 @@ class SuiteResult:
             "summary": self.summary,
             "blocks": self.blocks(),
             "coverage": self.coverage or {},
+            "profiles": self.profiles(),
             "declaration": self.declaration,
             "not_run": self.not_run,
             "cases": [case.to_dict() for case in self.cases],
