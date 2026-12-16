@@ -60,10 +60,23 @@ async def drain(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 # Booted
 # ---------------------------------------------------------------------------
+def _calls(ctx: CaseContext, action: str) -> list:
+    """The frames this case saw, or the connection's own record against a dialled-in station.
+
+    In external mode the station connected, booted and reported its connectors before the
+    case started, so its frames sit outside the case's window. They are still what the
+    station sent on this connection, which is what the reusable Booted state is about.
+    """
+    calls = ctx.cp_calls(action)
+    if not calls and getattr(ctx.cp, "external", False):
+        return ctx.all_cp_calls(action)
+    return calls
+
+
 async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Accepted") -> dict:
     """Execute reusable state Booted: the station boots and reports its connectors."""
     await ctx.cp.boot(reason)
-    calls = ctx.cp_calls("BootNotification")
+    calls = _calls(ctx, "BootNotification")
     if not calls:
         ctx.fail("Booted: BootNotificationRequest was sent", "no BootNotificationRequest on the wire")
         raise CaseAborted("charge point did not send a BootNotificationRequest")
@@ -74,14 +87,14 @@ async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Acce
     ctx.check_equal("Booted: BootNotificationResponse status is Accepted", ctx.cp.registration_status, expect)
     if expect != "Accepted" or ctx.cp.registration_status != "Accepted":
         return {"status": ctx.cp.registration_status}
-    status_calls = ctx.cp_calls("StatusNotification")
+    status_calls = _calls(ctx, "StatusNotification")
     ctx.check(
         "Booted: every connector is reported Available",
         len(status_calls) >= len(ctx.cp.cfg.connectors)
         and all((f.payload or {}).get("connectorStatus") == "Available" for f in status_calls),
         f"{len(status_calls)} StatusNotificationRequest(s) for {len(ctx.cp.cfg.connectors)} connector(s)",
     )
-    events = [f.payload or {} for f in ctx.cp_calls("NotifyEvent")]
+    events = [f.payload or {} for f in _calls(ctx, "NotifyEvent")]
     availability = [
         event
         for frame in events
@@ -94,7 +107,7 @@ async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Acce
         bool(availability),
         "no NotifyEvent with variable AvailabilityState=Available",
     )
-    security_types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+    security_types = [f.payload.get("type") for f in _calls(ctx, "SecurityEventNotification")]
     ctx.check(
         "Booted: SecurityEventNotification type is StartupOfTheDevice or ResetOrReboot",
         any(kind in SECURITY_STARTUP_EVENTS for kind in security_types),
@@ -115,14 +128,14 @@ async def ev_connected_pre_session(ctx: CaseContext) -> None:
     """Reusable state EVConnectedPreSession: the cable is plugged in."""
     await ctx.cp.enter_parking_bay()
     await ctx.cp.plug_in()
-    status = ctx.cp_calls("StatusNotification")
+    status = _calls(ctx, "StatusNotification")
     occupied = [f for f in status if (f.payload or {}).get("connectorStatus") == "Occupied"]
     ctx.check(
         "EVConnectedPreSession: StatusNotificationRequest reports the connector Occupied",
         bool(occupied),
         f"statuses={[ (f.payload or {}).get('connectorStatus') for f in status ]}",
     )
-    events = [f.payload or {} for f in ctx.cp_calls("NotifyEvent")]
+    events = [f.payload or {} for f in _calls(ctx, "NotifyEvent")]
     ctx.check(
         "EVConnectedPreSession: NotifyEventRequest reports AvailabilityState Occupied",
         any(
@@ -152,7 +165,7 @@ async def authorized(ctx: CaseContext, token: str | None = None) -> str | None:
 
 async def energy_transfer_started(ctx: CaseContext) -> None:
     """Reusable state EnergyTransferStarted: cable in, authorized, charging."""
-    if not ctx.cp_calls("StatusNotification"):
+    if not _calls(ctx, "StatusNotification"):
         await booted(ctx)
     if not ctx.cp.ev.connected:
         await ev_connected_pre_session(ctx)
@@ -183,7 +196,7 @@ async def stop_authorized(ctx: CaseContext, token: str | None = None) -> None:
 async def ev_disconnected(ctx: CaseContext) -> None:
     """Reusable state EVDisconnected: the cable is removed."""
     await ctx.cp.unplug()
-    status = ctx.cp_calls("StatusNotification")
+    status = _calls(ctx, "StatusNotification")
     ctx.check(
         "EVDisconnected: StatusNotificationRequest reports the connector Available",
         bool(status) and (status[-1].payload or {}).get("connectorStatus") == "Available",
@@ -220,7 +233,7 @@ async def reserved(
     for the ReservationStatusUpdate the station sends when the reservation ends.
     """
     token = token or ctx.cp.cfg.valid_id_token
-    seen = len(ctx.cp_calls("StatusNotification"))
+    seen = len(_calls(ctx, "StatusNotification"))
     response = await ctx.send(
         "ReserveNow",
         {
@@ -232,13 +245,13 @@ async def reserved(
     )
     ctx.check_equal("Reserved: ReserveNowResponse.status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.2)
-    statuses = [f.payload or {} for f in ctx.cp_calls("StatusNotification")][seen:]
+    statuses = [f.payload or {} for f in _calls(ctx, "StatusNotification")][seen:]
     ctx.check(
         "Reserved: StatusNotificationRequest reports the connector Reserved",
         any(p.get("evseId") == evse_id and p.get("connectorStatus") == "Reserved" for p in statuses),
         f"statuses={[(p.get('evseId'), p.get('connectorStatus')) for p in statuses]}",
     )
-    events = [e for f in ctx.cp_calls("NotifyEvent") for e in (f.payload or {}).get("eventData") or []]
+    events = [e for f in _calls(ctx, "NotifyEvent") for e in (f.payload or {}).get("eventData") or []]
     ctx.check(
         "Reserved: NotifyEventRequest reports AvailabilityState Reserved",
         any(

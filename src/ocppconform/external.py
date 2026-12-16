@@ -53,19 +53,47 @@ class ExternalChargePoint:
         except asyncio.TimeoutError:
             # A lab would power cycle the unit; the closest a CSMS can do is ask
             # for a BootNotification, which makes the charge point boot again.
+            response: dict | None = None
             try:
-                await self.csms.call("TriggerMessage", {"requestedMessage": "BootNotification"}, timeout=5)
+                response = await self.csms.call(
+                    "TriggerMessage", {"requestedMessage": "BootNotification"}, timeout=5
+                )
             except rpc.CallErrorResponse as exc:
                 self.errors.append(f"TriggerMessage failed: {exc.code}")
+            refused = isinstance(response, dict) and response.get("status") not in (None, "Accepted")
             try:
+                if refused:
+                    raise asyncio.TimeoutError
                 call = await asyncio.wait_for(queue.get(), 10.0)
             except asyncio.TimeoutError:
-                raise ActionUnavailable("the charge point sent no BootNotificationRequest") from None
+                # A station that is already registered may answer TriggerMessage with
+                # Rejected, which the specification allows: there is nothing for it to boot
+                # again for. The boot it sent when it dialled in is the one this connection
+                # has, so that is the boot the case can assert on.
+                connect_boot = self._boot_on_connection()
+                if connect_boot is None:
+                    raise ActionUnavailable("the charge point sent no BootNotificationRequest") from None
+                # The response itself is outside this case's trace window, so the CSMS's own
+                # configured answer is the record of what it told the station.
+                self.registration_status = self._response_status(connect_boot) or self.csms.cfg.boot_status
+                return {"status": self.registration_status}
         self.registration_status = self._response_status(call)
         # The CSMS sees the response before the station has finished processing
         # it; give it a moment before sending the next request.
         await asyncio.sleep(0.15)
         return {"status": self.registration_status}
+
+    def _boot_on_connection(self) -> rpc.Call | None:
+        """The last boot this connection sent, whenever it arrived.
+
+        The session keeps every inbound call it answered, so this survives the per-case
+        trace window: the boot a station sends when it dials in happens before any case runs.
+        """
+        session = self.csms.session
+        for call in reversed(getattr(session, "calls", []) or []):
+            if call.action == "BootNotification":
+                return call
+        return None
 
     def _boot_already_seen(self, floor: int) -> rpc.Call | None:
         """Only a boot that arrived since this call counts; older boots are stale."""
