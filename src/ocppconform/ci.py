@@ -134,12 +134,19 @@ class Comparison:
     assertion_changes: list[dict] = field(default_factory=list)
     newly_untestable: list[dict] = field(default_factory=list)
     newly_testable: list[dict] = field(default_factory=list)
+    #: Cases that moved between implemented and not implemented in the document's list.
+    coverage_changes: list[dict] = field(default_factory=list)
+    #: Per certification profile, where the mandatory result moved.
+    profile_changes: list[dict] = field(default_factory=list)
+    #: The documents the two runs came from, when they are not the same one.
+    documents_differ: bool = False
     baseline: dict = field(default_factory=dict)
     current: dict = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
-        return not self.regressions and not self.removed
+        lost_coverage = any(entry["to"] == "not_implemented" for entry in self.coverage_changes)
+        return not self.regressions and not self.removed and not lost_coverage
 
     def to_dict(self) -> dict:
         return {
@@ -153,6 +160,9 @@ class Comparison:
             "assertion_changes": self.assertion_changes,
             "newly_untestable": self.newly_untestable,
             "newly_testable": self.newly_testable,
+            "coverage_changes": self.coverage_changes,
+            "profile_changes": self.profile_changes,
+            "documents_differ": self.documents_differ,
         }
 
 
@@ -190,6 +200,9 @@ def compare_documents(baseline: dict, current: dict) -> Comparison:
         result.newly_untestable.append(after_not_run[case_id])
     for case_id in sorted(set(before_not_run) - set(after_not_run)):
         result.newly_testable.append(before_not_run[case_id])
+    result.documents_differ = _document_of(baseline) != _document_of(current)
+    result.coverage_changes = _coverage_changes(baseline.get("coverage") or {}, current.get("coverage") or {})
+    result.profile_changes = _profile_changes(baseline.get("profiles") or {}, current.get("profiles") or {})
     for case_id in sorted(set(before) & set(after)):
         old, new = before[case_id], after[case_id]
         if old.get("status") != new.get("status"):
@@ -215,6 +228,52 @@ def compare_documents(baseline: dict, current: dict) -> Comparison:
     return result
 
 
+def _document_of(document: dict) -> str:
+    """Which document a run's cases come from: the coverage block, else the suite header."""
+    coverage = document.get("coverage") or {}
+    if coverage.get("document"):
+        return str(coverage["document"])
+    return str((document.get("suite") or {}).get("part6_document") or (document.get("suite") or {}).get("ocpp_version") or "")
+
+
+def _coverage_changes(before: dict, after: dict) -> list[dict]:
+    """Cases that moved between implemented and not implemented, and the document totals.
+
+    The coverage block is about the suite's registry, not the run's selection, so a
+    change here means the suite itself gained or lost a case of the document.
+    """
+    old_rows = {row.get("id"): row.get("status") for row in before.get("cases") or []}
+    new_rows = {row.get("id"): row.get("status") for row in after.get("cases") or []}
+    changes: list[dict] = []
+    for case_id in sorted(set(old_rows) | set(new_rows)):
+        was, now = old_rows.get(case_id), new_rows.get(case_id)
+        if was == now or now is None or was is None:
+            continue
+        changes.append({"id": case_id, "from": was, "to": now, "name": ""})
+    return changes
+
+
+def _profile_changes(before: dict, after: dict) -> list[dict]:
+    """Per profile, the mandatory cases this run passed, when the number moved."""
+    old_rows = {row.get("profile"): row for row in before.get("profiles") or []}
+    new_rows = {row.get("profile"): row for row in after.get("profiles") or []}
+    changes: list[dict] = []
+    for profile in sorted(set(old_rows) | set(new_rows)):
+        was = (old_rows.get(profile) or {}).get("mandatory_passed")
+        now = (new_rows.get(profile) or {}).get("mandatory_passed")
+        if was is None or now is None or was == now:
+            continue
+        changes.append(
+            {
+                "profile": profile,
+                "mandatory_passed_from": was,
+                "mandatory_passed_to": now,
+                "delta": now - was,
+            }
+        )
+    return changes
+
+
 def load_document(path: str | Path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -233,8 +292,14 @@ def render_comparison(comparison: Comparison) -> str:
         f"baseline: {base.get('started_at')} (suite {base.get('version')})",
         f"current:  {cur.get('started_at')} (suite {cur.get('version')})",
         "",
-        f"regressions: {len(comparison.regressions)}",
     ]
+    if comparison.documents_differ:
+        lines.append(
+            "warning: the two runs are of different documents, so a case id may mean two different "
+            "things; read the counts below with that in mind"
+        )
+        lines.append("")
+    lines.append(f"regressions: {len(comparison.regressions)}")
     for entry in comparison.regressions:
         checks = ", ".join(entry["failed_checks"]) if entry["failed_checks"] else (entry.get("error") or "")
         lines.append(f"  {entry['id']:14s} {entry['from']} -> {entry['to']}  {checks}")
@@ -257,13 +322,32 @@ def render_comparison(comparison: Comparison) -> str:
         lines.append(f"newly testable: {len(comparison.newly_testable)}")
         for row in comparison.newly_testable:
             lines.append(f"  {row.get('id', '?'):14s} no longer left out")
+    if comparison.coverage_changes:
+        lost = [e for e in comparison.coverage_changes if e["to"] == "not_implemented"]
+        gained = [e for e in comparison.coverage_changes if e["to"] == "implemented"]
+        lines.append(f"coverage changes: {len(comparison.coverage_changes)}")
+        for entry in lost:
+            lines.append(f"  {entry['id']:14s} implemented -> not implemented")
+        for entry in gained:
+            lines.append(f"  {entry['id']:14s} not implemented -> implemented")
+    if comparison.profile_changes:
+        lines.append(f"profile changes: {len(comparison.profile_changes)}")
+        for entry in comparison.profile_changes:
+            lines.append(
+                f"  {entry['profile']:24s} mandatory passed {entry['mandatory_passed_from']} -> "
+                f"{entry['mandatory_passed_to']} ({entry['delta']:+d})"
+            )
     if comparison.assertion_changes:
         lines.append(f"assertion count changed in {len(comparison.assertion_changes)} case(s):")
         for entry in comparison.assertion_changes:
             lines.append(f"  {entry['id']:14s} {entry['from']} -> {entry['to']} assertions")
     if comparison.ok:
         lines.append("")
-        lines.append("verdict: no regressions")
+        lines.append(
+            "verdict: no regressions (but the two runs are of different documents)"
+            if comparison.documents_differ
+            else "verdict: no regressions"
+        )
     else:
         lines.append("")
         lines.append("verdict: REGRESSION")

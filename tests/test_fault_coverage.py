@@ -182,3 +182,65 @@ class ProfileSummaryTest(unittest.TestCase):
         self.assertEqual(176, len({
             row["id"] for row in profiles.matrix("2.1")["rows"] if row["cs"] == profiles.MANDATORY
         }))
+
+
+class ComparisonCoverageTest(unittest.TestCase):
+    """A comparison says when the suite lost or gained a case of the document."""
+
+    def _doc(self, *, not_implemented: bool, passed: int) -> dict:
+        coverage = {
+            "document": "OCPP 2.1 Part 6 - Test Cases, Edition 2 (2025-12-03)",
+            "counts": {"document": 2, "implemented": 1 if not_implemented else 2,
+                       "excluded": 0, "not_implemented": 1 if not_implemented else 0, "accounted": 1},
+            "cases": [
+                {"id": "TC_X_1_CS", "status": "implemented"},
+                {"id": "TC_X_2_CS", "status": "not_implemented" if not_implemented else "implemented"},
+            ],
+        }
+        profiles = {
+            "mandatory_distinct": 2,
+            "profiles": [{"profile": "Core", "mandatory": 2, "mandatory_passed": passed}],
+        }
+        return {
+            "suite": {"version": "1.0.0", "ocpp_version": "2.1"},
+            "run": {"started_at": "2026-12-16T00:00:00Z"},
+            "summary": {"total": 1, "passed": 1, "failed": 0, "errors": 0},
+            "coverage": coverage,
+            "profiles": profiles,
+            "cases": [{"id": "TC_X_1_CS", "status": "pass", "checks": []}],
+        }
+
+    def test_losing_a_case_is_a_coverage_change_and_not_ok(self) -> None:
+        from ocppconform.ci import compare_documents
+
+        baseline = self._doc(not_implemented=False, passed=2)
+        current = self._doc(not_implemented=True, passed=1)
+        comparison = compare_documents(baseline, current)
+        self.assertEqual([{"id": "TC_X_2_CS", "from": "implemented", "to": "not_implemented", "name": ""}],
+                         comparison.coverage_changes)
+        self.assertFalse(comparison.ok)
+        self.assertEqual([{"profile": "Core", "mandatory_passed_from": 2, "mandatory_passed_to": 1, "delta": -1}],
+                         comparison.profile_changes)
+        text = __import__("ocppconform.ci", fromlist=["render_comparison"]).render_comparison(comparison)
+        self.assertIn("implemented -> not implemented", text)
+        self.assertIn("mandatory passed 2 -> 1 (-1)", text)
+
+    def test_gaining_a_case_is_reported_and_still_ok(self) -> None:
+        from ocppconform.ci import compare_documents
+
+        comparison = compare_documents(self._doc(not_implemented=True, passed=1), self._doc(not_implemented=False, passed=2))
+        self.assertTrue(comparison.ok)
+        self.assertEqual("implemented", comparison.coverage_changes[0]["to"])
+
+    def test_two_documents_are_named_as_such(self) -> None:
+        from ocppconform.ci import compare_documents, render_comparison
+
+        baseline = self._doc(not_implemented=False, passed=2)
+        current = self._doc(not_implemented=False, passed=2)
+        current["coverage"]["document"] = "OCPP 2.0.1 Part 6 - Test Cases, FINAL, 2023-06-30"
+        comparison = compare_documents(baseline, current)
+        self.assertTrue(comparison.documents_differ)
+        text = render_comparison(comparison)
+        self.assertIn("different documents", text)
+        same = compare_documents(baseline, self._doc(not_implemented=False, passed=2))
+        self.assertFalse(same.documents_differ)
