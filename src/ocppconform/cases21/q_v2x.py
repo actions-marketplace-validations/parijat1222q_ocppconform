@@ -704,3 +704,85 @@ async def tc_q_119_cs_21(ctx: CaseContext) -> None:
         )
     accepted = await answer(profile_id=799)
     ctx.check_equal("TC_Q_119: a complete profile is accepted", accepted.get("status"), "Accepted")
+
+
+@case21(
+    id="TC_Q_120_CS",
+    block="Q",
+    title="Frequency Support - Local V2X control - AFRR support",
+    purpose=(
+        "A frequency signal from the CSMS is only accepted when an installed local frequency profile "
+        "carries the signal curve the EV has to follow."
+    ),
+    requirements="Q08.FR.11",
+    preconditions="the station supports LocalFrequency, a V2X transaction is running",
+    assertions=(
+        "a signal is refused while no local frequency profile is installed",
+        "a signal is refused while the profile carries no signal curve",
+        "a signal is accepted once the profile carries the signal curve",
+    ),
+    fault=FaultSpec(
+        name="afrr_signal_accepted_without_curve_21",
+        description="Accepts a frequency signal although no profile carries a signal curve.",
+        expected_case="TC_Q_120_CS",
+        expected_check="TC_Q_120: a signal is refused while no local frequency profile is installed",
+        station_switch="afrr_signal_accepted_without_curve",
+    ),
+    notes=(
+        "The three signal attempts are the three situations the document walks through: no local "
+        "frequency profile at all, one without a signal curve, and one with it."
+    ),
+)
+async def tc_q_120_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("SmartChargingCtrlr", "RateUnit", "A,W")
+    await common.energy_transfer_started(ctx)
+    transaction_id = ctx.cp.transaction.transaction_id
+    evse_id = ctx.cp.cfg.evse_id
+
+    async def install(profile_id: int, *, mode: str, signal_curve: bool) -> dict:
+        if mode == "LocalFrequency":
+            profile = _local_frequency_profile(profile_id=profile_id, transaction_id=transaction_id, evse_id=evse_id)
+            period = profile["chargingSchedule"]["chargingSchedulePeriod"][0]
+            if signal_curve:
+                period["v2x"]["v2xSignalWattCurve"] = [
+                    {"frequency": 49.0, "power": 3000.0},
+                    {"frequency": 51.0, "power": -3000.0},
+                ]
+        else:
+            profile = {
+                "id": profile_id,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": transaction_id,
+                "chargingSchedule": {
+                    "id": profile_id,
+                    "chargingRateUnit": "W",
+                    "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "ChargingOnly"}],
+                },
+            }
+        return await ctx.send("SetChargingProfile", {"evseId": evse_id, "chargingProfile": profile})
+
+    first = await install(801, mode="ChargingOnly", signal_curve=False)
+    ctx.check_equal("TC_Q_120: a charging only profile is accepted", first.get("status"), "Accepted")
+    signal = await ctx.send("AFRRSignal", {"activationTime": "2026-01-01T00:00:00Z", "signal": 0.0})
+    ctx.check(
+        "TC_Q_120: a signal is refused while no local frequency profile is installed",
+        signal.get("status") == "Rejected"
+        and (signal.get("statusInfo") or {}).get("reasonCode") == "NoSignalWattCurve",
+        f"response={signal}",
+    )
+    second = await install(802, mode="LocalFrequency", signal_curve=False)
+    ctx.check_equal("TC_Q_120: a local frequency profile without a signal curve is accepted", second.get("status"), "Accepted")
+    signal = await ctx.send("AFRRSignal", {"activationTime": "2026-01-01T00:00:00Z", "signal": 0.0})
+    ctx.check(
+        "TC_Q_120: a signal is refused while the profile carries no signal curve",
+        signal.get("status") == "Rejected"
+        and (signal.get("statusInfo") or {}).get("reasonCode") == "NoSignalWattCurve",
+        f"response={signal}",
+    )
+    third = await install(803, mode="LocalFrequency", signal_curve=True)
+    ctx.check_equal("TC_Q_120: a local frequency profile with a signal curve is accepted", third.get("status"), "Accepted")
+    signal = await ctx.send("AFRRSignal", {"activationTime": "2026-01-01T00:00:00Z", "signal": 0.0})
+    ctx.check_equal("TC_Q_120: a signal is accepted once the profile carries the signal curve", signal.get("status"), "Accepted")

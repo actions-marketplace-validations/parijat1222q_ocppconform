@@ -91,6 +91,7 @@ CSMS_ACTIONS = (
     "SetNetworkProfile",
     "SetVariableMonitoring",
     "AdjustPeriodicEventStream",
+    "AFRRSignal",
     "SetVariables",
     "TriggerMessage",
     "UnlockConnector",
@@ -4341,6 +4342,28 @@ class ReferenceChargePoint:
         if self.faults.on("periodic_event_stream_not_closed"):
             return
         await self._send("ClosePeriodicEventStream", {"id": monitor_id})
+
+    def _signal_curve_installed(self) -> bool:
+        """Is there a local frequency profile that carries a signal to follow (Q08.FR.11)?"""
+        for profile in self.charging_profiles.values():
+            periods = (self._profile_schedule(profile) or {}).get("chargingSchedulePeriod") or []
+            for period in periods:
+                if (period.get("operationMode") or "") != "LocalFrequency":
+                    continue
+                if (period.get("v2x") or {}).get("v2xSignalWattCurve"):
+                    return True
+        return False
+
+    async def _on_afrr_signal(self, call: rpc.Call) -> dict:
+        """The CSMS asks the station to follow a frequency signal (Q08.FR.11).
+
+        The signal is only something the EV can follow through a curve the profile carries,
+        so a station with no such profile refuses it instead of pretending to act on it.
+        """
+        self._guard(call.action)
+        if not self._signal_curve_installed() and not self.faults.on("afrr_signal_accepted_without_curve"):
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "NoSignalWattCurve"}}
+        return {"status": "Accepted"}
 
     async def _on_adjust_periodic_event_stream(self, call: rpc.Call) -> dict:
         """The CSMS changes the interval a stream is sent at (N15.FR.01)."""
