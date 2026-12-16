@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 470 implemented, 0 excluded, 108 not implemented.
+578 charge-point cases in the document: 471 implemented, 0 excluded, 107 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -387,7 +387,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_105_CS | Set Charging Profile - ChargingStationMaxProfile persistent over | implemented |  |
 | TC_K_106_CS | Set Charging Profile - randomizedDelay | implemented |  |
 | TC_K_107_CS | Set Charging Profile - randomizedDelay - validations | implemented |  |
-| TC_K_108_CS | Set Charging Profile - randomizedDelay - random for each tx | not_implemented |  |
+| TC_K_108_CS | Set Charging Profile - randomizedDelay - random for each tx | implemented |  |
 | TC_K_109_CS | EMS Control - Set Charging Profile - MaxExternalConstraintsId | implemented |  |
 | TC_K_110_CS | EMS Control - Set Charging Profile - MaxExternalConstraintsId - | implemented |  |
 | TC_K_112_CS | Get Composite Schedule - randomizedDelay | implemented |  |

@@ -2892,3 +2892,89 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
         bool(last_starts) and min(last_starts) >= 19200,
         f"starts={last_starts} periods={merged}",
     )
+
+
+@case21(
+    id="TC_K_108_CS",
+    block=BLOCK,
+    title="Set Charging Profile - randomizedDelay - random for each tx",
+    purpose=(
+        "The delay the station draws for a schedule is drawn again for the next transaction, so two "
+        "transactions under the same profile do not start their periods at the same offset."
+    ),
+    requirements="K01.FR.92, K01.FR.93",
+    preconditions="SmartChargingCtrlr.SupportsFeature[RandomizedDelay] is true",
+    assertions=(
+        "the profile with a randomized delay is accepted",
+        "the first transaction's second period starts after the delay",
+        "the second transaction's second period starts at a different offset",
+    ),
+    fault=FaultSpec(
+        name="same_random_delay_each_transaction_21",
+        description="Draws one delay per schedule and uses it for every transaction.",
+        expected_case="TC_K_108_CS",
+        expected_check="K108: the second transaction's second period starts at a different offset",
+        station_switch="same_random_delay_each_transaction",
+    ),
+    notes=(
+        "The document compares the second period's offset across two transactions and allows for the time "
+        "between the two composite schedules. This station keeps the schedule's own offsets and moves them "
+        "only by the drawn delay, so the comparison is between the two offsets themselves. The station draws "
+        "again rather than reuse a delay another transaction already drew, which is the property the case "
+        "names; without that the check would fail once in a few thousand runs by coincidence."
+    ),
+)
+async def tc_k_108_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    profile = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": 0,
+            "csChargingProfiles": {
+                "id": 1081,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxDefaultProfile",
+                "chargingProfileKind": "Recurring",
+                "recurrencyKind": "Daily",
+                "chargingSchedule": {
+                    "id": 1,
+                    "chargingRateUnit": "A",
+                    "randomizedDelay": 5760,
+                    "duration": 86400,
+                    "startSchedule": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "chargingSchedulePeriod": [
+                        {"startPeriod": 0, "limit": 0.0, "numberPhases": 3},
+                        {"startPeriod": 28800, "limit": 6.0, "numberPhases": 3},
+                    ],
+                },
+            },
+        },
+    )
+    ctx.check_equal("K108: the profile with a randomized delay is accepted", profile.get("status"), "Accepted")
+
+    async def second_period_start() -> float | None:
+        answer = await ctx.send(
+            "GetCompositeSchedule",
+            {"evseId": ctx.cp.cfg.evse_id, "duration": 134400, "chargingRateUnit": "A"},
+        )
+        ctx.check_equal("K108: the composite schedule is accepted", answer.get("status"), "Accepted")
+        schedule = answer.get("schedule") or {}
+        periods = schedule.get("chargingSchedulePeriod") or []
+        return periods[1].get("startPeriod") if len(periods) > 1 else None
+
+    await common.energy_transfer_started(ctx)
+    first = await second_period_start()
+    ctx.check(
+        "K108: the first transaction's second period starts after the delay",
+        first is not None and 28800 <= first <= 28800 + 5760 + 5,
+        f"startPeriod={first}",
+    )
+    await common.stop_authorized(ctx)
+    await ctx.settle(0.3)
+    await common.energy_transfer_started(ctx)
+    second = await second_period_start()
+    ctx.check(
+        "K108: the second transaction's second period starts at a different offset",
+        first is not None and second is not None and abs(second - first) > 1,
+        f"first={first} second={second}",
+    )

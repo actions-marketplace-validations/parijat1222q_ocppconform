@@ -4157,9 +4157,20 @@ class ReferenceChargePoint:
             return 0.0
         if self.faults.on("randomized_delay_out_of_range"):
             return float(delay) * 2
-        key = (profile.get("id"), tuple(sorted(self.transactions)))
+        key = (profile.get("id"), tuple(sorted(tx.transaction_id for tx in self.transactions.values())))
+        if self.faults.on("same_random_delay_each_transaction"):
+            key = (profile.get("id"), "every transaction")
         if key not in self.randomized_delays:
-            self.randomized_delays[key] = random.uniform(0.0, float(delay))
+            earlier = [
+                value for other, value in self.randomized_delays.items() if other[0] == profile.get("id")
+            ]
+            drawn = random.uniform(0.0, float(delay))
+            # A delay another transaction already drew would not be a fresh spread.
+            for _attempt in range(5):
+                if all(abs(drawn - value) > 1.0 for value in earlier):
+                    break
+                drawn = random.uniform(0.0, float(delay))
+            self.randomized_delays[key] = drawn
         return self.randomized_delays[key]
 
     def _soc_capped_limit(self, profile: dict, value: float, kind: str) -> float:
