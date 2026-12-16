@@ -1168,3 +1168,195 @@ async def tc_i_108_cs_21(ctx: CaseContext) -> None:
         not ctx.cp.evs[ctx.cp._key()].energy_transfer,
         f"energy transfer={ctx.cp.evs[ctx.cp._key()].energy_transfer}",
     )
+
+
+_ALL_CONDITIONS = {
+    "startTimeOfDay": "00:00",
+    "endTimeOfDay": "00:00",
+    "validFromDate": "2012-01-01",
+    "validToDate": "2027-12-31",
+    "minEnergy": 10,
+    "maxEnergy": 10000,
+    "minCurrent": 1,
+    "maxCurrent": 10,
+    "minPower": 1000,
+    "maxPower": 10000,
+    "minTime": 0,
+    "maxTime": 3600,
+    "minChargingTime": 0,
+    "maxChargingTime": 3600,
+    "minIdleTime": 0,
+    "maxIdleTime": 3600,
+    "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    "evseKind": "AC",
+}
+
+
+def _conditions_config():
+    """The station of this case: it prices tariffs with conditions."""
+
+    def configure(config):
+        return replace(config, tariff_conditions_supported=True)
+
+    return configure
+
+
+@case21(
+    id="TC_I_115_CS",
+    block=BLOCK,
+    title="Local Cost Calculation - Change transaction tariff - TariffConditionsSupported is true",
+    purpose=(
+        "A station that prices with conditions accepts a transaction tariff carrying every kind of condition and "
+        "reports the change to the CSMS on the transaction."
+    ),
+    requirements="I11.FR.03, I11.FR.06, I11.FR.07",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] and ConditionsSupported[Tariff] are true, EnergyTransferStarted",
+    assertions=(
+        "a transaction tariff with conditions is accepted",
+        "the transaction reports the tariff change",
+        "the report names the new tariff",
+    ),
+    fault=FaultSpec(
+        name="tariff_change_not_reported_21",
+        description="Takes a new transaction tariff without reporting the change on the transaction.",
+        expected_case="TC_I_115_CS",
+        expected_check="TC_I_115: the transaction reports the tariff change",
+        station_switch="tariff_change_not_reported",
+    ),
+    configure=_conditions_config(),
+)
+async def tc_i_115_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        raise CaseAborted("no running transaction to change the tariff of")
+    answer = await ctx.csms.call(
+        "ChangeTransactionTariff",
+        {
+            "transactionId": transaction.transaction_id,
+            "tariff": {
+                "tariffId": "Test System99",
+                "currency": "EUR",
+                "energy": {"prices": [{"priceKwh": 1.0, "conditions": dict(_ALL_CONDITIONS)}]},
+                "fixedFee": {
+                    "prices": [
+                        {"conditions": {"paymentBrand": "PayMe", "paymentRecognition": "Debit"}}
+                    ]
+                },
+            },
+        },
+    )
+    ctx.check_equal("TC_I_115: a transaction tariff with conditions is accepted", answer.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    changes = [
+        event for event in common.tx_events(ctx) if event.get("triggerReason") == "TariffChanged"
+    ]
+    ctx.check(
+        "TC_I_115: the transaction reports the tariff change",
+        bool(changes),
+        f"triggerReasons={[event.get('triggerReason') for event in common.tx_events(ctx)]}",
+    )
+    ctx.check_equal(
+        "TC_I_115: the report names the new tariff",
+        ((changes[-1].get("transactionInfo") or {}) if changes else {}).get("tariffId"),
+        "Test System99",
+    )
+
+
+@case21(
+    id="TC_I_116_CS",
+    block=BLOCK,
+    title="Local Cost Calculation - Change transaction tariff - goodflow",
+    purpose=(
+        "A running transaction is priced at the default tariff, then the CSMS changes its tariff and the running "
+        "cost follows the new price."
+    ),
+    requirements="I11.FR.06, I11.FR.08",
+    preconditions="TariffCostCtrlr.Enabled[Tariff], [RunningCost] and [Cost] are true, Interval[Cost] is 15",
+    assertions=(
+        "the default tariff is accepted",
+        "the running cost is reported while the default tariff applies",
+        "a minute of charging costs what the default tariff says",
+        "the tariff change is accepted",
+        "the transaction reports the new tariff",
+        "a minute of charging costs what the new tariff says",
+    ),
+    fault=FaultSpec(
+        name="tariff_change_not_applied_21",
+        description="Reports the new transaction tariff but keeps pricing the session with the old one.",
+        expected_case="TC_I_116_CS",
+        expected_check="TC_I_116: a minute of charging costs what the new tariff says",
+        station_switch="tariff_change_not_applied",
+    ),
+    timeout=200.0,
+    notes=(
+        "The two phases follow the document: a minute of charging at 0.10 per minute, then a minute at 1.00 per "
+        "minute after the change. Because the case watches a minute of real time twice it declares a longer "
+        "timeout than the suite default."
+    ),
+)
+async def tc_i_116_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Enabled", "true", instance="RunningCost")
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Interval", "15", instance="Cost")
+
+    def tariff(tariff_id: str, price_minute: float) -> dict:
+        return {
+            "tariffId": tariff_id,
+            "currency": "EUR",
+            "chargingTime": {
+                "prices": [{"priceMinute": price_minute}],
+                "taxRates": [{"tax": 0, "type": "VAT"}],
+            },
+        }
+
+    answer = await ctx.csms.call("SetDefaultTariff", {"evseId": 0, "tariff": tariff("Test System1", 0.10)})
+    ctx.check_equal("TC_I_116: the default tariff is accepted", answer.get("status"), "Accepted")
+    await common.energy_transfer_started(ctx)
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        raise CaseAborted("no running transaction to change the tariff of")
+
+    def charging_costs() -> list[float]:
+        amounts = []
+        for payload in ctx.payloads("TransactionEvent"):
+            if payload.get("triggerReason") != "RunningCost":
+                continue
+            details = payload.get("costDetails") or {}
+            charging = ((details.get("totalCost") or {}).get("chargingTime")) or {}
+            if "exclTax" in charging:
+                amounts.append(float(charging["exclTax"]))
+        return amounts
+
+    await ctx.collect(["TransactionEvent"], 65.0)
+    before = charging_costs()
+    ctx.check(
+        "TC_I_116: the running cost is reported while the default tariff applies",
+        bool(before),
+        f"running-cost amounts={before}",
+    )
+    ctx.check(
+        "TC_I_116: a minute of charging costs what the default tariff says",
+        any(0.10 <= amount <= 0.20 for amount in before),
+        f"running-cost amounts={before}",
+    )
+    answer = await ctx.csms.call(
+        "ChangeTransactionTariff",
+        {"transactionId": transaction.transaction_id, "tariff": tariff("Test System99", 1.00)},
+    )
+    ctx.check_equal("TC_I_116: the tariff change is accepted", answer.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    changes = [event for event in common.tx_events(ctx) if event.get("triggerReason") == "TariffChanged"]
+    ctx.check_equal(
+        "TC_I_116: the transaction reports the new tariff",
+        ((changes[-1].get("transactionInfo") or {}) if changes else {}).get("tariffId"),
+        "Test System99",
+    )
+    await ctx.collect(["TransactionEvent"], 20.0)
+    after = charging_costs()[len(before) :]
+    ctx.check(
+        "TC_I_116: a minute of charging costs what the new tariff says",
+        any(1.00 <= amount <= 2.00 for amount in after),
+        f"running-cost amounts after the change={after}",
+    )

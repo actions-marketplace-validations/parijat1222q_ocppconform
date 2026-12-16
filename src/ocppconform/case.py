@@ -49,6 +49,8 @@ class Case:
     csms_tls: ServerOptions | None = None
     #: Extra setup once the CSMS is up (extra listeners); returns config overrides.
     prepare: Callable[[MockCSMS], Awaitable[dict | None]] | None = None
+    #: A case that has to watch real time for longer than the suite default says so here.
+    timeout: float | None = None
 
     def to_dict(self) -> dict:
         return {

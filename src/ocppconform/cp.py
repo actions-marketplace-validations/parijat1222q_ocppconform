@@ -1609,6 +1609,11 @@ class ReferenceChargePoint:
         tariff_id = self.tariff_id_for(evse_id)
         if not tariff_id:
             return None
+        driver = self.driver_tariffs.get(evse_id, {}).get(tariff_id) or self.driver_tariffs.get(0, {}).get(
+            tariff_id
+        )
+        if driver is not None:
+            return driver.get("tariff") or {}
         for store in (self.tariffs, self.tariffs_in_use):
             tariff = store.get(evse_id, {}).get(tariff_id)
             if tariff is not None:
@@ -1688,6 +1693,9 @@ class ReferenceChargePoint:
 
     def _accrue_cost(self, transaction: Transaction, state: dict, now: float) -> None:
         tariff = self._tariff_in_force(transaction.evse_id)
+        if self.faults.on("tariff_change_not_applied") and tariff is not None:
+            # The station keeps pricing with the tariff the session started on.
+            tariff = state.setdefault("stale_tariff", tariff)
         elapsed = max(0.0, now - state["last"])
         state["last"] = now
         energy_kwh = max(0.0, (transaction.energy_wh - state["energy_wh"]) / 1000.0)
@@ -2119,6 +2127,10 @@ class ReferenceChargePoint:
             "idTokens": tokens,
         }
         self.events.append(f"transaction tariff {tariff['tariffId']} taken for {transaction_id}")
+        if not self.faults.on("tariff_change_not_reported"):
+            # The transaction reports the tariff it is now priced with (I11.FR.06).
+            key = (transaction.evse_id, transaction.connector_id)
+            await self._tx_update(key, "TariffChanged", self._charging_state_now(key))
         return {"status": "Accepted"}
 
     async def _on_get_tariffs(self, call: rpc.Call) -> dict:

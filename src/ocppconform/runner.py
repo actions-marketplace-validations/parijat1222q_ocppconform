@@ -305,7 +305,7 @@ class SuiteRunner:
         try:
             ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
             try:
-                await asyncio.wait_for(case.run(ctx), self.case_timeout)
+                await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
             finally:
                 checks = ctx.checks
         except _SetupFailed as exc:
@@ -313,7 +313,7 @@ class SuiteRunner:
             error = str(exc)
         except asyncio.TimeoutError:
             status = "error"
-            error = f"case did not finish within {self.case_timeout}s"
+            error = f"case did not finish within {self._case_timeout(case):g}s"
         except CaseAborted as exc:
             status = "fail"
             error = f"case could not complete: {exc}"
@@ -339,6 +339,12 @@ class SuiteRunner:
             cp_errors=list(getattr(cp, "errors", [])),
             cp_events=list(getattr(cp, "events", [])),
         )
+
+    def _case_timeout(self, case: Case) -> float:
+        """A case that watches real time for longer than the suite default brings its own timeout."""
+        if case.timeout is not None and case.timeout > self.case_timeout:
+            return case.timeout
+        return self.case_timeout
 
     async def run_case(self, case: Case) -> CaseResult:
         csms = self.csms_class(self.csms_config, tls_options=case.csms_tls, faults=self.faults)
@@ -372,7 +378,7 @@ class SuiteRunner:
                 raise _SetupFailed(error) from exc
             ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
             try:
-                await asyncio.wait_for(case.run(ctx), self.case_timeout)
+                await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
             finally:
                 checks = ctx.checks
         except _SetupFailed as exc:
@@ -380,7 +386,7 @@ class SuiteRunner:
             error = str(exc)
         except asyncio.TimeoutError:
             status = "error"
-            error = f"case did not finish within {self.case_timeout}s"
+            error = f"case did not finish within {self._case_timeout(case):g}s"
         except CaseAborted as exc:
             status = "fail"
             error = f"case could not complete: {exc}"
