@@ -2010,7 +2010,7 @@ class ReferenceChargePoint:
             schedule = schedule[0] if schedule else {}
         return schedule
 
-    def _selected_schedule(self, profile: dict) -> tuple[dict, bool]:
+    def _selected_schedule(self, profile: dict) -> tuple[dict, int | None]:
         """The schedule the station picks for the EV, and whether it had a choice (K16).
 
         When the CSMS offers several schedules the station offers the EV the last one,
@@ -2018,11 +2018,22 @@ class ReferenceChargePoint:
         """
         schedules = profile.get("chargingSchedule")
         if isinstance(schedules, list) and len(schedules) > 1:
-            # When the EV asked for a scheduled control mode it chose from its own needs, and
-            # the station hands the schedule over without claiming which one it selected.
-            claimed = self.faults.on("scheduled_control_selection_claimed")
-            return schedules[-1], self.ev_control_mode != "ScheduledControl" or claimed
-        return self._profile_schedule(profile), False
+            # The last of several schedules stays inside every limit the CSMS sent.
+            schedule = schedules[-1]
+        else:
+            schedule = self._profile_schedule(profile)
+        if self.faults.on("scheduled_control_selection_claimed"):
+            return schedule, schedule.get("id")
+        if self.ev_control_mode == "ScheduledControl":
+            # The EV chose from its own needs in that mode; the station does not claim a pick.
+            return schedule, None
+        if isinstance(schedules, list) and len(schedules) > 1:
+            return schedule, schedule.get("id")
+        if self.ev_control_mode == "DynamicControl":
+            return schedule, schedule.get("id")
+        # A single schedule the CSMS set for a session that did not ask for a choice needs
+        # no selection: there was nothing to select.
+        return schedule, None
 
     def ev_schedule_for(self, profile: dict, evse_id: int) -> dict:
         """The schedule the station hands the EV: the CSMS limit, at the profile's own rate unit.
@@ -2030,12 +2041,11 @@ class ReferenceChargePoint:
         ISO 15118 lets the EV answer with its own schedule, but the station's job is
         to stay inside what the CSMS allowed, and that is what the cases check.
         """
-        schedule, chose = self._selected_schedule(profile)
+        schedule, selected_id = self._selected_schedule(profile)
         unit = schedule.get("chargingRateUnit") or self.device_model.get_value("SmartChargingCtrlr", "RateUnit", "A")
-        periods = [
-            {"startPeriod": period.get("startPeriod", 0), "limit": period.get("limit")}
-            for period in schedule.get("chargingSchedulePeriod") or []
-        ]
+        # The EV is handed the CSMS schedule as it stands, so the limits it sees are the ones
+        # the CSMS set, field for field.
+        periods = [dict(period) for period in schedule.get("chargingSchedulePeriod") or []]
         if not periods:
             periods = [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}]
         payload = {
@@ -2047,8 +2057,12 @@ class ReferenceChargePoint:
                 "chargingSchedulePeriod": periods,
             },
         }
-        if chose and not self.faults.on("selected_schedule_not_reported"):
-            payload["selectedChargingScheduleId"] = schedule.get("id", 1)
+        if (
+            selected_id is not None
+            and self.cfg.subprotocol.startswith("ocpp2.1")
+            and not self.faults.on("selected_schedule_not_reported")
+        ):
+            payload["selectedChargingScheduleId"] = selected_id
         return payload
 
     async def send_ev_charging_schedule(self, profile: dict, *, evse_id: int | None = None) -> dict:

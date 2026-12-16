@@ -3230,3 +3230,87 @@ async def tc_k_114_cs_21(ctx: CaseContext) -> None:
             latest.get("selectedChargingScheduleId") in (None, 11),
             f"selectedChargingScheduleId={latest.get('selectedChargingScheduleId')}",
         )
+
+
+@case21(
+    id="TC_K_115_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - DynamicControl",
+    purpose=(
+        "An EV that asks for a dynamic control mode has its needs forwarded as V2X needs, and the station "
+        "hands it the schedule it selected, named."
+    ),
+    requirements="K16.FR.01, K28.FR.01",
+    preconditions="ISO 15118-20 session, EnergyTransferStarted",
+    assertions=(
+        "the needs the station forwards carry the V2X parameters and a dynamic control mode",
+        "the needs carry no AC and no DC parameters",
+        "the profile is accepted",
+        "the station names the schedule it selected",
+        "the schedule it hands over is the one the CSMS set",
+    ),
+    fault=FaultSpec(
+        name="dynamic_control_selection_not_named_21",
+        description="Hands the EV the schedule it selected without naming it.",
+        expected_case="TC_K_115_CS",
+        expected_check="K115: the station names the schedule it selected",
+        station_switch="selected_schedule_not_reported",
+    ),
+    configure=lambda config: replace(
+        config,
+        v2x_session=True,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+)
+async def tc_k_115_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.notify_ev_charging_needs()
+    await ctx.settle(0.4)
+    needs = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingNeeds")]
+    ctx.check("K115: the station forwards the EV's needs", bool(needs), "no NotifyEVChargingNeeds was sent")
+    if needs:
+        forwarded = needs[-1].get("chargingNeeds") or {}
+        ctx.check_equal(
+            "K115: the needs the station forwards carry the V2X parameters and a dynamic control mode",
+            (forwarded.get("controlMode"), bool(forwarded.get("v2xChargingParameters"))),
+            ("DynamicControl", True),
+        )
+        ctx.check(
+            "K115: the needs carry no AC and no DC parameters",
+            forwarded.get("acChargingParameters") is None and forwarded.get("dcChargingParameters") is None,
+            f"needs={forwarded}",
+        )
+    schedule = {
+        "id": 10,
+        "chargingRateUnit": "A",
+        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 8.0, "numberPhases": 3}],
+    }
+    profile = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 1151,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": [schedule],
+            },
+        },
+    )
+    ctx.check_equal("K115: the profile is accepted", profile.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    schedules = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingSchedule")]
+    ctx.check("K115: the station hands the EV a schedule", bool(schedules), "no NotifyEVChargingSchedule was sent")
+    if schedules:
+        latest = schedules[-1]
+        ctx.check_equal("K115: the station names the schedule it selected", latest.get("selectedChargingScheduleId"), 10)
+        handed = latest.get("chargingSchedule") or {}
+        ctx.check_equal("K115: the schedule it hands over is the one the CSMS set", handed, schedule)
