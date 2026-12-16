@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P, R are 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 265 implemented, 0 excluded, 313 not implemented.
+578 charge-point cases in the document: 266 implemented, 0 excluded, 312 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -577,7 +577,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_Q_130_CS | V2X Authorisation - ISO15118-20 - has | not_implemented |  |
 | TC_R_100_CS | Configure DER control - Persistent DERControls | implemented |  |
 | TC_R_101_CS | Configure DER control - Device model | implemented |  |
-| TC_R_102_CS | Configure DER control - Clearing controlTypes | not_implemented |  |
+| TC_R_102_CS | Configure DER control - Clearing controlTypes | implemented |  |
 | TC_R_103_CS | Configure DER control - Validations | implemented |  |
 | TC_R_104_CS | Configure DER control - Superseding future DER control | implemented |  |
 | TC_R_105_CS | Configure DER control - Superseding active DER control | implemented |  |

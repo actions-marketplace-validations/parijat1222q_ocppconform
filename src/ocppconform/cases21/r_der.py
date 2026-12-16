@@ -40,8 +40,11 @@ def _control(
         "isDefault": is_default,
         "controlType": control_type,
         "priority": priority,
-        "fixedVar": {"setpoint": limit, "unit": "W"},
     }
+    if control_type == "LimitMaxDischarge":
+        payload["limitMaxDischarge"] = {"pctMaxDischargePower": 50.0}
+    else:
+        payload["fixedVar"] = {"setpoint": limit, "unit": "W"}
     if start_in is not None:
         payload["startTime"] = _ocpp_time(start_in)
     if duration:
@@ -357,4 +360,77 @@ async def tc_r_106_cs_21(ctx: CaseContext) -> None:
         entries.get("control1", {}).get("isSuperseded") is False
         and entries.get("control2", {}).get("isSuperseded") is True,
         f"entries={entries}",
+    )
+
+
+def _report_fields(ctx: CaseContext, request_id: int) -> dict:
+    """The ReportDERControl for one requestId, as {field: [ids]}."""
+    for frame in ctx.cp_calls("ReportDERControl"):
+        payload = frame.payload or {}
+        if payload.get("requestId") != request_id:
+            continue
+        return {
+            field: [entry.get("id") for entry in payload.get(field) or []]
+            for field in ("fixedVar", "limitMaxDischarge")
+            if payload.get(field) is not None
+        }
+    return {}
+
+
+@case21(
+    id="TC_R_102_CS",
+    block=BLOCK,
+    title="Configure DER control - Clearing controlTypes",
+    purpose="Clearing one control type removes only that type, and the report omits its field.",
+    requirements="R04.FR.02, R04.FR.05, R04.FR.30, R04.FR.37, R04.FR.41, R04.FR.42",
+    assertions=(
+        "an empty station answers NotFound",
+        "both default controls are accepted",
+        "clearing one control type is Accepted",
+        "the report omits the cleared type and keeps the other",
+        "the scheduled controls of both types are still reported",
+    ),
+    fault=FaultSpec(
+        name="der_clear_keeps_controls_21",
+        description="Answers ClearDERControl with Accepted and keeps the controls.",
+        expected_case="TC_R_102_CS",
+        expected_check="R102: the report omits the cleared type and keeps the other",
+        station_switch="der_clear_keeps_controls",
+    ),
+)
+async def tc_r_102_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _clear_all(ctx)
+    empty = await ctx.send("GetDERControl", {"requestId": 10200})
+    ctx.check_equal("R102: an empty station answers NotFound", empty.get("status"), "NotFound")
+    for control_id, control_type in (("control1", "FixedVar"), ("control2", "LimitMaxDischarge")):
+        response = await ctx.send(
+            "SetDERControl", _control(control_id, is_default=True, control_type=control_type)
+        )
+        ctx.check_equal(f"R102: {control_id} is accepted", response.get("status"), "Accepted")
+    for control_id, control_type in (("control3", "FixedVar"), ("control4", "LimitMaxDischarge")):
+        response = await ctx.send(
+            "SetDERControl", _control(control_id, is_default=False, control_type=control_type, start_in=24 * 3600)
+        )
+        ctx.check_equal(f"R102: {control_id} is accepted", response.get("status"), "Accepted")
+    cleared = await ctx.send("ClearDERControl", {"isDefault": True, "controlType": "FixedVar"})
+    ctx.check_equal("R102: clearing one control type is Accepted", cleared.get("status"), "Accepted")
+    defaults = await ctx.send("GetDERControl", {"requestId": 10201, "isDefault": True})
+    ctx.check_equal("R102: the default controls are reported", defaults.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    fields = _report_fields(ctx, 10201)
+    ctx.check(
+        "R102: the report omits the cleared type and keeps the other",
+        "fixedVar" not in fields and fields.get("limitMaxDischarge") == ["control2"],
+        f"fields={fields}",
+    )
+    scheduled = await ctx.send("GetDERControl", {"requestId": 10202, "isDefault": False})
+    ctx.check_equal("R102: the scheduled controls are reported", scheduled.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    scheduled_fields = _report_fields(ctx, 10202)
+    ctx.check(
+        "R102: the scheduled controls of both types are still reported",
+        scheduled_fields.get("fixedVar") == ["control3"]
+        and scheduled_fields.get("limitMaxDischarge") == ["control4"],
+        f"fields={scheduled_fields}",
     )
