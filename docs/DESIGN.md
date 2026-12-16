@@ -34,7 +34,10 @@ fragmentation, ping/pong, the closing handshake, and the framing rules that matt
 for conformance: client frames must be masked, server frames must not be, control
 frames must be unfragmented and at most 125 bytes. Violations close the connection
 with the right code. Keeping this in-tree means the suite has no dependency to
-install, and the transport rules are testable rather than assumed.
+install, and every case drives a real handshake and real frames through it, so the
+transport rules are exercised on every run rather than assumed. There is no
+separate framing test file: the trace in the report is the evidence, and the
+transport tests live in the cases that depend on them.
 
 **`rpc.py` - message layer.** OCPP-J CALL / CALLRESULT / CALLERROR, unique-id
 correlation, per-request timeouts, the twelve Part 4 error codes, and a `RpcPeer`
@@ -130,8 +133,11 @@ fails. `fault-matrix` runs the affected case once per fault and reports `caught`
 only when that specific check failed. That distinction matters: without it, "the
 run went red" could mean any of a dozen things.
 
-Every one of the 230 cases declares exactly one fault, and all 230 are caught by
-their own case. The faults cover, per block: TLS and certificate handling and
+Every one of the 425 cases in the 2.0.1 registry declares exactly one fault, and
+the matrix catches all 425 with the assertion each one names; the 1.6 registry
+catches all 107 of its own. The 2.1 registry catches 571 of its 578, and the seven
+it does not are the cases that need minutes of real charging time, named in
+`docs/DIFFERENTIATORS.md` rather than counted as passed. The faults cover, per block: TLS and certificate handling and
 basic auth (A), boot and configuration reporting (B), authorization outcomes and
 the authorization cache (C), start and stop points, retries and offline queueing
 (E), remote start, stop, unlock and TriggerMessage (F), ChangeAvailability and
@@ -146,9 +152,11 @@ fault bends.
 
 ## Why these choices
 
-- **No runtime dependencies.** A conformance tool that cannot be installed on an
-  air-gapped test laptop is not much use. The third-party `websockets` library is
-  used only in the test suite, to prove the in-tree transport interoperates.
+- **No runtime dependencies on 3.11 or newer, and one on 3.10.** A conformance
+  tool that cannot be installed on an air-gapped test laptop is not much use, so
+  the WebSocket transport, the TLS handling and the certificate parsing are all
+  in-tree; the only third-party package is `tomli`, which 3.10 needs for TOML and
+  3.11 and newer take from the standard library.
 - **Schema validation from the official files.** The alternative is hand-written
   field checks, which drift from the spec quietly.
 - **Fresh everything per case.** Conformance cases fail in order-dependent ways

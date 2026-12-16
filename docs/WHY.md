@@ -19,8 +19,10 @@ The open-source OCPP tooling tests one side of the protocol: the CSMS.
   interoperability, not case-by-case conformance.
 
 A charge-point vendor's product is the other side of that wire. This suite covers
-it: every charge-point case of OCPP 2.0.1 Part 6 (FINAL, 2023-06-30), and the
-charge-point cases of the OCPP 1.6 test case document as they land.
+it, case for case, against the editions it names: every charge-point case of OCPP
+2.0.1 Part 6 in both the FINAL 2023-06-30 list (230) and Edition 4 (424), every
+charge-point case of OCPP 2.1 Part 6 Edition 2 (578), and every charge-point case
+of the OCPP 1.6 test case document OCTT 2025-09 (107).
 
 ## The problem is not hypothetical
 

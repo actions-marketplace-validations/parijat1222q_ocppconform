@@ -202,7 +202,8 @@ One command: runs the suite, writes `junit.xml` (every CI service already render
 it, with the failed assertion as the message) and the JSON report, prints one
 summary line, and exits 0 green, 1 red. Add `--baseline reports/suite.json
 --fail-on-regression` to fail a pipeline on a regression rather than on any red
-case, which is what a station team wants between two builds.
+case, which is what a station team wants between two builds: that path exits 2,
+where a red case exits 1.
 
 Add `--require-coverage` when the pipeline should also refuse a document that the
 suite does not fully implement: the run then exits 3 and names every charge-point
