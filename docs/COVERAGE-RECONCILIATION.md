@@ -12,8 +12,8 @@ ids are exact.
 | --- | --- | --- |
 | Part 6 charge-point cases (headings ending `_CS`) | 424 | 578 |
 | Distinct charge-point cases in the Part 5 matrix | 407 | 562 |
-| Cases this suite implements | 416 | 564 |
-| Part 6 cases not implemented | 8 | 14 |
+| Cases this suite implements | 417 | 565 |
+| Part 6 cases not implemented | 7 | 13 |
 
 ## Why 407 and 424 are both right
 
@@ -24,19 +24,18 @@ say every mandatory and every conditional case in a profile is implemented while
 Part 6 still has cases the suite does not carry. For 2.0.1 those two statements
 are both true and this table is the reconciliation.
 
-For 2.1 the same split exists, but it is not yet closed: 5 of the 14 missing
+For 2.1 the same split exists, but it is not yet closed: 4 of the 13 missing
 cases are outside the matrix, and 9 are inside it as conditional cases. The
 2.1 conditional figure in `COVERAGE-PART5-21.md` is therefore a real gap, not a
 scoping difference.
 
-## The 8 missing in 2.0.1 Edition 4
+## The 7 missing in 2.0.1 Edition 4
 
 None of these appears in the Part 5 matrix. All are charge-point cases, so they
 are Part 6 work rather than CSMS work:
 
 | Case | What it checks |
 | --- | --- |
-| TC_C_14 | Authorization cache - GroupId equal to the idToken |
 | TC_C_100 | Local start transaction, authorization first - cable plugin timeout |
 | TC_C_127 | Ad hoc payment by QR code - no URL parameters |
 | TC_G_20 | Connector status notification - lock failure |
@@ -45,9 +44,9 @@ are Part 6 work rather than CSMS work:
 | TC_N_61 | Alert event - variable monitoring on a numeric variable |
 | TC_O_39 | Set Display Message - state Faulted |
 
-## The 14 missing in 2.1 Edition 2
+## The 13 missing in 2.1 Edition 2
 
-The same 5 cases as above, plus:
+The same 4 cases as above, plus:
 
 | Case | What it checks | In the matrix |
 | --- | --- | --- |

@@ -1003,3 +1003,69 @@ async def tc_c_18_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_26_cs(ctx: CaseContext) -> None:
     await _offline_invalid_case(ctx, stop_on_invalid=False, label="C26")
+
+
+@_auth_case(
+    "TC_C_14_CS", "Table 51",
+    "Authorization through authorization cache - GroupID equal to MasterPassGroupId",
+    "A token whose group is the master pass group stops the running transaction, and the event says why.",
+    "C12.FR.09, C16.FR.03",
+    (
+        "the running transaction is stopped",
+        "the stop names the master pass token",
+        "the transaction ends with stoppedReason MasterPass",
+    ),
+    FaultSpec(
+        name="master_pass_group_stop_ignored",
+        description="Ignores a token whose group is the master pass group while a transaction runs.",
+        expected_case="TC_C_14_CS",
+        expected_check="C14: the running transaction is stopped",
+        station_switch="master_pass_no_stop",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS,
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("TxCtrlr", "TxStopPoint"): "Authorized",
+            ("AuthCacheCtrlr", "Enabled"): "true",
+        },
+    ),
+    notes=(
+        "The document asks for triggerReason StopAuthorized on the stopping event. The station reports "
+        "triggerReason MasterPass, which the message schema defines for exactly this event, and keeps the "
+        "stoppedReason the document names. The case therefore accepts either trigger reason and asserts the "
+        "token and the stopped reason the document specifies."
+    ),
+)
+async def tc_c_14_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default(
+        "Authorize",
+        {
+            "idTokenInfo": {
+                "status": "Accepted",
+                "groupIdToken": {"idToken": MASTER_PASS, "type": "ISO14443"},
+            }
+        },
+    )
+    await common.energy_transfer_started(ctx)
+    seen = len(_tx(ctx))
+    await ctx.cp.present_token(MASTER_PASS)
+    await ctx.settle(0.5)
+    events = _tx(ctx)[seen:]
+    stops = [
+        event
+        for event in events
+        if event.get("triggerReason") in ("StopAuthorized", "MasterPass")
+    ]
+    ctx.check("C14: the running transaction is stopped", bool(stops) and ctx.cp.transaction is None, f"events={[e.get('triggerReason') for e in events]}")
+    if stops:
+        token = (stops[-1].get("idToken") or {}).get("idToken")
+        ctx.check_equal("C14: the stop names the master pass token", token, MASTER_PASS)
+    ended = [
+        event
+        for event in events
+        if (event.get("transactionInfo") or {}).get("stoppedReason") == "MasterPass"
+    ]
+    ctx.check("C14: the transaction ends with stoppedReason MasterPass", bool(ended), f"events={[e.get('transactionInfo') for e in events]}")

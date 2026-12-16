@@ -1582,6 +1582,7 @@ class ReferenceChargePoint:
         stopped_reason: str,
         *,
         charging_state: str = "EVConnected",
+        id_token: str | None = None,
     ) -> None:
         transaction = self.transactions.get(key)
         if transaction is None:
@@ -1596,6 +1597,7 @@ class ReferenceChargePoint:
             trigger_reason,
             charging_state=charging_state,
             stopped_reason=stopped_reason,
+            id_token=id_token,
             meter_values=self._ended_meter_values(transaction),
         )
         await self._settle_transaction(transaction)
@@ -3479,7 +3481,8 @@ class ReferenceChargePoint:
         reason = "Local" if self.faults.on("master_pass_wrong_reason") else "MasterPass"
         keys = [key for key in self.transactions if evse_id is None or key[0] == evse_id]
         for key in keys:
-            await self._tx_stop(key, "MasterPass", reason, charging_state="EVConnected")
+            # The event names the token that ended the transaction (C16.FR.03).
+            await self._tx_stop(key, "MasterPass", reason, charging_state="EVConnected", id_token=token)
 
     async def stop_local(
         self, token: str | None = None, evse_id: int | None = None, connector_id: int | None = None

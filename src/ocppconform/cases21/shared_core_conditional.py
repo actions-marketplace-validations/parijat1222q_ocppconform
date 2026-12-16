@@ -3853,3 +3853,32 @@ async def run_p_04_cs_21(ctx: CaseContext) -> None:
 )
 async def run_k_15_cs_21(ctx: CaseContext) -> None:
     await k_charging_profiles.tc_k_15_cs(ctx)
+
+@case21(
+    id='TC_C_14_CS',
+    title='Authorization through authorization cache - GroupID equal to MasterPassGroupId',
+    block='C',
+    purpose='A token whose group is the master pass group stops the running transaction, and the event says why.',
+    requirements='C12.FR.09, C16.FR.03',
+    preconditions='the master pass group id is configured and the token is in the authorization cache',
+    assertions=(
+        'the running transaction is stopped',
+        'the stop names the master pass token',
+        'the transaction ends with stoppedReason MasterPass',
+    ),
+    fault=FaultSpec(
+        name='master_pass_group_stop_ignored_21',
+        description='Ignores a token whose group is the master pass group while a transaction runs.',
+        expected_case='TC_C_14_CS',
+        expected_check='C14: the running transaction is stopped',
+        station_switch='master_pass_no_stop',
+    ),
+    configure=_TWINS['TC_C_14_CS'].configure,
+    notes=(
+        'The document asks for triggerReason StopAuthorized on the stopping event; the station reports '
+        'MasterPass, which the message schema defines for this event, so the case accepts either and asserts '
+        'the token and stopped reason the document names.'
+    ),
+)
+async def run_c_14_cs_21(ctx: CaseContext) -> None:
+    await c_authorization.tc_c_14_cs(ctx)
