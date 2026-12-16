@@ -21,8 +21,9 @@ def _payment_config(settled_by_csms: bool = False, receipt_by_csms: bool = False
     return configure
 
 
-def _set_payment(settlement_by_csms: str, receipt_by_csms: str):
+def _set_payment(settlement_by_csms: str, receipt_by_csms: str, outcome: str = "Settled"):
     def apply(ctx: CaseContext) -> None:
+        ctx.cp.cfg.payment_settlement_outcome = outcome
         model = ctx.cp.device_model
         model.set_value("PaymentCtrlr", "Enabled", "true")
         model.set_value("PaymentCtrlr", "AuthorizationAmount", "50.00")
@@ -140,11 +141,11 @@ async def tc_c_114_cs_21(ctx: CaseContext) -> None:
 
 
 async def _paid_session(
-    ctx: CaseContext, settlement_by_csms: str, receipt_by_csms: str
+    ctx: CaseContext, settlement_by_csms: str, receipt_by_csms: str, outcome: str = "Settled"
 ) -> tuple[dict, list[dict], str]:
     """A paid session from the terminal to ParkingBayUnoccupied."""
     await common.booted(ctx)
-    _set_payment(settlement_by_csms, receipt_by_csms)(ctx)
+    _set_payment(settlement_by_csms, receipt_by_csms, outcome)(ctx)
     status = await _fixed_fee_tariff(ctx)
     ctx.check_equal("the default tariff is accepted", status, "Accepted")
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
@@ -265,4 +266,182 @@ async def tc_c_116_cs_21(ctx: CaseContext) -> None:
         and abs(float(settlement.get("settlementAmount") or 0) - 18.15) <= 0.01
         and "receiptUrl" not in settlement,
         f"settlements={settlements}",
+    )
+
+
+@case21(
+    id="TC_C_119_CS",
+    block=BLOCK,
+    title="Settlement - is rejected or fails - Failed",
+    purpose=(
+        "When the payment terminal fails to settle a paid session, the station reports the failure with the "
+        "amount and gives no receipt link."
+    ),
+    requirements="C21.FR.01, C21.FR.03",
+    preconditions="an integrated payment terminal whose settlement can fail",
+    assertions=(
+        "the default tariff is accepted",
+        "the session is authorized with a direct payment token and its limit",
+        "the session reports the fixed cost with its tax",
+        "the station reports the failed settlement",
+    ),
+    fault=FaultSpec(
+        name="settlement_failure_reported_as_settled_21",
+        description="Reports a failed settlement as settled.",
+        expected_case="TC_C_119_CS",
+        expected_check="TC_C_119: the station reports the failed settlement",
+        station_switch="settlement_outcome_ignored",
+    ),
+)
+async def tc_c_119_cs_21(ctx: CaseContext) -> None:
+    final, settlements, transaction_id = await _paid_session(ctx, "false", "false", "Failed")
+    total = final.get("totalCost") or {}
+    fixed = total.get("fixed") or {}
+    ctx.check(
+        "TC_C_119: the session reports the fixed cost with its tax",
+        total.get("currency") == "EUR"
+        and abs(float(fixed.get("exclTax") or 0) - 15.0) <= 0.01
+        and abs(float(fixed.get("inclTax") or 0) - 18.15) <= 0.01,
+        f"totalCost={total}",
+    )
+    settlement = settlements[-1] if settlements else {}
+    ctx.check(
+        "TC_C_119: the station reports the failed settlement",
+        bool(settlements)
+        and settlement.get("transactionId") == transaction_id
+        and settlement.get("status") == "Failed"
+        and abs(float(settlement.get("settlementAmount") or 0) - 18.15) <= 0.01
+        and "receiptUrl" not in settlement,
+        f"settlements={settlements}",
+    )
+
+
+@case21(
+    id="TC_C_120_CS",
+    block=BLOCK,
+    title="Settlement - is rejected or fails - Rejected",
+    purpose=(
+        "When the payment terminal rejects the settlement of a paid session, the station reports the rejection "
+        "with the amount and gives no receipt link."
+    ),
+    requirements="C21.FR.01, C21.FR.03",
+    preconditions="an integrated payment terminal that can be told to reject the settlement",
+    assertions=(
+        "the default tariff is accepted",
+        "the session is authorized with a direct payment token and its limit",
+        "the session reports the fixed cost with its tax",
+        "the station reports the rejected settlement",
+    ),
+    fault=FaultSpec(
+        name="settlement_rejection_reported_as_settled_21",
+        description="Reports a rejected settlement as settled.",
+        expected_case="TC_C_120_CS",
+        expected_check="TC_C_120: the station reports the rejected settlement",
+        station_switch="settlement_outcome_ignored",
+    ),
+)
+async def tc_c_120_cs_21(ctx: CaseContext) -> None:
+    final, settlements, transaction_id = await _paid_session(ctx, "false", "false", "Rejected")
+    total = final.get("totalCost") or {}
+    fixed = total.get("fixed") or {}
+    ctx.check(
+        "TC_C_120: the session reports the fixed cost with its tax",
+        total.get("currency") == "EUR"
+        and abs(float(fixed.get("exclTax") or 0) - 15.0) <= 0.01
+        and abs(float(fixed.get("inclTax") or 0) - 18.15) <= 0.01,
+        f"totalCost={total}",
+    )
+    settlement = settlements[-1] if settlements else {}
+    ctx.check(
+        "TC_C_120: the station reports the rejected settlement",
+        bool(settlements)
+        and settlement.get("transactionId") == transaction_id
+        and settlement.get("status") == "Rejected"
+        and abs(float(settlement.get("settlementAmount") or 0) - 18.15) <= 0.01
+        and "receiptUrl" not in settlement,
+        f"settlements={settlements}",
+    )
+
+
+@case21(
+    id="TC_C_121_CS",
+    block=BLOCK,
+    title="Incremental authorization - increasing enabled",
+    purpose=(
+        "As a paid session nears what the terminal authorized, the station asks for more and raises the limit "
+        "on the transaction by the same amount, again and again."
+    ),
+    requirements="C21.FR.10, C21.FR.11",
+    preconditions="PaymentCtrlr.IncrementalAuthorizationAmount is 5.00, the threshold 2.00, authorized 10.00",
+    assertions=(
+        "the default tariff is accepted",
+        "the session starts with the authorized limit",
+        "the limit is raised before the session outgrows it",
+        "the limit is raised again as the session grows",
+    ),
+    fault=FaultSpec(
+        name="incremental_authorization_ignored_21",
+        description="Lets a paid session run past the amount the terminal authorized.",
+        expected_case="TC_C_121_CS",
+        expected_check="TC_C_121: the limit is raised before the session outgrows it",
+        station_switch="incremental_authorization_ignored",
+    ),
+    timeout=240.0,
+    notes=(
+        "The document reaches each threshold after about 48, 78 and 102 seconds of charging at 8.00 per minute "
+        "plus 25% tax; the case watches the same session and checks the limit sequence it produces."
+    ),
+)
+async def tc_c_121_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _set_payment("false", "false")(ctx)
+    model = ctx.cp.device_model
+    model.set_value("PaymentCtrlr", "AuthorizationAmount", "10.00")
+    model.set_value("PaymentCtrlr", "IncrementalAuthorizationAmount", "5.00")
+    model.set_value("PaymentCtrlr", "IncrementalAuthorizationThreshold", "2.00")
+    answer = await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1",
+                "currency": "EUR",
+                "chargingTime": {
+                    "prices": [{"priceMinute": 8.0}],
+                    "taxRates": [{"type": "MyTax", "tax": 25.0}],
+                },
+            },
+        },
+    )
+    ctx.check_equal("TC_C_121: the default tariff is accepted", answer.get("status"), "Accepted")
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    await ctx.cp.present_payment_token("4242", amount=10.0)
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    limits = [
+        float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxCost") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+        if (payload.get("idToken") or {}).get("type") == "DirectPayment"
+    ]
+    ctx.check(
+        "TC_C_121: the session starts with the authorized limit",
+        bool(limits) and abs(limits[0] - 10.0) <= 0.01,
+        f"limits={limits}",
+    )
+    await ctx.settle(110.0)
+    raised = [
+        float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxCost") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("eventType") == "Updated"
+        and (payload.get("transactionInfo") or {}).get("transactionLimit")
+    ]
+    ctx.check(
+        "TC_C_121: the limit is raised before the session outgrows it",
+        any(abs(value - 15.0) <= 0.01 for value in raised),
+        f"raised limits={raised}",
+    )
+    ctx.check(
+        "TC_C_121: the limit is raised again as the session grows",
+        any(abs(value - 20.0) <= 0.01 for value in raised),
+        f"raised limits={raised}",
     )

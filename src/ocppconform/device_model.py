@@ -474,6 +474,8 @@ VARIABLES_21 = (
     V("PaymentCtrlr", "AuthorizeDirectPayment", "boolean", "ReadWrite", "false"),
     V("PaymentCtrlr", "SettlementByCSMS", "boolean", "ReadWrite", "false"),
     V("PaymentCtrlr", "ReceiptByCSMS", "boolean", "ReadWrite", "false"),
+    V("PaymentCtrlr", "IncrementalAuthorizationAmount", "decimal", "ReadWrite", "0"),
+    V("PaymentCtrlr", "IncrementalAuthorizationThreshold", "decimal", "ReadWrite", "0"),
     # Whether a tariff the station cannot process is flagged, and what it does then (I08).
     V("TariffCostCtrlr", "Problem", "boolean", "ReadOnly", "false"),
     V("TariffCostCtrlr", "HandleFailedTariff", "string", "ReadWrite", "Deauthorize", instance="Tariff"),

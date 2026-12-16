@@ -205,6 +205,8 @@ class ChargePointConfig:
     vat_number_evse: bool = True
     #: What a payment terminal authorizes for one transaction (C05).
     payment_max_cost: float = 25.0
+    #: What the payment terminal answers when the station settles: Settled, Failed or Rejected.
+    payment_settlement_outcome: str = "Settled"
     payment_currency: str = "EUR"
     #: The control mode the EV asks for in a V2X session (K16).
     v2x_control_mode: str = "DynamicControl"
@@ -1763,6 +1765,35 @@ class ReferenceChargePoint:
                 state["cost"][cost_key] += float(price.get("priceMinute") or 0.0) * (0.0 if charging else elapsed) / 60.0
         state["energy"] = state["energy_wh"] / 1000.0
         self._apply_once_costs(transaction, state, tariff, at, used)
+        self._maybe_raise_authorization(transaction, state, tariff)
+
+    def _maybe_raise_authorization(self, transaction: Transaction, state: dict, tariff: dict) -> None:
+        """Ask the terminal for more money when the session nears what it authorized (C21.FR.10)."""
+        token = transaction.id_token or ""
+        if not token.startswith("PAY-") or self.faults.on("incremental_authorization_ignored"):
+            return
+        limit = transaction.transaction_limit or {}
+        authorized = float(limit.get("maxCost") or 0.0)
+        incremental = float(self.device_model.get_value("PaymentCtrlr", "IncrementalAuthorizationAmount", "0") or 0)
+        threshold = float(self.device_model.get_value("PaymentCtrlr", "IncrementalAuthorizationThreshold", "0") or 0)
+        if not authorized or incremental <= 0:
+            return
+        spent = 0.0
+        for name in ("fixed", "energy", "chargingTime", "idleTime", "reservationFixed", "reservationTime"):
+            if not (tariff.get("fixedFee") if name == "fixed" else tariff.get(name)):
+                continue
+            spent += state["cost"][name] * (
+                1 + sum(float(rate.get("tax") or 0.0) for rate in ((tariff.get("fixedFee") if name == "fixed" else tariff.get(name)) or {}).get("taxRates") or []) / 100.0
+            )
+        if spent <= authorized - threshold:
+            return
+        raised = round(authorized + incremental, 2)
+        transaction.transaction_limit = {**limit, "maxCost": raised}
+        record = self.payments.get(token)
+        if record is not None:
+            record["amount"] = raised
+        state["raise_limit"] = raised
+        self.events.append(f"authorization raised to {raised:.2f} for {token}")
 
     def _apply_once_costs(
         self, transaction: Transaction, state: dict, tariff: dict, at: datetime, used: dict
@@ -1935,6 +1966,8 @@ class ReferenceChargePoint:
             if transaction is None or state is None:
                 return
             self._accrue_cost(transaction, state, time.monotonic())
+            if state.pop("raise_limit", None) is not None:
+                await self._tx_update(key, "LimitSet", self._charging_state_now(key))
             if next_send is None or time.monotonic() < next_send:
                 continue
             next_send = time.monotonic() + interval
@@ -2489,7 +2522,11 @@ class ReferenceChargePoint:
         else:
             for group in ("fixed", "energy", "chargingTime", "idleTime", "reservationFixed", "reservationTime"):
                 amount += float((total.get(group) or {}).get("inclTax") or 0.0)
-        status = "Failed" if self.faults.on("settlement_fails") else "Settled"
+        status = self.cfg.payment_settlement_outcome
+        if self.faults.on("settlement_fails"):
+            status = "Failed"
+        if self.faults.on("settlement_outcome_ignored"):
+            status = "Settled"
         payload: dict = {
             "transactionId": transaction.transaction_id,
             "pspRef": token,
@@ -2497,8 +2534,9 @@ class ReferenceChargePoint:
             "settlementTime": utc_now(),
             "settlementAmount": round(amount, 2),
         }
-        if (not receipt_by_csms and not self.faults.on("receipt_url_missing_for_paid_session")) or self.faults.on(
-            "receipt_url_sent_despite_csms"
+        if status == "Settled" and (
+            (not receipt_by_csms and not self.faults.on("receipt_url_missing_for_paid_session"))
+            or self.faults.on("receipt_url_sent_despite_csms")
         ):
             payload["receiptUrl"] = f"https://receipts.example.invalid/{transaction.transaction_id}"
         record["settled"] = True
