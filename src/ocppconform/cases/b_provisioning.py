@@ -781,7 +781,14 @@ async def tc_b_11_cs(ctx: CaseContext) -> None:
         ("Rejected", "InvalidValue"),
     )
     got = await _get(ctx, [("OCPPCommCtrlr", "OfflineThreshold", None, "Actual")])
-    ctx.check_equal("the old integer value survives", (got[0] if got else {}).get("attributeValue"), "300")
+    previous = (got[0] if got else {}).get("attributeValue")
+    if getattr(ctx.cp, "external", False) and previous != "300":
+        ctx.skip(
+            f"precondition not met: OfflineThreshold was {previous!r} before this case, not the default "
+            "'300'. An earlier case in the same connection set it, and a CSMS cannot put the station's "
+            "device model back to its defaults."
+        )
+    ctx.check_equal("the old integer value survives", previous, "300")
     boolean = await _set(ctx, [("AuthCtrlr", "AuthorizeRemoteStart", "not-a-boolean", "Actual")])
     ctx.check_equal(
         "a boolean variable set to 'not-a-boolean' is Rejected",

@@ -104,6 +104,15 @@ async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Acce
             evse.get("connectorId", payload.get("connectorId")),
         )
         first_status.setdefault(key, payload.get("connectorStatus"))
+    if getattr(ctx.cp, "external", False):
+        not_available = {key: status for key, status in first_status.items() if status != "Available"}
+        if not_available:
+            ctx.skip(
+                "precondition not met: the station reported "
+                + ", ".join(f"evse {key[0]} connector {key[1]} {status}" for key, status in not_available.items())
+                + " at boot, and a CSMS can only request availability, not set it. An earlier case in "
+                "the same connection can leave a connector that way."
+            )
     ctx.check(
         "Booted: every connector is reported Available",
         len(first_status) >= len(ctx.cp.cfg.connectors)

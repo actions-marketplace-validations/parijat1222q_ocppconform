@@ -134,6 +134,14 @@ class CaseAborted(Exception):
     """Raised when a case cannot continue (timeout, missing message)."""
 
 
+class CaseSkipped(Exception):
+    """Raised when the run could not set up what the case needs.
+
+    A skip is not a pass and not a failure: the case did not get to test what it
+    asserts. The reason travels with it into the report.
+    """
+
+
 def _lookup(payload, path: str):
     node = payload
     for part in path.replace("[", ".").replace("]", "").split("."):
@@ -203,6 +211,10 @@ class CaseContext:
 
     def fail(self, name: str, detail: str) -> None:
         self.check(name, False, detail)
+
+    def skip(self, reason: str) -> None:
+        """Stop the case as a skip, because a precondition could not be met."""
+        raise CaseSkipped(reason)
 
     def note(self, text: str) -> None:
         """Record something the report should show without failing the case."""

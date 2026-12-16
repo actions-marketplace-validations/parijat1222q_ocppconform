@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from . import OCPP_VERSION, __version__, tls
-from .case import Case, CaseAborted, CaseContext, Check
+from .case import Case, CaseAborted, CaseContext, CaseSkipped, Check
 from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
 from .external import ActionUnavailable, ExternalChargePoint
@@ -76,7 +76,7 @@ class CaseResult:
                     "part6": self.case.part6,
                 }
             )
-        if not rows and self.status in ("error", "skip") and self.error:
+        if not rows and self.status == "error" and self.error:
             rows.append(
                 {
                     "check": None,
@@ -360,16 +360,7 @@ class SuiteRunner:
                         ),
                     )
                 else:
-                    try:
-                        result = await self._run_case_on_session(case, csms, cp)
-                    except ActionUnavailable as exc:
-                        result = CaseResult(
-                            case=case,
-                            status="skip",
-                            duration_s=0.0,
-                            checks=[],
-                            error=str(exc),
-                        )
+                    result = await self._run_case_on_session(case, csms, cp)
                 results.append(result)
                 if on_case:
                     on_case(result)
@@ -416,6 +407,10 @@ class SuiteRunner:
         except asyncio.TimeoutError:
             status = "error"
             error = f"case did not finish within {self._case_timeout(case):g}s"
+        except CaseSkipped as exc:
+            # A precondition the run could not set up: not a pass and not a failure.
+            status = "skip"
+            error = str(exc)
         except ActionUnavailable as exc:
             # The case asked for something a CSMS cannot do or see: that is a skip with a
             # reason, not a failure of the station.

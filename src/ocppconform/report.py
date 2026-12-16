@@ -100,6 +100,18 @@ def render_markdown(result: SuiteResult) -> str:
                     f"{_md_escape(row['part6'])} |"
                 )
         lines.append("")
+    skipped = [case for case in result.cases if case.status == "skip"]
+    if skipped:
+        lines.append(f"Not run: {len(skipped)} case(s), each with the reason it could not run.")
+        lines.append("")
+        lines.append("| Case | Why it was not run | Part 6 |")
+        lines.append("| --- | --- | --- |")
+        for case in skipped:
+            lines.append(
+                f"| {case.case.id} | {_md_escape(case.error or 'no reason recorded')} | "
+                f"{_md_escape(case.case.part6)} |"
+            )
+        lines.append("")
     slowest = slowest_cases(result)
     if slowest:
         lines.append("Slowest cases, as a share of the time the cases spent (cases run concurrently, "
@@ -349,6 +361,21 @@ def render_html(result: SuiteResult) -> str:
             "</tr>"
         )
     out.append("</tbody></table>")
+
+    skipped = [case for case in result.cases if case.status == "skip"]
+    if skipped:
+        out.append("<h2>Not run</h2>")
+        out.append(
+            f"<p>{len(skipped)} case(s) did not run. Each one states why, and none of them counts as "
+            "a pass.</p>"
+        )
+        out.append("<table><thead><tr><th>Case</th><th>Why it was not run</th></tr></thead><tbody>")
+        for case in skipped:
+            out.append(
+                f'<tr><td class="id">{esc(case.case.id)}</td>'
+                f"<td>{esc(case.error or 'no reason recorded')}</td></tr>"
+            )
+        out.append("</tbody></table>")
 
     failing = [(case, row) for case in result.cases for row in case.failures()]
     if failing:
