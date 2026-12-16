@@ -434,3 +434,46 @@ async def tc_r_102_cs_21(ctx: CaseContext) -> None:
         and scheduled_fields.get("limitMaxDischarge") == ["control4"],
         f"fields={scheduled_fields}",
     )
+
+
+@case21(
+    id="TC_R_108_CS",
+    block=BLOCK,
+    title="Charging station reporting a DER event",
+    purpose="While a DER control applies the station reports a grid event, and reports the alarm ended when the control is cleared.",
+    requirements="R05.FR.01, R05.FR.02, R05.FR.03, R05.FR.04",
+    assertions=(
+        "the control is accepted",
+        "the station reports a grid event for that control type",
+        "the alarm is reported ended when the control is cleared",
+    ),
+    fault=FaultSpec(
+        name="der_alarm_missing_21",
+        description="Applies a DER control without reporting the grid event it sees.",
+        expected_case="TC_R_108_CS",
+        expected_check="R108: the station reports a grid event for that control type",
+        station_switch="der_alarm_missing",
+    ),
+)
+async def tc_r_108_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _clear_all(ctx)
+    response = await ctx.send("SetDERControl", _control("control1", is_default=False, priority=6))
+    ctx.check_equal("R108: the control is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    alarms = [frame.payload or {} for frame in ctx.cp_calls("NotifyDERAlarm")]
+    started = [alarm for alarm in alarms if not alarm.get("alarmEnded")]
+    ctx.check(
+        "R108: the station reports a grid event for that control type",
+        bool(started) and all(alarm.get("controlType") == "FixedVar" and alarm.get("gridEventFault") for alarm in started),
+        f"alarms={alarms}",
+    )
+    cleared = await ctx.send("ClearDERControl", {"isDefault": False, "controlId": "control1"})
+    ctx.check_equal("R108: the clear is accepted", cleared.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    ended = [alarm for alarm in [f.payload or {} for f in ctx.cp_calls("NotifyDERAlarm")] if alarm.get("alarmEnded")]
+    ctx.check(
+        "R108: the alarm is reported ended when the control is cleared",
+        bool(ended),
+        f"alarms={[f.payload for f in ctx.cp_calls('NotifyDERAlarm')]}",
+    )

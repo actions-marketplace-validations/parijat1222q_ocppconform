@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B, D, H, J, L are complete; blocks C, E, F, G, I, K, M, N, O, P, Q, R are in progress; block S has not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, O, P, Q are in progress; block S has not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 429 implemented, 0 excluded, 149 not implemented.
+578 charge-point cases in the document: 431 implemented, 0 excluded, 147 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -545,7 +545,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_O_37_CS | Set Display Message - State Idle | implemented |  |
 | TC_O_38_CS | Set Display Message - State Unavailable | implemented |  |
 | TC_O_39_CS | Set Display Message - State Faulted | not_implemented |  |
-| TC_O_100_CS | Set Display Message - unsupported language | not_implemented |  |
+| TC_O_100_CS | Set Display Message - unsupported language | implemented |  |
 | TC_O_101_CS | Set Display Message - Language preference of the EV Driver | not_implemented |  |
 | TC_P_01_CS | Data Transfer to the Charging Station - Rejected / Unknown VendorId | implemented |  |
 | TC_P_03_CS | CustomData - Receive custom data | implemented |  |
@@ -582,7 +582,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_R_104_CS | Configure DER control - Superseding future DER control | implemented |  |
 | TC_R_105_CS | Configure DER control - Superseding active DER control | implemented |  |
 | TC_R_106_CS | Configure DER control - Active DER control supersedes new DER | implemented |  |
-| TC_R_108_CS | Charging station reporting a DER event | not_implemented |  |
+| TC_R_108_CS | Charging station reporting a DER event | implemented |  |
 | TC_S_102_CS | Battery Swap - Remote Start - not enough batteries | not_implemented |  |
 | TC_S_104_CS | Battery Swap - Charging - Variables validation | not_implemented |  |
 | TC_S_105_CS | Battery Swap - Charging - Battery Swap Charging | not_implemented |  |

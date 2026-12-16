@@ -169,6 +169,7 @@ class ChargePointConfig:
     connector_types: tuple[str, ...] = ()
     display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "Normal")
     display_formats: tuple[str, ...] = ("ASCII", "UTF8", "URI")
+    display_languages: tuple[str, ...] = ("en", "de")
     der_control_types: tuple[str, ...] = ("FixedVar", "LimitMaxDischarge")
     v2x_session: bool = False
     v2x_measurands_started: tuple[str, ...] = ("Power.Active.Export", "Current.Export")
@@ -4610,7 +4611,16 @@ class ReferenceChargePoint:
         ):
             # O01.FR.01: the station answers for what its display can do.
             return {"status": "NotSupportedPriority"}
-        message_format = (message.get("message") or {}).get("format")
+        content = message.get("message")
+        items = content if isinstance(content, list) else [content or {}]
+        for item in list(items) + list(message.get("messageExtra") or []):
+            language = (item or {}).get("language")
+            if language and language not in self.cfg.display_languages and not self.faults.on(
+                "display_unsupported_language_accepted"
+            ):
+                # O01.FR.18: a message in a language the display cannot show is refused.
+                return {"status": "LanguageNotSupported"}
+        message_format = (items[0] if items else {}).get("format")
         if (
             message_format is not None
             and message_format not in self.cfg.display_formats
@@ -4716,7 +4726,10 @@ class ReferenceChargePoint:
             due,
             key=lambda message: (order.get(message.get("priority"), len(order)), -int(message.get("id") or 0)),
         )[0]
-        self.driver_display["message"] = (chosen.get("message") or {}).get("content")
+        content = chosen.get("message")
+        if isinstance(content, list):
+            content = content[0] if content else {}
+        self.driver_display["message"] = (content or {}).get("content")
         self.driver_display["message_source"] = "csms"
 
     async def _on_get_display_messages(self, call: rpc.Call) -> dict:
@@ -4808,6 +4821,17 @@ class ReferenceChargePoint:
         start = _parse_ocpp_time(control.get("startTime"))
         return start is None or start <= self._display_now()
 
+    async def _notify_der_alarm(self, control_type: str, *, alarm_ended: bool) -> None:
+        """Report a grid event the station sees while a DER control applies (R05)."""
+        payload: dict = {
+            "controlType": control_type,
+            "gridEventFault": "OverVoltage",
+            "timestamp": utc_now(),
+        }
+        if alarm_ended:
+            payload["alarmEnded"] = True
+        await self._send("NotifyDERAlarm", payload)
+
     async def _notify_der_start_stop(self, control_id: str, started: bool, superseded: list[str]) -> None:
         if self.faults.on("der_start_not_notified"):
             return
@@ -4850,6 +4874,10 @@ class ReferenceChargePoint:
         stored = dict(control, isSuperseded=new_is_superseded)
         if not self.faults.on("der_control_not_stored"):
             self.der_controls[control["controlId"]] = stored
+        if not control["isDefault"] and self._der_is_due(control) and not self.faults.on("der_alarm_missing"):
+            self._spawn(
+                self._notify_der_alarm(control["controlType"], alarm_ended=False), name="cp-der-alarm"
+            )
         response: dict = {"status": "Accepted"}
         if new_is_superseded:
             response["supersededIds"] = [control["controlId"]]
@@ -4890,9 +4918,13 @@ class ReferenceChargePoint:
             if control_id is None and control_type is None:
                 return {"status": "Accepted"}
             return {"status": "NotFound"}
+        cleared_types = {self.der_controls[key]["controlType"] for key in matches if key in self.der_controls}
         if not self.faults.on("der_clear_keeps_controls"):
             for key in matches:
                 self.der_controls.pop(key, None)
+        for control_type in cleared_types:
+            if not self.faults.on("der_alarm_missing"):
+                self._spawn(self._notify_der_alarm(control_type, alarm_ended=True), name="cp-der-alarm")
         return {"status": "Accepted"}
 
     async def _on_get_der_control(self, call: rpc.Call) -> dict:

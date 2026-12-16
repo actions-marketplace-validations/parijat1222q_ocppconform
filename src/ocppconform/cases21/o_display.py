@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ..case import CaseContext
 from ..faults import FaultSpec
+from ..cases import _common as common
 from ..cases import o_display as _twin
 from . import case21
 
@@ -636,3 +637,42 @@ async def tc_o_37_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_38_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_38_cs(ctx)
+
+
+@case21(
+    id="TC_O_100_CS",
+    block="O",
+    title="Set Display Message - unsupported language",
+    purpose="A message in a language the display cannot show is answered LanguageNotSupported.",
+    requirements="O01.FR.18",
+    assertions=("SetDisplayMessageResponse status is LanguageNotSupported", "the station holds no such message"),
+    fault=FaultSpec(
+        name="display_unsupported_language_accepted_21",
+        description="Accepts a display message in a language the display cannot show.",
+        expected_case="TC_O_100_CS",
+        expected_check="O100: SetDisplayMessageResponse status is LanguageNotSupported",
+        station_switch="display_unsupported_language_accepted",
+    ),
+)
+async def tc_o_100_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    unsupported = next(
+        (code for code in ("fr", "es", "nl") if code not in ctx.cp.cfg.display_languages), "fr"
+    )
+    response = await ctx.send(
+        "SetDisplayMessage",
+        {
+            "message": {
+                "id": 100,
+                "priority": "Normal",
+                "message": [{"language": ctx.cp.cfg.display_languages[0], "format": "ASCII", "content": "supported"}],
+                "messageExtra": [{"language": unsupported, "format": "ASCII", "content": "not supported"}],
+            }
+        },
+    )
+    ctx.check_equal(
+        "O100: SetDisplayMessageResponse status is LanguageNotSupported", response.get("status"), "LanguageNotSupported"
+    )
+    ctx.check(
+        "O100: the station holds no such message", 100 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}"
+    )

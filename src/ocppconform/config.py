@@ -93,6 +93,13 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     Setting(
         "station",
+        "display_languages",
+        ["en", "de"],
+        "Languages the display can show. A message in any other language is answered LanguageNotSupported.",
+        "list",
+    ),
+    Setting(
+        "station",
         "display_formats",
         ["ASCII", "UTF8", "URI"],
         "DisplayMessage formats the display supports. Anything else is answered NotSupportedMessageFormat.",
@@ -260,6 +267,7 @@ class Config:
             connector_types=tuple(s["connector_types"]),
             display_priorities=tuple(s["display_priorities"]),
             display_formats=tuple(s["display_formats"]),
+            display_languages=tuple(s["display_languages"]),
             der_control_types=tuple(s["der_control_types"]),
             v2x_session=bool(s["v2x_session"]),
             v2x_measurands_started=tuple(s["v2x_measurands_started"]),
