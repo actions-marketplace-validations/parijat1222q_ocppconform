@@ -105,7 +105,8 @@ def render_markdown(result: SuiteResult) -> str:
     lines.append(f"- Target: {result.target}")
     lines.append(
         f"- Case timeout: {result.case_timeout_s:g}s per case · concurrency {result.concurrency}"
-        " (a case that hits its timeout is reported as an error naming the limit, not as a slow pass)"
+        + (f" · case order shuffled with seed {result.shuffle_seed}" if result.shuffle_seed else "")
+        + " (a case that hits its timeout is reported as an error naming the limit, not as a slow pass)"
     )
     lines.append(f"- Mode: {result.mode}" + (" (charge point dialled in from outside; cases needing a physical action are skipped)" if result.mode == "external" else " (in-process reference charge point)"))
     lines.append(f"- Faults enabled: {', '.join(result.faults) if result.faults else 'none'}")
@@ -339,6 +340,13 @@ def render_html(result: SuiteResult) -> str:
     out.append(f"<dt>Finished</dt><dd>{esc(result.finished_at)}</dd>")
     out.append(f"<dt>Target</dt><dd>{esc(result.target)}</dd>")
     out.append(
+        f"<dt>Case order</dt><dd>"
+        + (
+            f"shuffled with seed {result.shuffle_seed}"
+            if result.shuffle_seed
+            else "the registry's order"
+        )
+        + "</dd>"
         f"<dt>Case timeout</dt><dd>{result.case_timeout_s:g}s per case, concurrency "
         f"{result.concurrency} - a case that hits its timeout is an error naming the limit, "
         "not a slow pass</dd>"

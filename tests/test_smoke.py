@@ -178,6 +178,27 @@ class SmokeTest(unittest.TestCase):
         ):
             self.assertIn(name, names)
 
+    def test_a_shuffled_run_records_the_seed_it_used(self) -> None:
+        """A randomised run has to be repeatable and has to say it was randomised.
+
+        The OCTT randomises case order for each certification run (1.6 Test Procedure v2.4.1,
+        section 7), so the suite needs the same ability - and a seed in the report, because a
+        shuffled run whose order cannot be recovered is not evidence.
+        """
+        out = Path(tempfile.mkdtemp())
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+        args = [
+            sys.executable, "-m", "ocppconform", "run", "--quiet", "--out", str(out),
+            "--shuffle", "12345", "--case", "TC_A_01_CS", "--case", "TC_B_01_CS", "--case", "TC_C_08_CS",
+        ]
+        subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300, check=True)
+        first = json.loads((out / "suite.json").read_text())
+        self.assertEqual(first["run"]["shuffle_seed"], 12345)
+        order = [case["id"] for case in first["cases"]]
+        subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300, check=True)
+        second = json.loads((out / "suite.json").read_text())
+        self.assertEqual(order, [case["id"] for case in second["cases"]], "the same seed ran a different order")
+
     def test_assertion_counts_are_deterministic(self) -> None:
         """Two runs of the same cases must assert the same number of things.
 

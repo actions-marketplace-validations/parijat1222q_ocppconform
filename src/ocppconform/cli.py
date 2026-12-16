@@ -34,7 +34,18 @@ from .report import (
 from .runner import CaseResult, SuiteResult, SuiteRunner
 
 
-async def _run16_cases(cases, case_timeout: float, on_case=None, faults=None):
+def _shuffle_seed(value) -> int | None:
+    """The seed a shuffled run uses: the one asked for, or a fresh one, recorded either way."""
+    if value is None:
+        return None
+    if str(value).strip().isdigit():
+        return int(str(value).strip())
+    import random
+
+    return random.randrange(1, 2**31 - 1)
+
+
+async def _run16_cases(cases, case_timeout: float, on_case=None, faults=None, shuffle_seed=None):
     """Run the 1.6 registry and wrap the results in the same report structure."""
     from datetime import datetime, timezone
 
@@ -57,6 +68,7 @@ async def _run16_cases(cases, case_timeout: float, on_case=None, faults=None):
         coverage=coverage16.build(implemented),
         ocpp_version="1.6",
         part6_document=coverage16.DOCUMENT,
+        shuffle_seed=shuffle_seed,
     )
 
 
@@ -184,12 +196,18 @@ async def _cmd_run(args: argparse.Namespace) -> int:
     cases, not_run, declaration = _apply_pics(
         cases, getattr(args, "pics", None) or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")
     )
+    shuffle_seed = _shuffle_seed(getattr(args, "shuffle", None))
+    if shuffle_seed is not None:
+        import random as _random
+
+        _random.Random(shuffle_seed).shuffle(cases)
     if protocol == "2.1":
         from . import runner21
 
         runner = runner21.SuiteRunner21(
             cp_config=runner21.station_config(cfg),
             csms_config=runner21.csms_config(cfg),
+            shuffle_seed=shuffle_seed,
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
             verbose=args.verbose,
@@ -199,15 +217,21 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         runner = SuiteRunner(
             csms_config=cfg.csms_config(),
             cp_config=cfg.cp_config(),
+            shuffle_seed=shuffle_seed,
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
         )
     if protocol == "1.6":
-        cases16 = runner16.find16(args.case or None) if hasattr(runner16, "find16") else runner16.register_all()
+        cases16 = runner16.find16(args.case or None)
+        if shuffle_seed is not None:
+            import random as _random
+
+            _random.Random(shuffle_seed).shuffle(cases16)
         result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
-                                    on_case=None if args.quiet else _print_case, faults=faults)
+                                    on_case=None if args.quiet else _print_case, faults=faults,
+                                    shuffle_seed=shuffle_seed)
         summary = result.summary
         print(f"\nmode: {result.mode} ({result.target})")
         print(f"{summary['passed']}/{summary['total']} cases passed, "
@@ -281,6 +305,11 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         selected = [case for case in registry if not args.case or case.id in set(args.case)]
     else:
         selected = find(args.case) if args.case else all_cases()
+    shuffle_seed = _shuffle_seed(getattr(args, "shuffle", None))
+    if shuffle_seed is not None:
+        import random as _random
+
+        _random.Random(shuffle_seed).shuffle(selected)
     if args.block:
         wanted = {b.strip().upper() for b in args.block.split(",") if b.strip()}
         selected = [c for c in selected if (c.block or "").upper() in wanted]
@@ -291,7 +320,8 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
     if protocol == "1.6":
         cases16 = selected
         result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
-                                    on_case=None if args.quiet else _print_case, faults=build(args.fault))
+                                    on_case=None if args.quiet else _print_case, faults=build(args.fault),
+                                    shuffle_seed=shuffle_seed)
         out_dir16 = Path(cfg.get("run", "out"))
         out_dir16.mkdir(parents=True, exist_ok=True)
         json_path16 = write_json(result, out_dir16 / f"{cfg.get('run', 'name')}.json")
@@ -654,6 +684,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--case-timeout", type=float, default=None, help="per-case timeout in seconds")
     run.add_argument("--concurrency", type=int, default=None,
                      help="cases to run at once; each has its own mock CSMS (default 1)")
+    run.add_argument("--shuffle", nargs="?", const="random", default=None, metavar="SEED",
+                     help="run the cases in a shuffled order; pass a seed to repeat a shuffle")
     run.add_argument("--verbose", action="store_true")
     run.add_argument("--quiet", action="store_true", help="no per-case progress output")
     run.add_argument("--json", action="store_true", help="also print the JSON report to stdout")

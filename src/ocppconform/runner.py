@@ -134,6 +134,10 @@ class SuiteResult:
     declaration: dict | None = None
     #: Cases the declaration left out, with the capability each needs.
     not_run: list[dict] = field(default_factory=list)
+    #: The seed the case order was shuffled with, when the run was randomised. Recorded so a
+    #: randomised run can be repeated exactly, and so a reader can see the order was not the
+    #: registry's.
+    shuffle_seed: int | None = None
 
     def profiles(self) -> dict:
         """The Part 5 view of this run: per profile, what was mandatory and how it went.
@@ -204,6 +208,7 @@ class SuiteResult:
                 "faults": self.faults,
                 "case_timeout_s": self.case_timeout_s,
                 "concurrency": self.concurrency,
+                "shuffle_seed": self.shuffle_seed,
                 "python": sys.version.split()[0],
                 "platform": platform.platform(),
             },
@@ -239,6 +244,7 @@ class SuiteRunner:
         case_timeout: float = 40.0,
         verbose: bool = False,
         on_case=None,
+        shuffle_seed: int | None = None,
     ) -> None:
         self.csms_config = csms_config or CsmsConfig()
         self.cp_config = cp_config or ChargePointConfig()
@@ -246,6 +252,7 @@ class SuiteRunner:
         self.case_timeout = case_timeout
         self.verbose = verbose
         self.on_case = on_case
+        self.shuffle_seed = shuffle_seed
         self.schemas = SchemaStore()
 
     async def run(self, cases: list[Case]) -> SuiteResult:
@@ -270,6 +277,7 @@ class SuiteRunner:
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
+            shuffle_seed=self.shuffle_seed,
         )
 
     async def run_parallel(self, cases: list[Case], concurrency: int = 8) -> SuiteResult:
@@ -304,6 +312,7 @@ class SuiteRunner:
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
+            shuffle_seed=self.shuffle_seed,
         )
 
     async def run_external(
