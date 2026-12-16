@@ -4126,6 +4126,38 @@ class ReferenceChargePoint:
         )
         return {"status": "Accepted"}
 
+    def has_priority_profile(self) -> bool:
+        return any(
+            profile.get("chargingProfilePurpose") == "PriorityCharging"
+            for profile in self.charging_profiles.values()
+        )
+
+    async def request_priority_charging(self, activate: bool = True) -> bool:
+        """The driver asks for priority charging at the station itself (K22).
+
+        Returns False when the station has no priority profile to switch to; the driver
+        is told so, and no notification leaves the station.
+        """
+        running = [
+            (key, tx) for key, tx in self.transactions.items() if tx.transaction_id
+        ]
+        if not running:
+            return False
+        _key, transaction = running[0]
+        if not self.has_priority_profile():
+            self.driver_display["message"] = "Priority charging is not possible right now"
+            return False
+        if activate:
+            self.priority_charging.add(transaction.transaction_id)
+        else:
+            self.priority_charging.discard(transaction.transaction_id)
+        if not self.faults.on("priority_charging_not_notified"):
+            self._spawn(
+                self._notify_priority_charging(transaction.transaction_id, activate),
+                name="cp-priority-charging",
+            )
+        return True
+
     async def _notify_priority_charging(self, transaction_id: str, activated: bool) -> dict:
         return await self._send(
             "NotifyPriorityCharging", {"transactionId": transaction_id, "activated": activated}
@@ -4403,6 +4435,21 @@ class ReferenceChargePoint:
             applicable = [p for p in applicable if p.get("chargingProfilePurpose") != "ChargingStationMaxProfile"]
         if self.faults.on("tx_profile_not_applied"):
             applicable = [p for p in applicable if p.get("chargingProfilePurpose") != "TxProfile"]
+        if any(
+            tx.transaction_id in self.priority_charging for tx in self.transactions.values()
+        ) and not self.faults.on("priority_profile_not_applied"):
+            # Priority charging replaces the transaction's own default while it is on (K22).
+            priority = [
+                profile
+                for profile in self.charging_profiles.values()
+                if profile.get("chargingProfilePurpose") == "PriorityCharging"
+                and profile.get("evseId") in (0, evse_id)
+            ]
+            applicable = [
+                profile
+                for profile in applicable
+                if profile.get("chargingProfilePurpose") == "ChargingStationMaxProfile"
+            ] + priority
         if self.faults.on("composite_ignores_stacking") and len(applicable) > 1:
             applicable = [max(applicable, key=lambda profile: profile.get("stackLevel") or 0)]
         windows = {id(profile): self._profile_window(profile, start) for profile in applicable}
