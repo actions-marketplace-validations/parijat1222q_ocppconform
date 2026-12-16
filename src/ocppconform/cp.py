@@ -434,6 +434,8 @@ class ReferenceChargePoint:
         self.invalid_profiles: set = set()
         #: DER controls the CSMS installed, by controlId (R01, R04).
         self.der_controls: dict[str, dict] = {}
+        #: The operation mode the station is running in (2.1, K01.FR.110).
+        self.operation_mode: str = "ChargingOnly"
         self._offline_since: float | None = None
         self.network_profiles: dict[int, dict] = {
             1: {
@@ -1233,6 +1235,8 @@ class ReferenceChargePoint:
             transaction_info["stoppedReason"] = stopped_reason
         if remote_start_id is not None:
             transaction_info["remoteStartId"] = remote_start_id
+        if self.operation_mode != "ChargingOnly" and not self.faults.on("operation_mode_missing_from_tx"):
+            transaction_info["operationMode"] = self.operation_mode
         payload: dict = {
             "eventType": event_type,
             "timestamp": utc_now(),
@@ -3918,13 +3922,26 @@ class ReferenceChargePoint:
         self._guard(call.action)
         payload = call.payload or {}
         evse_id = payload.get("evseId")
-        profile = payload.get("csChargingProfiles") or {}
+        # 2.0.1 calls it csChargingProfiles, 2.1 calls it chargingProfile.
+        profile = payload.get("csChargingProfiles") or payload.get("chargingProfile") or {}
         error = self._charging_profile_error(evse_id, profile)
         if error:
             return {"status": error}
         profile_id = profile.get("id")
         if profile_id is None:
             return {"status": "Rejected"}
+        schedule = profile.get("chargingSchedule")
+        periods = (schedule or {}).get("chargingSchedulePeriod") or []
+        requested_mode = (periods[0] if periods else {}).get("operationMode")
+        if requested_mode and requested_mode != self.operation_mode and not self.faults.on(
+            "operation_mode_change_not_reported"
+        ):
+            # K01.FR.110: a changed operation mode reaches the CSMS on the running transaction.
+            self.operation_mode = requested_mode
+            for key in list(self.transactions):
+                self._spawn(
+                    self._tx_update(key, "OperationModeChanged"), name="cp-operation-mode"
+                )
         self.invalid_profiles.discard(profile_id)
         # A profile with the same id replaces the old one.
         if self.faults.on("charging_profile_replace_appends"):
