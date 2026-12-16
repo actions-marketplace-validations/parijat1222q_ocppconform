@@ -1946,7 +1946,7 @@ class ReferenceChargePoint:
         running = self.device_model.get_value("TariffCostCtrlr", "Enabled", "false", instance="RunningCost")
         # A station that prices a session does so whether or not it reports the running cost (I12).
         reporting = interval if running.lower() == "true" else 0
-        if enabled.lower() != "true":
+        if enabled.lower() != "true" and not self.faults.on("cost_reported_without_cost_enabled"):
             return
         if any(not task.done() and task.get_name() == f"cp-cost-{key[0]}-{key[1]}" for task in self._tasks):
             return

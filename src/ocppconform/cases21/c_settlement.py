@@ -536,3 +536,184 @@ async def tc_c_122_cs_21(ctx: CaseContext) -> None:
         not raised,
         f"events with a raised limit={raised}",
     )
+
+
+@case21(
+    id="TC_C_123_CS",
+    block=BLOCK,
+    title="Ad hoc payment via stand-alone payment terminal - local cost calculation",
+    purpose=(
+        "A session paid at a payment kiosk is started with a direct payment token, and the limit the CSMS puts on "
+        "it is reported on the transaction while the station prices the session itself."
+    ),
+    requirements="C24.FR.03, C24.FR.04",
+    preconditions="no integrated payment terminal, AuthorizeRemoteStart true",
+    assertions=(
+        "the default tariff is accepted",
+        "the session starts with a direct payment token",
+        "the limit the CSMS set is reported on the transaction",
+    ),
+    fault=FaultSpec(
+        name="remote_payment_limit_ignored_21",
+        description="Starts a kiosk-paid session without the limit the CSMS put on it.",
+        expected_case="TC_C_123_CS",
+        expected_check="TC_C_123: the limit the CSMS set is reported on the transaction",
+        station_switch="transaction_limit_not_applied",
+    ),
+    notes=(
+        "The document expects the first TransactionEvent with the payment token to carry the limit, while the same "
+        "step says the CSMS sends that limit in its TransactionEventResponse, which answers the Started event. The "
+        "case checks that the limit appears on the transaction as soon as the CSMS sets it, which is the only order "
+        "the messages allow."
+    ),
+)
+async def tc_c_123_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    model = ctx.cp.device_model
+    model.set_value("PaymentCtrlr", "Enabled", "false")
+    model.set_value("AuthCtrlr", "AuthorizeRemoteStart", "true")
+    model.set_value("TariffCostCtrlr", "Currency", "EUR")
+    answer = await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1",
+                "currency": "EUR",
+                "fixedFee": {
+                    "prices": [{"priceFixed": 12.45}],
+                    "taxRates": [{"type": "MyTax", "tax": 21.0}],
+                },
+            },
+        },
+    )
+    ctx.check_equal("TC_C_123: the default tariff is accepted", answer.get("status"), "Accepted")
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 50.0, "currency": "EUR"}})
+    await common.ev_connected_pre_session(ctx)
+    started = await ctx.csms.call(
+        "RequestStartTransaction",
+        {
+            "idToken": {"idToken": "PAY-4242", "type": "DirectPayment"},
+            "remoteStartId": 5,
+            "evseId": ctx.cp.cfg.evse_id,
+        },
+    )
+    ctx.check_equal("TC_C_123: the remote start is accepted", started.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.5)
+    paid = [
+        payload
+        for payload in ctx.payloads("TransactionEvent")
+        if (payload.get("idToken") or {}).get("type") == "DirectPayment"
+    ]
+    ctx.check(
+        "TC_C_123: the session starts with a direct payment token",
+        bool(paid) and bool((paid[0].get("idToken") or {}).get("idToken")),
+        f"payment events={paid[:1]}",
+    )
+    limits = [
+        float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxCost") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+    ]
+    ctx.check(
+        "TC_C_123: the limit the CSMS set is reported on the transaction",
+        any(abs(value - 50.0) <= 0.01 for value in limits),
+        f"limits={limits}",
+    )
+
+
+@case21(
+    id="TC_C_124_CS",
+    block=BLOCK,
+    title="Ad hoc payment via stand-alone payment terminal - central cost calculation",
+    purpose=(
+        "A kiosk-paid session on a station that does not calculate cost itself: it reports the limit the CSMS set "
+        "and leaves the cost to the CSMS."
+    ),
+    requirements="C24.FR.03, C24.FR.05",
+    preconditions="no integrated payment terminal, TariffCostCtrlr.Enabled[Cost] false",
+    assertions=(
+        "the session starts with a direct payment token",
+        "the limit the CSMS set is reported on the transaction",
+        "the station reports no cost of its own",
+    ),
+    fault=FaultSpec(
+        name="cost_reported_without_cost_enabled_21",
+        description="Calculates and reports a cost although local cost calculation is switched off.",
+        expected_case="TC_C_124_CS",
+        expected_check="TC_C_124: the station reports no cost of its own",
+        station_switch="cost_reported_without_cost_enabled",
+    ),
+)
+async def tc_c_124_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    model = ctx.cp.device_model
+    model.set_value("PaymentCtrlr", "Enabled", "false")
+    model.set_value("AuthCtrlr", "AuthorizeRemoteStart", "true")
+    model.set_value("TariffCostCtrlr", "Enabled", "false", instance="Cost")
+    model.set_value("TariffCostCtrlr", "Currency", "EUR")
+    await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1",
+                "currency": "EUR",
+                "fixedFee": {
+                    "prices": [{"priceFixed": 12.45}],
+                    "taxRates": [{"type": "MyTax", "tax": 21.0}],
+                },
+            },
+        },
+    )
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 50.0, "currency": "EUR"}})
+    await common.ev_connected_pre_session(ctx)
+    await ctx.csms.call(
+        "RequestStartTransaction",
+        {
+            "idToken": {"idToken": "PAY-4242", "type": "DirectPayment"},
+            "remoteStartId": 6,
+            "evseId": ctx.cp.cfg.evse_id,
+        },
+    )
+    await ctx.settle(0.6)
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.5)
+    paid = [
+        payload
+        for payload in ctx.payloads("TransactionEvent")
+        if (payload.get("idToken") or {}).get("type") == "DirectPayment"
+    ]
+    ctx.check(
+        "TC_C_124: the session starts with a direct payment token",
+        bool(paid) and bool((paid[0].get("idToken") or {}).get("idToken")),
+        f"payment events={paid[:1]}",
+    )
+    limit_events = [
+        payload
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "LimitSet"
+        and abs(float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxCost") or 0) - 50.0)
+        <= 0.01
+    ]
+    ctx.check(
+        "TC_C_124: the limit the CSMS set is reported on the transaction",
+        bool(limit_events),
+        f"triggerReasons={[payload.get('triggerReason') for payload in ctx.payloads('TransactionEvent')]}",
+    )
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        raise CaseAborted("no running transaction to stop")
+    await ctx.csms.call("RequestStopTransaction", {"transactionId": transaction.transaction_id})
+    await ctx.settle(0.5)
+    await common.ev_disconnected(ctx)
+    await ctx.settle(0.4)
+    with_cost = [payload for payload in ctx.payloads("TransactionEvent") if "costDetails" in payload]
+    ctx.check(
+        "TC_C_124: the station reports no cost of its own",
+        not with_cost,
+        f"events with cost details={with_cost}",
+    )
