@@ -12,8 +12,13 @@ ids are exact.
 | --- | --- | --- |
 | Part 6 charge-point cases (headings ending `_CS`) | 424 | 578 |
 | Distinct charge-point cases in the Part 5 matrix | 407 | 562 |
-| Cases this suite implements | 424 | 578 |
+| Cases this suite implements | 425 | 578 |
 | Part 6 cases not implemented | 0 | 0 |
+
+The 425 is 424 Edition 4 cases plus `TC_B_08_CS`, which is a charge-point case in
+the 2023-06-30 list at table 25 and has no Edition 4 counterpart: Edition 4 puts
+a CSMS-side case, `TC_B_08_CSMS`, at that table number. Both lines are complete
+for their own edition.
 
 ## Why 407 and 424 are both right
 

@@ -144,7 +144,7 @@
     "name": "Get Variables - Not supported attribute type"
   },
   {
-    "id": "TC_B_08_CSMS",
+    "id": "TC_B_08_CS",
     "table": 25,
     "block": "B",
     "name": "Get Variables - limit to maximum number of values"

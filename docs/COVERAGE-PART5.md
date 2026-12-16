@@ -39,7 +39,7 @@ The CSMS column of the same matrix is not covered here: this suite tests charge 
 
 ## Cases in Part 6 that no profile requires
 
-12 of this suite's cases sit in no Part 5 profile: TC_B_19_CS, TC_C_100_CS, TC_C_127_CS, TC_C_14_CS, TC_K_52_CS, TC_N_04_CS, TC_N_07_CS, TC_N_33_CS, TC_N_38_CS, TC_N_61_CS, TC_O_39_CS, TC_P_04_CS.
+13 of this suite's cases sit in no Part 5 profile: TC_B_08_CS, TC_B_19_CS, TC_C_100_CS, TC_C_127_CS, TC_C_14_CS, TC_K_52_CS, TC_N_04_CS, TC_N_07_CS, TC_N_33_CS, TC_N_38_CS, TC_N_61_CS, TC_O_39_CS, TC_P_04_CS.
 They are worth running, and they do not move a certification profile.
 
 A certification claim should cite Part 5. Part 6 is the catalogue: 476 rows over 439 distinct case ids, and 12 of the Edition 4 charging-station cases appear in no profile at all.

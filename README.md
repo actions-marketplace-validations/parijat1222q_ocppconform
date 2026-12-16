@@ -65,10 +65,10 @@ project, including the failures it exists to catch, is in
 
 ## Requirements
 
-- Python 3.11 or newer.
-- No runtime dependencies: the WebSocket client and server, the TLS handling and
-  the certificate parsing are all in the standard library plus the small modules
-  in `src/ocppconform`.
+- Python 3.10 or newer. On 3.10 the only runtime dependency is `tomli`, for TOML
+  parsing; 3.11 and newer use `tomllib` from the standard library.
+- Everything else is in the standard library plus the modules in `src/ocppconform`:
+  the WebSocket client and server, the TLS handling and the certificate parsing.
 - `cryptography` is needed only if you want to regenerate the test certificates
   with `scripts/make_test_certs.py`.
 
@@ -77,7 +77,7 @@ project, including the failures it exists to catch, is in
 From a clone:
 
 ```bash
-python3.11 -m venv .venv
+python3 -m venv .venv
 . .venv/bin/activate
 pip install -e .
 ```
@@ -85,7 +85,7 @@ pip install -e .
 Or run it straight from the source tree without installing:
 
 ```bash
-PYTHONPATH=src python3.11 -m ocppconform --help
+PYTHONPATH=src python3 -m ocppconform --help
 ```
 
 ## See it fail in a minute
@@ -180,9 +180,10 @@ into an instance-specific OCTT import file
 (https://toolbox.octt.openchargealliance.org/pics), so this tool does not pretend
 to read it. It ships its own declaration with the same purpose: say what the
 product claims, then report by case ID exactly which cases the claim leaves
-untested, and why. A station that declares only Core runs 183 of the 230 cases and
-is told the other 47 need advanced security, smart charging, data transfer or meter
-values. Nothing is silently skipped and nothing is called a failure.
+untested, and why. A station that declares only Core runs 237 of the 425 cases and
+is told why each of the other 188 is left out: 41 need advanced security, 45 smart
+charging, 31 the display, 22 a local authorization list, 21 reservations, 16 plug
+and charge, 14 meter values, 5 data transfer and 3 tariff and cost. Nothing is silently skipped and nothing is called a failure.
 
 The declaration travels with the result: the JSON report records its path, a
 SHA-256 of its contents and the resolved capability values, plus a `not_run` array
@@ -340,7 +341,8 @@ The table below is the 2023 list this project started from, block by block.
 | **Total** | | **230** | **230** | **230** |
 
 On top of the 2023 list the suite runs the cases Edition 4 (2025-12-03) added,
-so a run reports 424 cases; `docs/COVERAGE.md` names which ones those are and
+so a run reports 425 cases: the 230 of the 2023 list plus 195 that Edition 4
+added; `docs/COVERAGE.md` names which ones those are and
 which of them the 2023 document does not contain.
 
 Blocks D, H and I contain no charge-point cases in this edition (D is marked

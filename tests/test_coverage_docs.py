@@ -55,8 +55,8 @@ class CoverageDocTest(unittest.TestCase):
         self.assertEqual(totals["document_cases"], 424)
         self.assertEqual(totals["implemented"], 424)
         self.assertEqual(totals["portable_pending"], 0)
-        self.assertEqual(coverage["summary"]["document_cases"], 229)
-        self.assertEqual(coverage["summary"]["implemented"], 229)
+        self.assertEqual(coverage["summary"]["document_cases"], 230)
+        self.assertEqual(coverage["summary"]["implemented"], 230)
 
     def test_edition4_counts_are_consistent(self) -> None:
         portability = coverage_mod.load_portability()

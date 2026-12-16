@@ -246,10 +246,13 @@ def main() -> int:
         lines.append("")
         lines.extend(
             [
-                "One case runs the other way. `TC_B_08_CS` (Get Variables - limit to maximum number of",
-                "values) is in our 2023 inventory and implemented in our 2.0.1 suite, and Edition 4 lists",
-                "no case with that id. It stays in the inventory and counts on the 2023 line only; neither",
-                "document says why Edition 4 dropped it, so this record does not claim a reason.",
+                "One table number means two different cases across the editions. Table 25 of the 2023",
+                "document is the charge-point case `TC_B_08_CS` (Get Variables - limit to maximum number",
+                "of values, requirement B06.FR.05), which this suite implements and counts on the 2023",
+                "line. Edition 4 puts a CSMS-side case at that table number instead, `TC_B_08_CSMS`, which",
+                "no charge-point implementation can satisfy; it is not in the Edition 4 charge-point list.",
+                "So `TC_B_08_CS` has no Edition 4 counterpart, and this record does not claim a reason",
+                "for the change beyond what the two documents say.",
                 "",
             ]
         )

@@ -264,8 +264,12 @@ def render_edition4_markdown(coverage: dict, portability: dict) -> list[str]:
             f"| Edition 4, 2025-12-03 | {len(edition4)} | {len(shared)} | "
             f"{len(portable_pending)} | {len(only_21)} |",
             "",
-            "One case runs the other way: `TC_B_08_CS` is in the 2023 inventory and implemented, "
-            "and Edition 4 lists no case with that id, so it counts on the 2023 line only.",
+            "One table number means two different cases across the editions. Table 25 is a "
+            "charge-point case in the 2023 list, `TC_B_08_CS`, which this suite implements and counts "
+            "on the 2023 line; Edition 4 puts a CSMS-side case at that table number instead, "
+            "`TC_B_08_CSMS`, which no charge-point implementation can satisfy and which is not in the "
+            "Edition 4 charge-point list. So the 2023 line counts 230 cases and the Edition 4 line "
+            "counts 424, and the 2023 case has no Edition 4 counterpart.",
             "",
         ]
     )

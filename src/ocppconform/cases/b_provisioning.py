@@ -526,6 +526,62 @@ async def tc_b_34_cs(ctx: CaseContext) -> None:
 
 
 @case(
+    id="TC_B_08_CS",
+    block=BLOCK,
+    table="Table 25",
+    title="Get Variables - limit to maximum number of values",
+    part6=f"{DOC} Table 25, TC_B_08_CS",
+    purpose=(
+        "A request for more entries than ItemsPerMessage(GetVariables) is answered within that limit: "
+        "either every entry is rejected, or the entries up to the limit are accepted and the rest rejected."
+    ),
+    requirements="B06.FR.05",
+    preconditions="DeviceDataCtrlr.ItemsPerMessage(GetVariables) is 10 and more variables are configured than that",
+    assertions=(
+        "one result per requested entry comes back",
+        "no more than ItemsPerMessage(GetVariables) entries are Accepted",
+        "every entry over the limit is Rejected with reasonCode TooManyElements",
+        "an accepted entry that carries status info carries reasonCode NoError",
+    ),
+    fault=FaultSpec(
+        name="get_variables_ignores_items_limit",
+        description="Answers every entry of an oversized GetVariablesRequest instead of capping it.",
+        expected_case="TC_B_08_CS",
+        expected_check="no more than ItemsPerMessage(GetVariables) entries are Accepted",
+    ),
+)
+async def tc_b_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    limit = ctx.cp.device_model.get_int("DeviceDataCtrlr", "ItemsPerMessage", 10, instance="GetVariables")
+    items = [("OCPPCommCtrlr", "OfflineThreshold", None, "Actual")] * (limit + 1)
+    results = await _get(ctx, items)
+    ctx.check_equal("one result per requested entry comes back", len(results), limit + 1)
+    accepted = [r for r in results if r.get("attributeStatus") == "Accepted"]
+    rejected = [r for r in results if r.get("attributeStatus") == "Rejected"]
+    ctx.check(
+        "no more than ItemsPerMessage(GetVariables) entries are Accepted",
+        len(accepted) <= limit,
+        f"{len(accepted)} accepted, limit is {limit}",
+    )
+    reasons = [(r.get("attributeStatusInfo") or {}).get("reasonCode") for r in rejected]
+    ctx.check(
+        "every entry over the limit is Rejected with reasonCode TooManyElements",
+        bool(rejected) and all(reason == "TooManyElements" for reason in reasons),
+        f"{len(rejected)} rejected, reasonCodes={reasons}",
+    )
+    accepted_reasons = [
+        (r.get("attributeStatusInfo") or {}).get("reasonCode")
+        for r in accepted
+        if r.get("attributeStatusInfo")
+    ]
+    ctx.check(
+        "an accepted entry that carries status info carries reasonCode NoError",
+        all(reason == "NoError" for reason in accepted_reasons),
+        f"reasonCodes={accepted_reasons}",
+    )
+
+
+@case(
     id="TC_B_09_CS",
     block=BLOCK,
     table="Table 26",

@@ -89,8 +89,11 @@ class EachProtocolNamesItsOwnDocumentTest(unittest.TestCase):
         report = runner.SuiteRunner()._coverage()
         self.assertEqual(report["document"], runner.SuiteRunner.part6_document)
         self.assertEqual(coverage.DOCUMENT, report["document"])
-        # One entry of the inventory is a CSMS-side case, so it is not in the charge-point list.
-        self.assertEqual(len(coverage.load_inventory()) - 1, report["counts"]["document"])
+        # Every row of the inventory is a charge-point case: a CSMS-side case at the same
+        # table number in another edition is a different case and is not in this list.
+        inventory = coverage.load_inventory()
+        self.assertTrue(all(row["id"].endswith("_CS") for row in inventory))
+        self.assertEqual(len(inventory), report["counts"]["document"])
         self.assertEqual(report["counts"]["document"], report["counts"]["implemented"])
 
     def test_the_1_6_report_names_the_1_6_document(self) -> None:
