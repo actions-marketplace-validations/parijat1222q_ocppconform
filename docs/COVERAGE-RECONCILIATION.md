@@ -12,8 +12,8 @@ ids are exact.
 | --- | --- | --- |
 | Part 6 charge-point cases (headings ending `_CS`) | 424 | 578 |
 | Distinct charge-point cases in the Part 5 matrix | 407 | 562 |
-| Cases this suite implements | 424 | 570 |
-| Part 6 cases not implemented | 0 | 8 |
+| Cases this suite implements | 424 | 572 |
+| Part 6 cases not implemented | 0 | 6 |
 
 ## Why 407 and 424 are both right
 
@@ -25,7 +25,7 @@ Part 6 still has cases the suite does not carry. For 2.0.1 those two statements
 are both true and this table is the reconciliation.
 
 2.0.1 has no charge-point case left unimplemented. For 2.1 the split is not yet
-closed: 8 cases are missing and all of them are inside the matrix as conditional
+closed: 6 cases are missing and all of them are inside the matrix as conditional
 cases. The
 2.1 conditional figure in `COVERAGE-PART5-21.md` is therefore a real gap, not a
 scoping difference.
@@ -35,7 +35,7 @@ scoping difference.
 Every charge-point case the document defines is implemented: 424 of 424, and the
 407 the Part 5 matrix assigns are among them.
 
-## The 8 missing in 2.1 Edition 2
+## The 6 missing in 2.1 Edition 2
 
 Every one of them is a conditional case inside the Part 5 matrix, so the 2.1
 conditional figure in `COVERAGE-PART5-21.md` is a real gap rather than a scoping
@@ -43,8 +43,6 @@ difference:
 
 | Case | What it checks |
 | --- | --- |
-| TC_M_100 | ISO 15118 - certificate chain, contract certificate |
-| TC_M_101 | ISO 15118 - certificate chain, contract certificate, second case |
 | TC_N_109 | Periodic event stream - NotifyPeriodicEventStream and AdjustPeriodicEventStream |
 | TC_Q_119 | Local V2X control - charging profile validations |
 | TC_Q_120 | Local V2X control - AFRR support |
