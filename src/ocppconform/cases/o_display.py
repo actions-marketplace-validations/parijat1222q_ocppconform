@@ -1043,3 +1043,40 @@ async def run_o_38_cs(ctx: CaseContext) -> None:
         ctx.cp.driver_display.get("message") != "out of service",
         f"display={ctx.cp.driver_display} state={ctx.cp.display_state()}",
     )
+
+
+@case(
+    id="TC_O_18_CS",
+    block=BLOCK,
+    table="Table 250",
+    title="Set Display Message - NotSupportedState",
+    part6=f"{DOC} Table 250, TC_O_18_CS",
+    purpose="A message whose state the station cannot show is refused by name, so the CSMS knows to try another state.",
+    requirements="O01.FR.02, O02.FR.04",
+    preconditions="the CSMS names a state the station does not support",
+    assertions=("SetDisplayMessageResponse status is NotSupportedState",),
+    fault=FaultSpec(
+        name="display_unsupported_state_accepted",
+        description="Accepts a message whose state the station cannot show.",
+        expected_case="TC_O_18_CS",
+        expected_check="O18: SetDisplayMessageResponse status is NotSupportedState",
+    ),
+)
+async def tc_o_18_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "SetDisplayMessage",
+        {
+            "message": {
+                "id": 1801,
+                "priority": "InFront",
+                "state": "Discharging",
+                "message": {"format": "UTF8", "content": "Not a state this station shows"},
+            }
+        },
+    )
+    ctx.check_equal(
+        "O18: SetDisplayMessageResponse status is NotSupportedState",
+        response.get("status"),
+        "NotSupportedState",
+    )

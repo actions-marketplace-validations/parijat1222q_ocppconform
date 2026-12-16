@@ -25,6 +25,7 @@ from . import (  # noqa: F401  (imported for their registration side effect)
     n_diagnostics,
     n_monitoring,
     o_display,
+    p_custom_data,
     p_data_transfer,
     shared_core,
 )

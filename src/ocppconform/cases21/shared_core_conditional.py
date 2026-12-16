@@ -32,6 +32,8 @@ from ..cases import (
     m_certificates as m_certificates,
     n_diagnostics as n_diagnostics,
     n_monitoring as n_monitoring,
+    o_display as o_display,
+    p_custom_data as p_custom_data,
 )
 from . import case21
 
@@ -3790,3 +3792,44 @@ async def run_n_04_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_07_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_07_cs(ctx)
+
+@case21(
+    id='TC_O_18_CS',
+    title='Set Display Message - NotSupportedState',
+    block='O',
+    purpose='A message whose state the station cannot show is refused by name, so the CSMS knows to try another state.',
+    requirements='O01.FR.02, O02.FR.04',
+    preconditions='the CSMS names a state the station does not support',
+    assertions=('SetDisplayMessageResponse status is NotSupportedState',),
+    fault=FaultSpec(
+        name='display_unsupported_state_accepted_21',
+        description='Accepts a message whose state the station cannot show.',
+        expected_case='TC_O_18_CS',
+        expected_check='O18: SetDisplayMessageResponse status is NotSupportedState',
+        station_switch='display_unsupported_state_accepted',
+    ),
+)
+async def run_o_18_cs_21(ctx: CaseContext) -> None:
+    await o_display.tc_o_18_cs(ctx)
+
+@case21(
+    id='TC_P_04_CS',
+    title='Able to receive customData - ChargingProfile',
+    block='P',
+    purpose='A charging profile that carries vendor data the station does not use is still accepted and kept.',
+    requirements='N/a',
+    preconditions='the station supports smart charging',
+    assertions=(
+        'the profile with custom data is accepted',
+        'the station reports the profile it was given',
+    ),
+    fault=FaultSpec(
+        name='custom_data_in_profile_rejected_21',
+        description='Rejects a profile only because it carries vendor data.',
+        expected_case='TC_P_04_CS',
+        expected_check='P04: the profile with custom data is accepted',
+        station_switch='custom_data_in_profile_rejected',
+    ),
+)
+async def run_p_04_cs_21(ctx: CaseContext) -> None:
+    await p_custom_data.tc_p_04_cs(ctx)

@@ -215,6 +215,14 @@ class ChargePointConfig:
     v2x_control_mode: str = "DynamicControl"
     #: Whether the station can renegotiate the ISO 15118 service when the CSMS rejects its needs (Q01).
     iso15118_renegotiation_supported: bool = True
+    #: The display message states this station can show (O01.FR.02).
+    display_message_states_supported: tuple[str, ...] = (
+        "Charging",
+        "Faulted",
+        "Idle",
+        "Unavailable",
+        "Suspended",
+    )
     #: Whether the station can process customer information requests at all (N09, N10).
     customer_information_supported: bool = True
     #: Whether the station holds a log it can upload when the CSMS asks for one (N01).
@@ -5369,6 +5377,9 @@ class ReferenceChargePoint:
 
         if not self.device_model.get_bool("SmartChargingCtrlr", "Enabled"):
             return "NotSupported"
+        if profile.get("customData") and self.faults.on("custom_data_in_profile_rejected"):
+            # Vendor data in a profile is not the station's business; a station that chokes on it says so.
+            return "Rejected"
         purpose = profile.get("chargingProfilePurpose")
         schedule = profile.get("chargingSchedule") or {}
         if isinstance(schedule, list):
@@ -6687,6 +6698,14 @@ class ReferenceChargePoint:
         message_id = message.get("id")
         if message_id is None:
             return {"status": "Rejected"}
+        state = message.get("state")
+        if (
+            state
+            and state not in self.cfg.display_message_states_supported
+            and not self.faults.on("display_unsupported_state_accepted")
+        ):
+            # A state this station cannot show is refused by name (O01.FR.02).
+            return {"status": "NotSupportedState"}
         priority = message.get("priority")
         if (
             self.faults.on("display_second_alwaysfront_rejected")
