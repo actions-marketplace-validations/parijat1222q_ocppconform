@@ -1360,3 +1360,59 @@ async def tc_i_116_cs_21(ctx: CaseContext) -> None:
         any(1.00 <= amount <= 2.00 for amount in after),
         f"running-cost amounts after the change={after}",
     )
+
+
+@case21(
+    id="TC_I_117_CS",
+    block=BLOCK,
+    title="Local Cost Calculation - Change transaction tariff - validations",
+    purpose=(
+        "The station validates a tariff change: a transaction it does not know is refused, a change that keeps "
+        "the currency is taken, and a change that would switch the currency is refused."
+    ),
+    requirements="I11.FR.04, I11.FR.05",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] is true, EnergyTransferStarted",
+    assertions=(
+        "a change for an unknown transaction is refused",
+        "a change of tariff in the same currency is accepted",
+        "a change that switches the currency is refused",
+    ),
+    fault=FaultSpec(
+        name="tariff_currency_change_accepted_21",
+        description="Takes a transaction tariff in a different currency than the session is priced in.",
+        expected_case="TC_I_117_CS",
+        expected_check="TC_I_117: a change that switches the currency is refused",
+        station_switch="tariff_currency_change_accepted",
+    ),
+)
+async def tc_i_117_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        raise CaseAborted("no running transaction to change the tariff of")
+
+    def tariff(tariff_id: str, currency: str) -> dict:
+        return {
+            "tariffId": tariff_id,
+            "currency": currency,
+            "chargingTime": {"prices": [{"priceMinute": 6.0}]},
+        }
+
+    unknown = await ctx.csms.call(
+        "ChangeTransactionTariff",
+        {"transactionId": "unknown-transaction", "tariff": tariff("Test System99", "EUR")},
+    )
+    ctx.check_equal("TC_I_117: a change for an unknown transaction is refused", unknown.get("status"), "TxNotFound")
+    same = await ctx.csms.call(
+        "ChangeTransactionTariff",
+        {"transactionId": transaction.transaction_id, "tariff": tariff("Test System1", "EUR")},
+    )
+    ctx.check_equal("TC_I_117: a change of tariff in the same currency is accepted", same.get("status"), "Accepted")
+    other = await ctx.csms.call(
+        "ChangeTransactionTariff",
+        {"transactionId": transaction.transaction_id, "tariff": tariff("Test System2", "ALL")},
+    )
+    ctx.check_equal(
+        "TC_I_117: a change that switches the currency is refused", other.get("status"), "NoCurrencyChange"
+    )

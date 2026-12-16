@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 508 implemented, 0 excluded, 70 not implemented.
+578 charge-point cases in the document: 509 implemented, 0 excluded, 69 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -320,7 +320,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_I_114_CS | Local Cost Calculation - Change transaction tariff - | implemented |  |
 | TC_I_115_CS | Local Cost Calculation - Change transaction tariff - | implemented |  |
 | TC_I_116_CS | Local Cost Calculation - Change transaction tariff - goodflow | implemented |  |
-| TC_I_117_CS | Local Cost Calculation - Change transaction tariff - validations | not_implemented |  |
+| TC_I_117_CS | Local Cost Calculation - Change transaction tariff - validations | implemented |  |
 | TC_I_118_CS | Cost Details of Transaction - no tariff conditions | not_implemented |  |
 | TC_I_119_CS | Local Cost Calculation - Cost Details of Transaction - with tariff | not_implemented |  |
 | TC_I_120_CS | Local Cost Calculation - Cost Details of Transaction - reservation | not_implemented |  |

@@ -2100,8 +2100,18 @@ class ReferenceChargePoint:
         transaction = next(
             (item for item in self.transactions.values() if item.transaction_id == transaction_id), None
         )
-        if transaction is None or not tariff.get("tariffId"):
+        if transaction is None:
+            return {"status": "TxNotFound"}
+        if not tariff.get("tariffId"):
             return {"status": "Rejected"}
+        if not self.faults.on("tariff_currency_change_accepted"):
+            in_force = self._tariff_in_force(transaction.evse_id) or {}
+            currency = in_force.get("currency") or self.device_model.get_value(
+                "TariffCostCtrlr", "Currency", self.cfg.payment_currency
+            )
+            if tariff.get("currency") and currency and tariff["currency"] != currency:
+                # The currency of a session cannot change under it (I11.FR.05).
+                return {"status": "NoCurrencyChange"}
         if not self.faults.on("transaction_tariff_limits_ignored"):
             limit = self.device_model.get_int("TariffCostCtrlr", "MaxElements", 3, instance="Tariff")
             for group in ("energy", "chargingTime", "idleTime", "fixedFee"):
