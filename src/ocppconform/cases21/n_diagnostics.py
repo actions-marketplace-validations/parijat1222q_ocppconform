@@ -314,27 +314,75 @@ def _stream_monitor(ctx: CaseContext, value: float, *, interval: int, values: in
         "periodicEventStream": {"interval": interval, "values": values},
     }
 
-tc_n_106_cs_21 = case21(
+@case21(
     id="TC_N_106_CS",
     block=BLOCK,
-    title="Set Variable Monitoring - Set Frequent Periodic Variable Monitoring (clock aligned)",
-    purpose="A clock-aligned periodic monitor is accepted and the station echoes what it was asked for.",
-    requirements="N05 (periodic monitoring)",
+    title="Set Variable Monitoring - Set Frequent Periodic Variable Monitoring - CSMS rejects stream",
+    purpose=(
+        "When the CSMS refuses to open the stream a periodic monitor asked for, the station reports the "
+        "values as periodic events and never sends the stream."
+    ),
+    requirements="N08.FR.01, N08.FR.05",
+    preconditions="MonitoringBase is All, the CSMS rejects OpenPeriodicEventStream",
     assertions=(
-        "the monitor is given an id",
-        "the monitor is accepted",
-        "the monitor type is echoed",
-        "the severity is echoed",
-        "the component is echoed",
+        "the periodic monitor with a stream is accepted",
+        "the station asks to open the stream at the interval and count it was given",
+        "the station reports the values as periodic events instead",
+        "the station never sends the stream the CSMS refused",
     ),
     fault=FaultSpec(
         name="clock_aligned_monitor_rejected_21",
-        description="Refuses a clock-aligned periodic monitor.",
+        description="Refuses a periodic monitor.",
         expected_case="TC_N_106_CS",
-        expected_check="N106: the monitor is accepted",
+        expected_check="N106: the periodic monitor with a stream is accepted",
         station_switch="periodic_monitor_rejected",
     ),
-)(_periodic_monitor_case("N106", "clock aligned periodic", "PeriodicClockAligned", 900, 5))
+    notes=(
+        "The CSMS answer is scripted: it refuses the stream, which is what the document's steps ask "
+        "for, and the case then has to see the ordinary periodic events instead.",
+    ),
+)
+async def tc_n_106_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default("OpenPeriodicEventStream", {"status": "Rejected"})
+    await ctx.csms.call("SetMonitoringBase", {"monitoringBase": "All"})
+    answer = await ctx.csms.call(
+        "SetVariableMonitoring", {"setMonitoringData": [_stream_monitor(ctx, 1, interval=2, values=30)]}
+    )
+    result = (answer.get("setMonitoringResult") or [{}])[0]
+    ctx.check(
+        "N106: the periodic monitor with a stream is accepted",
+        result.get("status") == "Accepted" and result.get("id") is not None,
+        f"result={result}",
+    )
+    monitor_id = result.get("id")
+    await ctx.settle(0.5)
+    opened = ctx.payloads("OpenPeriodicEventStream")
+    stream = ((opened[-1] if opened else {}).get("constantStreamData") or {})
+    ctx.check(
+        "N106: the station asks to open the stream at the interval and count it was given",
+        stream.get("variableMonitoringId") == monitor_id
+        and (stream.get("params") or {}).get("interval") == 2
+        and (stream.get("params") or {}).get("values") == 30,
+        f"open requests={opened}",
+    )
+    await ctx.settle(2.6)
+    periodic = [
+        data
+        for event in ctx.payloads("NotifyEvent")
+        for data in (event.get("eventData") or [])
+        if data.get("trigger") == "Periodic" and data.get("variableMonitoringId") == monitor_id
+    ]
+    ctx.check(
+        "N106: the station reports the values as periodic events instead",
+        bool(periodic) and periodic[0].get("actualValue") is not None,
+        f"periodic events={len(periodic)}",
+    )
+    ctx.check(
+        "N106: the station never sends the stream the CSMS refused",
+        not ctx.cp_calls("NotifyPeriodicEventStream"),
+        f"NotifyPeriodicEventStreams={len(ctx.cp_calls('NotifyPeriodicEventStream'))}",
+    )
 
 
 @case21(
