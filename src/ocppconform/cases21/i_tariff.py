@@ -1353,7 +1353,7 @@ async def tc_i_116_cs_21(ctx: CaseContext) -> None:
         ((changes[-1].get("transactionInfo") or {}) if changes else {}).get("tariffId"),
         "Test System99",
     )
-    await ctx.collect(["TransactionEvent"], 20.0)
+    await ctx.collect(["TransactionEvent"], 65.0)
     after = charging_costs()[len(before) :]
     ctx.check(
         "TC_I_116: a minute of charging costs what the new tariff says",
@@ -1584,4 +1584,129 @@ async def tc_i_118_cs_21(ctx: CaseContext) -> None:
         and abs(int(final_usage.get("chargingTime") or 0) - duration) <= 2
         and int(final_usage.get("idleTime") or 0) == 0,
         f"totalUsage={final_usage} duration={duration}",
+    )
+
+
+@case21(
+    id="TC_I_119_CS",
+    block=BLOCK,
+    title="Local Cost Calculation - Cost Details of Transaction - with tariff conditions",
+    purpose=(
+        "A price that only applies after a condition is met is charged from the moment the condition holds, and "
+        "the final report splits the session into the periods each price was active for."
+    ),
+    requirements="I12.FR.06, I12.FR.30, I12.FR.35, I12.FR.36",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] and ConditionsSupported[Tariff] are true, Interval[Cost] is 15",
+    assertions=(
+        "the default tariff is accepted",
+        "the conditioned price is not charged before its condition holds",
+        "the conditioned price is charged once it holds",
+        "the final report prices each period at its own rate",
+        "the final report splits the session where the price changed",
+    ),
+    fault=FaultSpec(
+        name="condition_ignored_when_pricing_21",
+        description="Charges the conditioned price from the start of the session instead of from when it applies.",
+        expected_case="TC_I_119_CS",
+        expected_check="TC_I_119: the conditioned price is not charged before its condition holds",
+        station_switch="condition_ignored_when_pricing",
+    ),
+    configure=_conditions_config(),
+    timeout=200.0,
+    notes=(
+        "The document asks for the charging-time usage at 15, 30 and 45 seconds; the case allows one second "
+        "either way, because those figures are the clock of the machine running the suite. The document's own "
+        "final validation shows the two rates added over their own periods, which is how the station prices a "
+        "session: each tick at the price that applies to it."
+    ),
+)
+async def tc_i_119_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Enabled", "true", instance="RunningCost")
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Interval", "15", instance="Cost")
+    ctx.cp.device_model.set_value("SampledDataCtrlr", "TxUpdatedInterval", "0")
+    ctx.cp.device_model.set_value("AlignedDataCtrlr", "Interval", "0")
+    tariff = {
+        "tariffId": "Test System1",
+        "currency": "EUR",
+        "reservationFixed": {"prices": [{"priceFixed": 20.0}], "taxRates": _tax_rates(("t5_0", 5.0))},
+        "fixedFee": {
+            "prices": [{"priceFixed": 10.0}, {"priceFixed": 5.0}],
+            "taxRates": _tax_rates(("t5_0", 5.0)),
+        },
+        "chargingTime": {
+            "prices": [
+                {"priceMinute": 6.0, "conditions": {"minTime": 30}},
+                {"priceMinute": 60.0},
+            ],
+            "taxRates": _tax_rates(("t20_0", 20.0)),
+        },
+    }
+    answer = await ctx.csms.call("SetDefaultTariff", {"evseId": 0, "tariff": tariff})
+    ctx.check_equal("TC_I_119: the default tariff is accepted", answer.get("status"), "Accepted")
+    await common.energy_transfer_started(ctx)
+    started = [event for event in common.tx_events(ctx) if event.get("eventType") == "Started"]
+    await ctx.collect(["TransactionEvent"], 48.0)
+    reports = [
+        payload.get("costDetails") or {}
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "RunningCost"
+    ]
+
+    def charging_cost(details: dict) -> float | None:
+        entry = ((details.get("totalCost") or {}).get("chargingTime")) or {}
+        return None if "exclTax" not in entry else float(entry["exclTax"])
+
+    costs = [charging_cost(details) for details in reports]
+    ctx.check(
+        "TC_I_119: the conditioned price is not charged before its condition holds",
+        len(costs) >= 2
+        and all(cost is not None and abs(cost - 15 * (index + 1)) <= 1.5 for index, cost in enumerate(costs[:2])),
+        f"charging-time costs={costs}",
+    )
+    ctx.check(
+        "TC_I_119: the conditioned price is charged once it holds",
+        len(costs) >= 3 and costs[2] is not None and abs(costs[2] - 31.5) <= 2.0,
+        f"charging-time costs={costs}",
+    )
+    await common.stop_authorized(ctx)
+    await common.ev_disconnected(ctx)
+    await ctx.settle(0.4)
+    ended = [event for event in common.tx_events(ctx) if event.get("eventType") == "Ended"]
+    final = (ended[-1].get("costDetails") or {}) if ended else {}
+    duration = 0.0
+    if ended and started:
+        try:
+            began = datetime.fromisoformat(str(started[-1]["timestamp"]).replace("Z", "+00:00"))
+            over = datetime.fromisoformat(str(ended[-1]["timestamp"]).replace("Z", "+00:00"))
+            duration = (over - began).total_seconds()
+        except (KeyError, ValueError):
+            duration = 0.0
+    expected = 30.0 + max(0.0, duration - 30.0) * 0.1
+    ctx.check(
+        "TC_I_119: the final report prices each period at its own rate",
+        charging_cost(final) is not None and abs(float(charging_cost(final)) - expected) <= 1.5,
+        f"charging-time cost={charging_cost(final)} expected about {expected:.2f}",
+    )
+    periods = final.get("chargingPeriods") or []
+    volumes = [
+        float(
+            next(
+                (
+                    dimension.get("volume")
+                    for dimension in period.get("dimensions") or []
+                    if str(dimension.get("type") or "").lower() == "chargingtime"
+                ),
+                0.0,
+            )
+        )
+        for period in periods
+    ]
+    ctx.check(
+        "TC_I_119: the final report splits the session where the price changed",
+        len(periods) >= 2
+        and abs(volumes[0] - 30) <= 1.5
+        and abs(volumes[1] - max(0.0, duration - 30)) <= 2.0
+        and periods[0].get("startPeriod") == ((started[-1].get("timestamp")) if started else None),
+        f"period volumes={volumes} starts={[period.get('startPeriod') for period in periods]}",
     )

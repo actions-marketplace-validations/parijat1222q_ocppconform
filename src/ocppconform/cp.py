@@ -1721,20 +1721,41 @@ class ReferenceChargePoint:
         else:
             state["idle"] += elapsed
         used = {"charging": state["charging"], "energy": state["energy"], "idle": state["idle"]}
-        groups = (
-            ("energy", "energy", energy_kwh, lambda price: float(price.get("priceKwh") or 0.0) * energy_kwh),
-            ("chargingTime", "chargingTime", elapsed, lambda price: float(price.get("priceMinute") or 0.0) * state["charging"] / 60.0),
-            ("idleTime", "idleTime", elapsed, lambda price: float(price.get("priceMinute") or 0.0) * state["idle"] / 60.0),
-        )
-        for group, cost_key, _amount, price_cost in groups:
-            price = self._applicable_price(tariff, group, at, used, transaction.evse_id)
+        prices = {
+            group: self._applicable_price(tariff, group, at, used, transaction.evse_id)
+            for group in ("energy", "chargingTime", "idleTime")
+        }
+        if self.faults.on("condition_ignored_when_pricing"):
+            # The station prices with the first price of every group, conditions or not.
+            for group in ("energy", "chargingTime", "idleTime"):
+                prices[group] = ((tariff.get(group) or {}).get("prices") or [None])[0]
+        # Every tick is priced at the price that applies to it, so a price change splits the session
+        # into periods instead of re-pricing the time that came before (I12).
+        stamp = tuple(repr(sorted((price or {}).items())) for price in prices.values())
+        if not state["periods"] or state["periods"][-1]["prices"] != stamp:
+            state["periods"].append(
+                {
+                    "start": state["started"] if not state["periods"] else utc_now(),
+                    "prices": stamp,
+                    "charging": 0.0,
+                    "energy": 0.0,
+                    "idle": 0.0,
+                }
+            )
+        period = state["periods"][-1]
+        period["charging"] += elapsed
+        period["energy"] += energy_kwh
+        period["idle"] += elapsed if not charging else 0.0
+        for group, cost_key in (("energy", "energy"), ("chargingTime", "chargingTime"), ("idleTime", "idleTime")):
+            price = prices[group]
             if price is None:
                 continue
             if group == "energy":
-                state["cost"][cost_key] += price_cost(price)
+                state["cost"][cost_key] += float(price.get("priceKwh") or 0.0) * energy_kwh
+            elif group == "chargingTime":
+                state["cost"][cost_key] += float(price.get("priceMinute") or 0.0) * elapsed / 60.0
             else:
-                # A time price is charged for the whole time at that price, not just this tick.
-                state["cost"][cost_key] = price_cost(price)
+                state["cost"][cost_key] += float(price.get("priceMinute") or 0.0) * (0.0 if charging else elapsed) / 60.0
         state["energy"] = state["energy_wh"] / 1000.0
         fixed = self._applicable_price(tariff, "fixedFee", at, used, transaction.evse_id)
         if fixed is not None and not state["fixed_applied"]:
@@ -1783,18 +1804,22 @@ class ReferenceChargePoint:
             },
         }
         if final:
-            details["chargingPeriods"] = [
-                {
-                    "startPeriod": state.get("started") or getattr(transaction, "started_at", None) or utc_now(),
-                    "tariffId": tariff.get("tariffId"),
-                    "dimensions": [
-                        {"type": "Energy", "volume": round(state["energy"], 3)},
-                        {"type": "ChargingTime", "volume": round(state["charging"])},
-                        # The published schema spells this enum value with a capital I.
-                        {"type": "IdleTIme", "volume": round(state["idle"])},
-                    ],
-                }
-            ]
+            periods = []
+            for period in state.get("periods") or []:
+                dimensions = []
+                if (tariff.get("energy") or {}).get("prices"):
+                    dimensions.append({"type": "Energy", "volume": round(period["energy"], 3)})
+                dimensions.append({"type": "ChargingTime", "volume": round(period["charging"])})
+                # The published schema spells this enum value with a capital I.
+                dimensions.append({"type": "IdleTIme", "volume": round(period["idle"])})
+                periods.append(
+                    {
+                        "startPeriod": period["start"],
+                        "tariffId": tariff.get("tariffId"),
+                        "dimensions": dimensions,
+                    }
+                )
+            details["chargingPeriods"] = periods
         return details
 
     def _start_cost_loop(self, key: tuple[int, int]) -> None:
@@ -1812,6 +1837,7 @@ class ReferenceChargePoint:
             "energy_wh": 0.0,
             "fixed_applied": False,
             "started": utc_now(),
+            "periods": [],
             "cost": {"energy": 0.0, "chargingTime": 0.0, "idleTime": 0.0, "fixed": 0.0},
         }
         self._spawn(self._cost_loop(key, interval), name=f"cp-cost-{key[0]}-{key[1]}")
