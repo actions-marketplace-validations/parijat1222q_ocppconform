@@ -3914,6 +3914,8 @@ class ReferenceChargePoint:
         if component_variables and self.faults.on("monitoring_report_ignores_component_filter"):
             component_variables = None
         chosen = self.monitors.select(payload.get("monitoringCriteria"), component_variables)
+        if self.faults.on("target_delta_monitor_not_reported"):
+            chosen = [monitor for monitor in chosen if not monitor.type.startswith("TargetDelta")]
         if self.faults.on("monitoring_report_ignores_criteria") and payload.get("monitoringCriteria"):
             chosen = sorted(self.monitors.monitors.values(), key=lambda monitor: monitor.id)
         if (

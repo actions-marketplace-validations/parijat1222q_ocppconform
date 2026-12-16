@@ -23,7 +23,7 @@ from .device_model import Component
 
 #: The monitor types, grouped the way the report's monitoringCriteria groups them.
 THRESHOLD_TYPES = ("UpperThreshold", "LowerThreshold")
-DELTA_TYPES = ("Delta",)
+DELTA_TYPES = ("Delta", "TargetDeltaAbsolute", "TargetDeltaRelative")
 PERIODIC_TYPES = ("Periodic", "PeriodicClockAligned")
 
 CRITERIA_TYPES = {

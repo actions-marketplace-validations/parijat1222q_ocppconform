@@ -290,3 +290,51 @@ async def tc_n_01_cs_21(ctx: CaseContext) -> None:
         "Delta" in periodic and "Periodic" in periodic,
         f"types={periodic}",
     )
+
+
+@case21(
+    id="TC_N_104_CS",
+    block="N",
+    title="Get Monitoring report - TargetDeltaMonitoring",
+    purpose=(
+        "A target-delta monitor is reported under the delta criteria and never under the threshold criteria."
+    ),
+    requirements="N02.FR.05, N02.FR.08",
+    preconditions="MonitoringCtrlr.Enabled is true and a TargetDeltaRelative monitor is installed",
+    assertions=(
+        "the threshold report is accepted or empty",
+        "the threshold report carries no delta monitors",
+        "the delta report carries the target-delta monitor",
+    ),
+    fault=FaultSpec(
+        name="target_delta_monitor_not_reported_21",
+        description="Leaves a target-delta monitor out of the delta report.",
+        expected_case="TC_N_104_CS",
+        expected_check="TC_N_104: the delta report carries the target-delta monitor",
+        station_switch="target_delta_monitor_not_reported",
+    ),
+)
+async def tc_n_104_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _install_monitor(ctx, "TargetDeltaRelative", 5)
+    await ctx.settle(0.4)
+    answer = await ctx.csms.call(
+        "GetMonitoringReport", {"requestId": 104, "monitoringCriteria": ["ThresholdMonitoring"]}
+    )
+    ctx.check(
+        "TC_N_104: the threshold report is accepted or empty",
+        answer.get("status") in ("Accepted", "EmptyResultSet"),
+        f"status={answer.get('status')}",
+    )
+    thresholds = await _monitoring_report(ctx, ["ThresholdMonitoring"], 104)
+    ctx.check(
+        "TC_N_104: the threshold report carries no delta monitors",
+        all(item in ("UpperThreshold", "LowerThreshold") for item in thresholds),
+        f"types={thresholds}",
+    )
+    deltas = await _monitoring_report(ctx, ["DeltaMonitoring"], 105)
+    ctx.check(
+        "TC_N_104: the delta report carries the target-delta monitor",
+        any(item.startswith("TargetDelta") for item in deltas),
+        f"types={deltas}",
+    )
