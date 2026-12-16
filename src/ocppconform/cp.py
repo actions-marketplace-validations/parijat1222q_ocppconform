@@ -597,21 +597,31 @@ class ReferenceChargePoint:
                 self.events.append(f"reconnect attempt {attempts} failed: {exc!r}")
 
     async def _after_reconnect(self) -> None:
-        """A real charge point boots again after a reconnect; then it flushes its queue."""
+        """A real charge point boots again after a reconnect; then it flushes its queue.
+
+        The queued status reports are dropped only once the boot has been accepted,
+        because the boot's own status report is what supersedes them. A boot whose
+        answer is slow or lost leaves the queue alone, so the status change the
+        station saw while offline still reaches the CSMS; and the boot is retried at
+        once rather than after the boot interval, since the CSMS is plainly there.
+        """
         if self.faults.on("no_reboot_after_reconnect"):
             return
         self._reconnecting = True
-        # Connector state that changed while offline is superseded by the
-        # status report the boot produces, so those queued messages go.
-        self._drop_queued(lambda item: item.action in ("StatusNotification", "NotifyEvent"))
         try:
-            await asyncio.wait_for(
-                self.boot(reason="PowerUp" if not self.registration_status else "RemoteReset"), timeout=8.0
-            )
+            for _attempt in range(3):
+                await asyncio.wait_for(
+                    self.boot(reason="PowerUp" if not self.registration_status else "RemoteReset"), timeout=8.0
+                )
+                if self.registration_status == "Accepted":
+                    break
+                await asyncio.sleep(0.2)
         except (asyncio.TimeoutError, Exception) as exc:  # noqa: BLE001
             self.events.append(f"boot after reconnect did not complete: {exc!r}")
         finally:
             self._reconnecting = False
+        if self.registration_status == "Accepted":
+            self._drop_queued(lambda item: item.action in ("StatusNotification", "NotifyEvent"))
         await self.flush_outbox()
 
     def _drop_queued(self, predicate) -> int:
@@ -685,10 +695,22 @@ class ReferenceChargePoint:
             raise
 
     async def _send(self, action: str, payload: dict) -> dict:
-        """Send and absorb framework errors: used for messages whose loss is not fatal."""
+        """Send and absorb framework errors: used for messages whose loss is not fatal.
+
+        A send that fails because the connection died is queued instead of dropped:
+        the station believed it was online when it started, so this is the one case
+        where the message would otherwise vanish. It goes out with the next flush.
+        """
         try:
             return await self._call(action, payload)
         except rpc.RpcError:
+            if not self.online:
+                self.outbox.put(
+                    action,
+                    payload,
+                    offline=True,
+                    transaction_id=(payload.get("transactionInfo") or {}).get("transactionId"),
+                )
             return {}
 
     async def _call_with_retry(self, action: str, payload: dict, *, transaction: bool = False) -> dict:

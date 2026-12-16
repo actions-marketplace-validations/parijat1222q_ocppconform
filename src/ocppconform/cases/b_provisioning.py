@@ -1792,11 +1792,25 @@ async def _offline_status_case(ctx: CaseContext, *, beyond_threshold: bool) -> N
     await ctx.cp.plug_in()
     await asyncio.sleep(1.4 if beyond_threshold else 0.2)
     await ctx.csms.come_back(listener)
+    reconnected = True
     try:
-        await ctx.csms.wait_for_cp(timeout=8.0, after=before)
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
     except Exception:  # noqa: BLE001
-        pass
-    await ctx.settle(0.8)
+        reconnected = False
+    ctx.check(
+        "the station reconnects to the CSMS",
+        reconnected,
+        "no new connection within 10 s",
+    )
+    # The station boots on the new connection and then reports where its connectors
+    # are. How long that boot takes is the station's business, so the case waits for
+    # the report instead of guessing a settle time.
+    waited = 0.0
+    while waited < 8.0 and not any(
+        (f.payload or {}).get("connectorStatus") == "Occupied" for f in ctx.cp_calls("StatusNotification")
+    ):
+        await ctx.settle(0.1)
+        waited += 0.1
     statuses = [f.payload or {} for f in ctx.cp_calls("StatusNotification")]
     occupied = [
         payload
