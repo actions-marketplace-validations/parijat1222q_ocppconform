@@ -783,3 +783,270 @@ async def tc_c_111_cs_21(ctx: CaseContext) -> None:
         not _settlements(ctx),
         f"settlements={_settlements(ctx)}",
     )
+
+
+def _resumption_config(allow_energy_transfer: bool, timeout: int = 999):
+    """The station of the resumption cases: how long a transaction may be picked up again, and how."""
+
+    def configure(config):
+        from dataclasses import replace
+
+        return replace(
+            config,
+            tx_resumption_timeout=timeout,
+            allow_energy_transfer_resumption=allow_energy_transfer,
+        )
+
+    return configure
+
+
+async def _power_loss_session(ctx: CaseContext, label: str) -> str:
+    """A running session, the power cut, and the power back: returns the transaction id."""
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        raise CaseAborted("no running transaction to interrupt")
+    transaction_id = transaction.transaction_id
+    await ctx.cp.power_loss(1.0)
+    await ctx.settle(0.6)
+    return transaction_id
+
+
+@case21(
+    id="TC_E_112_CS",
+    block="E",
+    title="Resuming transaction after interruption - TxAllowEnergyTransferResumption is false",
+    purpose=(
+        "After a power cut the station picks the transaction up again but does not let energy flow until the EV "
+        "asks for it, so the session reports SuspendedEVSE."
+    ),
+    requirements="E17.FR.01, E17.FR.10, E17.FR.11",
+    preconditions="TxCtrlr.ResumptionTimeout 999, TxCtrlr.AllowEnergyTransferResumption false",
+    assertions=(
+        "the connector is reported occupied after the restart",
+        "the transaction is resumed with the same id",
+        "energy transfer is not resumed",
+    ),
+    fault=FaultSpec(
+        name="resumption_ignores_energy_transfer_setting_21",
+        description="Resumes energy transfer although the station is configured not to.",
+        expected_case="TC_E_112_CS",
+        expected_check="TC_E_112: energy transfer is not resumed",
+        station_switch="resumption_ignores_energy_transfer_setting",
+    ),
+    configure=_resumption_config(False),
+)
+async def tc_e_112_cs_21(ctx: CaseContext) -> None:
+    transaction_id = await _power_loss_session(ctx, "TC_E_112")
+    statuses = [payload.get("connectorStatus") for payload in ctx.payloads("StatusNotification")]
+    ctx.check(
+        "TC_E_112: the connector is reported occupied after the restart",
+        "Occupied" in statuses,
+        f"statuses={statuses}",
+    )
+    resumed = [payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "TxResumed"]
+    ctx.check(
+        "TC_E_112: the transaction is resumed with the same id",
+        bool(resumed)
+        and (resumed[-1].get("transactionInfo") or {}).get("transactionId") == transaction_id,
+        f"resumed={resumed}",
+    )
+    ctx.check_equal(
+        "TC_E_112: energy transfer is not resumed",
+        ((resumed[-1].get("transactionInfo") or {}) if resumed else {}).get("chargingState"),
+        "SuspendedEVSE",
+    )
+
+
+@case21(
+    id="TC_E_113_CS",
+    block="E",
+    title="Resuming transaction after interruption - TxAllowEnergyTransferResumption is true",
+    purpose=(
+        "After a power cut the station picks the transaction up again and carries on charging, with the same "
+        "transaction id."
+    ),
+    requirements="E17.FR.01, E17.FR.10, E17.FR.11, E17.FR.14",
+    preconditions="TxCtrlr.ResumptionTimeout 999, TxCtrlr.AllowEnergyTransferResumption true",
+    assertions=(
+        "the connector is reported occupied after the restart",
+        "the transaction is resumed with the same id",
+        "energy transfer is resumed",
+    ),
+    fault=FaultSpec(
+        name="resumption_never_reported_21",
+        description="Picks the transaction up after a power cut without telling the CSMS.",
+        expected_case="TC_E_113_CS",
+        expected_check="TC_E_113: the transaction is resumed with the same id",
+        station_switch="resumption_never_reported",
+    ),
+    configure=_resumption_config(True),
+)
+async def tc_e_113_cs_21(ctx: CaseContext) -> None:
+    transaction_id = await _power_loss_session(ctx, "TC_E_113")
+    statuses = [payload.get("connectorStatus") for payload in ctx.payloads("StatusNotification")]
+    ctx.check(
+        "TC_E_113: the connector is reported occupied after the restart",
+        "Occupied" in statuses,
+        f"statuses={statuses}",
+    )
+    resumed = [payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "TxResumed"]
+    ctx.check(
+        "TC_E_113: the transaction is resumed with the same id",
+        bool(resumed)
+        and (resumed[-1].get("transactionInfo") or {}).get("transactionId") == transaction_id,
+        f"resumed={resumed}",
+    )
+    ctx.check_equal(
+        "TC_E_113: energy transfer is resumed",
+        ((resumed[-1].get("transactionInfo") or {}) if resumed else {}).get("chargingState"),
+        "Charging",
+    )
+
+
+def _resumption_config_value(timeout):
+    """The station of the resumption cases, with the given TxCtrlr.ResumptionTimeout."""
+
+    def configure(config):
+        from dataclasses import replace
+
+        return replace(config, tx_resumption_timeout=timeout, allow_energy_transfer_resumption=True)
+
+    return configure
+
+
+def _resumed_events(ctx: CaseContext) -> list[dict]:
+    return [payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "TxResumed"]
+
+
+def _ended_after_restart(ctx: CaseContext) -> list[dict]:
+    return [
+        payload
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("eventType") == "Ended" and payload.get("triggerReason") == "AbnormalCondition"
+    ]
+
+
+@case21(
+    id="TC_E_114_CS",
+    block="E",
+    title="Resuming transaction after interruption - Powerloss - TxResumptionTimeout absent",
+    purpose=(
+        "A station that does not support resumption boots normally after a power cut and never claims to have "
+        "resumed the transaction."
+    ),
+    requirements="E17.FR.01",
+    preconditions="TxCtrlr.ResumptionTimeout is absent",
+    assertions=(
+        "the station boots after the restart",
+        "the station does not claim to have resumed the transaction",
+    ),
+    fault=FaultSpec(
+        name="resumed_without_resumption_support_21",
+        description="Claims to resume a transaction although it does not support resumption.",
+        expected_case="TC_E_114_CS",
+        expected_check="TC_E_114: the station does not claim to have resumed the transaction",
+        station_switch="resumed_without_resumption_support",
+    ),
+    configure=_resumption_config_value(None),
+)
+async def tc_e_114_cs_21(ctx: CaseContext) -> None:
+    await _power_loss_session(ctx, "TC_E_114")
+    ctx.check(
+        "TC_E_114: the station boots after the restart",
+        any(payload.get("reason") == "PowerUp" for payload in ctx.payloads("BootNotification")),
+        f"boot reasons={[payload.get('reason') for payload in ctx.payloads('BootNotification')]}",
+    )
+    ctx.check(
+        "TC_E_114: the station does not claim to have resumed the transaction",
+        not _resumed_events(ctx),
+        f"resumed={_resumed_events(ctx)}",
+    )
+
+
+@case21(
+    id="TC_E_115_CS",
+    block="E",
+    title="Resuming transaction after interruption - Powerloss - TxResumptionTimeout = 0",
+    purpose=(
+        "With a resumption timeout of zero the transaction cannot be picked up after a power cut, so the station "
+        "reports it ended because of the power loss."
+    ),
+    requirements="E17.FR.01",
+    preconditions="TxCtrlr.ResumptionTimeout is 0",
+    assertions=(
+        "the transaction is reported ended after the restart",
+        "the end names the power loss",
+        "the station does not claim to have resumed it",
+    ),
+    fault=FaultSpec(
+        name="ended_transaction_not_reported_21",
+        description="Keeps a transaction that could not be resumed without telling the CSMS it ended.",
+        expected_case="TC_E_115_CS",
+        expected_check="TC_E_115: the transaction is reported ended after the restart",
+        station_switch="ended_transaction_not_reported",
+    ),
+    configure=_resumption_config_value(0),
+)
+async def tc_e_115_cs_21(ctx: CaseContext) -> None:
+    await _power_loss_session(ctx, "TC_E_115")
+    ended = _ended_after_restart(ctx)
+    ctx.check(
+        "TC_E_115: the transaction is reported ended after the restart",
+        bool(ended),
+        f"triggerReasons={[payload.get('triggerReason') for payload in ctx.payloads('TransactionEvent')]}",
+    )
+    ctx.check_equal(
+        "TC_E_115: the end names the power loss",
+        ((ended[-1].get("transactionInfo") or {}) if ended else {}).get("stoppedReason"),
+        "PowerLoss",
+    )
+    ctx.check(
+        "TC_E_115: the station does not claim to have resumed it",
+        not _resumed_events(ctx),
+        f"resumed={_resumed_events(ctx)}",
+    )
+
+
+@case21(
+    id="TC_E_116_CS",
+    block="E",
+    title="Resuming transaction after interruption - Powerloss - TxResumptionTimeout expired",
+    purpose=(
+        "When the outage lasts longer than the resumption timeout the transaction cannot be picked up, and the "
+        "station reports it ended because of the power loss."
+    ),
+    requirements="E17.FR.01, E17.FR.12",
+    preconditions="TxCtrlr.ResumptionTimeout 1, an outage longer than that",
+    assertions=(
+        "the transaction is reported ended after the restart",
+        "the end names the power loss",
+    ),
+    fault=FaultSpec(
+        name="expired_transaction_resumed_21",
+        description="Picks a transaction up again although the resumption timeout has passed.",
+        expected_case="TC_E_116_CS",
+        expected_check="TC_E_116: the transaction is reported ended after the restart",
+        station_switch="ended_transaction_not_reported",
+    ),
+    configure=_resumption_config_value(1),
+)
+async def tc_e_116_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.power_loss(3.0)
+    await ctx.settle(0.6)
+    ended = _ended_after_restart(ctx)
+    ctx.check(
+        "TC_E_116: the transaction is reported ended after the restart",
+        bool(ended),
+        f"triggerReasons={[payload.get('triggerReason') for payload in ctx.payloads('TransactionEvent')]}",
+    )
+    ctx.check_equal(
+        "TC_E_116: the end names the power loss",
+        ((ended[-1].get("transactionInfo") or {}) if ended else {}).get("stoppedReason"),
+        "PowerLoss",
+    )

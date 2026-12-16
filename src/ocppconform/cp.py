@@ -253,9 +253,9 @@ class ChargePointConfig:
     auto_connect: bool = True
     #: Whether the charge point reconnects on its own after a connection loss.
     auto_reconnect: bool = True
-    #: TxCtrlr.ResumptionTimeout: 0 means the station cannot resume a transaction
-    #: after a reset, which the 2.1 document has its own case for.
-    tx_resumption_timeout: int = 0
+    #: TxCtrlr.ResumptionTimeout: 0 means a transaction is ended when the station restarts,
+    #: and None that the station does not support resumption at all.
+    tx_resumption_timeout: int | None = 0
     #: TxCtrlr.AllowEnergyTransferResumption: whether the transfer itself resumes.
     allow_energy_transfer_resumption: bool = False
     #: Whether the CSMS may change SecurityCtrlr.Identity. A station that keeps its
@@ -3707,7 +3707,9 @@ class ReferenceChargePoint:
             return {"status": "Accepted"}
         active = list(self.transactions)
         if reset_type == "ImmediateAndResume":
-            if self.cfg.tx_resumption_timeout <= 0 and not self.faults.on("resumption_unsupported_but_accepted"):
+            if (self.cfg.tx_resumption_timeout or 0) <= 0 and not self.faults.on(
+                "resumption_unsupported_but_accepted"
+            ):
                 return {"status": "Rejected"}
             if self.faults.on("resumption_ends_transaction"):
                 for key in active:
@@ -4395,21 +4397,58 @@ class ReferenceChargePoint:
                 status = "Available"
             await self.status_notification(key[0], key[1], status)
 
-    async def _reboot_and_resume(self, keys: list[tuple[int, int]]) -> None:
+    async def power_loss(self, wait_seconds: float = 0.0) -> None:
+        """Cut the power and restore it: the station comes back and picks up what it was doing (E17).
+
+        The transactions it was running survive the outage, which is what makes a resumption
+        possible at all; whether they are resumed, and how, depends on TxCtrlr's resumption settings.
+        """
+        keys = list(self.transactions)
+        await self.disconnect("power loss")
+        await asyncio.sleep(max(0.0, wait_seconds))
+        timeout = self.cfg.tx_resumption_timeout
+        if timeout is None:
+            # This station does not resume transactions at all: it boots and keeps quiet about them.
+            await self._reboot_and_resume(keys, boot_reason="PowerUp", resume=False)
+            return
+        if timeout <= 0 or wait_seconds > timeout:
+            # The transaction cannot be picked up again: it is reported ended instead.
+            await self._reboot_and_resume(keys, boot_reason="PowerUp", end_reason="PowerLoss")
+            return
+        await self._reboot_and_resume(keys, boot_reason="PowerUp")
+
+    async def _reboot_and_resume(
+        self,
+        keys: list[tuple[int, int]],
+        boot_reason: str = "RemoteReset",
+        *,
+        resume: bool = True,
+        end_reason: str | None = None,
+    ) -> None:
         """Reboot and bring the transactions back, as ImmediateAndResume asks."""
         self.registration_status = None
         self._forget_local_list_on_reboot()
         await asyncio.sleep(0.05)
         try:
-            await self._reconnect(boot_reason="RemoteReset")
+            await self._reconnect(boot_reason=boot_reason)
             await self._report_statuses_after_reboot()
         except Exception as exc:  # noqa: BLE001
             self.errors.append(f"reconnect after resume failed: {exc!r}")
             return
         state = "Charging" if self.cfg.allow_energy_transfer_resumption else "SuspendedEVSE"
+        if self.faults.on("resumption_ignores_energy_transfer_setting"):
+            state = "Charging"
         for key in keys:
             transaction = self.transactions.get(key)
             if transaction is None:
+                continue
+            if end_reason is not None:
+                if not self.faults.on("ended_transaction_not_reported"):
+                    await self._tx_stop(key, "AbnormalCondition", end_reason, charging_state="Idle")
+                continue
+            if not resume:
+                if self.faults.on("resumed_without_resumption_support"):
+                    await self._tx_update(key, "TxResumed", state)
                 continue
             if self.faults.on("resumption_new_transaction"):
                 transaction.transaction_id = transaction.transaction_id + 100

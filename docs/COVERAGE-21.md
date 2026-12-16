@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, I, J, L, R are complete; blocks C, E, F, G, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 523 implemented, 0 excluded, 55 not implemented.
+578 charge-point cases in the document: 528 implemented, 0 excluded, 50 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -228,11 +228,11 @@ Source: https://openchargealliance.org/downloads/
 | TC_E_106_CS | Transactions with fixed cost, energy or time - CS specifies energy | not_implemented |  |
 | TC_E_107_CS | Transactions with fixed cost, energy or time - CS specifies time | not_implemented |  |
 | TC_E_108_CS | Transactions with fixed cost, energy or time - CS calculates costs | not_implemented |  |
-| TC_E_112_CS | Resuming transaction after interruption - TxResumptionTimeout not | not_implemented |  |
-| TC_E_113_CS | Resuming transaction after interruption - TxResumptionTimeout not | not_implemented |  |
-| TC_E_114_CS | Resuming transaction after interruption - Powerloss - | not_implemented |  |
-| TC_E_115_CS | Resuming transaction after interruption - Powerloss - | not_implemented |  |
-| TC_E_116_CS | Resuming transaction after interruption - Powerloss - | not_implemented |  |
+| TC_E_112_CS | Resuming transaction after interruption - TxResumptionTimeout not | implemented |  |
+| TC_E_113_CS | Resuming transaction after interruption - TxResumptionTimeout not | implemented |  |
+| TC_E_114_CS | Resuming transaction after interruption - Powerloss - | implemented |  |
+| TC_E_115_CS | Resuming transaction after interruption - Powerloss - | implemented |  |
+| TC_E_116_CS | Resuming transaction after interruption - Powerloss - | implemented |  |
 | TC_F_01_CS | Remote start transaction - Cable plugin first | implemented |  |
 | TC_F_02_CS | Remote start transaction - Remote start first - AuthorizeRemoteStart | implemented |  |
 | TC_F_03_CS | Remote start transaction - Remote start first - AuthorizeRemoteStart | implemented |  |
