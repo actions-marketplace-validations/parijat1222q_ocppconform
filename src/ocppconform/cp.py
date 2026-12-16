@@ -3244,7 +3244,8 @@ class ReferenceChargePoint:
             # the EV and asks again for plain charging, without a discharge power (Q01.FR.05).
             renegotiated = {
                 "requestedEnergyTransfer": self.cfg.v2x_charging_only_request,
-                "controlMode": "ScheduledControl",
+                "availableEnergyTransfer": list(self.cfg.v2x_available_modes),
+                "controlMode": self.cfg.v2x_control_mode,
                 "v2xChargingParameters": {"maxChargePower": needs["v2xChargingParameters"].get("maxChargePower")},
             }
             response = await self._send(

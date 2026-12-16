@@ -986,7 +986,7 @@ async def tc_q_123_cs_21(ctx: CaseContext) -> None:
         "its own control protocol instead; the case asserts what both protocols send (Errata 2026-11 "
         "6.2.62, pages 809-878).",
     ),
-    configure=lambda config: replace(config, v2x_session=True),
+    configure=lambda config: replace(config, v2x_session=True, v2x_control_mode="ScheduledControl"),
 )
 async def tc_q_130_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
@@ -1000,6 +1000,13 @@ async def tc_q_130_cs_21(ctx: CaseContext) -> None:
         "TC_Q_130: the first needs ask for V2X energy transfer with a discharge power",
         first.get("requestedEnergyTransfer") == ctx.cp.cfg.v2x_requested_mode
         and (first.get("v2xChargingParameters") or {}).get("maxDischargePower") == 5000,
+        f"needs={first}",
+    )
+    ctx.check(
+        "TC_Q_130: the first needs name the modes the station can offer in scheduled control",
+        first.get("controlMode") == "ScheduledControl"
+        and list(first.get("availableEnergyTransfer") or []) == list(ctx.cp.cfg.v2x_available_modes)
+        and (first.get("v2xChargingParameters") or {}).get("maxChargePower") == 10000,
         f"needs={first}",
     )
     ctx.check(
@@ -1019,4 +1026,11 @@ async def tc_q_130_cs_21(ctx: CaseContext) -> None:
         "TC_Q_130: the second needs carry no discharge power",
         "maxDischargePower" not in (second.get("v2xChargingParameters") or {}),
         f"v2xChargingParameters={second.get('v2xChargingParameters')}",
+    )
+    ctx.check(
+        "TC_Q_130: the second needs keep the offered modes and the scheduled control mode",
+        second.get("controlMode") == "ScheduledControl"
+        and list(second.get("availableEnergyTransfer") or []) == list(ctx.cp.cfg.v2x_available_modes)
+        and (second.get("v2xChargingParameters") or {}).get("maxChargePower") == 10000,
+        f"needs={second}",
     )

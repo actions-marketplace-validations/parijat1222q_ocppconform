@@ -129,6 +129,19 @@ class SmokeTest(unittest.TestCase):
             f"the 2.1 run ignored the configuration file: {names}",
         )
 
+    def test_the_renegotiated_v2x_needs_keep_the_offered_modes(self) -> None:
+        """Errata 2026-11 6.2.63 (page 877) names both needs requests' contents for TC_Q_130_CS.
+
+        The second request must still offer every mode the station supports and still ask for
+        scheduled control, with the charge power kept and the discharge power dropped.
+        """
+        report = run_suite("TC_Q_130_CS", protocol="2.1")
+        case = report["cases"][0]
+        self.assertEqual(case["status"], "pass", case)
+        names = {check["name"] for check in case["checks"]}
+        self.assertIn("TC_Q_130: the first needs name the modes the station can offer in scheduled control", names)
+        self.assertIn("TC_Q_130: the second needs keep the offered modes and the scheduled control mode", names)
+
     def test_assertion_counts_are_deterministic(self) -> None:
         """Two runs of the same cases must assert the same number of things.
 
