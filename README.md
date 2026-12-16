@@ -134,7 +134,7 @@ ocppconform run --case TC_A_01_CS              # one case
 ocppconform run --case TC_E_15_CS --case TC_E_21_CS   # several cases
 ocppconform run --format json --out /tmp/report        # pick the formats and place
 ocppconform run --json                          # also print the JSON report to stdout
-ocppconform run --concurrency 8                 # whole suite in one process, ~36 s
+ocppconform run --concurrency 8                 # whole suite in one process, ~42 s
 ocppconform list                                # every case the suite knows
 ```
 
