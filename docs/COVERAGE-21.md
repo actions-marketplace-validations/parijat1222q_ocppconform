@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 473 implemented, 0 excluded, 105 not implemented.
+578 charge-point cases in the document: 474 implemented, 0 excluded, 104 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -392,7 +392,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_110_CS | EMS Control - Set Charging Profile - MaxExternalConstraintsId - | implemented |  |
 | TC_K_112_CS | Get Composite Schedule - randomizedDelay | implemented |  |
 | TC_K_113_CS | Renegotiating a Charging Schedule ISO 15118-20 - Initiated by | implemented |  |
-| TC_K_114_CS | Renegotiating a Charging Schedule ISO 15118-20 - Initiated by EV | not_implemented |  |
+| TC_K_114_CS | Renegotiating a Charging Schedule ISO 15118-20 - Initiated by EV | implemented |  |
 | TC_K_115_CS | ISO 15118-20 Dynamic Control Mode - Success | not_implemented |  |
 | TC_K_116_CS | Renegotiating a Charging Schedule ISO 15118-20 - Adjusting | not_implemented |  |
 | TC_K_118_CS | Priority Charging - Requesting priority charging remotely | implemented |  |

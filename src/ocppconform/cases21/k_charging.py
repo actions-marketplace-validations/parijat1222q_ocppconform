@@ -3133,3 +3133,100 @@ async def tc_k_113_cs_21(ctx: CaseContext) -> None:
         periods = ((latest.get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
         ctx.check_equal("K113: the schedule it hands over is the one it selected", periods[0].get("limit"), 10.0)
         ctx.check_equal("K113: the schedule names the EVSE", latest.get("evseId"), ctx.cp.cfg.evse_id)
+
+
+@case21(
+    id="TC_K_114_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - EV initiated renegotiation",
+    purpose=(
+        "A V2X session that asks for a scheduled control mode forwards its needs, and the station hands the "
+        "EV one of the schedules the CSMS offered without claiming a selection it cannot make."
+    ),
+    requirements="K16.FR.01, K16.FR.02",
+    preconditions="ISO 15118-20 session, EnergyTransferStarted",
+    assertions=(
+        "the needs the station forwards carry the V2X parameters and the control mode the EV asked for",
+        "the needs carry no AC and no DC parameters",
+        "the profile with three schedules is accepted",
+        "the station hands the EV one of the schedules",
+        "the station does not claim a selected schedule it cannot name",
+    ),
+    fault=FaultSpec(
+        name="scheduled_control_selection_claimed_21",
+        description="Names one of several schedules although the EV asked for a scheduled control mode.",
+        expected_case="TC_K_114_CS",
+        expected_check="K114: the station does not claim a selected schedule it cannot name",
+        station_switch="scheduled_control_selection_claimed",
+    ),
+    configure=lambda config: replace(
+        config,
+        v2x_session=True,
+        v2x_control_mode="ScheduledControl",
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+    notes=(
+        "The document accepts either the id 11 or no id at all for this case, while TC_K_113_CS of the same "
+        "document expects the selected id to be named when the CSMS starts the renegotiation. The station "
+        "therefore names its selection only when the CSMS drove the choice; here the EV asked for a scheduled "
+        "control mode, so the field is left out and the check takes the second branch the document allows."
+    ),
+)
+async def tc_k_114_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.notify_ev_charging_needs()
+    await ctx.settle(0.4)
+    needs = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingNeeds")]
+    ctx.check("K114: the station forwards the EV's needs", bool(needs), "no NotifyEVChargingNeeds was sent")
+    if needs:
+        latest = needs[-1]
+        forwarded = latest.get("chargingNeeds") or {}
+        ctx.check_equal(
+            "K114: the needs the station forwards carry the V2X parameters and the control mode the EV asked for",
+            (forwarded.get("controlMode"), bool(forwarded.get("v2xChargingParameters"))),
+            ("ScheduledControl", True),
+        )
+        ctx.check(
+            "K114: the needs carry no AC and no DC parameters",
+            forwarded.get("acChargingParameters") is None and forwarded.get("dcChargingParameters") is None,
+            f"needs={forwarded}",
+        )
+        ctx.check_equal("K114: the needs name the EVSE", latest.get("evseId"), ctx.cp.cfg.evse_id)
+    profile = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 1141,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": [
+                    {
+                        "id": schedule_id,
+                        "chargingRateUnit": "A",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
+                    }
+                    for schedule_id, limit in ((10, 8.0), (11, 7.0), (12, 6.0))
+                ],
+            },
+        },
+    )
+    ctx.check_equal("K114: the profile with three schedules is accepted", profile.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    schedules = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingSchedule")]
+    ctx.check("K114: the station hands the EV one of the schedules", bool(schedules), "no NotifyEVChargingSchedule was sent")
+    if schedules:
+        latest = schedules[-1]
+        ctx.check(
+            "K114: the station does not claim a selected schedule it cannot name",
+            latest.get("selectedChargingScheduleId") in (None, 11),
+            f"selectedChargingScheduleId={latest.get('selectedChargingScheduleId')}",
+        )

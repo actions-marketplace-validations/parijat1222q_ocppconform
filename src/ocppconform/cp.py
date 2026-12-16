@@ -190,6 +190,8 @@ class ChargePointConfig:
         "RandomizedDelay",
         "LimitAtSoC",
     )
+    #: The control mode the EV asks for in a V2X session (K16).
+    v2x_control_mode: str = "DynamicControl"
     #: Whether NotifyChargingLimit carries the schedule behind the limit (K12).
     notify_charging_limit_with_schedules: bool = True
     #: Whether the station can put its power electronics to sleep on request (Q10).
@@ -472,6 +474,8 @@ class ReferenceChargePoint:
         self.randomized_delays: dict = {}
         #: Whether the station is sleeping the EVSE for the running transaction (Q10).
         self.evse_sleep: bool = False
+        #: The control mode the EV last asked for, when it asked for one (K16).
+        self.ev_control_mode: str | None = None
         #: Transactions running with priority charging on (K21).
         self.priority_charging: set = set()
         #: The state of charge the EV last reported, when it reports one (K01.FR.100).
@@ -2014,7 +2018,10 @@ class ReferenceChargePoint:
         """
         schedules = profile.get("chargingSchedule")
         if isinstance(schedules, list) and len(schedules) > 1:
-            return schedules[-1], True
+            # When the EV asked for a scheduled control mode it chose from its own needs, and
+            # the station hands the schedule over without claiming which one it selected.
+            claimed = self.faults.on("scheduled_control_selection_claimed")
+            return schedules[-1], self.ev_control_mode != "ScheduledControl" or claimed
         return self._profile_schedule(profile), False
 
     def ev_schedule_for(self, profile: dict, evse_id: int) -> dict:
@@ -2071,10 +2078,11 @@ class ReferenceChargePoint:
             self.events.append("renegotiation: the new charging needs are not forwarded")
             return {}
         if self.cfg.v2x_session:
+            self.ev_control_mode = self.cfg.v2x_control_mode
             needs = {
                 "requestedEnergyTransfer": "DC_BPT",
                 "availableEnergyTransfer": ["DC", "DC_BPT", "DC_ACDP", "DC_ACDP_BPT"],
-                "controlMode": "DynamicControl",
+                "controlMode": self.cfg.v2x_control_mode,
                 "v2xChargingParameters": {"maxChargePower": 10000, "maxDischargePower": 5000},
             }
         elif ac:
