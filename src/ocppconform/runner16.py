@@ -91,5 +91,23 @@ def register_all() -> list[Case]:
     return list(CASES16)
 
 
+def find16(patterns: list[str] | None) -> list[Case]:
+    """The 1.6 cases a ``--case`` filter selects, by exact id or id prefix.
+
+    A scoped run must run what was asked for and nothing else: before this existed, a
+    ``--case`` on a 1.6 run was accepted and then ignored, so the report looked scoped and
+    was not.
+    """
+    cases = register_all()
+    wanted = [pattern for pattern in (patterns or []) if pattern]
+    if not wanted:
+        return cases
+    return [
+        case
+        for case in cases
+        if any(case.id == pattern or case.id.startswith(pattern) for pattern in wanted)
+    ]
+
+
 def _noop(*_args: Any, **_kwargs: Any) -> None:  # pragma: no cover - placeholder
     return None

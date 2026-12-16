@@ -10,6 +10,30 @@ from ocppconform.faults import build
 from ocppconform.runner16 import register_all, run_case16
 
 
+class ScopedRunTest(unittest.TestCase):
+    """A --case filter on a 1.6 run must run exactly the ids it names."""
+
+    def test_a_scoped_run_runs_only_the_requested_ids(self) -> None:
+        import json
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path as _Path
+
+        root = _Path(__file__).resolve().parents[1]
+        out = _Path(tempfile.mkdtemp())
+        env = dict(os.environ, PYTHONPATH=str(root / "src"))
+        completed = subprocess.run(
+            [sys.executable, "-m", "ocppconform", "run", "--protocol", "1.6", "--quiet",
+             "--out", str(out), "--case", "TC_019_CS"],
+            cwd=root, env=env, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        report = json.loads((out / "suite.json").read_text())
+        self.assertEqual([case["id"] for case in report["cases"]], ["TC_019_CS"])
+
+
 class Cases16Test(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
