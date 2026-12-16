@@ -479,6 +479,8 @@ class ReferenceChargePoint:
         self.randomized_delays: dict = {}
         #: Whether the station is sleeping the EVSE for the running transaction (Q10).
         self.evse_sleep: bool = False
+        #: The limits a scanned QR code set for its session, by token (C10).
+        self.qr_limits: dict[str, dict] = {}
         #: The VAT numbers the driver typed and what the CSMS said about them (C07).
         self.vat_results: dict[str, str | None] = {}
         #: Payment authorizations the terminal opened, by token (C05).
@@ -1262,6 +1264,14 @@ class ReferenceChargePoint:
             remote_start_id=remote_start_id,
             started_offline=not self.online,
         )
+        if token and token.startswith("QR-"):
+            # A QR code the driver scanned may carry the limits of the session (C10).
+            limit = self.qr_limits.get(token)
+            if self.faults.on("qr_limit_invented"):
+                # The defect this case names: a limit nobody asked for.
+                limit = limit or {"maxCost": 25.0}
+            if limit and not self.faults.on("qr_limit_missing"):
+                transaction.transaction_limit = limit
         if token and token.startswith("PAY-") and not self.faults.on("payment_limit_missing"):
             # The terminal's authorization caps what this transaction may cost (C05).
             authorized = (self.payments.get(token) or {}).get("amount")
@@ -1332,7 +1342,7 @@ class ReferenceChargePoint:
             "evse": {"id": transaction.evse_id, "connectorId": transaction.connector_id},
         }
         if id_token:
-            if id_token.startswith("PAY-"):
+            if id_token.startswith("PAY-") or id_token.startswith("QR-"):
                 # A payment terminal's authorization names the card, not the driver (C05).
                 card = self.payments.get(id_token) or {}
                 payload["idToken"] = {
@@ -1796,6 +1806,34 @@ class ReferenceChargePoint:
             await self._tx_update(key, "EVConnectTimeout", "Idle")
 
     # -------------------------------------------------------------- authorize
+    async def present_qr_payment(
+        self,
+        *,
+        max_time: int | None = None,
+        max_cost: float | None = None,
+        max_energy: int | None = None,
+    ) -> str:
+        """The driver scans the station's payment QR code (C10).
+
+        The code may carry limits for the session; they become the transaction's limit.
+        """
+        token = f"QR-{len(self.qr_limits) + 1:04d}"
+        limit: dict = {}
+        if max_time is not None:
+            limit["maxTime"] = max_time
+        if max_cost is not None:
+            limit["maxCost"] = max_cost
+        if max_energy is not None:
+            limit["maxEnergy"] = max_energy
+        self.qr_limits[token] = limit
+        self.auth_state[self._key()] = ("Accepted", token)
+        await self._maybe_start(self._key())
+        if limit and not self.faults.on("qr_limit_not_reported"):
+            transaction = self.transactions.get(self._key())
+            if transaction is not None:
+                self._spawn(self._report_transaction_limit(transaction), name="cp-qr-limit")
+        return token
+
     async def validate_vat_number(self, number: str, *, evse_id: int | None = None) -> str | None:
         """The driver types a VAT number at the payment terminal; the CSMS validates it (C07)."""
         payload: dict = {"vatNumber": number}

@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 486 implemented, 0 excluded, 92 not implemented.
+578 charge-point cases in the document: 488 implemented, 0 excluded, 90 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -159,8 +159,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_122_CS | Incremental authorization - increasing disabled | not_implemented |  |
 | TC_C_123_CS | Ad hoc payment via stand-alone payment terminal - local cost | not_implemented |  |
 | TC_C_124_CS | Ad hoc payment via stand-alone payment terminal - central cost | not_implemented |  |
-| TC_C_127_CS | Ad hoc payment via static or dynamic QR code - no URL parameters | not_implemented |  |
-| TC_C_128_CS | Ad hoc payment via static or dynamic QR code - URL parameter | not_implemented |  |
+| TC_C_127_CS | Ad hoc payment via static or dynamic QR code - no URL parameters | implemented |  |
+| TC_C_128_CS | Ad hoc payment via static or dynamic QR code - URL parameter | implemented |  |
 | TC_C_129_CS | Ad hoc payment via static or dynamic QR code - URL parameter | not_implemented |  |
 | TC_C_130_CS | Ad hoc payment via static or dynamic QR code - URL parameter | not_implemented |  |
 | TC_D_01_CS | Send Local Authorization List - Full | implemented |  |

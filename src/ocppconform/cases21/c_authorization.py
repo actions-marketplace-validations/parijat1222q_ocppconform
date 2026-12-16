@@ -1821,3 +1821,103 @@ async def tc_c_113_cs_21(ctx: CaseContext) -> None:
         bool(records) and all(record.get("released") for record in records),
         f"payments={records}",
     )
+
+
+@case21(
+    id="TC_C_127_CS",
+    block=BLOCK,
+    title="Ad hoc payment - QR code without parameters",
+    purpose=(
+        "A QR code that carries no limits starts a session paid directly, with a direct payment token and no "
+        "transaction limit."
+    ),
+    requirements="C10.FR.01",
+    preconditions="the station supports QR code payment",
+    assertions=(
+        "the session starts with a direct payment token",
+        "the session names its transaction",
+        "the session carries no transaction limit",
+    ),
+    fault=FaultSpec(
+        name="qr_limit_invented_21",
+        description="Adds a transaction limit to a session whose QR code carried none.",
+        expected_case="TC_C_127_CS",
+        expected_check="TC_C_127: the session carries no transaction limit",
+        station_switch="qr_limit_invented",
+    ),
+    configure=lambda config: replace(
+        config, variables={("TxCtrlr", "TxStartPoint"): "Authorized"}
+    ),
+)
+async def tc_c_127_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.cp.present_qr_payment()
+    await ctx.settle(0.3)
+    events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+    started = next((event for event in events if event.get("eventType") == "Started"), {})
+    ctx.check_equal(
+        "TC_C_127: the session starts with a direct payment token",
+        ((started.get("idToken") or {}).get("type")),
+        "DirectPayment",
+    )
+    ctx.check(
+        "TC_C_127: the session names its transaction",
+        bool((started.get("transactionInfo") or {}).get("transactionId")),
+        f"event={started.get('transactionInfo')}",
+    )
+    ctx.check(
+        "TC_C_127: the session carries no transaction limit",
+        "transactionLimit" not in (started.get("transactionInfo") or {}),
+        f"transactionInfo={started.get('transactionInfo')}",
+    )
+
+
+@case21(
+    id="TC_C_128_CS",
+    block=BLOCK,
+    title="Ad hoc payment - QR code with a maximum time",
+    purpose=(
+        "A QR code that carries a maximum time for the session gives the transaction that limit, and the "
+        "station reports the limit to the CSMS."
+    ),
+    requirements="C10.FR.02",
+    preconditions="the station supports QR codes with a maximum time for the session",
+    assertions=(
+        "the session starts with the maximum time the code carried",
+        "the station reports the limit it set",
+        "the reported limit is the same maximum time",
+    ),
+    fault=FaultSpec(
+        name="qr_limit_not_reported_21",
+        description="Starts the session with the code's maximum time and never reports it.",
+        expected_case="TC_C_128_CS",
+        expected_check="TC_C_128: the station reports the limit it set",
+        station_switch="qr_limit_not_reported",
+    ),
+    configure=lambda config: replace(
+        config, variables={("TxCtrlr", "TxStartPoint"): "Authorized"}
+    ),
+)
+async def tc_c_128_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.cp.present_qr_payment(max_time=300)
+    await ctx.settle(0.4)
+    events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+    started = next((event for event in events if event.get("eventType") == "Started"), {})
+    ctx.check_equal(
+        "TC_C_128: the session starts with the maximum time the code carried",
+        ((started.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxTime"),
+        300,
+    )
+    limit_sets = [
+        event
+        for event in events
+        if event.get("triggerReason") == "LimitSet"
+    ]
+    ctx.check("TC_C_128: the station reports the limit it set", bool(limit_sets), "no LimitSet event was sent")
+    if limit_sets:
+        ctx.check_equal(
+            "TC_C_128: the reported limit is the same maximum time",
+            ((limit_sets[-1].get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxTime"),
+            300,
+        )
