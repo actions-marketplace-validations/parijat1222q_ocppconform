@@ -490,6 +490,8 @@ class ReferenceChargePoint:
         self.tariffs: dict[int, dict[str, dict]] = {}
         #: Tariffs that were cleared while a transaction was still using them (I01).
         self.tariffs_in_use: dict[int, dict[str, dict]] = {}
+        #: Running cost per transaction, and the seconds and energy behind it (I07, I12).
+        self.cost_state: dict[tuple[int, int], dict] = {}
         #: Battery swaps the CSMS asked for, by request id (S01).
         self.battery_swaps: dict = {}
         #: How many charged batteries the station holds right now (S01).
@@ -1315,6 +1317,7 @@ class ReferenceChargePoint:
             else None,
         )
         self._start_meter_loop(key)
+        self._start_cost_loop(key)
 
     async def _tx_event(
         self,
@@ -1327,6 +1330,7 @@ class ReferenceChargePoint:
         id_token: str | None = None,
         remote_start_id: int | None = None,
         meter_values: list[dict] | None = None,
+        cost_details: dict | None = None,
     ) -> dict:
         transaction.seq_no += 1
         if charging_state:
@@ -1383,6 +1387,8 @@ class ReferenceChargePoint:
                 }
         if meter_values:
             payload["meterValue"] = meter_values
+        if cost_details is not None:
+            payload["costDetails"] = cost_details
         if self.cfg.v2x_session and not self.faults.on("v2x_measurands_missing"):
             configured = {
                 "Started": self.cfg.v2x_measurands_started,
@@ -1460,12 +1466,18 @@ class ReferenceChargePoint:
         charging_state: str | None = None,
         *,
         meter_values: list[dict] | None = None,
+        cost_details: dict | None = None,
     ) -> dict:
         transaction = self.transactions.get(key)
         if transaction is None:
             return {}
         return await self._tx_event(
-            transaction, "Updated", trigger_reason, charging_state=charging_state, meter_values=meter_values
+            transaction,
+            "Updated",
+            trigger_reason,
+            charging_state=charging_state,
+            meter_values=meter_values,
+            cost_details=cost_details,
         )
 
     async def _report_transaction_limit(self, transaction) -> None:
@@ -1487,6 +1499,7 @@ class ReferenceChargePoint:
         if transaction is None:
             return
         self._drop_tariffs_in_use(key[0])
+        self.cost_state.pop(key, None)
         await self._tx_event(
             transaction,
             "Ended",
@@ -1575,6 +1588,169 @@ class ReferenceChargePoint:
             "encodingMethod": "OCMF",
             "publicKey": public_key,
         }
+
+    # ------------------------------------------------------- local cost (I07/I12)
+    def _tariff_in_force(self, evse_id: int) -> dict | None:
+        tariff_id = self.tariff_id_for(evse_id)
+        if not tariff_id:
+            return None
+        for store in (self.tariffs, self.tariffs_in_use):
+            tariff = store.get(evse_id, {}).get(tariff_id)
+            if tariff is not None:
+                return tariff
+            # A tariff set for EVSE 0 applies to every EVSE.
+            tariff = store.get(0, {}).get(tariff_id)
+            if tariff is not None:
+                return tariff
+        return None
+
+    @staticmethod
+    def _condition_holds(condition: dict, at: datetime, used: dict, evse_id: int) -> bool:
+        """Whether one price condition holds, for the conditions this station evaluates."""
+        start, end = condition.get("startTimeOfDay"), condition.get("endTimeOfDay")
+        if start or end:
+            clock = at.timetz().replace(tzinfo=None)
+            begin = datetime.strptime(str(start), "%H:%M:%S").time() if start else datetime.min.time()
+            finish = datetime.strptime(str(end), "%H:%M:%S").time() if end else datetime.max.time()
+            inside = begin <= clock < finish if begin <= finish else not (finish <= clock < begin)
+            if not inside:
+                return False
+        for key, value in condition.items():
+            if key in ("startTimeOfDay", "endTimeOfDay"):
+                continue
+            if key == "dayOfWeek":
+                if at.strftime("%A").lower() not in [str(day).lower() for day in value]:
+                    return False
+            elif key == "validFrom":
+                if at < datetime.fromisoformat(str(value).replace("Z", "+00:00")):
+                    return False
+            elif key == "validTo":
+                if at > datetime.fromisoformat(str(value).replace("Z", "+00:00")):
+                    return False
+            elif key == "evseIds":
+                if evse_id not in [int(item) for item in value]:
+                    return False
+            elif key in ("minChargingTime", "maxChargingTime"):
+                seconds = used.get("charging", 0.0)
+                if key == "minChargingTime" and seconds < float(value):
+                    return False
+                if key == "maxChargingTime" and seconds > float(value):
+                    return False
+            elif key in ("minEnergy", "maxEnergy"):
+                kwh = used.get("energy", 0.0)
+                if key == "minEnergy" and kwh < float(value):
+                    return False
+                if key == "maxEnergy" and kwh > float(value):
+                    return False
+            else:
+                # A condition this station does not evaluate cannot be claimed as met.
+                return False
+        return True
+
+    def _applicable_price(self, tariff: dict, group: str, at: datetime, used: dict, evse_id: int) -> dict | None:
+        """The price of one cost group that applies now: the most specific one that holds."""
+        prices = (tariff.get(group) or {}).get("prices") or []
+        chosen: tuple[int, dict] | None = None
+        for price in prices:
+            condition = price.get("conditions") or {}
+            if not self._condition_holds(condition, at, used, evse_id):
+                continue
+            if chosen is None or len(condition) > chosen[0]:
+                chosen = (len(condition), price)
+        return chosen[1] if chosen else None
+
+    def _accrue_cost(self, transaction: Transaction, state: dict, now: float) -> None:
+        tariff = self._tariff_in_force(transaction.evse_id)
+        elapsed = max(0.0, now - state["last"])
+        state["last"] = now
+        energy_kwh = max(0.0, (transaction.energy_wh - state["energy_wh"]) / 1000.0)
+        state["energy_wh"] = transaction.energy_wh
+        if tariff is None:
+            return
+        at = datetime.now(timezone.utc)
+        charging = transaction.charging_state == "Charging"
+        if charging:
+            state["charging"] += elapsed
+        else:
+            state["idle"] += elapsed
+        used = {"charging": state["charging"], "energy": state["energy"], "idle": state["idle"]}
+        groups = (
+            ("energy", "energy", energy_kwh, lambda price: float(price.get("priceKwh") or 0.0) * energy_kwh),
+            ("chargingTime", "chargingTime", elapsed, lambda price: float(price.get("priceMinute") or 0.0) * state["charging"] / 60.0),
+            ("idleTime", "idleTime", elapsed, lambda price: float(price.get("priceMinute") or 0.0) * state["idle"] / 60.0),
+        )
+        for group, cost_key, _amount, price_cost in groups:
+            price = self._applicable_price(tariff, group, at, used, transaction.evse_id)
+            if price is None:
+                continue
+            if group == "energy":
+                state["cost"][cost_key] += price_cost(price)
+            else:
+                # A time price is charged for the whole time at that price, not just this tick.
+                state["cost"][cost_key] = price_cost(price)
+        state["energy"] = state["energy_wh"] / 1000.0
+        fixed = self._applicable_price(tariff, "fixedFee", at, used, transaction.evse_id)
+        if fixed is not None and not state["fixed_applied"]:
+            state["cost"]["fixed"] = float(fixed.get("priceFlat") or 0.0)
+            state["fixed_applied"] = True
+
+    def _cost_details(self, transaction: Transaction) -> dict | None:
+        tariff = self._tariff_in_force(transaction.evse_id)
+        state = self.cost_state.get((transaction.evse_id, transaction.connector_id))
+        if tariff is None or state is None:
+            return None
+        total: dict = {"currency": tariff.get("currency") or self.cfg.payment_currency}
+        for group, name in (
+            ("energy", "energy"),
+            ("chargingTime", "chargingTime"),
+            ("idleTime", "idleTime"),
+            ("fixedFee", "fixed"),
+        ):
+            if not (tariff.get(group) or {}).get("prices"):
+                continue
+            amount = round(state["cost"][name], 2)
+            total[name] = {"exclTax": amount, "inclTax": amount}
+        if len(total) == 1:
+            return None
+        return {"totalCost": total}
+
+    def _start_cost_loop(self, key: tuple[int, int]) -> None:
+        interval = self.device_model.get_int("TariffCostCtrlr", "Interval", 0, instance="Cost")
+        running = self.device_model.get_value("TariffCostCtrlr", "Enabled", "false", instance="RunningCost")
+        if interval <= 0 or running.lower() != "true":
+            return
+        if any(not task.done() and task.get_name() == f"cp-cost-{key[0]}-{key[1]}" for task in self._tasks):
+            return
+        self.cost_state[key] = {
+            "last": time.monotonic(),
+            "charging": 0.0,
+            "idle": 0.0,
+            "energy": 0.0,
+            "energy_wh": 0.0,
+            "fixed_applied": False,
+            "cost": {"energy": 0.0, "chargingTime": 0.0, "idleTime": 0.0, "fixed": 0.0},
+        }
+        self._spawn(self._cost_loop(key, interval), name=f"cp-cost-{key[0]}-{key[1]}")
+
+    async def _cost_loop(self, key: tuple[int, int], interval: int) -> None:
+        """Report the running cost of the transaction on the configured interval (I07, I12)."""
+        next_send = time.monotonic() + interval
+        while self.transactions.get(key) is not None:
+            await asyncio.sleep(0.2)
+            transaction = self.transactions.get(key)
+            state = self.cost_state.get(key)
+            if transaction is None or state is None:
+                return
+            self._accrue_cost(transaction, state, time.monotonic())
+            if time.monotonic() < next_send:
+                continue
+            next_send = time.monotonic() + interval
+            await self._tx_update(
+                key,
+                "RunningCost",
+                self._charging_state_now(key),
+                cost_details=None if self.faults.on("cost_details_missing") else self._cost_details(transaction),
+            )
 
     def _start_meter_loop(self, key: tuple[int, int]) -> None:
         if self.faults.on("periodic_values_without_measurands") and not self.device_model.get_list(
@@ -3007,6 +3183,7 @@ class ReferenceChargePoint:
             remote_start_id=remote_start_id,
         )
         self._start_meter_loop(key)
+        self._start_cost_loop(key)
         if self.evs[key].energy_transfer:
             return
         self.evs[key].energy_transfer = True

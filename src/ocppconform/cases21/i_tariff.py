@@ -596,3 +596,121 @@ async def tc_i_111_cs_21(ctx: CaseContext) -> None:
         all(item.get("tariffKind") == "DefaultTariff" for item in assignments) and bool(assignments),
         f"kinds={[item.get('tariffKind') for item in assignments]}",
     )
+
+
+def _cost_config():
+    """The station of this case: it prices tariffs with conditions and reports a running cost."""
+
+    def configure(config):
+        return replace(config, tariff_conditions_supported=True)
+
+    return configure
+
+
+def _running_cost_details(ctx: CaseContext) -> list[dict]:
+    return [
+        payload.get("costDetails") or {}
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "RunningCost"
+    ]
+
+
+@case21(
+    id="TC_I_101_CS",
+    block=BLOCK,
+    title="Set Default Tariff - startTimeOfDay, endTimeOfDay",
+    purpose=(
+        "A tariff priced per minute with a window on the time of day prices the charging time inside the "
+        "window at its own rate, and the station reports the running cost on the configured interval."
+    ),
+    requirements="I07.FR.10, I07.FR.14, I12.FR.02, I12.FR.03, I12.FR.10, I12.FR.16",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] and [RunningCost] are true, tariff conditions are supported",
+    assertions=(
+        "the default tariff is accepted",
+        "the running-cost report names the tariff in force",
+        "the first report prices the charging time at 0.00",
+        "the report carries the charging-time cost alone",
+        "a report after the window prices the charging time above zero",
+    ),
+    fault=FaultSpec(
+        name="cost_details_missing_21",
+        description="Reports the running cost without the cost details.",
+        expected_case="TC_I_101_CS",
+        expected_check="TC_I_101: the first report prices the charging time at 0.00",
+        station_switch="cost_details_missing",
+    ),
+    configure=_cost_config(),
+    notes=(
+        "The document runs the zero-price window for one minute and reports the running cost every 15 seconds. "
+        "The window here is 20 seconds with the same interval, so the case reaches both phases quickly; the two "
+        "phases and every assertion are the document's."
+    ),
+)
+async def tc_i_101_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Enabled", "true", instance="RunningCost")
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Interval", "15", instance="Cost")
+    window_start = datetime.now(timezone.utc)
+    window_end = window_start + timedelta(seconds=20)
+    answer = await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1",
+                "currency": "EUR",
+                "chargingTime": {
+                    "prices": [
+                        {
+                            "priceMinute": 0.0,
+                            "conditions": {
+                                "startTimeOfDay": window_start.strftime("%H:%M:%S"),
+                                "endTimeOfDay": window_end.strftime("%H:%M:%S"),
+                            },
+                        },
+                        {"priceMinute": 10.0},
+                    ]
+                },
+            },
+        },
+    )
+    ctx.check_equal("TC_I_101: the default tariff is accepted", answer.get("status"), "Accepted")
+    await common.energy_transfer_started(ctx)
+    await ctx.collect(["TransactionEvent"], 20.0)
+    reports = _running_cost_details(ctx)
+    first = reports[0] if reports else {}
+    transaction_info = {}
+    for payload in ctx.payloads("TransactionEvent"):
+        if payload.get("triggerReason") == "RunningCost":
+            transaction_info = payload.get("transactionInfo") or {}
+            break
+    ctx.check_equal(
+        "TC_I_101: the running-cost report names the tariff in force",
+        transaction_info.get("tariffId"),
+        "Test System1",
+    )
+    total = (first.get("totalCost") or {})
+    charging_time = total.get("chargingTime") or {}
+    ctx.check(
+        "TC_I_101: the first report prices the charging time at 0.00",
+        total.get("currency") == "EUR"
+        and charging_time.get("exclTax") == 0.0
+        and charging_time.get("inclTax") == 0.0,
+        f"totalCost={total}",
+    )
+    ctx.check(
+        "TC_I_101: the report carries the charging-time cost alone",
+        not any(key in total for key in ("energy", "idleTime", "fixed", "reservation"))
+        and "chargingPeriods" not in first,
+        f"totalCost keys={sorted(total)}",
+    )
+    await ctx.collect(["TransactionEvent"], 25.0)
+    later = [
+        ((details.get("totalCost") or {}).get("chargingTime") or {}).get("exclTax", 0.0)
+        for details in _running_cost_details(ctx)[1:]
+    ]
+    ctx.check(
+        "TC_I_101: a report after the window prices the charging time above zero",
+        any(amount > 0.0 for amount in later),
+        f"chargingTime costs after the window={later}",
+    )

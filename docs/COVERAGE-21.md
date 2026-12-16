@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 499 implemented, 0 excluded, 79 not implemented.
+578 charge-point cases in the document: 501 implemented, 0 excluded, 77 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -304,7 +304,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_I_02_CS | Show EV Driver Final Total Cost After Charging | implemented |  |
 | TC_I_07_CS | Show EV Driver running total cost during charging - | implemented |  |
 | TC_I_100_CS | Set Default Tariff - validFrom | implemented |  |
-| TC_I_101_CS | Set Default Tariff - startTimeOfDay, endTimeOfDay | not_implemented |  |
+| TC_I_101_CS | Set Default Tariff - startTimeOfDay, endTimeOfDay | implemented |  |
 | TC_I_102_CS | Set Default Tariff - TariffMaxElements | implemented |  |
 | TC_I_103_CS | Set Default Tariff - CS doesn’t support local cost calculation | implemented |  |
 | TC_I_104_CS | Set Default Tariff - transaction with default tariff | implemented |  |
@@ -314,7 +314,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_I_108_CS | Receive Driver Tariff - CS cannot process tariff - Deauthorize | not_implemented |  |
 | TC_I_109_CS | Receive Driver Tariff - Goodflow | not_implemented |  |
 | TC_I_110_CS | Clear Tariffs - DefaultTariff | implemented |  |
-| TC_I_111_CS | Clear Tariffs - Tariff in use | not_implemented |  |
+| TC_I_111_CS | Clear Tariffs - Tariff in use | implemented |  |
 | TC_I_112_CS | Local Cost Calculation - Change transaction tariff - local cost | implemented |  |
 | TC_I_113_CS | Local Cost Calculation - Change transaction tariff - | not_implemented |  |
 | TC_I_114_CS | Local Cost Calculation - Change transaction tariff - | not_implemented |  |
