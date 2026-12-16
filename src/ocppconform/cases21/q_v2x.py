@@ -229,3 +229,98 @@ async def tc_q_109_cs_21(ctx: CaseContext) -> None:
         bool(first_time) and bool(second_time) and str(second_time) > str(first_time),
         f"first={first_time} second={second_time}",
     )
+
+
+def _v2x_profile(profile_id: int, stack_level: int, setpoint: float, *, max_offline: int | None = None) -> dict:
+    profile: dict = {
+        "id": profile_id,
+        "stackLevel": stack_level,
+        "chargingProfilePurpose": "TxDefaultProfile",
+        "chargingProfileKind": "Absolute",
+        "chargingSchedule": {
+            "id": 1,
+            "chargingRateUnit": "A",
+            "chargingSchedulePeriod": [
+                {"startPeriod": 0, "setpoint": setpoint, "numberPhases": 3, "operationMode": "CentralSetpoint"}
+            ],
+        },
+    }
+    if max_offline is not None:
+        profile["maxOfflineDuration"] = max_offline
+        profile["invalidAfterOfflineDuration"] = True
+    return profile
+
+
+@case21(
+    id="TC_Q_128_CS",
+    block=BLOCK,
+    title="Going offline during V2X operation - invalidAfterOfflineDuration = true",
+    purpose=(
+        "A V2X schedule reports its setpoint, and a profile that may not outlive an offline period "
+        "stops applying once the station was offline longer than its maxOfflineDuration."
+    ),
+    requirements="Q11 (going offline during V2X), K01.FR.101",
+    preconditions="the station offers V2X and runs a transaction",
+    assertions=(
+        "the station announces the V2X charging needs",
+        "both V2X profiles are accepted",
+        "the composite schedule reports the higher stack level setpoint while it is valid",
+        "the composite schedule falls back once the offline period passed maxOfflineDuration",
+    ),
+    fault=FaultSpec(
+        name="v2x_setpoint_not_reported_21",
+        description="Reports a limit where a V2X schedule asks for a setpoint.",
+        expected_case="TC_Q_128_CS",
+        expected_check="Q128: the composite schedule reports the higher stack level setpoint while it is valid",
+        station_switch="v2x_setpoint_not_reported",
+    ),
+    configure=lambda config: replace(config, v2x_session=True),
+)
+async def tc_q_128_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    ctx.check(
+        "Q128: the station announces the V2X charging needs",
+        bool(ctx.payloads("NotifyEVChargingNeeds")),
+        f"needs={ctx.payloads('NotifyEVChargingNeeds')}",
+    )
+    for profile in (_v2x_profile(1, 0, -6.0), _v2x_profile(2, 1, -7.0, max_offline=2)):
+        response = await ctx.send(
+            "SetChargingProfile", {"evseId": 0, "chargingProfile": profile}
+        )
+        ctx.check_equal(f"Q128: profile {profile['id']} is accepted", response.get("status"), "Accepted")
+
+    async def setpoint_now() -> tuple:
+        response = await ctx.send(
+            "GetCompositeSchedule", {"evseId": ctx.cp.cfg.evse_id, "duration": 900, "chargingRateUnit": "A"}
+        )
+        periods = (response.get("schedule") or {}).get("chargingSchedulePeriod") or []
+        if not periods:
+            return (None, None)
+        return (periods[0].get("setpoint"), periods[0].get("limit"))
+
+    listener = ctx.csms.listeners[0]
+
+    async def offline_for(seconds: float) -> None:
+        before = ctx.csms.connection_count
+        await ctx.csms.go_away(listener)
+        await ctx.settle(0.2)
+        waited = 0.0
+        while waited < seconds:
+            await ctx.settle(0.2)
+            waited += 0.2
+        await ctx.csms.come_back(listener)
+        try:
+            await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+        except Exception:  # noqa: BLE001
+            pass
+        await ctx.settle(0.5)
+
+    await offline_for(0.4)
+    setpoint, limit = await setpoint_now()
+    ctx.check_equal("Q128: the composite schedule reports the higher stack level setpoint while it is valid", setpoint, -7.0)
+    await offline_for(2.4)
+    setpoint, limit = await setpoint_now()
+    ctx.check_equal(
+        "Q128: the composite schedule falls back once the offline period passed maxOfflineDuration", setpoint, -6.0
+    )

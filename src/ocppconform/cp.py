@@ -4140,8 +4140,13 @@ class ReferenceChargePoint:
         periods = []
         for period in schedule.get("chargingSchedulePeriod") or []:
             offset = base + float(period.get("startPeriod") or 0)
-            periods.append((offset, float(period.get("limit") or 0.0)))
-        return periods or [(0.0, 0.0)]
+            # A V2X schedule carries a setpoint, negative when the EV discharges; a
+            # plain one carries a limit.
+            if period.get("setpoint") is not None:
+                periods.append((offset, float(period.get("setpoint") or 0.0), "setpoint"))
+            else:
+                periods.append((offset, float(period.get("limit") or 0.0), "limit"))
+        return periods or [(0.0, 0.0, "limit")]
 
     def _apply_max_offline_duration(self) -> None:
         """A profile that may not outlive an offline period is invalid once it has (K01.FR.101)."""
@@ -4198,33 +4203,36 @@ class ReferenceChargePoint:
                 boundaries.add(begin)
             if 0 <= end < duration:
                 boundaries.add(end)
-            for offset, _limit in self._profile_periods(profile, start):
+            for offset, _value, _kind in self._profile_periods(profile, start):
                 if 0 <= offset < duration:
                     boundaries.add(offset)
         periods = []
         for offset in sorted(boundaries):
-            limits = []
+            values: list[tuple[float, str]] = []
             for profile in applicable:
                 begin, end = windows[id(profile)]
                 if self.faults.on("validity_window_ignored"):
                     begin, end = 0.0, float("inf")
                 if not (begin <= offset < end):
                     continue
-                active = None
-                for period_offset, limit in self._profile_periods(profile, start):
+                active: tuple[float, str] | None = None
+                for period_offset, value, kind in self._profile_periods(profile, start):
                     if period_offset <= offset:
-                        active = limit
+                        active = (value, kind)
                     else:
                         break
                 if active is not None:
-                    limits.append(active)
-            if not limits:
-                chosen = self.cfg.local_limit_amps
+                    values.append(active)
+            if not values:
+                chosen, kind = self.cfg.local_limit_amps, "limit"
             elif self.faults.on("composite_uses_highest_limit"):
-                chosen = max(limits)
+                chosen, kind = max(values)
             else:
-                chosen = min(limits)
-            periods.append({"startPeriod": int(offset), "limit": chosen})
+                chosen, kind = min(values)
+            if kind == "setpoint" and self.faults.on("v2x_setpoint_not_reported"):
+                periods.append({"startPeriod": int(offset), "limit": chosen})
+            else:
+                periods.append({"startPeriod": int(offset), kind: chosen})
         return {
             "evseId": evse_id,
             "duration": duration,

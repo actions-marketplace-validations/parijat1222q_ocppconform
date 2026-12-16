@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P, Q, R a
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 269 implemented, 0 excluded, 309 not implemented.
+578 charge-point cases in the document: 270 implemented, 0 excluded, 308 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -573,7 +573,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_Q_125_CS | Idle operationMode - Idle, minimizing energy consumption - Idle | not_implemented |  |
 | TC_Q_126_CS | Idle operationMode - Idle, minimizing energy consumption - Idle | not_implemented |  |
 | TC_Q_127_CS | Idle operationMode - Idle, minimizing energy consumption - | not_implemented |  |
-| TC_Q_128_CS | Going offline during V2X operation - invalidAfterOfflineDuration = | not_implemented |  |
+| TC_Q_128_CS | Going offline during V2X operation - invalidAfterOfflineDuration = | implemented |  |
 | TC_Q_130_CS | V2X Authorisation - ISO15118-20 - has | not_implemented |  |
 | TC_R_100_CS | Configure DER control - Persistent DERControls | implemented |  |
 | TC_R_101_CS | Configure DER control - Device model | implemented |  |
