@@ -1292,6 +1292,90 @@ PREPAID_TOKEN = "04A1B2C3D4E5F8"
 
 
 @case21(
+    id="TC_C_103_CS",
+    block=BLOCK,
+    title="Prepaid card - success",
+    purpose=(
+        "A prepaid card the CSMS answers with a cost limit has that limit applied to the transaction, and the "
+        "transaction starts charging."
+    ),
+    requirements="C17.FR.04",
+    preconditions="a prepaid card, TxCtrlr.SupportedLimits contains MaxCost",
+    assertions=(
+        "the station asks the CSMS about the prepaid card",
+        "the transaction starts and names the same card",
+        "the station applies the cost limit the CSMS set",
+        "the station starts charging",
+    ),
+    fault=FaultSpec(
+        name="prepaid_max_cost_ignored_21",
+        description="Drops the transactionLimit the CSMS puts on the prepaid transaction.",
+        expected_case="TC_C_103_CS",
+        expected_check="TC_C_103: the station applies the cost limit the CSMS set",
+        station_switch="prepaid_max_cost_ignored",
+    ),
+    notes=(
+        "The limit in this case arrives on the response to the first TransactionEvent, not as a later "
+        "LimitSet, so the station applies it to the running transaction rather than reporting a new one."
+    ),
+)
+async def tc_c_103_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.override_next(
+        "Authorize",
+        {"idTokenInfo": {"status": "Accepted", "cacheExpiryDateTime": common.now()}},
+    )
+    ctx.csms.override_next(
+        "TransactionEvent",
+        {
+            "idTokenInfo": {"status": "Accepted", "cacheExpiryDateTime": common.now()},
+            "transactionLimit": {"maxCost": 123.32},
+        },
+    )
+    await ctx.cp.plug_in()
+    await ctx.settle(0.2)
+    await ctx.cp.present_token(PREPAID_TOKEN)
+    await ctx.settle(0.4)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.3)
+    authorizes = [frame.payload or {} for frame in ctx.cp_calls("Authorize")]
+    tokens = [(item.get("idToken") or {}) for item in authorizes]
+    prepaid = [token for token in tokens if token.get("idToken") == PREPAID_TOKEN]
+    ctx.check(
+        "TC_C_103: the station asks the CSMS about the prepaid card",
+        bool(prepaid),
+        f"tokens={tokens}",
+    )
+    ctx.check(
+        "TC_C_103: the card is presented as a contactless card",
+        bool(prepaid) and prepaid[0].get("type") in ("ISO14443", "ISO15693"),
+        f"token={prepaid}",
+    )
+    events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+    started = [event for event in events if event.get("eventType") == "Started"]
+    named = [(event.get("idToken") or {}) for event in started]
+    ctx.check(
+        "TC_C_103: the transaction starts and names the same card",
+        bool(named)
+        and named[0].get("idToken") == PREPAID_TOKEN
+        and named[0].get("type") == (prepaid[0].get("type") if prepaid else None),
+        f"started={named}",
+    )
+    limits = [tx.transaction_limit or {} for tx in ctx.cp.transactions.values()]
+    ctx.check(
+        "TC_C_103: the station applies the cost limit the CSMS set",
+        any(abs(float(limit.get("maxCost", 0)) - 123.32) < 0.001 for limit in limits),
+        f"limits={limits}",
+    )
+    ctx.check(
+        "TC_C_103: the station starts charging",
+        any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events)
+        or any(tx.charging_state == "Charging" for tx in ctx.cp.transactions.values()),
+        f"events={[(event.get('eventType'), (event.get('transactionInfo') or {}).get('chargingState')) for event in events]}",
+    )
+
+
+@case21(
     id="TC_C_104_CS",
     block=BLOCK,
     title="Prepaid card - no credit",

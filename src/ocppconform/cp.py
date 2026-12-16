@@ -1547,7 +1547,11 @@ class ReferenceChargePoint:
         info = (response or {}).get("idTokenInfo") or {}
         body = response or {}
         limit = body.get("transactionLimit")
-        if limit and not self.faults.on("transaction_limit_not_applied"):
+        if (
+            limit
+            and not self.faults.on("transaction_limit_not_applied")
+            and not self.faults.on("prepaid_max_cost_ignored")
+        ):
             # E: the CSMS set a limit on this transaction; the station reports it back.
             transaction.transaction_limit = limit
             transaction.csms_limit = dict(limit)
