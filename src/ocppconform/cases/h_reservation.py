@@ -878,3 +878,107 @@ async def run_h_21_cs(ctx: CaseContext) -> None:
     )
     await common.authorized(ctx)
     await common.energy_transfer_started(ctx)
+
+
+# ---------------------------------------------------------------------------
+# H01(S3) - a reservation for a connector type
+# ---------------------------------------------------------------------------
+def _two_types(config):
+    """A station with one connector of each of two types, so a type can be named."""
+    config = _non_evse_specific(config)
+    return replace(config, connectors=((1, 1), (1, 2)), connector_types=("cType2", "cChaoJi"))
+
+
+@_h(
+    "TC_H_15_CS",
+    "Reserve a connector with a specific type - Success",
+    "A reservation that names a connector type takes the connector of that type, and the connector of the "
+    "other type on the same EVSE is out of use while it lasts.",
+    "H01.FR.06, H01.FR.09, H01.FR.15, H03.FR.02",
+    (
+        "the reservation for the connector type is accepted",
+        "the connector of that type reports Reserved",
+        "the connector of the other type reports Unavailable",
+        "the transaction reaches chargingState Charging when the reserved driver arrives",
+    ),
+    FaultSpec(
+        name="connector_type_reservation_unreported",
+        description="Accepts a reservation for a connector type without reporting the connector Reserved.",
+        expected_case="TC_H_15_CS",
+        expected_check="H15: the connector of that type reports Reserved",
+    ),
+    configure=_two_types,
+    preconditions="the station supports reserving a connector of a specific ConnectorType",
+)
+async def run_h_15_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    seen = len(ctx.cp_calls("StatusNotification"))
+    response = await ctx.send(
+        "ReserveNow",
+        {
+            "id": 60,
+            "expiryDateTime": "2030-01-01T00:00:00Z",
+            "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": ctx.cp.cfg.id_token_type},
+            "connectorType": "cType2",
+        },
+    )
+    ctx.check_equal("H15: the reservation for the connector type is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    statuses = _statuses(ctx, seen)
+    ctx.check(
+        "H15: the connector of that type reports Reserved",
+        any(p.get("connectorId") == 1 and p.get("connectorStatus") == "Reserved" for p in statuses),
+        f"statuses={[(p.get('connectorId'), p.get('connectorStatus')) for p in statuses]}",
+    )
+    ctx.check(
+        "H15: the connector of the other type reports Unavailable",
+        any(p.get("connectorId") == 2 and p.get("connectorStatus") == "Unavailable" for p in statuses),
+        f"statuses={[(p.get('connectorId'), p.get('connectorStatus')) for p in statuses]}",
+    )
+    await common.authorized(ctx)
+    await common.energy_transfer_started(ctx)
+
+
+@_h(
+    "TC_H_16_CS",
+    "Reserve a connector with a specific type - Amount of available connectors of a type equals the amount of reservations",
+    "A reservation for a connector type when every connector of that type is already reserved is answered "
+    "Occupied.",
+    "H01.FR.11",
+    (
+        "the first reservation for the connector type is accepted",
+        "the second reservation for the same connector type is answered Occupied",
+    ),
+    FaultSpec(
+        name="connector_type_occupied_accepted",
+        description="Accepts a reservation for a connector type although every connector of that type is taken.",
+        expected_case="TC_H_16_CS",
+        expected_check="H16: the second reservation for the same connector type is answered Occupied",
+    ),
+    configure=_two_types,
+    preconditions="the station supports reserving a connector of a specific ConnectorType",
+)
+async def run_h_16_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    first = await ctx.send(
+        "ReserveNow",
+        {
+            "id": 61,
+            "expiryDateTime": "2030-01-01T00:00:00Z",
+            "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": ctx.cp.cfg.id_token_type},
+            "connectorType": "cType2",
+        },
+    )
+    ctx.check_equal("H16: the first reservation for the connector type is accepted", first.get("status"), "Accepted")
+    second = await ctx.send(
+        "ReserveNow",
+        {
+            "id": 62,
+            "expiryDateTime": "2030-01-01T00:00:00Z",
+            "idToken": {"idToken": OTHER_TOKEN, "type": ctx.cp.cfg.id_token_type},
+            "connectorType": "cType2",
+        },
+    )
+    ctx.check_equal(
+        "H16: the second reservation for the same connector type is answered Occupied", second.get("status"), "Occupied"
+    )

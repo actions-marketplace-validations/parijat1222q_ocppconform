@@ -131,6 +131,9 @@ class ChargePointConfig:
     serial_number: str = "SN-0001"
     firmware_version: str = "1.0.0"
     connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2))
+    #: ConnectorType of each connector, in the order of ``connectors``. A station
+    #: offers what it offers; a case that reserves by connector type says which.
+    connector_types: tuple[str, ...] = ()
     heartbeat_interval: int = 300
     auto_heartbeat: bool = False
     valid_id_token: str = "04A1B2C3D4E5F6"
@@ -313,7 +316,10 @@ class ReferenceChargePoint:
         self.errors: list[str] = []
         self.events: list[str] = []
         self.device_model = DeviceModel(
-            self.cfg.connectors, self.cfg.variables, network_slots=self.cfg.network_profile_slots
+            self.cfg.connectors,
+            self.cfg.variables,
+            network_slots=self.cfg.network_profile_slots,
+            connector_types=self.cfg.connector_types,
         )
         if self.cfg.identity_writable:
             identity = self.device_model.find(Component("SecurityCtrlr"), "Identity")
@@ -2502,9 +2508,18 @@ class ReferenceChargePoint:
             allowed |= {t for t, group in self.group_tokens.items() if group == reservation.group_id_token}
         return token is not None and token in allowed
 
-    def _reservation_status(self, evse_id: int, reservation_id: int | None) -> str:
-        """What a ReserveNowRequest for this EVSE has to be answered with."""
+    def _matching_keys(self, evse_id: int, connector_type: str | None) -> list[tuple[int, int]]:
+        """The connectors of an EVSE a reservation covers: all of them, or those of one type."""
         keys = self._evse_keys(evse_id)
+        if connector_type is None:
+            return keys
+        return [key for key in keys if self._connector_type(key) == connector_type]
+
+    def _reservation_status(
+        self, evse_id: int, reservation_id: int | None, connector_type: str | None = None
+    ) -> str:
+        """What a ReserveNowRequest for this EVSE has to be answered with."""
+        keys = self._matching_keys(evse_id, connector_type)
         if any(self.connector_status.get(key) in ("Unavailable", "Faulted") for key in keys):
             if not self.faults.on("unavailable_evse_reserved"):
                 return "Unavailable"
@@ -2524,11 +2539,8 @@ class ReferenceChargePoint:
         free = [
             evse_id
             for evse_id in sorted({key[0] for key in self.evs})
-            if self._reservation_status(evse_id, None) == "Accepted"
-            and (
-                connector_type is None
-                or any(self._connector_type(key) == connector_type for key in self._evse_keys(evse_id))
-            )
+            if self._matching_keys(evse_id, connector_type)
+            and self._reservation_status(evse_id, None, connector_type) == "Accepted"
         ]
         if not free:
             return None
@@ -2622,6 +2634,8 @@ class ReferenceChargePoint:
                 return {"status": "Rejected"}
             chosen = self._free_evse(connector_type)
             if chosen is None:
+                if connector_type is not None and self.faults.on("connector_type_occupied_accepted"):
+                    return {"status": "Accepted"}
                 return {"status": self._no_free_evse_status(connector_type)}
             evse_id = chosen
         elif evse_id not in {key[0] for key in self.evs}:
@@ -2630,7 +2644,7 @@ class ReferenceChargePoint:
             self._connector_type(key) == connector_type for key in self._evse_keys(evse_id)
         ):
             return {"status": "Rejected"}
-        status = self._reservation_status(evse_id, reservation_id)
+        status = self._reservation_status(evse_id, reservation_id, connector_type)
         if status != "Accepted":
             return {"status": status}
         if payload.get(self.reserve_now_evse_field) is None and self.faults.on("group_reservation_not_placed"):
@@ -2648,14 +2662,20 @@ class ReferenceChargePoint:
             connector_type=connector_type,
         )
         self.reservations[reservation.id] = reservation
-        for key in self._evse_keys(evse_id):
+        covered = self._matching_keys(evse_id, connector_type)
+        for key in covered:
             self.reserved[key] = reservation.id
         silent = payload.get(self.reserve_now_evse_field) is None and self.faults.on(
             "unspecified_reservation_unreported"
         )
+        if connector_type is not None and self.faults.on("connector_type_reservation_unreported"):
+            silent = True
         if not silent:
             for key in self._evse_keys(evse_id):
-                await self.status_notification(key[0], key[1], "Reserved")
+                # A connector of another type on the same EVSE is out of use while the
+                # reservation lasts, which is what H01.FR.06 asks for.
+                status = "Reserved" if key in covered else "Unavailable"
+                await self.status_notification(key[0], key[1], status)
         reservation.timer = self._spawn(self._reservation_expiry(reservation), name="cp-reservation-expiry")
         return {"status": "Accepted"}
 

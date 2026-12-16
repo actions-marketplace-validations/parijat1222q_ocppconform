@@ -443,6 +443,7 @@ class DeviceModel:
         connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2)),
         overrides: dict[tuple[str, str], str] | None = None,
         network_slots: tuple[int, ...] = (),
+        connector_types: tuple[str, ...] = (),
     ) -> None:
         self.connectors = connectors
         self._entries: dict[VariableKey, VariableEntry] = {}
@@ -487,6 +488,13 @@ class DeviceModel:
                     values_list=values,
                     supports_monitoring=monitoring,
                 )
+        for index, (evse_id, connector_id) in enumerate(connectors):
+            if index >= len(connector_types) or not connector_types[index]:
+                continue
+            key = VariableKey(Component("Connector", evse_id, connector_id), "ConnectorType")
+            entry = self._entries.get(key)
+            if entry is not None:
+                entry.values["Actual"] = connector_types[index]
         for slot in network_slots:
             for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in NETWORK_VARIABLES:
                 slot_component = Component(component.name, None, None, instance=str(slot))

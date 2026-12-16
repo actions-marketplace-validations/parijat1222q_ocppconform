@@ -76,6 +76,14 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("station", "serial_number", "SN-0001", "SerialNumber reported in BootNotification."),
     Setting("station", "firmware_version", "1.0.0", "FirmwareVersion reported in BootNotification."),
     Setting("station", "connectors", [[1, 1], [1, 2]], "EVSE/connector pairs the station offers.", "pairs"),
+    Setting(
+        "station",
+        "connector_types",
+        [],
+        "ConnectorType of each connector, in the order of station.connectors. Empty means the "
+        "device model default (cType2).",
+        "list",
+    ),
     Setting("station", "evse_id", 1, "EVSE the cases act on by default.", "int"),
     Setting("station", "connector_id", 1, "Connector the cases act on by default.", "int"),
     Setting("station", "valid_id_token", "04A1B2C3D4E5F6", "A token the station treats as valid."),
@@ -199,6 +207,7 @@ class Config:
             serial_number=s["serial_number"],
             firmware_version=s["firmware_version"],
             connectors=s["connectors"],
+            connector_types=tuple(s["connector_types"]),
             heartbeat_interval=s["heartbeat_interval"],
             valid_id_token=s["valid_id_token"],
             invalid_id_token=s["invalid_id_token"],
