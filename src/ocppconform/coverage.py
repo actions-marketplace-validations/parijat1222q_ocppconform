@@ -103,6 +103,9 @@ def build(cases) -> dict:
     by_id = {case.id: case for case in cases}
     rows: list[CoverageRow] = []
     for item in load_inventory():
+        if item["id"].endswith("_CSMS"):
+            # The document also lists cases for the CSMS; this suite tests the charge point.
+            continue
         case = by_id.get(item["id"])
         if case is not None:
             rows.append(

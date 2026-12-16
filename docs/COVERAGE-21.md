@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B, D, E, F, H, I, J, L, R, S are complete; blocks C, G, K, M, N, O, P, Q are in progress. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S are complete. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 543 implemented, 0 excluded, 35 not implemented.
+578 charge-point cases in the document: 578 implemented, 0 excluded, 0 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -96,7 +96,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_11_CS | Authorization through authorization cache - Expired | implemented |  |
 | TC_C_12_CS | Authorization through authorization cache - Invalid & Accepted | implemented |  |
 | TC_C_13_CS | Authorization through authorization cache - Accepted but cable not | implemented |  |
-| TC_C_14_CS | Authorization through authorization cache - GroupID equal to | not_implemented |  |
+| TC_C_14_CS | Authorization through authorization cache - GroupID equal to | implemented |  |
 | TC_C_15_CS | Authorization through authorization cache - StopTxOnInvalidId = | implemented |  |
 | TC_C_16_CS | Authorization through authorization cache - StopTxOnInvalidId = true | implemented |  |
 | TC_C_17_CS | Authorization through authorization cache - StopTxOnInvalidId = | implemented |  |
@@ -139,7 +139,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_55_CS | Authorization using Contract Certificates 15118 - Offline - | implemented |  |
 | TC_C_56_CS | Local start transaction - Authorization Unknown | implemented |  |
 | TC_C_100_CS | Local start transaction - Authorization first - Cable plugin timeout | implemented |  |
-| TC_C_103_CS | Authorization with prepaid card - success | not_implemented |  |
+| TC_C_103_CS | Authorization with prepaid card - success | implemented |  |
 | TC_C_104_CS | Authorization with prepaid card - no credit | implemented |  |
 | TC_C_105_CS | Integrated Payment Terminal - CSMS rejects authorization | implemented |  |
 | TC_C_106_CS | Integrated Payment Terminal - Only Payment Terminal authorises | implemented |  |
@@ -277,7 +277,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_G_17_CS | Change Availability Connector - With ongoing transaction | implemented |  |
 | TC_G_18_CS | Change Availability EVSE - state persists across reboot | implemented |  |
 | TC_G_19_CS | Change Availability Connector - state persists across reboot | implemented |  |
-| TC_G_20_CS | Connector status Notification - Lock Failure | not_implemented |  |
+| TC_G_20_CS | Connector status Notification - Lock Failure | implemented |  |
 | TC_G_21_CS | Change Availability Charging Station - state persists across reboot | implemented |  |
 | TC_H_01_CS | Reserve a specific EVSE - Accepted - Valid idToken | implemented |  |
 | TC_H_02_CS | Reserve a specific EVSE - Accepted - Different idToken | implemented |  |
@@ -349,7 +349,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_12_CS | Set Charging Profile - ChargerRateUnit Rejected | implemented |  |
 | TC_K_13_CS | Set Charging Profile - Persistent over reboot | implemented |  |
 | TC_K_14_CS | Set Charging Profile - Unexisting EVSEid | implemented |  |
-| TC_K_15_CS | Set Charging Profile - Not Supported | not_implemented |  |
+| TC_K_15_CS | Set Charging Profile - Not Supported | implemented |  |
 | TC_K_16_CS | Set Charging Profile - Unknown transactionId | implemented |  |
 | TC_K_19_CS | Set Charging Profile - ChargingProfileKind is Recurring | implemented |  |
 | TC_K_21_CS | Set Charging Profile - ValidFrom | implemented |  |
@@ -451,15 +451,15 @@ Source: https://openchargealliance.org/downloads/
 | TC_M_27_CS | Certificate Installation EV - Failed | implemented |  |
 | TC_M_28_CS | Certificate Update EV - Success | implemented |  |
 | TC_M_29_CS | Certificate Update EV - Failed | implemented |  |
-| TC_M_100_CS | Certificate Installation EV - ISO 15118-20 - Success | not_implemented |  |
-| TC_M_101_CS | Install CA certificate - OEMRootCertificate | not_implemented |  |
+| TC_M_100_CS | Certificate Installation EV - ISO 15118-20 - Success | implemented |  |
+| TC_M_101_CS | Install CA certificate - OEMRootCertificate | implemented |  |
 | TC_N_01_CS | Get Monitoring Report - with monitoringCriteria | implemented |  |
 | TC_N_02_CS | Get Monitoring Report - with component/variable | implemented |  |
 | TC_N_03_CS | Get Monitoring Report - with component criteria and | implemented |  |
-| TC_N_04_CS | Get Monitoring Report - for unknown component criteria | not_implemented |  |
+| TC_N_04_CS | Get Monitoring Report - for unknown component criteria | implemented |  |
 | TC_N_05_CS | Set Monitoring Base - success | implemented |  |
 | TC_N_06_CS | Set Monitoring Base - test removal custom monitors | implemented |  |
-| TC_N_07_CS | Set Monitoring Base - for unknown base type | not_implemented |  |
+| TC_N_07_CS | Set Monitoring Base - for unknown base type | implemented |  |
 | TC_N_08_CS | Set Variable Monitoring - one setMonitoringData element | implemented |  |
 | TC_N_09_CS | Set Variable Monitoring - Multiple elements on different component | implemented |  |
 | TC_N_10_CS | Set Variable Monitoring - Multiple monitors on the same component | implemented |  |
@@ -480,18 +480,18 @@ Source: https://openchargealliance.org/downloads/
 | TC_N_26_CS | Retrieve Log Information - Diagnostics Log - Upload failed | implemented |  |
 | TC_N_27_CS | Get Customer Information - Accepted + data | implemented |  |
 | TC_N_28_CS | Get Customer Information - Accepted + no data | implemented |  |
-| TC_N_29_CS | Get Customer Information - Not Accepted | not_implemented |  |
+| TC_N_29_CS | Get Customer Information - Not Accepted | implemented |  |
 | TC_N_30_CS | Clear Customer Information - Clear and report + data | implemented |  |
 | TC_N_31_CS | Clear Customer Information - Clear and report + no data | implemented |  |
 | TC_N_32_CS | Clear Customer Information - Clear and no report | implemented |  |
 | TC_N_62_CS | Clear Customer Information - Clear and report - customerIdentifier | implemented |  |
 | TC_N_63_CS | Clear Customer Information - Clear and report - customerCertificate | implemented |  |
-| TC_N_33_CS | Clear Customer Information - Invalid | not_implemented |  |
-| TC_N_34_CS | Retrieve Log Information - Rejected | not_implemented |  |
+| TC_N_33_CS | Clear Customer Information - Invalid | implemented |  |
+| TC_N_34_CS | Retrieve Log Information - Rejected | implemented |  |
 | TC_N_35_CS | Retrieve Log Information - Security Log - Success | implemented |  |
 | TC_N_36_CS | Retrieve Log Information - Second Request | implemented |  |
 | TC_N_37_CS | Set Variable Monitoring - Unknown Variable | implemented |  |
-| TC_N_38_CS | Set Variable Monitoring - Not supported MonitorType | not_implemented |  |
+| TC_N_38_CS | Set Variable Monitoring - Not supported MonitorType | implemented |  |
 | TC_N_39_CS | Set Variable Monitoring - Component/Variable combination does | implemented |  |
 | TC_N_40_CS | Set Variable Monitoring - Replace Variable Monitor | implemented |  |
 | TC_N_41_CS | Set Variable Monitoring - Return to FactoryDefault | implemented |  |
@@ -500,7 +500,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_N_45_CS | Alert Event - Delta value exceeded | implemented |  |
 | TC_N_47_CS | Get Monitoring report - Report all | implemented |  |
 | TC_N_48_CS | Alert Event - Variable monitoring on write only | implemented |  |
-| TC_N_61_CS | Alert Event - Variable monitoring on numeric | not_implemented |  |
+| TC_N_61_CS | Alert Event - Variable monitoring on numeric | implemented |  |
 | TC_N_51_CS | Set Variable Monitoring - Modifying a VariableMonitor and trigger | implemented |  |
 | TC_N_52_CS | Set Variable Monitoring - Removing a VariableMonitor | implemented |  |
 | TC_N_53_CS | Alert Event - Persistant over reboot | implemented |  |
@@ -513,7 +513,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_N_105_CS | Set Variable Monitoring - Set Frequent Periodic Variable Monitoring | implemented |  |
 | TC_N_106_CS | Set Variable Monitoring - Set Frequent Periodic Variable Monitoring | implemented |  |
 | TC_N_108_CS | Set Variable Monitoring - Close Periodic Event Streams | implemented |  |
-| TC_N_109_CS | Set Variable Monitoring - Adjust Periodic Event Streams | not_implemented |  |
+| TC_N_109_CS | Set Variable Monitoring - Adjust Periodic Event Streams | implemented |  |
 | TC_O_01_CS | Set Display Message - Success | implemented |  |
 | TC_O_02_CS | Get all Display Messages - Success | implemented |  |
 | TC_O_03_CS | Get all Display Messages - No DisplayMessages configured | implemented |  |
@@ -529,7 +529,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_O_13_CS | Set Display Message - Display message at StartTime | implemented |  |
 | TC_O_14_CS | Set Display Message - Remove message after EndTime | implemented |  |
 | TC_O_17_CS | Set Display Message - NotSupportedPriority | implemented |  |
-| TC_O_18_CS | Set Display Message - NotSupportedState | not_implemented |  |
+| TC_O_18_CS | Set Display Message - NotSupportedState | implemented |  |
 | TC_O_19_CS | Set Display Message - NotSupportedMessageFormat | implemented |  |
 | TC_O_20_CS | Set Display Message - Persistent over reboot | implemented |  |
 | TC_O_22_CS | Set Display Message - Multiple In front priority | implemented |  |
@@ -544,37 +544,37 @@ Source: https://openchargealliance.org/downloads/
 | TC_O_36_CS | Set Display Message - State Charging | implemented |  |
 | TC_O_37_CS | Set Display Message - State Idle | implemented |  |
 | TC_O_38_CS | Set Display Message - State Unavailable | implemented |  |
-| TC_O_39_CS | Set Display Message - State Faulted | not_implemented |  |
+| TC_O_39_CS | Set Display Message - State Faulted | implemented |  |
 | TC_O_100_CS | Set Display Message - unsupported language | implemented |  |
 | TC_O_101_CS | Set Display Message - Language preference of the EV Driver | implemented |  |
 | TC_P_01_CS | Data Transfer to the Charging Station - Rejected / Unknown VendorId | implemented |  |
 | TC_P_03_CS | CustomData - Receive custom data | implemented |  |
-| TC_P_04_CS | Able to receive customData - ChargingProfile | not_implemented |  |
+| TC_P_04_CS | Able to receive customData - ChargingProfile | implemented |  |
 | TC_Q_100_CS | V2X Authorisation - ISO15118-20 - V2X Tx Measurands defined | implemented |  |
-| TC_Q_101_CS | V2X Authorisation - ISO15118-20 - Processing charging needs | not_implemented |  |
-| TC_Q_102_CS | V2X Authorisation - ISO15118-20 - Charging only (V2X control) | not_implemented |  |
-| TC_Q_103_CS | V2X Authorisation - ISO15118-20 - Charging needs rejected | not_implemented |  |
-| TC_Q_104_CS | V2X Authorisation - ISO15118-20 - Scheduled Control | not_implemented |  |
-| TC_Q_107_CS | V2X Authorisation - ISO15118-20 - Charging only (V2X control) | not_implemented |  |
+| TC_Q_101_CS | V2X Authorisation - ISO15118-20 - Processing charging needs | implemented |  |
+| TC_Q_102_CS | V2X Authorisation - ISO15118-20 - Charging only (V2X control) | implemented |  |
+| TC_Q_103_CS | V2X Authorisation - ISO15118-20 - Charging needs rejected | implemented |  |
+| TC_Q_104_CS | V2X Authorisation - ISO15118-20 - Scheduled Control | implemented |  |
+| TC_Q_107_CS | V2X Authorisation - ISO15118-20 - Charging only (V2X control) | implemented |  |
 | TC_Q_109_CS | Central dynamic schedule control with setpoint - push | implemented |  |
 | TC_Q_110_CS | Central V2X control with dynamic CSMS setpoint - pull | implemented |  |
-| TC_Q_111_CS | External V2X control - with a charging profile from CSMS - setpoint | not_implemented |  |
-| TC_Q_112_CS | External V2X control - with a charging profile from CSMS - limit | not_implemented |  |
-| TC_Q_113_CS | External V2X control - with a charging profile from CSMS - Duration | not_implemented |  |
-| TC_Q_114_CS | External V2X control - with a charging profile from an External | not_implemented |  |
-| TC_Q_115_CS | External V2X control - with a charging profile from an External | not_implemented |  |
-| TC_Q_116_CS | External V2X control - with a charging profile from an External | not_implemented |  |
-| TC_Q_117_CS | Frequency Support - Central V2X control - push | not_implemented |  |
-| TC_Q_118_CS | Frequency Support - Central V2X control - Duration expired | not_implemented |  |
-| TC_Q_119_CS | Frequency Support - Local V2X control - Charging profile | not_implemented |  |
-| TC_Q_120_CS | Frequency Support - Local V2X control - AFRR support | not_implemented |  |
-| TC_Q_122_CS | Local V2X control for load balancing - threshold validations | not_implemented |  |
-| TC_Q_123_CS | Local V2X control for load balancing - not supported | not_implemented |  |
+| TC_Q_111_CS | External V2X control - with a charging profile from CSMS - setpoint | implemented |  |
+| TC_Q_112_CS | External V2X control - with a charging profile from CSMS - limit | implemented |  |
+| TC_Q_113_CS | External V2X control - with a charging profile from CSMS - Duration | implemented |  |
+| TC_Q_114_CS | External V2X control - with a charging profile from an External | implemented |  |
+| TC_Q_115_CS | External V2X control - with a charging profile from an External | implemented |  |
+| TC_Q_116_CS | External V2X control - with a charging profile from an External | implemented |  |
+| TC_Q_117_CS | Frequency Support - Central V2X control - push | implemented |  |
+| TC_Q_118_CS | Frequency Support - Central V2X control - Duration expired | implemented |  |
+| TC_Q_119_CS | Frequency Support - Local V2X control - Charging profile | implemented |  |
+| TC_Q_120_CS | Frequency Support - Local V2X control - AFRR support | implemented |  |
+| TC_Q_122_CS | Local V2X control for load balancing - threshold validations | implemented |  |
+| TC_Q_123_CS | Local V2X control for load balancing - not supported | implemented |  |
 | TC_Q_125_CS | Idle operationMode - Idle, minimizing energy consumption - Idle | implemented |  |
 | TC_Q_126_CS | Idle operationMode - Idle, minimizing energy consumption - Idle | implemented |  |
 | TC_Q_127_CS | Idle operationMode - Idle, minimizing energy consumption - | implemented |  |
 | TC_Q_128_CS | Going offline during V2X operation - invalidAfterOfflineDuration = | implemented |  |
-| TC_Q_130_CS | V2X Authorisation - ISO15118-20 - has | not_implemented |  |
+| TC_Q_130_CS | V2X Authorisation - ISO15118-20 - has | implemented |  |
 | TC_R_100_CS | Configure DER control - Persistent DERControls | implemented |  |
 | TC_R_101_CS | Configure DER control - Device model | implemented |  |
 | TC_R_102_CS | Configure DER control - Clearing controlTypes | implemented |  |
