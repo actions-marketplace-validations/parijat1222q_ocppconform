@@ -299,3 +299,118 @@ async def run_o_08_cs(ctx: CaseContext) -> None:
     ctx.check(
         "O08: only the messages of the requested priority are reported", ids == [1, 3], f"ids={ids}"
     )
+
+
+@case(
+    id="TC_O_09_CS",
+    block=BLOCK,
+    table="Table 233",
+    title="Get a Specific Display Message - State",
+    part6=f"{DOC} Table 233, TC_O_09_CS",
+    purpose="A request that names a message state reports the messages in that state and no other.",
+    requirements="O04.FR.01, O04.FR.03, O04.FR.04, O04.FR.05, O04.FR.06",
+    assertions=(
+        "GetDisplayMessagesResponse status is Accepted",
+        "only the messages in the requested state are reported",
+    ),
+    fault=FaultSpec(
+        name="get_display_messages_ignores_state",
+        description="Reports every message although the request names a state.",
+        expected_case="TC_O_09_CS",
+        expected_check="O09: only the messages in the requested state are reported",
+    ),
+)
+async def run_o_09_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    for message_id, state in ((1, "Charging"), (2, "Faulted")):
+        message = _message(message_id, "Normal", f"message {message_id}")
+        message["state"] = state
+        response = await ctx.send("SetDisplayMessage", {"message": message})
+        ctx.check_equal(f"setup: message {message_id} is accepted", response.get("status"), "Accepted")
+    response = await ctx.send("GetDisplayMessages", {"requestId": 109, "state": ["Faulted"]})
+    ctx.check_equal("O09: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    messages = [message for report in _notified(ctx, 109) for message in report.get("messageInfo") or []]
+    ids = [message.get("id") for message in messages]
+    ctx.check("O09: only the messages in the requested state are reported", ids == [2], f"ids={ids}")
+
+
+@case(
+    id="TC_O_10_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Specific transaction - UnknownTransaction",
+    part6=f"{DOC} Table 231, TC_O_10_CS",
+    purpose="A message for a transaction the station is not running is refused.",
+    requirements="O02.FR.01",
+    assertions=("SetDisplayMessageResponse status is Rejected", "the station holds no such message"),
+    fault=FaultSpec(
+        name="display_message_unknown_transaction_accepted",
+        description="Accepts a display message for a transaction it is not running.",
+        expected_case="TC_O_10_CS",
+        expected_check="O10: SetDisplayMessageResponse status is Rejected",
+    ),
+)
+async def run_o_10_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    message = _message(10, "Normal", "Not yours")
+    message["transactionId"] = "unknown-transaction-10"
+    response = await ctx.send("SetDisplayMessage", {"message": message})
+    ctx.check_equal("O10: SetDisplayMessageResponse status is Rejected", response.get("status"), "Rejected")
+    ctx.check("O10: the station holds no such message", 10 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}")
+
+
+@case(
+    id="TC_O_11_CS",
+    block=BLOCK,
+    table="Table 233",
+    title="Get a Specific Display Message - Unknown parameters",
+    part6=f"{DOC} Table 233, TC_O_11_CS",
+    purpose="A request for an id the station does not hold answers Unknown.",
+    requirements="O04.FR.02",
+    assertions=("GetDisplayMessagesResponse status is Unknown", "no message is reported"),
+    fault=FaultSpec(
+        name="get_unknown_display_message_accepted",
+        description="Answers Accepted for a display message id it does not hold.",
+        expected_case="TC_O_11_CS",
+        expected_check="O11: GetDisplayMessagesResponse status is Unknown",
+    ),
+)
+async def run_o_11_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _installed(ctx, 1)
+    response = await ctx.send("GetDisplayMessages", {"requestId": 111, "id": [999]})
+    ctx.check_equal("O11: GetDisplayMessagesResponse status is Unknown", response.get("status"), "Unknown")
+    await ctx.settle(0.2)
+    ctx.check("O11: no message is reported", not _notified(ctx, 111), f"reports={_notified(ctx, 111)}")
+
+
+@case(
+    id="TC_O_12_CS",
+    block=BLOCK,
+    table="Table 235",
+    title="Set Display Message - Replace DisplayMessage",
+    part6=f"{DOC} Table 235, TC_O_12_CS",
+    purpose="A message with an id the station already holds replaces it.",
+    requirements="O06.FR.01",
+    assertions=(
+        "the replacement is accepted",
+        "the station holds the new content under that id",
+    ),
+    fault=FaultSpec(
+        name="display_message_replace_appends",
+        description="Keeps the old message when a replacement with the same id arrives.",
+        expected_case="TC_O_12_CS",
+        expected_check="O12: the station holds the new content",
+    ),
+)
+async def run_o_12_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _installed(ctx, 1)
+    replacement = _message(1, "Normal", "The message was replaced")
+    response = await ctx.send("SetDisplayMessage", {"message": replacement})
+    ctx.check_equal("O12: the replacement is accepted", response.get("status"), "Accepted")
+    stored = ctx.cp.display_messages.get(1) or {}
+    ctx.check_equal(
+        "O12: the station holds the new content", (stored.get("message") or {}).get("content"), "The message was replaced"
+    )

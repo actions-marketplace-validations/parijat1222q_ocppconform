@@ -4376,8 +4376,20 @@ class ReferenceChargePoint:
             return {"status": "Rejected"}
         if self.faults.on("display_message_not_stored"):
             return {"status": "Accepted"}
+        transaction_id = message.get("transactionId")
+        if transaction_id is not None:
+            running = {transaction.transaction_id for transaction in self.transactions.values()}
+            if transaction_id not in running and not self.faults.on("display_message_unknown_transaction_accepted"):
+                # O02.FR.01: a message for a transaction the station does not run is refused.
+                return {
+                    "status": "Rejected",
+                    "statusInfo": {"reasonCode": "UnknownTransaction", "additionalInfo": transaction_id},
+                }
         if self.faults.on("display_message_transaction_ignored"):
             message.pop("transactionId", None)
+        if message_id in self.display_messages and self.faults.on("display_message_replace_appends"):
+            # The old message stays; the replacement is dropped.
+            return {"status": "Accepted"}
         self.display_messages[message_id] = message
         # A DisplayMessage nests its text one level down; the driver display takes the text.
         self._show_message(message.get("message"), "csms", "display_message_not_shown")
@@ -4388,15 +4400,21 @@ class ReferenceChargePoint:
         payload = call.payload or {}
         wanted = payload.get("id") or []
         priorities = payload.get("priority") or []
+        states = payload.get("state") or []
         if self.faults.on("get_display_messages_ignores_id"):
             wanted = []
         if self.faults.on("get_display_messages_ignores_priority"):
             priorities = []
+        if self.faults.on("get_display_messages_ignores_state"):
+            states = []
         found = [
             message for message_id, message in sorted(self.display_messages.items())
             if (not wanted or message_id in wanted)
             and (not priorities or message.get("priority") in priorities)
+            and (not states or message.get("state") in states)
         ]
+        if not found and wanted and self.faults.on("get_unknown_display_message_accepted"):
+            return {"status": "Accepted"}
         if not found:
             if self.faults.on("get_display_messages_always_accepted"):
                 return {"status": "Accepted"}
