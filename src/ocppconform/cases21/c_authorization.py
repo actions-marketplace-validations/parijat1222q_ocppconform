@@ -1612,3 +1612,65 @@ async def tc_c_108_cs_21(ctx: CaseContext) -> None:
         ctx.cp.vat_results.get(valid_number),
         "Accepted",
     )
+
+
+@case21(
+    id="TC_C_109_CS",
+    block=BLOCK,
+    title="Payment terminal - no EV connects within the timeout",
+    purpose=(
+        "A card authorized by the terminal itself is released when no EV connects within the connection "
+        "timeout, and the station asks the CSMS nothing about it."
+    ),
+    requirements="C06.FR.01",
+    preconditions="PaymentCtrlr.AuthorizeDirectPayment is false, EVConnectionTimeOut is 5",
+    assertions=(
+        "the terminal authorizes the card without asking the CSMS",
+        "the authorization amount is released when no EV connects",
+        "the station starts no transaction",
+        "the station settles nothing with the CSMS",
+    ),
+    fault=FaultSpec(
+        name="direct_payment_not_released_21",
+        description="Keeps the terminal's authorization held when no EV ever connects.",
+        expected_case="TC_C_109_CS",
+        expected_check="TC_C_109: the authorization amount is released when no EV connects",
+        station_switch="payment_not_released",
+    ),
+    configure=lambda config: replace(
+        config, variables={("TxCtrlr", "EVConnectionTimeOut"): "1"}
+    ),
+    notes=(
+        "The document's configuration has the terminal authorize with the payment provider directly, so the "
+        "station sends no AuthorizeRequest; the payment is the terminal's own input and the case drives it "
+        "through the terminal interface."
+    ),
+)
+async def tc_c_109_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.cp.present_payment_token("4242", direct=True)
+    await ctx.settle(0.2)
+    ctx.check(
+        "TC_C_109: the terminal authorizes the card without asking the CSMS",
+        not ctx.cp_calls("Authorize"),
+        f"authorize calls={len(ctx.cp_calls('Authorize'))}",
+    )
+    await ctx.cp.ev_connect_timeout()
+    await ctx.settle(0.2)
+    records = list(ctx.cp.payments.values())
+    ctx.check(
+        "TC_C_109: the authorization amount is released when no EV connects",
+        bool(records) and all(record.get("released") for record in records),
+        f"payments={records}",
+    )
+    events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+    ctx.check(
+        "TC_C_109: the station starts no transaction",
+        not any(event.get("eventType") == "Started" for event in events),
+        f"events={[event.get('eventType') for event in events]}",
+    )
+    ctx.check(
+        "TC_C_109: the station settles nothing with the CSMS",
+        not ctx.cp_calls("NotifySettlement"),
+        f"settlements={len(ctx.cp_calls('NotifySettlement'))}",
+    )

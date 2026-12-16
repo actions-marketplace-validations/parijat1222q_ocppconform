@@ -1748,6 +1748,9 @@ class ReferenceChargePoint:
     async def ev_connect_timeout(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         key = self._key(evse_id, connector_id)
         if self.transactions.get(key) is None:
+            # Nothing started: a payment the terminal opened has to be given back (C06).
+            if not self.faults.on("payment_not_released"):
+                self._release_open_payments()
             return
         if "Authorized" in self.tx_stop_points or "ParkingBayOccupancy" not in self.tx_stop_points:
             if any(
@@ -1798,7 +1801,16 @@ class ReferenceChargePoint:
             {"pspRef": token, "status": "Canceled", "settlementTime": utc_now()},
         )
 
-    async def present_payment_token(self, card_last4: str = "4242", amount: float = 50.0) -> str | None:
+    def _release_open_payments(self) -> None:
+        """Release what the terminal authorized when the session never starts (C06)."""
+        for record in self.payments.values():
+            if not record.get("cancelled"):
+                record["released"] = True
+                record["cancelled"] = True
+
+    async def present_payment_token(
+        self, card_last4: str = "4242", amount: float = 50.0, *, direct: bool = False
+    ) -> str | None:
         """A card is tapped on the station's payment terminal (C05).
 
         The terminal authorizes the amount with the CSMS. When the CSMS refuses, the
@@ -1812,6 +1824,10 @@ class ReferenceChargePoint:
             "released": False,
             "cancelled": False,
         }
+        if direct:
+            # The terminal authorizes with the payment provider itself; the CSMS is not asked.
+            self.payments[token]["authorized"] = True
+            return "Accepted"
         response = await self._send(
             "Authorize",
             {
