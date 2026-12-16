@@ -144,6 +144,8 @@ ocppconform run --case TC_E_15_CS --case TC_E_21_CS   # several cases
 ocppconform run --format json --out /tmp/report        # pick the formats and place
 ocppconform run --json                          # also print the JSON report to stdout
 ocppconform run --concurrency 8                 # whole suite in one process, ~42 s
+ocppconform run --shuffle 20261217              # randomised order, seed recorded in the report
+ocppconform run --case TC_K_ --concurrency 8    # a prefix selects that block
 ocppconform list                                # every case the suite knows
 ```
 
@@ -151,8 +153,13 @@ ocppconform list                                # every case the suite knows
 
 ```bash
 ocppconform run --protocol 2.1
-ocppconform run --protocol 2.1 --case TC_I_ --concurrency 8
+ocppconform run --protocol 2.1 --case TC_K_ --concurrency 8   # a block, by id prefix
+ocppconform run --protocol 2.1 --shuffle --concurrency 8      # randomised, seed in the report
 ```
+
+`--case` takes an id or an id prefix. Avoid scoping a 2.1 run to `TC_I_`: that
+block holds the seven cases that need minutes of real charging time, so the run
+sits on them for as long as the per-case timeout allows.
 
 The 2.1 side runs against a third reference charge point that speaks 2.1, with
 its own mock CSMS: the payment terminal, tariffs and local cost calculation,
