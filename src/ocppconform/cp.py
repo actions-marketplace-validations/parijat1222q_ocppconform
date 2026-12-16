@@ -3221,6 +3221,23 @@ class ReferenceChargePoint:
             # Without service renegotiation a rejected set of needs ends the transfer (Q01.FR.03).
             await self._tx_stop(key, "AbnormalCondition", "ReqEnergyTransferRejected")
             return response
+        if (
+            response.get("status") != "Accepted"
+            and "v2xChargingParameters" in needs
+            and not self.faults.on("no_service_renegotiation")
+        ):
+            # The CSMS would not take the V2X needs, so the station renegotiates the service with
+            # the EV and asks again for plain charging, without a discharge power (Q01.FR.05).
+            renegotiated = {
+                "requestedEnergyTransfer": self.cfg.v2x_charging_only_request,
+                "controlMode": "ScheduledControl",
+                "v2xChargingParameters": {"maxChargePower": needs["v2xChargingParameters"].get("maxChargePower")},
+            }
+            response = await self._send(
+                "NotifyEVChargingNeeds",
+                {"evseId": key[0], "chargingNeeds": renegotiated, "maxScheduleTuples": 3},
+            )
+            needs = renegotiated
         offline_fallback_off = self.faults.on("no_charging_after_rejected_needs") or (
             not self.online and self.faults.on("no_offline_schedule_after_needs")
         )

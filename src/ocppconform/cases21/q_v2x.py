@@ -952,3 +952,66 @@ async def tc_q_123_cs_21(ctx: CaseContext) -> None:
         and (response.get("statusInfo") or {}).get("reasonCode") == "UnsupportedParam",
         f"response={response}",
     )
+
+
+@case21(
+    id="TC_Q_130_CS",
+    block="Q",
+    title="V2X authorization - charging needs rejected, service renegotiation supported",
+    purpose=(
+        "When the CSMS refuses the V2X charging needs and the station can renegotiate the ISO 15118 service, "
+        "it asks again for plain charging without a discharge power instead of ending the session."
+    ),
+    requirements="Q01.FR.03, Q01.FR.05",
+    preconditions="the station supports ISO 15118-20 and ServiceRenegotiationSupport, a V2X transfer is running",
+    assertions=(
+        "the first needs ask for V2X energy transfer with a discharge power",
+        "the station asks again after the refusal",
+        "the second needs ask for charging only",
+        "the second needs carry no discharge power",
+    ),
+    fault=FaultSpec(
+        name="no_service_renegotiation_21",
+        description="Ends the session instead of asking again with charging-only needs.",
+        expected_case="TC_Q_130_CS",
+        expected_check="TC_Q_130: the station asks again after the refusal",
+        station_switch="no_service_renegotiation",
+    ),
+    notes=(
+        "The CSMS answer is scripted: it refuses the V2X needs and answers the second request with "
+        "NoChargingProfile, which is the answer the document's steps name."
+    ),
+    configure=lambda config: replace(config, v2x_session=True),
+)
+async def tc_q_130_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.override_next("NotifyEVChargingNeeds", {"status": "Rejected"})
+    ctx.csms.override_next("NotifyEVChargingNeeds", {"status": "NoChargingProfile"})
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.4)
+    needs = ctx.payloads("NotifyEVChargingNeeds")
+    first = (needs[0].get("chargingNeeds") if needs else {}) or {}
+    ctx.check(
+        "TC_Q_130: the first needs ask for V2X energy transfer with a discharge power",
+        first.get("requestedEnergyTransfer") == ctx.cp.cfg.v2x_requested_mode
+        and (first.get("v2xChargingParameters") or {}).get("maxDischargePower") == 5000,
+        f"needs={first}",
+    )
+    ctx.check(
+        "TC_Q_130: the station asks again after the refusal",
+        len(needs) >= 2,
+        f"NotifyEVChargingNeedsRequests={len(needs)}",
+    )
+    if len(needs) < 2:
+        return
+    second = (needs[1].get("chargingNeeds") or {})
+    ctx.check_equal(
+        "TC_Q_130: the second needs ask for charging only",
+        second.get("requestedEnergyTransfer"),
+        ctx.cp.cfg.v2x_charging_only_request,
+    )
+    ctx.check(
+        "TC_Q_130: the second needs carry no discharge power",
+        "maxDischargePower" not in (second.get("v2xChargingParameters") or {}),
+        f"v2xChargingParameters={second.get('v2xChargingParameters')}",
+    )
