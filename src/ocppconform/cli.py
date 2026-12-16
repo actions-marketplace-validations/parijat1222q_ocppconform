@@ -34,7 +34,7 @@ from .report import (
 from .runner import CaseResult, SuiteResult, SuiteRunner
 
 
-async def _run16_cases(cases, case_timeout: float, on_case=None):
+async def _run16_cases(cases, case_timeout: float, on_case=None, faults=None):
     """Run the 1.6 registry and wrap the results in the same report structure."""
     from datetime import datetime, timezone
 
@@ -42,7 +42,7 @@ async def _run16_cases(cases, case_timeout: float, on_case=None):
 
     started_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     started = time.perf_counter()
-    results = await runner16.run16(cases, case_timeout=case_timeout, on_case=on_case)
+    results = await runner16.run16(cases, case_timeout=case_timeout, on_case=on_case, faults=faults)
     finished_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     implemented = [case.id for case in runner16.register_all()]
     return SuiteResult(
@@ -139,6 +139,12 @@ def _cases_for(protocol: str, wanted: list[str] | None) -> list:
         from . import runner21
 
         registry = runner21.register_all()
+    elif protocol == "1.6":
+        # The 1.6 cases own faults the other protocols do not have, and a fault can only be
+        # enabled once its case module has been imported.
+        from . import cases16  # noqa: F401 - importing registers the cases and their faults
+
+        registry = all_cases()
     else:
         registry = all_cases()
     if not wanted:
@@ -190,7 +196,7 @@ async def _cmd_run(args: argparse.Namespace) -> int:
     if protocol == "1.6":
         cases16 = runner16.find16(args.case or None) if hasattr(runner16, "find16") else runner16.register_all()
         result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
-                                    on_case=None if args.quiet else _print_case)
+                                    on_case=None if args.quiet else _print_case, faults=faults)
         summary = result.summary
         print(f"\nmode: {result.mode} ({result.target})")
         print(f"{summary['passed']}/{summary['total']} cases passed, "

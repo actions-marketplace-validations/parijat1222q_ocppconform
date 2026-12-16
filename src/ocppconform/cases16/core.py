@@ -499,7 +499,7 @@ async def tc_005_3_cs(ctx: Case16Context) -> None:
 
 
 @case16(
-    id="TC_007_CS",
+    id="TC_007_1_CS",
     title="Regular Start Charging Session - Cached Id",
     section="2.4.1",
     purpose="A cached tag starts a session without asking the CSMS, because LocalPreAuthorize says so.",
@@ -513,7 +513,7 @@ async def tc_005_3_cs(ctx: Case16Context) -> None:
     fault=FaultSpec(
         name="authorize_ignores_cache",
         description="Authorizes with the CSMS although the tag is cached and LocalPreAuthorize is true.",
-        expected_case="TC_007_CS",
+        expected_case="TC_007_1_CS",
         expected_check="the station does not authorize a cached tag with the CSMS",
     ),
     cp_config=lambda cfg: cfg.configuration.update(
@@ -1355,6 +1355,68 @@ async def tc_028_cs(ctx: Case16Context) -> None:
                     answer.get("status"), "Rejected")
     ctx.check("the running transaction is not stopped", not ctx.cp_calls("StopTransaction"),
               f"{len(ctx.cp_calls('StopTransaction'))} StopTransaction(s)")
+
+
+@case16(
+    id="TC_007_2_CS",
+    title="Remote Start Charging Session - Cached Id",
+    section="2.4.2",
+    purpose=(
+        "A RemoteStartTransaction for a tag the station already holds starts without an Authorize.req, "
+        "because the station is allowed to pre-authorize it."
+    ),
+    requirements="1.6 §5.11 RemoteStartTransaction, §4.2.2, AuthorizeRemoteTxRequests",
+    preconditions="AuthorizationCacheEnabled, LocalPreAuthorize and AuthorizeRemoteTxRequests are true",
+    assertions=(
+        "the station accepts the RemoteStartTransaction",
+        "the connector reports Preparing",
+        "the station does not authorize a tag it already holds",
+        "the cable starts the transaction for that tag",
+        "the connector reports Charging",
+    ),
+    fault=FaultSpec(
+        name="remote_start_authorizes_cached_tag",
+        description="Asks the CSMS about a tag it already holds before a remote start.",
+        expected_case="TC_007_2_CS",
+        expected_check="the station does not authorize a tag it already holds",
+    ),
+    cp_config=lambda cfg: cfg.configuration.update(
+        {
+            "AuthorizationCacheEnabled": "true",
+            "LocalPreAuthorize": "true",
+            "AuthorizeRemoteTxRequests": "true",
+        }
+    ),
+)
+async def tc_007_2_cs(ctx: Case16Context) -> None:
+    await ctx.cp.boot()
+    # First session fills the cache through a real authorization.
+    await ctx.cp.begin_session(1, meter_start=0)
+    first = ctx.cp.transactions[max(ctx.cp.transactions)]
+    await ctx.cp.stop_transaction(first.transaction_id, meter_stop=100)
+    before = len(ctx.cp_calls("Authorize"))
+
+    answer = await ctx.send("RemoteStartTransaction", {"idTag": ctx.cp.cfg.id_tag, "connectorId": 1})
+    ctx.check_equal("the station accepts the RemoteStartTransaction", answer.get("status"), "Accepted")
+    await ctx.settle(0.1)
+    statuses = [call["payload"].get("status") for call in ctx.cp_calls("StatusNotification")]
+    ctx.check("the connector reports Preparing", statuses[-1:] == ["Preparing"], f"statuses {statuses}")
+
+    await ctx.cp.plug_in(1)
+    await ctx.settle(0.1)
+    ctx.check(
+        "the station does not authorize a tag it already holds",
+        len(ctx.cp_calls("Authorize")) == before,
+        f"{len(ctx.cp_calls('Authorize')) - before} extra Authorize.req",
+    )
+    starts = ctx.cp_calls("StartTransaction")
+    ctx.check(
+        "the cable starts the transaction for that tag",
+        bool(starts) and starts[-1]["payload"].get("idTag") == ctx.cp.cfg.id_tag,
+        f"payload {starts[-1]['payload'] if starts else None}",
+    )
+    statuses = [call["payload"].get("status") for call in ctx.cp_calls("StatusNotification")]
+    ctx.check("the connector reports Charging", "Charging" in statuses, f"statuses {statuses}")
 
 
 @case16(

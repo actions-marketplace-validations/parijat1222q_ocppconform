@@ -72,10 +72,12 @@ async def run_case16(case: Case, *, case_timeout: float = 60.0, faults: Faults |
     return CaseResult(case=case, status=status, duration_s=duration, checks=ctx.checks, error=error)
 
 
-async def run16(cases: list[Case], *, case_timeout: float = 60.0, on_case=None) -> list[CaseResult]:
+async def run16(
+    cases: list[Case], *, case_timeout: float = 60.0, on_case=None, faults: Faults | None = None
+) -> list[CaseResult]:
     results = []
     for case in cases:
-        result = await run_case16(case, case_timeout=case_timeout)
+        result = await run_case16(case, case_timeout=case_timeout, faults=faults)
         results.append(result)
         if on_case:
             on_case(result)

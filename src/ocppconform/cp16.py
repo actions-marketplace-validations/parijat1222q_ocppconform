@@ -837,7 +837,14 @@ class ReferenceChargePoint16:
         tag = str(pending.get("idTag") or self.cfg.id_tag)
         reservation_id = pending.get("reservationId")
         wants_authorize = str(self.configuration.get("AuthorizeRemoteTxRequests", "false")).lower() == "true"
-        if wants_authorize:
+        # A tag the station already holds and is allowed to pre-authorize needs no Authorize.req,
+        # even for a remote start (2.4.2).
+        cache_enabled = str(self.configuration.get("AuthorizationCacheEnabled", "false")).lower() == "true"
+        pre_authorize = str(self.configuration.get("LocalPreAuthorize", "false")).lower() == "true"
+        cached = cache_enabled and pre_authorize and tag in self.authorization_cache
+        if cached and self.faults.on("remote_start_authorizes_cached_tag"):
+            cached = False
+        if wants_authorize and not cached:
             await self.authorize(tag)
         if self.faults.on("no_start_after_remote_start"):
             return {}

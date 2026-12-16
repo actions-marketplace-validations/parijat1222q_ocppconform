@@ -2,7 +2,7 @@
 
 Source: https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf
 
-102 charge-point cases in the document: 102 implemented, 0 excluded, 0 not implemented.
+103 charge-point cases in the document: 103 implemented, 0 excluded, 0 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -14,7 +14,8 @@ Source: https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTest
 | TC_005_1_CS | EV Side Disconnected - StopTransactionOnEVSideDisconnect = true - | implemented |  |
 | TC_005_2_CS | EV Side Disconnected - StopTransactionOnEVSideDisconnect = true - | implemented |  |
 | TC_005_3_CS | EV Side Disconnected - StopTransactionOnEVSideDisconnect = false - | implemented |  |
-| TC_007_CS | Regular Start Charging Session – Cached Id | implemented |  |
+| TC_007_1_CS | Regular Start Charging Session – Cached Id | implemented |  |
+| TC_007_2_CS | Remote Start Charging Session – Cached Id | implemented |  |
 | TC_008_CS | Regular Start Charging Session – Id in Local Authorization List | implemented |  |
 | TC_010_CS | Remote Start Charging Session – Cable Plugged in First | implemented |  |
 | TC_011_1_CS | Remote Start Charging Session – Remote Start First | implemented |  |

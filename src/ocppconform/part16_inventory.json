@@ -22,14 +22,14 @@
   },
   {
     "id": "TC_004_1_CS",
-    "name": "Regular Charging Session \u2013 Identification First",
+    "name": "Regular Charging Session – Identification First",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_004_2_CS",
-    "name": "Regular Charging Session \u2013 Identification First - ConnectionTimeOut",
+    "name": "Regular Charging Session – Identification First - ConnectionTimeOut",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
@@ -56,36 +56,43 @@
     "section": ""
   },
   {
-    "id": "TC_007_CS",
-    "name": "Regular Start Charging Session \u2013 Cached Id",
+    "id": "TC_007_1_CS",
+    "name": "Regular Start Charging Session – Cached Id",
+    "document": "OCPP 1.6 Test case document OCTT (2025-04)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
+    "section": ""
+  },
+  {
+    "id": "TC_007_2_CS",
+    "name": "Remote Start Charging Session – Cached Id",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_008_CS",
-    "name": "Regular Start Charging Session \u2013 Id in Local Authorization List",
+    "name": "Regular Start Charging Session – Id in Local Authorization List",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_010_CS",
-    "name": "Remote Start Charging Session \u2013 Cable Plugged in First",
+    "name": "Remote Start Charging Session – Cable Plugged in First",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_011_1_CS",
-    "name": "Remote Start Charging Session \u2013 Remote Start First",
+    "name": "Remote Start Charging Session – Remote Start First",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_011_2_CS",
-    "name": "Remote Start Charging Session \u2013 Time Out",
+    "name": "Remote Start Charging Session – Time Out",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
@@ -169,7 +176,7 @@
   },
   {
     "id": "TC_023_CS",
-    "name": "Start Charging Session \u2013 Authorize invalid",
+    "name": "Start Charging Session – Authorize invalid",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
@@ -183,7 +190,7 @@
   },
   {
     "id": "TC_026_CS",
-    "name": "Remote Start Charging Session \u2013 Rejected",
+    "name": "Remote Start Charging Session – Rejected",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
@@ -197,21 +204,21 @@
   },
   {
     "id": "TC_028_CS",
-    "name": "Remote Stop Transaction \u2013 Rejected",
+    "name": "Remote Stop Transaction – Rejected",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_030_CS",
-    "name": "Unlock Connector \u2013 Unlock Failure",
+    "name": "Unlock Connector – Unlock Failure",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_031_CS",
-    "name": "Unlock Connector \u2013 Unknown Connector",
+    "name": "Unlock Connector – Unknown Connector",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
