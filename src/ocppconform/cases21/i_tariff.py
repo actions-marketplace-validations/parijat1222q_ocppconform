@@ -330,3 +330,100 @@ async def tc_i_105_cs_21(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("TC_I_105: the tariff with conditions is refused", answer.get("status"), "ConditionNotSupported")
+
+
+@case21(
+    id="TC_I_106_CS",
+    block=BLOCK,
+    title="Tariff - structure validation and persistence",
+    purpose=(
+        "A tariff with no prices is refused, one price group is enough for a tariff to be taken, an EVSE that "
+        "does not exist is refused, and the tariffs the station holds survive a reset."
+    ),
+    requirements="I01.FR.03, I01.FR.06",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] is true",
+    assertions=(
+        "a tariff with no prices is refused",
+        "a tariff with only an energy price is accepted",
+        "a tariff with only a charging-time price is accepted",
+        "a tariff with only an idle-time price is accepted",
+        "a tariff with only a fixed fee is accepted",
+        "a tariff for an EVSE the station does not have is refused",
+        "the tariffs are reported with their kind and the EVSE they apply to",
+        "the tariffs are still there after a reset",
+    ),
+    fault=FaultSpec(
+        name="tariffs_lost_on_reboot_21",
+        description="Keeps tariffs in volatile memory and loses them on a reset.",
+        expected_case="TC_I_106_CS",
+        expected_check="TC_I_106: the tariffs are still there after a reset",
+        station_switch="tariffs_lost_on_reboot",
+    ),
+)
+async def tc_i_106_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+
+    async def set_tariff(tariff: dict, evse_id: int = 0) -> dict:
+        return await ctx.csms.call("SetDefaultTariff", {"evseId": evse_id, "tariff": tariff})
+
+    empty = await set_tariff({"tariffId": "Test System1", "currency": "EUR"})
+    ctx.check_equal("TC_I_106: a tariff with no prices is refused", empty.get("status"), "Rejected")
+    energy = await set_tariff(
+        {"tariffId": "Test System1", "currency": "EUR", "energy": {"prices": [{"priceKwh": 1.0}]}}
+    )
+    ctx.check_equal("TC_I_106: a tariff with only an energy price is accepted", energy.get("status"), "Accepted")
+    charging = await set_tariff(
+        {
+            "tariffId": "Test System2",
+            "currency": "EUR",
+            "chargingTime": {"prices": [{"priceMinute": 1.0}]},
+        }
+    )
+    ctx.check_equal(
+        "TC_I_106: a tariff with only a charging-time price is accepted", charging.get("status"), "Accepted"
+    )
+    idle = await set_tariff(
+        {"tariffId": "Test System3", "currency": "EUR", "idleTime": {"prices": [{"priceMinute": 1.0}]}}
+    )
+    ctx.check_equal("TC_I_106: a tariff with only an idle-time price is accepted", idle.get("status"), "Accepted")
+    fixed = await set_tariff(
+        {"tariffId": "Test System4", "currency": "EUR", "fixedFee": {"prices": [{"priceFixed": 1.0}]}}
+    )
+    ctx.check_equal("TC_I_106: a tariff with only a fixed fee is accepted", fixed.get("status"), "Accepted")
+    evse_count = max((key[0] for key in ctx.cp.evs), default=0)
+    unknown = await set_tariff(
+        {"tariffId": "Test System5", "currency": "EUR", "energy": {"prices": [{"priceKwh": 1.0}]}},
+        evse_id=evse_count + 1,
+    )
+    ctx.check_equal(
+        "TC_I_106: a tariff for an EVSE the station does not have is refused", unknown.get("status"), "Rejected"
+    )
+    ctx.check_equal(
+        "TC_I_106: the refusal names the unknown EVSE",
+        (unknown.get("statusInfo") or {}).get("reasonCode"),
+        "UnknownEVSE",
+    )
+    last = await set_tariff(
+        {"tariffId": "Test System5", "currency": "EUR", "energy": {"prices": [{"priceKwh": 1.0}]}},
+        evse_id=ctx.cp.cfg.evse_id,
+    )
+    ctx.check_equal("TC_I_106: the last tariff is accepted", last.get("status"), "Accepted")
+
+    async def assignments() -> list[dict]:
+        answer = await ctx.csms.call("GetTariffs", {"evseId": ctx.cp.cfg.evse_id})
+        return answer.get("tariffAssignments") or []
+
+    held = await assignments()
+    kinds = {(item.get("tariffId"), item.get("tariffKind"), tuple(item.get("evseIds") or [])) for item in held}
+    ctx.check(
+        "TC_I_106: the tariffs are reported with their kind and the EVSE they apply to",
+        ("Test System5", "DefaultTariff", (ctx.cp.cfg.evse_id,)) in kinds,
+        f"assignments={kinds}",
+    )
+    await common.booted(ctx)
+    after = await assignments()
+    ctx.check(
+        "TC_I_106: the tariffs are still there after a reset",
+        any(item.get("tariffId") == "Test System5" for item in after),
+        f"assignments={[item.get('tariffId') for item in after]}",
+    )

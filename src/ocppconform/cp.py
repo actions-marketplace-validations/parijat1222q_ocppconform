@@ -905,6 +905,8 @@ class ReferenceChargePoint:
     async def boot(self, reason: str = "PowerUp") -> dict:
         if self.faults.on("der_controls_lost_on_reboot"):
             self.der_controls.clear()
+        if self.faults.on("tariffs_lost_on_reboot"):
+            self.tariffs.clear()
         if self.faults.on("display_messages_lost_on_reboot"):
             self.display_messages.clear()
         if self.faults.on("cache_lost_on_reboot"):
@@ -1837,6 +1839,12 @@ class ReferenceChargePoint:
             return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidTariff"}}
         evse_id = int(payload.get("evseId") or 0)
         if not self.faults.on("tariff_limits_ignored"):
+            if not any((tariff.get(group) or {}).get("prices") for group in ("energy", "chargingTime", "idleTime", "fixedFee")):
+                # A tariff with no prices at all is not a tariff.
+                return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidValue"}}
+            evse_count = max((key[0] for key in self.evs), default=0)
+            if evse_id > evse_count:
+                return {"status": "Rejected", "statusInfo": {"reasonCode": "UnknownEVSE"}}
             limit = self.device_model.get_int("TariffCostCtrlr", "MaxElements", 3, instance="Tariff")
             for group in ("energy", "chargingTime", "idleTime", "fixedFee"):
                 prices = (tariff.get(group) or {}).get("prices") or []
@@ -1869,7 +1877,12 @@ class ReferenceChargePoint:
             held.sort(key=lambda item: str(item.get("validFrom") or ""), reverse=True)
         assignments = []
         for tariff in held:
-            assignment: dict = {"tariffId": tariff.get("tariffId"), "tariff": tariff}
+            assignment: dict = {
+                "tariffId": tariff.get("tariffId"),
+                "tariffKind": "DefaultTariff",
+                "evseIds": [evse_id],
+                "tariff": tariff,
+            }
             if tariff.get("validFrom"):
                 assignment["validFrom"] = tariff["validFrom"]
             assignments.append(assignment)
