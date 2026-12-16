@@ -3314,3 +3314,96 @@ async def tc_k_115_cs_21(ctx: CaseContext) -> None:
         ctx.check_equal("K115: the station names the schedule it selected", latest.get("selectedChargingScheduleId"), 10)
         handed = latest.get("chargingSchedule") or {}
         ctx.check_equal("K115: the schedule it hands over is the one the CSMS set", handed, schedule)
+
+
+@case21(
+    id="TC_K_116_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - EV renegotiation",
+    purpose=(
+        "Each renegotiation the EV starts carries the energy it now asks for and its departure time to the "
+        "CSMS, and each answer reaches the EV as a schedule."
+    ),
+    requirements="K16.FR.01, K17.FR.01",
+    preconditions="ISO 15118-20 session, EnergyTransferStarted",
+    assertions=(
+        "the first needs carry the energy the EV asks for and its departure time",
+        "the first schedule the CSMS sets is accepted and reaches the EV",
+        "the renegotiated needs carry the larger energy request",
+        "the renegotiated schedule is accepted and reaches the EV",
+    ),
+    fault=FaultSpec(
+        name="renegotiated_needs_not_forwarded_21",
+        description="Keeps the EV's renegotiated energy request to itself.",
+        expected_case="TC_K_116_CS",
+        expected_check="K116: the renegotiated needs carry the larger energy request",
+        station_switch="renegotiation_not_forwarded",
+    ),
+    configure=lambda config: replace(
+        config,
+        v2x_session=True,
+        v2x_control_mode="ScheduledControl",
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+)
+async def tc_k_116_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+
+    async def needs_for(target_energy: int, *, renegotiation: bool = False) -> dict:
+        await ctx.cp.notify_ev_charging_needs(
+            target_energy=target_energy, departure_in_hours=2, renegotiation=renegotiation
+        )
+        await ctx.settle(0.4)
+        forwarded = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingNeeds")]
+        return (forwarded[-1].get("chargingNeeds") if forwarded else {}) or {}
+
+    async def set_profile(profile_id: int, schedule_id: int, limit: float) -> None:
+        answer = await ctx.send(
+            "SetChargingProfile",
+            {
+                "evseId": ctx.cp.cfg.evse_id,
+                "chargingProfile": {
+                    "id": profile_id,
+                    "stackLevel": 0,
+                    "chargingProfilePurpose": "TxProfile",
+                    "chargingProfileKind": "Relative",
+                    "transactionId": ctx.cp.transaction.transaction_id,
+                    "chargingSchedule": [
+                        {
+                            "id": schedule_id,
+                            "chargingRateUnit": "A",
+                            "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
+                        }
+                    ],
+                },
+            },
+        )
+        ctx.check_equal(f"K116: profile {profile_id} is accepted", answer.get("status"), "Accepted")
+        await ctx.settle(0.3)
+        schedules = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingSchedule")]
+        ctx.check(
+            f"K116: profile {profile_id} reaches the EV as a schedule",
+            bool(schedules) and bool((schedules[-1].get("chargingSchedule") or {}).get("chargingSchedulePeriod")),
+            "no NotifyEVChargingSchedule with a schedule was sent",
+        )
+
+    first = await needs_for(5000)
+    ctx.check_equal(
+        "K116: the first needs carry the energy the EV asks for and its departure time",
+        ((first.get("v2xChargingParameters") or {}).get("evTargetEnergyRequest"), bool(first.get("departureTime"))),
+        (5000, True),
+    )
+    await set_profile(1161, 10, 8.0)
+    second = await needs_for(10000, renegotiation=True)
+    ctx.check_equal(
+        "K116: the renegotiated needs carry the larger energy request",
+        (second.get("v2xChargingParameters") or {}).get("evTargetEnergyRequest"),
+        10000,
+    )
+    await set_profile(1162, 11, 7.0)

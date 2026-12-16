@@ -2084,6 +2084,8 @@ class ReferenceChargePoint:
         connector_id: int | None = None,
         ac: bool = True,
         renegotiation: bool = False,
+        target_energy: int | None = None,
+        departure_in_hours: float | None = None,
     ) -> dict:
         """The EV handed the station its charging needs; the station asks the CSMS what it may have."""
         key = self._key(evse_id, connector_id)
@@ -2093,12 +2095,19 @@ class ReferenceChargePoint:
             return {}
         if self.cfg.v2x_session:
             self.ev_control_mode = self.cfg.v2x_control_mode
+            parameters: dict = {"maxChargePower": 10000, "maxDischargePower": 5000}
+            if target_energy is not None:
+                parameters["evTargetEnergyRequest"] = target_energy
             needs = {
                 "requestedEnergyTransfer": "DC_BPT",
                 "availableEnergyTransfer": ["DC", "DC_BPT", "DC_ACDP", "DC_ACDP_BPT"],
                 "controlMode": self.cfg.v2x_control_mode,
-                "v2xChargingParameters": {"maxChargePower": 10000, "maxDischargePower": 5000},
+                "v2xChargingParameters": parameters,
             }
+            if departure_in_hours is not None:
+                needs["departureTime"] = (
+                    datetime.now(timezone.utc) + timedelta(hours=departure_in_hours)
+                ).isoformat().replace("+00:00", "Z")
         elif ac:
             needs: dict = {
                 "requestedEnergyTransfer": "AC_single_phase",
