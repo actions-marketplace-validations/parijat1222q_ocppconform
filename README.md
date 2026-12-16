@@ -248,7 +248,9 @@ needs neither.
 
 One coupling worth knowing: `station.identity` must equal the commonName of the
 client certificate in use. Change one without the other and TC_A_07_CS and
-TC_A_11_CS fail, naming the mismatch as the reason.
+TC_A_11_CS fail, each showing what it found: with `station.identity = "CP999"` and
+the fixture certificate in place, TC_A_07_CS reports `expected 'CP999', got 'CP001'`
+and TC_A_11_CS reports the certificate it found installed.
 
 Each case in the report carries its Part 6 reference, the assertions it makes,
 the checks that ran with their actual values, and the WebSocket frames in both
