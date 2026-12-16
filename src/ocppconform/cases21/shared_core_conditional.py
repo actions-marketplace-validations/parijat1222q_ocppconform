@@ -3929,3 +3929,26 @@ async def run_g_20_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_61_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_61_cs(ctx)
+
+@case21(
+    id='TC_O_39_CS',
+    title='Set Display Message - State Faulted',
+    block='O',
+    purpose='A message that belongs to the faulted state shows while the station is faulted and stops showing once it is available again.',
+    requirements='N/a',
+    preconditions='the station can be put into the faulted state',
+    assertions=(
+        'the message is accepted',
+        'the message shows while the station is faulted',
+        'the message stops showing once the station is available again',
+    ),
+    fault=FaultSpec(
+        name='faulted_message_always_visible_21',
+        description='Keeps a faulted-state message on the display after the station is available again.',
+        expected_case='TC_O_39_CS',
+        expected_check='O39: the message stops showing once the station is available again',
+        station_switch='faulted_message_always_visible',
+    ),
+)
+async def run_o_39_cs_21(ctx: CaseContext) -> None:
+    await o_display.tc_o_39_cs(ctx)

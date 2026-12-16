@@ -1080,3 +1080,51 @@ async def tc_o_18_cs(ctx: CaseContext) -> None:
         response.get("status"),
         "NotSupportedState",
     )
+
+
+@case(
+    id="TC_O_39_CS",
+    block=BLOCK,
+    table="Table 271",
+    title="Set Display Message - State Faulted",
+    part6=f"{DOC} Table 271, TC_O_39_CS",
+    purpose="A message that belongs to the faulted state shows while the station is faulted and stops showing "
+            "once it is available again, and the station keeps it either way.",
+    requirements="N/a",
+    preconditions="the station can be put into the faulted state",
+    assertions=(
+        "the message is accepted",
+        "the message shows while the station is faulted",
+        "the message stops showing once the station is available again",
+    ),
+    fault=FaultSpec(
+        name="faulted_message_always_visible",
+        description="Keeps a faulted-state message on the display after the station is available again.",
+        expected_case="TC_O_39_CS",
+        expected_check="O39: the message stops showing once the station is available again",
+        station_switch="faulted_message_always_visible",
+    ),
+)
+async def tc_o_39_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.cp.set_station_state("Faulted")
+    response = await ctx.send(
+        "SetDisplayMessage",
+        {
+            "message": {
+                "id": 3901,
+                "priority": "InFront",
+                "state": "Faulted",
+                "message": {"format": "UTF8", "content": "The station is in a faulted state"},
+            }
+        },
+    )
+    ctx.check_equal("O39: the message is accepted", response.get("status"), "Accepted")
+    shown = [message.get("id") for message in ctx.cp.visible_display_messages()]
+    ctx.check("O39: the message shows while the station is faulted", 3901 in shown, f"shown={shown}")
+    await ctx.cp.set_station_state("Available")
+    await ctx.settle(0.3)
+    shown = [message.get("id") for message in ctx.cp.visible_display_messages()]
+    ctx.check(
+        "O39: the message stops showing once the station is available again", 3901 not in shown, f"shown={shown}"
+    )

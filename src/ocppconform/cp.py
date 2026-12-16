@@ -574,6 +574,8 @@ class ReferenceChargePoint:
         self.ev_soc: float | None = None
         #: Charging limits an external system put on the station, by profile id (K12).
         self.external_constraints: dict[int, dict] = {}
+        #: The state the station itself is in, which decides which display messages show (O01).
+        self.station_state: str = "Available"
         #: The payment start the CSMS announced for a terminal session, when it announced one (C25).
         self.web_payment_started: dict | None = None
         #: Whether the connector's plug retention lock has failed, which stops a charge starting (G05).
@@ -1100,6 +1102,22 @@ class ReferenceChargePoint:
         return await self._send("SecurityEventNotification", payload)
 
     # ------------------------------------------------------------ status/event
+    async def set_station_state(self, state: str) -> None:
+        """The station changes state, and the display follows it (O01.FR.02)."""
+        self.station_state = state
+        key = self._key()
+        await self.status_notification(key[0], key[1], state)
+
+    def visible_display_messages(self) -> list[dict]:
+        """The messages a display would show in the state the station is in now."""
+        if self.faults.on("faulted_message_always_visible"):
+            return list(self.display_messages.values())
+        return [
+            message
+            for message in self.display_messages.values()
+            if (message.get("state") or "Charging") in ("Charging", self.station_state)
+        ]
+
     async def status_notification(
         self, evse_id: int, connector_id: int, status: str, *, notify: bool = True, force_notify: bool = False
     ) -> dict:
