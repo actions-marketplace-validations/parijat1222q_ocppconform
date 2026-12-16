@@ -43,6 +43,12 @@ mode*).
   than a manual checklist;
 - anyone reviewing an OCPP implementation who wants to see the actual messages.
 
+What the existing open tooling covers, and what this suite does that it does not,
+is written down with a source for each claim in
+[`docs/DIFFERENTIATORS.md`](docs/DIFFERENTIATORS.md). The reasoning behind the
+project, including the failures it exists to catch, is in
+[`docs/WHY.md`](docs/WHY.md).
+
 ## What it is not
 
 - **Not a certification.** Passing this suite does not make a station
