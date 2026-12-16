@@ -176,8 +176,9 @@ fault bends.
   what the tool prints in its summary line, which leaves out `note:` entries by
   design; summing the per-case checks counts those notes and comes out one higher.
 - **Fresh everything per case.** Conformance cases fail in order-dependent ways
-  when state leaks; isolation buys reproducibility at a cost of about half a
-  second per case.
+  when state leaks; isolation buys reproducibility, and most cases finish well
+  inside a second. The exceptions are the handful built on the document's own
+  collection windows, which take as long as those windows require.
 - **Assertions named for the behaviour, not the field.** `seqNo increments by
   exactly one` survives a payload refactor; `seqNo check` does not.
 - **The run says what scoped it.** Every run prints one header line with the
@@ -188,8 +189,9 @@ fault bends.
   the slowest possible setting.
 - **Cases run in parallel when asked.** Each case already owns its mock CSMS and
   its own charge point, so the only shared thing is the event loop. `--concurrency`
-  runs them concurrently and reports in registry order, which turns a four-minute
-  suite into about forty seconds without weakening isolation.
+  runs them concurrently and reports in registry order, so a full pass takes
+  roughly as long as the slowest case rather than the sum of all of them, without
+  weakening isolation.
 - **Every case carries a fault.** A green case proves the station sent the right
   message; only an injected fault proves the case would notice if it did not.
 - **Stacking is the lowest limit, unless a schedule hands control away.** Two
