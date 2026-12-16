@@ -18,6 +18,7 @@ import asyncio
 import base64
 import json
 import os
+import random
 import re
 import ssl
 import time
@@ -465,6 +466,8 @@ class ReferenceChargePoint:
         self.charging_profiles: dict[int, dict] = {}
         #: Profiles that an offline period longer than their maxOfflineDuration invalidated.
         self.invalid_profiles: set = set()
+        #: The randomized delay the station drew for a schedule, by profile id (K01.FR.92).
+        self.randomized_delays: dict = {}
         #: Whether the station is sleeping the EVSE for the running transaction (Q10).
         self.evse_sleep: bool = False
         #: Transactions running with priority charging on (K21).
@@ -4143,6 +4146,22 @@ class ReferenceChargePoint:
         """Record the state of charge the EV reported, which a limitAtSoc schedule follows."""
         self.ev_soc = None if value is None else float(value)
 
+    def _randomized_delay(self, profile: dict) -> float:
+        """The delay this station drew for the profile, drawn once per schedule (K01.FR.92)."""
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        delay = schedule.get("randomizedDelay")
+        if not delay or not self.transactions:
+            # A schedule no transaction follows has nothing to spread.
+            return 0.0
+        if self.faults.on("randomized_delay_out_of_range"):
+            return float(delay) * 2
+        key = (profile.get("id"), tuple(sorted(self.transactions)))
+        if key not in self.randomized_delays:
+            self.randomized_delays[key] = random.uniform(0.0, float(delay))
+        return self.randomized_delays[key]
+
     def _soc_capped_limit(self, profile: dict, value: float, kind: str) -> float:
         """The limit a schedule asks for once the EV reached its limitAtSoc (K01.FR.100)."""
         if kind != "limit" or self.ev_soc is None or self.faults.on("soc_limit_ignored"):
@@ -4538,9 +4557,13 @@ class ReferenceChargePoint:
             and not self.transactions
         ):
             base += float(schedule["randomizedDelay"])
+        delay = self._randomized_delay(profile)
         periods = []
         for period in schedule.get("chargingSchedulePeriod") or []:
             offset = base + float(period.get("startPeriod") or 0)
+            if delay and float(period.get("startPeriod") or 0) > 0:
+                # The first period keeps its start and lasts the drawn delay longer.
+                offset += delay
             # A V2X schedule carries a setpoint, negative when the EV discharges; a
             # plain one carries a limit.
             if period.get("setpoint") is not None:
