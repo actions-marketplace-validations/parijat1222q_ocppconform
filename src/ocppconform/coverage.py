@@ -194,6 +194,10 @@ def edition4_totals(coverage: dict, portability: dict | None = None) -> dict | N
     portability = portability if portability is not None else load_portability()
     if not portability:
         return None
+    # Only the 2.0.1 coverage block has the 2023 inventory behind it; a 1.6 or 2.1 report
+    # has no Edition 4 line to draw.
+    if "summary" not in coverage or "cases" not in coverage:
+        return None
     edition4 = set(portability.get("edition4_ids") or [])
     if not edition4:
         return None
