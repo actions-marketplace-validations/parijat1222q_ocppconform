@@ -172,6 +172,23 @@ class ChargePointConfig:
     display_languages: tuple[str, ...] = ("en", "de")
     der_control_types: tuple[str, ...] = ("FixedVar", "LimitMaxDischarge")
     v2x_session: bool = False
+    #: The charging profile purposes this station accepts. A purpose it does not accept is
+    #: refused with UnsupportedPurpose, which is what a station without that capability does.
+    supported_purposes: tuple[str, ...] = (
+        "ChargingStationMaxProfile",
+        "TxDefaultProfile",
+        "TxProfile",
+        "PriorityCharging",
+        "LocalGeneration",
+    )
+    #: The optional smart charging features this station implements. A profile that asks for
+    #: one of them and does not get it is an invalid schedule, as the document requires.
+    smart_charging_features: tuple[str, ...] = (
+        "UseLocalTime",
+        "RandomizedDelay",
+        "LimitAtSoC",
+        "EvseSleep",
+    )
     #: The limit, in amps, the station's own external-constraint profile carries when an
     #: external system has handed it one. A station that generates that profile says so
     #: here; a station that does not is a station that never generates one.
@@ -3956,6 +3973,25 @@ class ReferenceChargePoint:
         schedule = profile.get("chargingSchedule") or {}
         if isinstance(schedule, list):
             schedule = schedule[0] if schedule else {}
+        if (
+            purpose
+            and purpose not in self.cfg.supported_purposes
+            and not self.faults.on("unsupported_purpose_accepted")
+        ):
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "UnsupportedPurpose"}}
+        if not self.faults.on("smart_charging_capabilities_ignored"):
+            wanted = {
+                "UseLocalTime": bool(schedule.get("useLocalTime")),
+                "RandomizedDelay": bool(schedule.get("randomizedDelay")),
+                "LimitAtSoC": bool(schedule.get("limitAtSoc")),
+                "EvseSleep": bool(
+                    schedule.get("evseSleep")
+                    or any(period.get("evseSleep") for period in schedule.get("chargingSchedulePeriod") or [])
+                ),
+            }
+            for feature, present in wanted.items():
+                if present and feature not in self.cfg.smart_charging_features:
+                    return invalid_schedule()
         unit = schedule.get("chargingRateUnit")
         if unit and unit not in self._supported_rate_units() and not self.faults.on(
             "unsupported_rate_unit_accepted"

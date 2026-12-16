@@ -2388,3 +2388,133 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
         all((profiles.get(profile_id) or {}).get("dynUpdateTime") for profile_id in (1251, 1252)),
         f"profiles={sorted(profiles)}",
     )
+
+
+def _without_purpose(purpose: str):
+    return lambda config: replace(
+        config,
+        supported_purposes=tuple(item for item in config.supported_purposes if item != purpose),
+    )
+
+
+def _without_feature(feature: str):
+    return lambda config: replace(
+        config,
+        smart_charging_features=tuple(
+            item for item in config.smart_charging_features if item != feature
+        ),
+    )
+
+
+def _profile_with(profile_id: int, purpose: str, **schedule_extra) -> dict:
+    schedule = {
+        "id": profile_id,
+        "chargingRateUnit": "A",
+        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
+    }
+    schedule.update(schedule_extra)
+    return {
+        "evseId": 0,
+        "chargingProfile": {
+            "id": profile_id,
+            "stackLevel": 0,
+            "chargingProfilePurpose": purpose,
+            "chargingProfileKind": "Absolute",
+            "chargingSchedule": schedule,
+        },
+    }
+
+
+def _unsupported_purpose_case(case_id: str, purpose: str, table: str) -> None:
+    """Register one of the two unsupported-purpose cases the document defines."""
+
+    number = case_id.split("_")[2]
+
+    async def body(ctx: CaseContext) -> None:
+        await common.booted(ctx)
+        answer = await ctx.send("SetChargingProfile", _profile_with(int(number), purpose))
+        ctx.check_equal(f"K{number}: a {purpose} profile is rejected", answer.get("status"), "Rejected")
+        ctx.check_equal(
+            f"K{number}: the rejection names an unsupported purpose",
+            (answer.get("statusInfo") or {}).get("reasonCode"),
+            "UnsupportedPurpose",
+        )
+
+    case21(
+        id=case_id,
+        block=BLOCK,
+        title=f"Set Charging Profile - Unsupported purpose - {purpose}",
+        purpose=f"A station that does not offer {purpose} refuses a profile that asks for it, naming the purpose.",
+        requirements="K01.FR.21",
+        preconditions=f"SmartChargingCtrlr.SupportedAdditionalPurposes does not contain {purpose}",
+        assertions=(
+            f"a {purpose} profile is rejected",
+            "the rejection names an unsupported purpose",
+        ),
+        fault=FaultSpec(
+            name=f"unsupported_purpose_accepted_{number}_21",
+            description=f"Takes a {purpose} profile although it does not offer that purpose.",
+            expected_case=case_id,
+            expected_check=f"K{number}: a {purpose} profile is rejected",
+            station_switch="unsupported_purpose_accepted",
+        ),
+        configure=_without_purpose(purpose),
+        notes=(
+            "The document's configuration state is that the station does not offer the purpose, so the "
+            "case takes it away from the station's own capability list rather than asserting a constant."
+        ),
+    )(body)
+
+
+_unsupported_purpose_case("TC_K_130_CS", "PriorityCharging", "priority")
+_unsupported_purpose_case("TC_K_131_CS", "LocalGeneration", "local generation")
+
+
+def _unsupported_feature_case(case_id: str, feature: str, label: str, schedule_extra: dict) -> None:
+    """Register one of the four unsupported-feature cases the document defines."""
+
+    number = case_id.split("_")[2]
+
+    async def body(ctx: CaseContext) -> None:
+        await common.booted(ctx)
+        answer = await ctx.send(
+            "SetChargingProfile", _profile_with(int(number), "TxDefaultProfile", **schedule_extra)
+        )
+        ctx.check_equal(f"K{number}: a profile asking for {label} is rejected", answer.get("status"), "Rejected")
+        ctx.check_equal(
+            f"K{number}: the rejection names an invalid schedule",
+            (answer.get("statusInfo") or {}).get("reasonCode"),
+            "InvalidSchedule",
+        )
+
+    case21(
+        id=case_id,
+        block=BLOCK,
+        title=f"Set Charging Profile - Unsupported feature - {feature}",
+        purpose=f"A station without {feature} refuses a schedule that asks for it as an invalid schedule.",
+        requirements="K01.FR.21",
+        preconditions=f"SmartChargingCtrlr.SupportsFeature[{feature}] is false or absent",
+        assertions=(
+            f"a profile asking for {label} is rejected",
+            "the rejection names an invalid schedule",
+        ),
+        fault=FaultSpec(
+            name=f"unsupported_feature_accepted_{number}_21",
+            description=f"Takes a schedule that asks for {label} although it does not offer it.",
+            expected_case=case_id,
+            expected_check=f"K{number}: a profile asking for {label} is rejected",
+            station_switch="smart_charging_capabilities_ignored",
+        ),
+        configure=_without_feature(feature),
+    )(body)
+
+
+_unsupported_feature_case("TC_K_132_CS", "UseLocalTime", "local times", {"useLocalTime": True})
+_unsupported_feature_case("TC_K_133_CS", "RandomizedDelay", "a randomized delay", {"randomizedDelay": 600})
+_unsupported_feature_case("TC_K_134_CS", "LimitAtSoC", "a state-of-charge limit", {"limitAtSoc": {"soc": 60, "limit": 6.0}})
+_unsupported_feature_case(
+    "TC_K_135_CS",
+    "EvseSleep",
+    "an EVSE sleep period",
+    {"chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3, "evseSleep": True}]},
+)

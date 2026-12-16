@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 458 implemented, 0 excluded, 120 not implemented.
+578 charge-point cases in the document: 464 implemented, 0 excluded, 114 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -404,12 +404,12 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_124_CS | Dynamic charging profiles by external system - No Dynamic | implemented |  |
 | TC_K_125_CS | Dynamic charging profiles by external system - Dynamic charging | implemented |  |
 | TC_K_129_CS | Set Charging Profile - PriorityCharging persistent over reboot | not_implemented |  |
-| TC_K_130_CS | Set Charging Profile - PriorityCharging unsupported | not_implemented |  |
-| TC_K_131_CS | Set Charging Profile - LocalGeneration unsupported | not_implemented |  |
-| TC_K_132_CS | Set Charging Profile - useLocalTime unsupported | not_implemented |  |
-| TC_K_133_CS | Set Charging Profile - RandomizedDelay unsupported | not_implemented |  |
-| TC_K_134_CS | Set Charging Profile - LimitAtSoC unsupported | not_implemented |  |
-| TC_K_135_CS | Idle operationMode - Set Charging Profile - EvseSleep unsupported | not_implemented |  |
+| TC_K_130_CS | Set Charging Profile - PriorityCharging unsupported | implemented |  |
+| TC_K_131_CS | Set Charging Profile - LocalGeneration unsupported | implemented |  |
+| TC_K_132_CS | Set Charging Profile - useLocalTime unsupported | implemented |  |
+| TC_K_133_CS | Set Charging Profile - RandomizedDelay unsupported | implemented |  |
+| TC_K_134_CS | Set Charging Profile - LimitAtSoC unsupported | implemented |  |
+| TC_K_135_CS | Idle operationMode - Set Charging Profile - EvseSleep unsupported | implemented |  |
 | TC_K_136_CS | Set Charging Profile - Local time - TimeZone | not_implemented |  |
 | TC_L_01_CS | Secure Firmware Update - Installation successful | implemented |  |
 | TC_L_02_CS | Secure Firmware Update - InstallScheduled | implemented |  |
