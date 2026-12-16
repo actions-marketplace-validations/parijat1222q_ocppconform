@@ -468,3 +468,413 @@ async def run_h_22_cs(ctx: CaseContext) -> None:
         "H22: ReserveNow is Rejected while ReservationCtrlr.Enabled is false", response.get("status"), "Rejected"
     )
     ctx.check("H22: no reservation is held", not ctx.cp.reservations, f"reservations={list(ctx.cp.reservations)}")
+
+
+# ---------------------------------------------------------------------------
+# H01(S1) - a reservation that names no EVSE
+# ---------------------------------------------------------------------------
+def _non_evse_specific(config):
+    """The station may reserve an EVSE the CSMS did not name."""
+    config = _reservation_config(config)
+    variables = dict(config.variables)
+    variables[("ReservationCtrlr", "NonEvseSpecific")] = "true"
+    return replace(config, variables=variables)
+
+
+def _two_evses(config):
+    """A station with two EVSEs, so "all EVSEs" means more than one."""
+    config = _non_evse_specific(config)
+    return replace(config, connectors=((1, 1), (2, 1)))
+
+
+async def _reserve_unspecified(ctx: CaseContext, reservation_id: int, token: str, group: str | None = None) -> dict:
+    payload: dict = {
+        "id": reservation_id,
+        "expiryDateTime": "2030-01-01T00:00:00Z",
+        "idToken": {"idToken": token, "type": ctx.cp.cfg.id_token_type},
+    }
+    if group is not None:
+        payload["groupIdToken"] = {"idToken": group, "type": ctx.cp.cfg.id_token_type}
+    return await ctx.send("ReserveNow", payload)
+
+
+def _reserved_connectors(ctx: CaseContext) -> list[tuple[int, int]]:
+    return [key for key in ctx.cp.reserved]
+
+
+@_h(
+    "TC_H_08_CS",
+    "Reserve an unspecified EVSE - Accepted",
+    "A station that may reserve an EVSE the CSMS did not name places the reservation on its free EVSE, "
+    "reports it Reserved, and lets that driver charge when they arrive.",
+    "H01.FR.04, H01.FR.07, H01.FR.15, H03.FR.03",
+    (
+        "the unspecified reservation is accepted",
+        "the connector reports Reserved",
+        "a NotifyEvent reports AvailabilityState Reserved",
+        "the transaction reaches chargingState Charging when the reserved driver arrives",
+    ),
+    FaultSpec(
+        name="unspecified_reservation_unreported",
+        description="Accepts a reservation without a named EVSE but leaves the connector Available.",
+        expected_case="TC_H_08_CS",
+        expected_check="H08: the connector reports Reserved",
+    ),
+    configure=_non_evse_specific,
+    preconditions="ReservationNonEvseSpecific is true",
+)
+async def run_h_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    seen = len(ctx.cp_calls("StatusNotification"))
+    seen_event = len(ctx.cp_calls("NotifyEvent"))
+    response = await _reserve_unspecified(ctx, 10, ctx.cp.cfg.valid_id_token)
+    ctx.check_equal("H08: the unspecified reservation is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    statuses = _statuses(ctx, seen)
+    ctx.check(
+        "H08: the connector reports Reserved",
+        any(p.get("connectorStatus") == "Reserved" for p in statuses),
+        f"statuses={[(p.get('evseId'), p.get('connectorId'), p.get('connectorStatus')) for p in statuses]}",
+    )
+    ctx.check(
+        "H08: a NotifyEvent reports AvailabilityState Reserved",
+        bool(_availability_events(ctx, "Reserved", since=seen_event)),
+        f"events={[(e.get('actualValue'), e.get('component')) for e in _availability_events(ctx, 'Reserved', since=seen_event)]}",
+    )
+    await common.authorized(ctx)
+    await common.energy_transfer_started(ctx)
+
+
+@_h(
+    "TC_H_09_CS",
+    "Reserve an unspecified EVSE - Occupied - EVSE Reserved",
+    "When every EVSE is already reserved, an unspecified reservation is answered Occupied.",
+    "H01.FR.11",
+    (
+        "every EVSE is reserved",
+        "the unspecified reservation is answered Occupied",
+    ),
+    FaultSpec(
+        name="unspecified_reservation_ignores_reserved",
+        description="Accepts an unspecified reservation although every EVSE is already reserved.",
+        expected_case="TC_H_09_CS",
+        expected_check="H09: the unspecified reservation is answered Occupied",
+    ),
+    configure=_non_evse_specific,
+    preconditions="ReservationNonEvseSpecific is true",
+)
+async def run_h_09_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.reserved(ctx, 1, ctx.cp.cfg.valid_id_token, reservation_id=11)
+    ctx.check(
+        "H09: every EVSE is reserved",
+        all(key in ctx.cp.reserved for key in ctx.cp.cfg.connectors),
+        f"reserved={sorted(ctx.cp.reserved)}",
+    )
+    response = await _reserve_unspecified(ctx, 12, OTHER_TOKEN)
+    ctx.check_equal("H09: the unspecified reservation is answered Occupied", response.get("status"), "Occupied")
+
+
+@_h(
+    "TC_H_10_CS",
+    "Reserve an unspecified EVSE - Occupied - EVSE Occupied",
+    "When every EVSE has a transaction on it, an unspecified reservation is answered Occupied.",
+    "H01.FR.13",
+    (
+        "the transaction is running",
+        "the unspecified reservation is answered Occupied",
+    ),
+    FaultSpec(
+        name="unspecified_reservation_ignores_occupied",
+        description="Accepts an unspecified reservation although every EVSE is charging.",
+        expected_case="TC_H_10_CS",
+        expected_check="H10: the unspecified reservation is answered Occupied",
+    ),
+    configure=_non_evse_specific,
+    preconditions="ReservationNonEvseSpecific is true",
+)
+async def run_h_10_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    ctx.check("H10: the transaction is running", bool(ctx.cp.transactions), f"transactions={list(ctx.cp.transactions)}")
+    response = await _reserve_unspecified(ctx, 13, OTHER_TOKEN)
+    ctx.check_equal("H10: the unspecified reservation is answered Occupied", response.get("status"), "Occupied")
+
+
+@_h(
+    "TC_H_12_CS",
+    "Reserve an unspecified EVSE - Unavailable",
+    "When the station is Inoperative, an unspecified reservation is answered Unavailable.",
+    "H01.FR.14",
+    (
+        "the station is Inoperative",
+        "the unspecified reservation is answered Unavailable",
+    ),
+    FaultSpec(
+        name="unspecified_reservation_ignores_unavailable",
+        description="Accepts an unspecified reservation on a station whose connectors are all Unavailable.",
+        expected_case="TC_H_12_CS",
+        expected_check="H12: the unspecified reservation is answered Unavailable",
+    ),
+    configure=_non_evse_specific,
+    preconditions="ReservationNonEvseSpecific is true",
+)
+async def run_h_12_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("ChangeAvailability", {"operationalStatus": "Inoperative"})
+    ctx.check_equal("H12: ChangeAvailabilityResponse.status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    ctx.check(
+        "H12: the station is Inoperative",
+        all(ctx.cp.connector_status.get(key) == "Unavailable" for key in ctx.cp.cfg.connectors),
+        f"statuses={ {k: ctx.cp.connector_status.get(k) for k in ctx.cp.cfg.connectors} }",
+    )
+    reservation = await _reserve_unspecified(ctx, 14, ctx.cp.cfg.valid_id_token)
+    ctx.check_equal("H12: the unspecified reservation is answered Unavailable", reservation.get("status"), "Unavailable")
+
+
+@_h(
+    "TC_H_14_CS",
+    "Reserve an unspecified EVSE - Amount of EVSEs available equals the amount of reservations",
+    "Reserving every EVSE one unspecified reservation at a time is accepted each time, and leaves every "
+    "connector Reserved.",
+    "H01.FR.20",
+    (
+        "every unspecified reservation is accepted",
+        "every connector of the station reports Reserved",
+    ),
+    FaultSpec(
+        name="last_unspecified_reservation_refused",
+        description="Refuses the unspecified reservation that would fill the station's last free EVSE.",
+        expected_case="TC_H_14_CS",
+        expected_check="H14: every unspecified reservation is accepted",
+    ),
+    configure=_two_evses,
+    preconditions="ReservationNonEvseSpecific is true",
+)
+async def run_h_14_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    evses = sorted({key[0] for key in ctx.cp.cfg.connectors})
+    statuses = []
+    for index, _evse_id in enumerate(evses):
+        response = await _reserve_unspecified(ctx, 20 + index, f"04C{index}A1B2C3D4E5")
+        statuses.append(response.get("status"))
+    ctx.check_equal("H14: every unspecified reservation is accepted", statuses, ["Accepted"] * len(evses))
+    await ctx.settle(0.3)
+    ctx.check(
+        "H14: every connector of the station reports Reserved",
+        all(ctx.cp.connector_status.get(key) == "Reserved" for key in ctx.cp.cfg.connectors),
+        f"statuses={ {k: ctx.cp.connector_status.get(k) for k in ctx.cp.cfg.connectors} }",
+    )
+
+
+@_h(
+    "TC_H_19_CS",
+    "Reserve a specific EVSE - Use a reserved EVSE with GroupId",
+    "An idToken that belongs to the group the EVSE was reserved for may use the reservation.",
+    "H01.FR.15, H03.FR.04, H03.FR.08",
+    (
+        "the reservation carries the group idToken",
+        "the connector reports Available once a token of the reserved group authorized",
+        "the transaction reaches chargingState Charging",
+    ),
+    FaultSpec(
+        name="reservation_group_token_ignored",
+        description="Refuses a token that belongs to the group the EVSE was reserved for.",
+        expected_case="TC_H_19_CS",
+        expected_check="H19: the transaction reaches chargingState Charging",
+    ),
+    preconditions="the station implements ReservationCtrlr with ReservationAvailable true",
+)
+async def run_h_19_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    group = "GRP-0001"
+    ctx.csms.set_default(
+        "Authorize",
+        {"idTokenInfo": {"status": "Accepted", "groupIdToken": {"idToken": group, "type": ctx.cp.cfg.id_token_type}}},
+    )
+    response = await ctx.send(
+        "ReserveNow",
+        {
+            "id": 30,
+            "expiryDateTime": "2030-01-01T00:00:00Z",
+            "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": ctx.cp.cfg.id_token_type},
+            "groupIdToken": {"idToken": group, "type": ctx.cp.cfg.id_token_type},
+            "evseId": ctx.cp.cfg.evse_id,
+        },
+    )
+    ctx.check_equal("H19: the reservation carries the group idToken", response.get("status"), "Accepted")
+    ctx.check(
+        "H19: the reservation carries the group idToken",
+        any(r.group_id_token == group for r in ctx.cp.reservations.values()),
+        f"reservations={[r.group_id_token for r in ctx.cp.reservations.values()]}",
+    )
+    seen = len(ctx.cp_calls("StatusNotification"))
+    await common.authorized(ctx, OTHER_TOKEN)
+    await ctx.settle(0.3)
+    statuses = _statuses(ctx, seen)
+    ctx.check(
+        "H19: the connector reports Available once a token of the reserved group authorized",
+        any(p.get("connectorStatus") == "Available" for p in statuses),
+        f"statuses={[(p.get('evseId'), p.get('connectorStatus')) for p in statuses]}",
+    )
+    await common.energy_transfer_started(ctx)
+    events = common.tx_events(ctx)
+    ctx.check(
+        "H19: the transaction reaches chargingState Charging",
+        any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events),
+        f"chargingStates={[(e.get('transactionInfo') or {}).get('chargingState') for e in events]}",
+    )
+
+
+@_h(
+    "TC_H_23_CS",
+    "Reserve a specific EVSE - Replace reservation",
+    "A ReserveNow that carries the id of a reservation that is already there replaces it, and the new "
+    "idToken may use the EVSE.",
+    "H01.FR.02",
+    (
+        "the replacement is accepted",
+        "the EVSE is still reported Reserved",
+        "the transaction reaches chargingState Charging for the new idToken",
+    ),
+    FaultSpec(
+        name="reservation_replace_ignored",
+        description="Answers Occupied when the CSMS replaces an existing reservation with the same id.",
+        expected_case="TC_H_23_CS",
+        expected_check="H23: the replacement is accepted",
+    ),
+    preconditions="the station implements ReservationCtrlr with ReservationAvailable true",
+)
+async def run_h_23_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    reservation_id = await common.reserved(ctx, ctx.cp.cfg.evse_id, reservation_id=31)
+    seen = len(ctx.cp_calls("StatusNotification"))
+    response = await ctx.send(
+        "ReserveNow",
+        {
+            "id": reservation_id,
+            "expiryDateTime": "2030-01-01T00:00:00Z",
+            "idToken": {"idToken": OTHER_TOKEN, "type": ctx.cp.cfg.id_token_type},
+            "evseId": ctx.cp.cfg.evse_id,
+        },
+    )
+    ctx.check_equal("H23: the replacement is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    ctx.check(
+        "H23: the EVSE is still reported Reserved",
+        any(p.get("evseId") == ctx.cp.cfg.evse_id and p.get("connectorStatus") == "Reserved" for p in _statuses(ctx, seen)),
+        f"statuses={[(p.get('evseId'), p.get('connectorStatus')) for p in _statuses(ctx, seen)]}",
+    )
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    await common.authorized(ctx, OTHER_TOKEN)
+    await common.energy_transfer_started(ctx)
+
+
+@_h(
+    "TC_H_24_CS",
+    "Reserve an unspecified EVSE - GroupIdToken",
+    "An unspecified reservation with a group idToken takes the last free EVSE, and a token of that group "
+    "may use it.",
+    "H03.FR.06",
+    (
+        "the unspecified reservation with a group idToken is accepted",
+        "the last free EVSE reports Reserved",
+        "the transaction reaches chargingState Charging for a token of the group",
+    ),
+    FaultSpec(
+        name="group_reservation_not_placed",
+        description="Accepts an unspecified reservation with a group idToken but reserves no EVSE.",
+        expected_case="TC_H_24_CS",
+        expected_check="H24: the last free EVSE reports Reserved",
+    ),
+    configure=_two_evses,
+    preconditions="ReservationNonEvseSpecific is true, and all EVSEs but one are reserved",
+)
+async def run_h_24_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    group = "GRP-0002"
+    await common.reserved(ctx, 1, ctx.cp.cfg.valid_id_token, reservation_id=40)
+    seen = len(ctx.cp_calls("StatusNotification"))
+    response = await _reserve_unspecified(ctx, 41, OTHER_TOKEN, group=group)
+    ctx.check_equal("H24: the unspecified reservation with a group idToken is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    free = [key for key in ctx.cp.cfg.connectors if key[0] != 1]
+    ctx.check(
+        "H24: the last free EVSE reports Reserved",
+        all(ctx.cp.connector_status.get(key) == "Reserved" for key in free),
+        f"statuses={ {k: ctx.cp.connector_status.get(k) for k in free} }",
+    )
+    ctx.csms.set_default(
+        "Authorize",
+        {"idTokenInfo": {"status": "Accepted", "groupIdToken": {"idToken": group, "type": ctx.cp.cfg.id_token_type}}},
+    )
+    token = "04D4E5F6A1B2C3"
+    status = await ctx.cp.present_token(token, 2, 1)
+    ctx.check_equal("H24: the CSMS accepted the token of the group", status, "Accepted")
+    await ctx.cp.enter_parking_bay(2, 1)
+    await ctx.cp.plug_in(2, 1)
+    await ctx.cp.start_energy_transfer(2, 1)
+    await ctx.settle(0.3)
+    events = common.tx_events(ctx)
+    ctx.check(
+        "H24: the transaction reaches chargingState Charging for a token of the group",
+        any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events),
+        f"chargingStates={[(e.get('transactionInfo') or {}).get('chargingState') for e in events]}",
+    )
+
+
+@_h(
+    "TC_H_21_CS",
+    "Charging Station cancels reservation when Unavailable",
+    "An EVSE that the CSMS sets Inoperative loses its reservation, and the station reports it Removed.",
+    "H01.FR.17",
+    (
+        "ChangeAvailabilityResponse.status is Accepted",
+        "every connector of the EVSE reports Unavailable",
+        "a ReservationStatusUpdateRequest reports the reservation Removed",
+        "every connector of the EVSE reports Available again when it is set Operative",
+        "the transaction reaches chargingState Charging afterwards",
+    ),
+    FaultSpec(
+        name="reservation_not_cancelled_on_unavailable",
+        description="Keeps a reservation on an EVSE that was set Inoperative, and never reports it.",
+        expected_case="TC_H_21_CS",
+        expected_check="H21: a ReservationStatusUpdateRequest reports the reservation Removed",
+    ),
+    preconditions="the station implements ReservationCtrlr with ReservationAvailable true",
+)
+async def run_h_21_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    reservation_id = await common.reserved(ctx, ctx.cp.cfg.evse_id, reservation_id=50)
+    seen = len(ctx.cp_calls("StatusNotification"))
+    response = await ctx.send(
+        "ChangeAvailability", {"operationalStatus": "Inoperative", "evse": {"id": ctx.cp.cfg.evse_id}}
+    )
+    ctx.check_equal("H21: ChangeAvailabilityResponse.status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    statuses = _statuses(ctx, seen)
+    ctx.check(
+        "H21: every connector of the EVSE reports Unavailable",
+        any(p.get("evseId") == ctx.cp.cfg.evse_id and p.get("connectorStatus") == "Unavailable" for p in statuses),
+        f"statuses={[(p.get('evseId'), p.get('connectorStatus')) for p in statuses]}",
+    )
+    updates = _reservation_updates(ctx)
+    ctx.check(
+        "H21: a ReservationStatusUpdateRequest reports the reservation Removed",
+        any(u.get("reservationId") == reservation_id and u.get("reservationUpdateStatus") == "Removed" for u in updates),
+        f"updates={updates}",
+    )
+    seen = len(ctx.cp_calls("StatusNotification"))
+    back = await ctx.send(
+        "ChangeAvailability", {"operationalStatus": "Operative", "evse": {"id": ctx.cp.cfg.evse_id}}
+    )
+    ctx.check_equal("H21: ChangeAvailabilityResponse.status is Accepted", back.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    ctx.check(
+        "H21: every connector of the EVSE reports Available again when it is set Operative",
+        any(p.get("evseId") == ctx.cp.cfg.evse_id and p.get("connectorStatus") == "Available" for p in _statuses(ctx, seen)),
+        f"statuses={[(p.get('evseId'), p.get('connectorStatus')) for p in _statuses(ctx, seen)]}",
+    )
+    await common.authorized(ctx)
+    await common.energy_transfer_started(ctx)

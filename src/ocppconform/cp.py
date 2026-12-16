@@ -2498,7 +2498,7 @@ class ReferenceChargePoint:
         allowed: set[str] = set()
         if reservation.id_token:
             allowed.add(reservation.id_token)
-        if reservation.group_id_token:
+        if reservation.group_id_token and not self.faults.on("reservation_group_token_ignored"):
             allowed |= {t for t, group in self.group_tokens.items() if group == reservation.group_id_token}
         return token is not None and token in allowed
 
@@ -2512,6 +2512,8 @@ class ReferenceChargePoint:
             if not self.faults.on("occupied_evse_reserved"):
                 return "Occupied"
         held = {self.reserved[key] for key in keys if key in self.reserved}
+        if reservation_id is not None and reservation_id in held and self.faults.on("reservation_replace_ignored"):
+            return "Occupied"
         if held - {reservation_id}:
             if not self.faults.on("reserved_evse_reserved_again"):
                 return "Occupied"
@@ -2519,21 +2521,38 @@ class ReferenceChargePoint:
 
     def _free_evse(self, connector_type: str | None) -> int | None:
         """The EVSE an unspecified reservation goes to: the first one that is free."""
-        for evse_id in sorted({key[0] for key in self.evs}):
-            if self._reservation_status(evse_id, None) != "Accepted":
-                continue
-            if connector_type is not None and not any(
-                self._connector_type(key) == connector_type for key in self._evse_keys(evse_id)
-            ):
-                continue
-            return evse_id
-        return None
+        free = [
+            evse_id
+            for evse_id in sorted({key[0] for key in self.evs})
+            if self._reservation_status(evse_id, None) == "Accepted"
+            and (
+                connector_type is None
+                or any(self._connector_type(key) == connector_type for key in self._evse_keys(evse_id))
+            )
+        ]
+        if not free:
+            return None
+        if self.faults.on("last_unspecified_reservation_refused") and len(free) == 1:
+            return None
+        return free[0]
 
     def _no_free_evse_status(self, connector_type: str | None = None) -> str:
-        """Why an unspecified reservation was refused: unavailable, or taken."""
+        """Why an unspecified reservation was refused: unavailable, or taken.
+
+        The three switches are the three defects a case here names: a station that
+        answers Accepted although there is nothing to reserve.
+        """
         statuses = [self.connector_status.get(key) for key in self.evs]
         if statuses and all(status in ("Unavailable", "Faulted") for status in statuses):
+            if self.faults.on("unspecified_reservation_ignores_unavailable"):
+                return "Accepted"
             return "Unavailable"
+        if any(self.transactions.get(key) is not None for key in self.evs):
+            if self.faults.on("unspecified_reservation_ignores_occupied"):
+                return "Accepted"
+            return "Occupied"
+        if self.faults.on("unspecified_reservation_ignores_reserved"):
+            return "Accepted"
         return "Occupied"
 
     def _connector_type(self, key: tuple[int, int]) -> str | None:
@@ -2614,6 +2633,9 @@ class ReferenceChargePoint:
         status = self._reservation_status(evse_id, reservation_id)
         if status != "Accepted":
             return {"status": status}
+        if payload.get(self.reserve_now_evse_field) is None and self.faults.on("group_reservation_not_placed"):
+            if (payload.get("groupIdToken") or {}).get("idToken"):
+                return {"status": "Accepted"}
         previous = self.reservations.get(reservation_id) if reservation_id is not None else None
         if previous is not None:
             self._forget_reservation(previous)
@@ -2628,8 +2650,12 @@ class ReferenceChargePoint:
         self.reservations[reservation.id] = reservation
         for key in self._evse_keys(evse_id):
             self.reserved[key] = reservation.id
-        for key in self._evse_keys(evse_id):
-            await self.status_notification(key[0], key[1], "Reserved")
+        silent = payload.get(self.reserve_now_evse_field) is None and self.faults.on(
+            "unspecified_reservation_unreported"
+        )
+        if not silent:
+            for key in self._evse_keys(evse_id):
+                await self.status_notification(key[0], key[1], "Reserved")
         reservation.timer = self._spawn(self._reservation_expiry(reservation), name="cp-reservation-expiry")
         return {"status": "Accepted"}
 
@@ -2719,6 +2745,18 @@ class ReferenceChargePoint:
             await asyncio.sleep(0.02)
         await self._apply_availability(targets, status)
 
+    async def _cancel_reservations_on(self, targets) -> None:
+        """An EVSE that goes Inoperative loses its reservation, and the CSMS is told (H01.FR.17)."""
+        ended: set[int] = set()
+        for key in targets:
+            reservation = self._reservation_for_key(key)
+            if reservation is None or reservation.id in ended:
+                continue
+            ended.add(reservation.id)
+            if self.faults.on("reservation_not_cancelled_on_unavailable"):
+                continue
+            await self._end_reservation(reservation, "Removed")
+
     async def _apply_availability(self, targets, status: str) -> None:
         ignored = ("availability_ignored", "evse_inoperative_not_reported",
                    "connector_inoperative_not_reported", "station_inoperative_not_reported")
@@ -2728,6 +2766,8 @@ class ReferenceChargePoint:
             return
         if any(self.faults.on(name) for name in stuck) and status == "Operative":
             return
+        if status == "Inoperative":
+            await self._cancel_reservations_on(targets)
         connector_status = "Unavailable" if status == "Inoperative" else "Available"
         if status == "Inoperative" and any(
             self.faults.on(name)

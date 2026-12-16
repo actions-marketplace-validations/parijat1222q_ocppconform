@@ -48,6 +48,7 @@ CHARGING_STATION_ACTIONS = (
     "ReportChargingProfiles",
     "NotifyEVChargingNeeds",
     "NotifyEVChargingSchedule",
+    "ReservationStatusUpdate",
 )
 
 ResponseSpec = dict | Callable[[rpc.Call], Awaitable[dict]] | rpc.CallErrorResponse
