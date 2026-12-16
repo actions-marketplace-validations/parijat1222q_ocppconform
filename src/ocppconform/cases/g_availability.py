@@ -469,3 +469,59 @@ async def tc_g_19_cs(ctx: CaseContext) -> None:
 )
 async def tc_g_21_cs(ctx: CaseContext) -> None:
     await _persist_case(ctx, evse=None, label="G21")
+
+
+@case(
+    id="TC_G_20_CS",
+    block=BLOCK,
+    table="Table 132",
+    title="Connector status Notification - Lock Failure",
+    part6=f"{DOC} Table 132, TC_G_20_CS",
+    purpose="A failed connector plug retention lock is reported as a problem on that variable, and the station "
+            "does not start a charge through it.",
+    requirements="G05.FR.01, G05.FR.02",
+    preconditions="the EV driver is authorized and the connector lock fails",
+    assertions=(
+        "the station reports the lock problem as an event",
+        "the event names the lock component and variable with the value true",
+        "no charge starts through that connector",
+    ),
+    fault=FaultSpec(
+        name="lock_failure_charges_anyway",
+        description="Starts a charge although the connector lock has failed.",
+        expected_case="TC_G_20_CS",
+        expected_check="G20: no charge starts through that connector",
+        station_switch="lock_failure_charges_anyway",
+    ),
+)
+async def tc_g_20_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    # The lock fails before the driver's token is presented, which is when the station would start.
+    await ctx.cp.connector_lock_failure()
+    await common.authorized(ctx)
+    await ctx.settle(0.5)
+    events = [
+        event
+        for frame in ctx.cp_calls("NotifyEvent")
+        for event in (frame.payload or {}).get("eventData") or []
+    ]
+    lock = [
+        event
+        for event in events
+        if ((event.get("component") or {}).get("name") == "ConnectorPlugRetentionLock")
+        and ((event.get("variable") or {}).get("name") == "Problem")
+    ]
+    ctx.check("G20: the station reports the lock problem as an event", bool(lock), f"events={events}")
+    ctx.check(
+        "G20: the event names the lock component and variable with the value true",
+        bool(lock) and lock[-1].get("actualValue") == "true" and lock[-1].get("trigger") == "Delta",
+        f"event={lock[-1] if lock else None}",
+    )
+    await common.ev_connected_pre_session(ctx)
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.4)
+    ctx.check(
+        "G20: no charge starts through that connector",
+        ctx.cp.transaction is None,
+        f"transaction={ctx.cp.transaction}",
+    )

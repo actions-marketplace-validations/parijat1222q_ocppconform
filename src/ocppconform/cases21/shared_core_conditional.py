@@ -23,6 +23,7 @@ from ..cases import (
     d_local_list as d_local_list,
     e_transactions as e_transactions,
     f_remote_control as f_remote_control,
+    g_availability as g_availability,
     h_reservation as h_reservation,
     i_tariff as i_tariff,
     j_meter_values as j_meter_values,
@@ -3882,3 +3883,26 @@ async def run_k_15_cs_21(ctx: CaseContext) -> None:
 )
 async def run_c_14_cs_21(ctx: CaseContext) -> None:
     await c_authorization.tc_c_14_cs(ctx)
+
+@case21(
+    id='TC_G_20_CS',
+    title='Connector status Notification - Lock Failure',
+    block='G',
+    purpose='A failed connector plug retention lock is reported as a problem on that variable, and the station does not start a charge through it.',
+    requirements='G05.FR.01, G05.FR.02',
+    preconditions='the connector lock fails before the driver is authorized',
+    assertions=(
+        'the station reports the lock problem as an event',
+        'the event names the lock component and variable with the value true',
+        'no charge starts through that connector',
+    ),
+    fault=FaultSpec(
+        name='lock_failure_charges_anyway_21',
+        description='Starts a charge although the connector lock has failed.',
+        expected_case='TC_G_20_CS',
+        expected_check='G20: no charge starts through that connector',
+        station_switch='lock_failure_charges_anyway',
+    ),
+)
+async def run_g_20_cs_21(ctx: CaseContext) -> None:
+    await g_availability.tc_g_20_cs(ctx)

@@ -570,6 +570,8 @@ class ReferenceChargePoint:
         self.ev_soc: float | None = None
         #: Charging limits an external system put on the station, by profile id (K12).
         self.external_constraints: dict[int, dict] = {}
+        #: Whether the connector's plug retention lock has failed, which stops a charge starting (G05).
+        self.lock_problem: bool = False
         #: The setpoint an external control system last asked for (Q05).
         self.external_setpoint: dict | None = None
         #: The charge and discharge limits an external system last applied (Q05).
@@ -1140,6 +1142,21 @@ class ReferenceChargePoint:
             return False
         return not any(monitor.severity <= level for monitor in monitors)
 
+    async def connector_lock_failure(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        """The connector plug retention lock fails: the station says so and refuses to charge (G05)."""
+        key = self._key(evse_id, connector_id)
+        self.lock_problem = True
+        if self.faults.on("lock_problem_not_reported"):
+            return
+        await self.notify_event(
+            key[0],
+            key[1],
+            "ConnectorPlugRetentionLock",
+            "Problem",
+            "true",
+            trigger="Delta",
+        )
+
     async def notify_event(
         self,
         evse_id: int | None,
@@ -1337,6 +1354,9 @@ class ReferenceChargePoint:
             if remote_start_id is None:
                 return
             trigger = "RemoteStart"
+        if self.lock_problem and not self.faults.on("lock_failure_charges_anyway"):
+            # A connector whose retention lock has failed does not start a charge (G05.FR.01).
+            return
         if self.faults.on("no_event_before_cable") and not self.evs[key].connected:
             return
         status, token = self._auth_for(key)
