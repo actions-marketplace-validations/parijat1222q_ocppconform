@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P, Q, R a
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 270 implemented, 0 excluded, 308 not implemented.
+578 charge-point cases in the document: 271 implemented, 0 excluded, 307 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -557,7 +557,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_Q_104_CS | V2X Authorisation - ISO15118-20 - Scheduled Control | not_implemented |  |
 | TC_Q_107_CS | V2X Authorisation - ISO15118-20 - Charging only (V2X control) | not_implemented |  |
 | TC_Q_109_CS | Central dynamic schedule control with setpoint - push | implemented |  |
-| TC_Q_110_CS | Central V2X control with dynamic CSMS setpoint - pull | not_implemented |  |
+| TC_Q_110_CS | Central V2X control with dynamic CSMS setpoint - pull | implemented |  |
 | TC_Q_111_CS | External V2X control - with a charging profile from CSMS - setpoint | not_implemented |  |
 | TC_Q_112_CS | External V2X control - with a charging profile from CSMS - limit | not_implemented |  |
 | TC_Q_113_CS | External V2X control - with a charging profile from CSMS - Duration | not_implemented |  |

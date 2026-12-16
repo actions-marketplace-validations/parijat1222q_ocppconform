@@ -3982,6 +3982,25 @@ class ReferenceChargePoint:
             self._spawn(self._after_tx_profile(profile, evse_id), name="cp-ev-schedule")
         return {"status": "Accepted"}
 
+    async def pull_dynamic_schedule_update(self, profile_id: int) -> dict:
+        """Ask the CSMS for the current setpoint of a dynamic schedule (K28.FR.08)."""
+        response = await self._send("PullDynamicScheduleUpdate", {"chargingProfileId": profile_id})
+        profile = self.charging_profiles.get(profile_id)
+        if profile is None or response.get("status") != "Accepted":
+            return response
+        if self.faults.on("dynamic_schedule_pull_ignored"):
+            return response
+        update = response.get("scheduleUpdate") or {}
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        periods = schedule.get("chargingSchedulePeriod") or []
+        if periods and update.get("limit") is not None:
+            periods[0]["limit"] = update["limit"]
+        if not self.faults.on("dyn_update_time_not_reported"):
+            profile["dynUpdateTime"] = utc_now()
+        return response
+
     async def _on_update_dynamic_schedule(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         payload = call.payload or {}

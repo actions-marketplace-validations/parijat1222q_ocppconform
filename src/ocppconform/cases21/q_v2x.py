@@ -324,3 +324,69 @@ async def tc_q_128_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "Q128: the composite schedule falls back once the offline period passed maxOfflineDuration", setpoint, -6.0
     )
+
+
+@case21(
+    id="TC_Q_110_CS",
+    block=BLOCK,
+    title="Central V2X control with dynamic CSMS setpoint - pull",
+    purpose="The station pulls a dynamic schedule's current setpoint and reports the time it was updated.",
+    requirements="K28.FR.08, K28.FR.09",
+    preconditions="the station runs a transaction with a dynamic schedule",
+    assertions=(
+        "the station pulls the schedule update for the profile it holds",
+        "the report carries the setpoint the CSMS sent",
+        "the report carries the time of the pull",
+    ),
+    fault=FaultSpec(
+        name="dynamic_schedule_pull_ignored_21",
+        description="Pulls the schedule update and does not apply it.",
+        expected_case="TC_Q_110_CS",
+        expected_check="Q110: the report carries the setpoint the CSMS sent",
+        station_switch="dynamic_schedule_pull_ignored",
+    ),
+    configure=lambda config: replace(config, v2x_session=True),
+)
+async def tc_q_110_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    response = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 123,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": {
+                    "id": 123,
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [
+                        {"startPeriod": 0, "limit": 10.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
+                    ],
+                },
+            },
+        },
+    )
+    ctx.check_equal("Q110: the dynamic profile is accepted", response.get("status"), "Accepted")
+    pulled = await ctx.cp.pull_dynamic_schedule_update(123)
+    ctx.check_equal("Q110: the station pulls the schedule update for the profile it holds", pulled.get("status"), "Accepted")
+    request = ctx.cp_calls("PullDynamicScheduleUpdate")
+    ctx.check_equal(
+        "Q110: the pull names the profile",
+        ((request[-1].payload or {}).get("chargingProfileId") if request else None),
+        123,
+    )
+    report = await ctx.send("GetChargingProfiles", {"requestId": 11001, "chargingProfile": {"chargingProfileId": 123}})
+    ctx.check_equal("Q110: the profile is reported", report.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    profile = _reported_profile(ctx, 11001)
+    periods = ((profile.get("chargingSchedule") or {}).get("chargingSchedulePeriod") or [{}])
+    ctx.check_equal("Q110: the report carries the setpoint the CSMS sent", periods[0].get("limit"), 6.0)
+    ctx.check(
+        "Q110: the report carries the time of the pull",
+        bool(profile.get("dynUpdateTime")),
+        f"profile={profile}",
+    )

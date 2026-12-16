@@ -49,6 +49,7 @@ CHARGING_STATION_ACTIONS = (
     "NotifyEVChargingNeeds",
     "NotifyEVChargingSchedule",
     "ReservationStatusUpdate",
+    "PullDynamicScheduleUpdate",
 )
 
 ResponseSpec = dict | Callable[[rpc.Call], Awaitable[dict]] | rpc.CallErrorResponse
@@ -249,6 +250,9 @@ class Session:
             return {}
         if call.action in ("NotifyEVChargingNeeds", "NotifyEVChargingSchedule"):
             return {"status": "Accepted"}
+        if call.action == "PullDynamicScheduleUpdate":
+            # The station asked for the current setpoint of a dynamic schedule.
+            return {"status": "Accepted", "scheduleUpdate": {"limit": 6.0}}
         return rpc.CallErrorResponse("NotImplemented", f"Action {call.action} is not implemented")
 
     # ------------------------------------------------------------------ calls
