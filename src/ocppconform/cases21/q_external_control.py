@@ -116,3 +116,88 @@ async def tc_q_111_cs_21(ctx: CaseContext) -> None:
         ),
         f"wanted setpoint={wanted_active} setpointReactive={wanted_reactive} periods={periods}",
     )
+
+
+def _external_limits_profile(profile_id: int, limit: float, discharge_limit: float) -> dict:
+    return {
+        "id": profile_id,
+        "stackLevel": 0,
+        "chargingProfilePurpose": "TxDefaultProfile",
+        "chargingProfileKind": "Dynamic",
+        "chargingSchedule": [
+            {
+                "id": 1,
+                "chargingRateUnit": "A",
+                "chargingSchedulePeriod": [
+                    {
+                        "startPeriod": 0,
+                        "limit": limit,
+                        "dischargeLimit": discharge_limit,
+                        "operationMode": "ExternalLimits",
+                    }
+                ],
+            }
+        ],
+    }
+
+
+@case21(
+    id="TC_Q_112_CS",
+    block=BLOCK,
+    title="External V2X control - with a charging profile from CSMS - limit",
+    purpose=(
+        "An external system limits charging and discharging locally, and the station reports those limits to the "
+        "CSMS together with the time it last updated the schedule."
+    ),
+    requirements="Q05.FR.02, Q05.FR.04, Q05.FR.06",
+    preconditions="an external control system is connected locally and may limit the charge",
+    assertions=(
+        "the dynamic profile running on external limits is accepted",
+        "the station reports the charge and discharge limits the external system set",
+        "the station reports the updated limits and a newer update time after the external system changes them",
+    ),
+    fault=FaultSpec(
+        name="external_limits_not_reported_21",
+        description="Takes the external limits but keeps reporting the limits the CSMS installed.",
+        expected_case="TC_Q_112_CS",
+        expected_check="TC_Q_112: the station reports the updated limits and a newer update time",
+        station_switch="external_limits_not_reported",
+    ),
+)
+async def tc_q_112_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    evse_id = ctx.cp.cfg.evse_id
+    multiplier = float(ctx.cp.cfg.external_setpoint_multiplier)
+    limit = round(7.0 * multiplier, 3)
+    discharge = round(-6.0 * multiplier, 3)
+    answer = await ctx.csms.call(
+        "SetChargingProfile",
+        {"evseId": evse_id, "chargingProfile": _external_limits_profile(12, limit, discharge)},
+    )
+    ctx.check_equal("TC_Q_112: the dynamic profile running on external limits is accepted", answer.get("status"), "Accepted")
+    first = await _reported_profiles(ctx, 5, evse_id)
+    first_periods = _periods(first)
+    ctx.check(
+        "TC_Q_112: the station reports the charge and discharge limits the external system set",
+        any(
+            period.get("operationMode") == "ExternalLimits"
+            and period.get("limit") == limit
+            and period.get("dischargeLimit") == discharge
+            for period in first_periods
+        ),
+        f"wanted limit={limit} dischargeLimit={discharge} periods={first_periods}",
+    )
+    first_stamp = next((item.get("dynUpdateTime") for item in first if item.get("id") == 12), None)
+    ctx.check("TC_Q_112: the reported profile carries the time it was last updated", bool(first_stamp), f"dynUpdateTime={first_stamp}")
+    new_limit = round(8.0 * multiplier, 3)
+    ctx.cp.set_external_limits(8.0, 0.0)
+    second = await _reported_profiles(ctx, 6, evse_id)
+    second_periods = _periods(second)
+    second_stamp = next((item.get("dynUpdateTime") for item in second if item.get("id") == 12), None)
+    ctx.check(
+        "TC_Q_112: the station reports the updated limits and a newer update time",
+        any(period.get("limit") == new_limit and period.get("dischargeLimit") == 0 for period in second_periods)
+        and bool(second_stamp)
+        and str(second_stamp) >= str(first_stamp),
+        f"wanted limit={new_limit} periods={second_periods} dynUpdateTime={first_stamp}->{second_stamp}",
+    )

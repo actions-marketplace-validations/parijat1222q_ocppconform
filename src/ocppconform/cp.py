@@ -540,6 +540,8 @@ class ReferenceChargePoint:
         self.external_constraints: dict[int, dict] = {}
         #: The setpoint an external control system last asked for (Q05).
         self.external_setpoint: dict | None = None
+        #: The charge and discharge limits an external system last applied (Q05).
+        self.external_limits: dict | None = None
         if self._external_constraint_band():
             self.generate_external_constraint()
         #: DER controls the CSMS installed, by controlId (R01, R04).
@@ -5547,6 +5549,36 @@ class ReferenceChargePoint:
                 if reactive_value is not None:
                     period["setpointReactive"] = reactive_value
         return self.external_setpoint
+
+    def set_external_limits(self, limit: float, discharge_limit: float | None = None) -> dict:
+        """An external system limits charging and discharging locally (Q05).
+
+        The limits land in the periods of every schedule that runs in ExternalLimits mode, scaled
+        by this station's multiplier, and the schedule records when it was last updated.
+        """
+        multiplier = float(self.cfg.external_setpoint_multiplier)
+        limit_value = round(float(limit) * multiplier, 3)
+        discharge_value = None if discharge_limit is None else round(float(discharge_limit) * multiplier, 3)
+        answer = {"limit": limit_value, "dischargeLimit": discharge_value}
+        if self.faults.on("external_limits_not_reported"):
+            return answer
+        stamp = utc_now()
+        for profile in self.charging_profiles.values():
+            schedule = profile.get("chargingSchedule") or {}
+            if isinstance(schedule, list):
+                schedule = schedule[0] if schedule else {}
+            touched = False
+            for period in schedule.get("chargingSchedulePeriod") or []:
+                if (period.get("operationMode") or "") != "ExternalLimits":
+                    continue
+                period["limit"] = limit_value
+                if discharge_value is not None:
+                    period["dischargeLimit"] = discharge_value
+                touched = True
+            if touched:
+                profile["dynUpdateTime"] = stamp
+        self.external_limits = answer
+        return answer
 
     def set_ev_soc(self, value: float | None) -> None:
         """Record the state of charge the EV reported, which a limitAtSoc schedule follows."""
