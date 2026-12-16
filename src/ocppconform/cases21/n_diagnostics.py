@@ -256,3 +256,79 @@ tc_n_106_cs_21 = case21(
         station_switch="periodic_monitor_rejected",
     ),
 )(_periodic_monitor_case("N106", "clock aligned periodic", "PeriodicClockAligned", 900, 5))
+
+
+@case21(
+    id="TC_N_109_CS",
+    block="N",
+    title="Set Variable Monitoring - Adjust Periodic Event Streams",
+    purpose=(
+        "A periodic monitor whose values travel in a stream of their own is opened, sent at the interval the "
+        "monitor asked for, and then sent at the interval the CSMS adjusts it to."
+    ),
+    requirements="N11.FR.01, N11.FR.02, N14.FR.03, N15.FR.01, N15.FR.04",
+    preconditions="the monitoring base is All, a Periodic monitor on EVSE/Power carries a stream",
+    assertions=(
+        "the station opens a stream for the periodic monitor",
+        "the station sends the stream values at the interval the monitor asked for",
+        "the station accepts the adjusted interval",
+        "the stream keeps being sent after the adjustment",
+    ),
+    fault=FaultSpec(
+        name="adjust_stream_rejected_21",
+        description="Refuses the CSMS's AdjustPeriodicEventStream instead of retiming the stream.",
+        expected_case="TC_N_109_CS",
+        expected_check="TC_N_109: the station accepts the adjusted interval",
+        station_switch="adjust_stream_rejected",
+    ),
+    notes=(
+        "The case runs in real time because the intervals are the point of it: ten seconds as the monitor asked, "
+        "then fifteen after the adjustment."
+    ),
+)
+async def tc_n_109_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.send("SetMonitoringBase", {"monitoringBase": "All"})
+    await ctx.send(
+        "SetVariableMonitoring",
+        {
+            "setMonitoringData": [
+                {
+                    "transaction": False,
+                    "value": 1,
+                    "type": "Periodic",
+                    "severity": 4,
+                    "component": {"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}},
+                    "variable": {"name": "Power"},
+                    "periodicEventStream": {"interval": 10, "values": 1},
+                }
+            ]
+        },
+    )
+    await ctx.settle(0.5)
+    opened = ctx.cp_calls("OpenPeriodicEventStream")
+    ctx.check(
+        "TC_N_109: the station opens a stream for the periodic monitor",
+        bool(opened),
+        f"OpenPeriodicEventStreamRequests={[frame.payload for frame in opened]}",
+    )
+    if not opened:
+        return
+    stream_id = ((opened[0].payload or {}).get("constantStreamData") or {}).get("id")
+    await ctx.settle(11.0)
+    first = ctx.cp_calls("NotifyPeriodicEventStream")
+    ctx.check(
+        "TC_N_109: the station sends the stream values at the interval the monitor asked for",
+        bool(first),
+        f"NotifyPeriodicEventStreams={len(first)}",
+    )
+    adjust = await ctx.csms.call("AdjustPeriodicEventStream", {"id": stream_id, "params": {"interval": 15}})
+    ctx.check_equal("TC_N_109: the station accepts the adjusted interval", adjust.get("status"), "Accepted")
+    before = len(ctx.cp_calls("NotifyPeriodicEventStream"))
+    await ctx.settle(16.0)
+    after = len(ctx.cp_calls("NotifyPeriodicEventStream"))
+    ctx.check(
+        "TC_N_109: the stream keeps being sent after the adjustment",
+        after > before,
+        f"before={before} after={after}",
+    )

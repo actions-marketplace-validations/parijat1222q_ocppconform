@@ -90,6 +90,7 @@ CSMS_ACTIONS = (
     "SetMonitoringLevel",
     "SetNetworkProfile",
     "SetVariableMonitoring",
+    "AdjustPeriodicEventStream",
     "SetVariables",
     "TriggerMessage",
     "UnlockConnector",
@@ -4284,7 +4285,7 @@ class ReferenceChargePoint:
     async def _open_stream(self, monitor_id: int) -> None:
         """Open the stream that carries a periodic monitor's values (N08.FR.01)."""
         stream = self.streams.get(monitor_id) or {}
-        await self._send(
+        response = await self._send(
             "OpenPeriodicEventStream",
             {
                 "constantStreamData": {
@@ -4297,6 +4298,39 @@ class ReferenceChargePoint:
                 }
             },
         )
+        if (response or {}).get("status") == "Accepted" and stream.get("interval"):
+            self._spawn(self._stream_ticker(monitor_id), name=f"cp-stream-{monitor_id}")
+
+    async def _stream_ticker(self, monitor_id: int) -> None:
+        """Send the stream's values every interval, until the stream is closed (N14.FR.03)."""
+        while True:
+            stream = self.streams.get(monitor_id)
+            if not stream or not stream.get("interval"):
+                return
+            await asyncio.sleep(float(stream["interval"]))
+            if monitor_id not in self.streams:
+                return
+            if self.faults.on("periodic_stream_never_sent"):
+                continue
+            monitor = self.monitors.monitors.get(monitor_id)
+            sample = None
+            if monitor is not None:
+                entry = self.device_model.find(monitor.component, monitor.variable)
+                if entry is not None:
+                    sample = entry.actual()
+            await self._send(
+                "NotifyPeriodicEventStream",
+                {
+                    "data": [
+                        {
+                            "id": monitor_id,
+                            "pending": 0,
+                            "baseline": utc_now(),
+                            "data": [{"timestamp": utc_now(), "sample": {"value": sample}}],
+                        }
+                    ]
+                },
+            )
 
     async def _close_stream(self, monitor_id: int) -> None:
         """Close the stream when the monitor behind it goes away (N08.FR.02)."""
@@ -4305,6 +4339,22 @@ class ReferenceChargePoint:
         if self.faults.on("periodic_event_stream_not_closed"):
             return
         await self._send("ClosePeriodicEventStream", {"id": monitor_id})
+
+    async def _on_adjust_periodic_event_stream(self, call: rpc.Call) -> dict:
+        """The CSMS changes the interval a stream is sent at (N15.FR.01)."""
+        self._guard(call.action)
+        stream_id = (call.payload or {}).get("id")
+        if self.faults.on("adjust_stream_rejected"):
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "NotSupported"}}
+        stream = self.streams.get(stream_id)
+        if stream is None:
+            return {"status": "NotFound"}
+        params = ((call.payload or {}).get("params") or {})
+        if params.get("interval") is not None and not self.faults.on("adjust_stream_interval_ignored"):
+            stream["interval"] = int(params["interval"])
+        if params.get("values") is not None:
+            stream["values"] = int(params["values"])
+        return {"status": "Accepted"}
 
     async def _on_clear_monitoring(self, call: rpc.Call) -> dict:
         """Remove monitors by id (N06). A hard-wired monitor is not the CSMS's to remove."""
