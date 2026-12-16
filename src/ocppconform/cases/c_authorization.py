@@ -1069,3 +1069,53 @@ async def tc_c_14_cs(ctx: CaseContext) -> None:
         if (event.get("transactionInfo") or {}).get("stoppedReason") == "MasterPass"
     ]
     ctx.check("C14: the transaction ends with stoppedReason MasterPass", bool(ended), f"events={[e.get('transactionInfo') for e in events]}")
+
+
+@_auth_case(
+    "TC_C_100_CS", "Table 49",
+    "Local start transaction - Authorization first - Cable plugin timeout",
+    "A transaction that started on the driver's token ends when the cable is not plugged in within the "
+    "connection timeout, and the event says why.",
+    "C01.FR.26",
+    (
+        "the transaction starts on the token",
+        "the station reports EVConnectTimeout",
+        "the transaction ends with stoppedReason Timeout",
+    ),
+    FaultSpec(
+        name="ev_connect_timeout_ignored",
+        description="Keeps the transaction running after the connection timeout.",
+        expected_case="TC_C_100_CS",
+        expected_check="C100: the station reports EVConnectTimeout",
+        station_switch="no_ev_connect_timeout_stop",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("TxCtrlr", "TxStopPoint"): "Authorized",
+        },
+    ),
+)
+async def tc_c_100_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.4)
+    ctx.check("C100: the transaction starts on the token", ctx.cp.transaction is not None, "no transaction started")
+    seen = len(_tx(ctx))
+    await ctx.cp.ev_connect_timeout()
+    await ctx.settle(0.5)
+    events = _tx(ctx)[seen:]
+    timeouts = [event for event in events if event.get("triggerReason") == "EVConnectTimeout"]
+    ctx.check("C100: the station reports EVConnectTimeout", bool(timeouts), f"events={[e.get('triggerReason') for e in events]}")
+    ended = [
+        event
+        for event in timeouts
+        if event.get("eventType") == "Ended"
+        and (event.get("transactionInfo") or {}).get("stoppedReason") == "Timeout"
+    ]
+    ctx.check(
+        "C100: the transaction ends with stoppedReason Timeout",
+        bool(ended),
+        f"events={[(e.get('eventType'), (e.get('transactionInfo') or {}).get('stoppedReason')) for e in timeouts]}",
+    )
