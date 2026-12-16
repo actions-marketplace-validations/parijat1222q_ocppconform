@@ -29,6 +29,7 @@ from . import faults as faults_mod
 from . import pnc, rpc, tls, ws, x509
 from .authstore import AuthCache, AuthEntry, AuthStore, LocalAuthList
 from .device_model import Component, DeviceModel, normalise, now_iso
+from .monitoring import MonitorStore, default_monitors
 from .outbox import Outbox
 
 CERT_DIR = Path(__file__).parent / "certs"
@@ -78,6 +79,7 @@ CSMS_ACTIONS = (
     "SetChargingProfile",
     "SetDisplayMessage",
     "SetMonitoringBase",
+    "SetMonitoringLevel",
     "SetNetworkProfile",
     "SetVariableMonitoring",
     "SetVariables",
@@ -336,6 +338,8 @@ class ReferenceChargePoint:
         #: What the station shows the EV driver: the last message it was given, and the
         #: running or final total cost. A case reads this to see what the driver sees.
         self.driver_display: dict[str, Any] = {}
+        #: The variable monitors the station holds, and the level and base that apply.
+        self.monitors = default_monitors(self.cfg.connectors)
         self._firmware_task: asyncio.Task | None = None
         self._log_task: asyncio.Task | None = None
         self.outbox = Outbox()
@@ -860,6 +864,18 @@ class ReferenceChargePoint:
             await self.notify_event(evse_id, connector_id, "Connector", "AvailabilityState", status)
         return response
 
+    def _monitoring_suppresses(self, component: str, evse_id, connector_id, variable: str) -> bool:
+        """Whether the monitoring level hides this event (N05.FR.01: severity <= level is reported)."""
+        level = self.monitors.level
+        if not level:
+            return False
+        if self.faults.on("monitoring_level_ignored"):
+            return False
+        monitors = self.monitors.for_variable(Component(component, evse_id, connector_id), variable)
+        if not monitors:
+            return False
+        return not any(monitor.severity <= level for monitor in monitors)
+
     async def notify_event(
         self,
         evse_id: int | None,
@@ -886,6 +902,12 @@ class ReferenceChargePoint:
                 comp_evse["connectorId"] = connector_id
             event["component"]["evse"] = comp_evse
             event["variable"]["instance"] = f"{evse_id}:{connector_id}"
+        monitors = self.monitors.for_variable(Component(component, evse_id, connector_id), variable)
+        if monitors:
+            # An event carries the severity of the monitor that raised it.
+            event["severity"] = min(monitor.severity for monitor in monitors)
+        if self._monitoring_suppresses(component, evse_id, connector_id, variable):
+            return {}
         payload = {"generatedAt": utc_now(), "seqNo": 0, "tbc": False, "eventData": [event]}
         if self.faults.on("notify_event_missing"):
             return {}
@@ -2496,6 +2518,78 @@ class ReferenceChargePoint:
             await self._report_statuses_after_reboot()
         except Exception as exc:  # noqa: BLE001
             self.errors.append(f"reconnect after reset failed: {exc!r}")
+
+    # ------------------------------------------------------------------ monitoring
+    async def _on_get_monitoring_report(self, call: rpc.Call) -> dict:
+        """Answer a report request and send what it asked for (N02)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        request_id = payload.get("requestId")
+        component_variables = payload.get("componentVariable")
+        if component_variables and self.faults.on("monitoring_report_ignores_component_filter"):
+            component_variables = None
+        chosen = self.monitors.select(payload.get("monitoringCriteria"), component_variables)
+        if self.faults.on("monitoring_report_ignores_criteria") and payload.get("monitoringCriteria"):
+            chosen = sorted(self.monitors.monitors.values(), key=lambda monitor: monitor.id)
+        if (
+            self.faults.on("report_all_drops_monitors")
+            and not payload.get("monitoringCriteria")
+            and not payload.get("componentVariable")
+        ):
+            chosen = [monitor for monitor in chosen if monitor.component.name != "EVSE"]
+        if not chosen:
+            if self.faults.on("empty_monitoring_report_reported"):
+                self._spawn(self._send_monitoring_report(request_id, []), name="cp-monitoring-report")
+                return {"status": "Accepted"}
+            return {"status": "EmptyResultSet", "statusInfo": {"reasonCode": "NotFound"}}
+        self._spawn(self._send_monitoring_report(request_id, chosen), name="cp-monitoring-report")
+        return {"status": "Accepted"}
+
+    async def _send_monitoring_report(self, request_id, chosen) -> None:
+        chunk = 4
+        pages = [chosen[index : index + chunk] for index in range(0, len(chosen), chunk)] or [[]]
+        for index, page in enumerate(pages):
+            await self._send(
+                "NotifyMonitoringReport",
+                {
+                    "requestId": request_id,
+                    "seqNo": index,
+                    "generatedAt": utc_now(),
+                    "tbc": index + 1 < len(pages),
+                    "monitor": [monitor.to_json() for monitor in page],
+                },
+            )
+
+    async def _on_set_monitoring_base(self, call: rpc.Call) -> dict:
+        """Select a monitoring base; the monitors outside it are removed (N03.FR.05)."""
+        self._guard(call.action)
+        base = (call.payload or {}).get("monitoringBase")
+        if base not in ("All", "FactoryDefault", "HardWiredOnly"):
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "FormatViolation"}}
+        if base == "All" and self.faults.on("monitoring_base_all_rejected"):
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "NotSupported"}}
+        if self.faults.on("monitoring_base_keeps_custom"):
+            self.monitors.base = base
+        else:
+            self.monitors.apply_base(base)
+        self.device_model.set_value("MonitoringCtrlr", "ActiveMonitoringBase", base)
+        return {"status": "Accepted"}
+
+    async def _on_set_monitoring_level(self, call: rpc.Call) -> dict:
+        """Set the level above which an event is reported (N05)."""
+        self._guard(call.action)
+        severity = (call.payload or {}).get("severity")
+        if self.faults.on("monitoring_level_out_of_range_accepted"):
+            self.monitors.level = severity if isinstance(severity, int) else 0
+            return {"status": "Accepted"}
+        if not isinstance(severity, int) or isinstance(severity, bool):
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "FormatViolation"}}
+        if severity > 9:
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "ValueTooHigh"}}
+        if severity < 0:
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "ValueTooLow"}}
+        self.monitors.level = severity
+        return {"status": "Accepted"}
 
     # ------------------------------------------------------------- driver display
     def _show_message(self, message: dict | None, source: str, fault: str) -> None:
