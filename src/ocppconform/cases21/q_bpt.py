@@ -521,3 +521,99 @@ async def tc_q_117_cs_21(ctx: CaseContext) -> None:
         bool(periods) and periods[0].get("setpoint") == second_setpoint and str(profile.get("dynUpdateTime")) >= stamp,
         f"profile={profile}",
     )
+
+
+@case21(
+    id="TC_Q_118_CS",
+    block=BLOCK,
+    title="Frequency support - central V2X control - duration expired",
+    purpose=(
+        "A dynamic schedule that drives the setpoint governs the charge while it lasts, and the profile underneath "
+        "takes over again once its duration has run out."
+    ),
+    requirements="Q05.FR.07",
+    preconditions="the station supports dynamic profiles and offers a V2X session",
+    assertions=(
+        "both profiles are accepted",
+        "the composite schedule follows the setpoint while the dynamic schedule lasts",
+        "the composite schedule falls back to the profile underneath once it has expired",
+    ),
+    fault=FaultSpec(
+        name="schedule_duration_ignored_v2x_21",
+        description="Keeps applying a V2X schedule after its own duration has run out.",
+        expected_case="TC_Q_118_CS",
+        expected_check="TC_Q_118: the composite schedule falls back to the profile underneath once it has expired",
+        station_switch="schedule_duration_ignored",
+    ),
+    timeout=120.0,
+    configure=lambda config: replace(
+        config,
+        v2x_session=True,
+        v2x_control_mode="DynamicControl",
+        variables={
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A,W",
+        },
+    ),
+)
+async def tc_q_118_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    evse_id = ctx.cp.cfg.evse_id
+    multiplier = float(ctx.cp.cfg.external_setpoint_multiplier)
+    base = {
+        "id": 1181,
+        "stackLevel": 0,
+        "chargingProfilePurpose": "TxDefaultProfile",
+        "chargingProfileKind": "Relative",
+        "chargingSchedule": [
+            {
+                "id": 1,
+                "chargingRateUnit": "W",
+                "chargingSchedulePeriod": [
+                    {"startPeriod": 0, "limit": round(6.0 * multiplier, 3), "operationMode": "ChargingOnly"}
+                ],
+            }
+        ],
+    }
+    frequency = {
+        "id": 1182,
+        "stackLevel": 1,
+        "chargingProfilePurpose": "TxDefaultProfile",
+        "chargingProfileKind": "Dynamic",
+        "chargingSchedule": [
+            {
+                "id": 1,
+                "duration": 30,
+                "chargingRateUnit": "W",
+                "chargingSchedulePeriod": [
+                    {"startPeriod": 0, "setpoint": round(8.0 * multiplier, 3), "operationMode": "CentralFrequency"}
+                ],
+            }
+        ],
+    }
+    for profile, label in ((base, "the profile underneath"), (frequency, "the frequency-support profile")):
+        answer = await ctx.csms.call("SetChargingProfile", {"evseId": evse_id, "chargingProfile": profile})
+        ctx.check_equal(f"TC_Q_118: {label} is accepted", answer.get("status"), "Accepted")
+    first = await ctx.csms.call(
+        "GetCompositeSchedule", {"evseId": evse_id, "duration": 20, "chargingRateUnit": "W"}
+    )
+    first_period = ((first.get("schedule") or {}).get("chargingSchedulePeriod") or [{}])[0]
+    ctx.check(
+        "TC_Q_118: the composite schedule follows the setpoint while the dynamic schedule lasts",
+        first.get("status") == "Accepted"
+        and first_period.get("operationMode") == "CentralFrequency"
+        and first_period.get("setpoint") == round(8.0 * multiplier, 3),
+        f"period={first_period}",
+    )
+    await ctx.settle(35.0)
+    second = await ctx.csms.call(
+        "GetCompositeSchedule", {"evseId": evse_id, "duration": 20, "chargingRateUnit": "W"}
+    )
+    second_period = ((second.get("schedule") or {}).get("chargingSchedulePeriod") or [{}])[0]
+    ctx.check(
+        "TC_Q_118: the composite schedule falls back to the profile underneath once it has expired",
+        second.get("status") == "Accepted"
+        and second_period.get("operationMode") == "ChargingOnly"
+        and second_period.get("limit") == round(6.0 * multiplier, 3),
+        f"period={second_period}",
+    )

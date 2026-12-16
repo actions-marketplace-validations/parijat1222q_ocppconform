@@ -6207,9 +6207,12 @@ class ReferenceChargePoint:
 
     @staticmethod
     def _external_control_mode(profile: dict, value: float, kind: str) -> bool:
-        """Whether this period hands charge control to a system connected locally."""
-        if kind != "limit":
-            return False
+        """Whether this schedule runs in a control mode that supersedes plain charging.
+
+        That covers the modes a locally connected system drives (ExternalLimits, ExternalSetpoint)
+        and the ones the CSMS drives for V2X (CentralFrequency and the rest of the V2X modes): in
+        both, a higher stack level is the authority for as long as its schedule applies.
+        """
         schedule = profile.get("chargingSchedule") or {}
         if isinstance(schedule, list):
             schedule = schedule[0] if schedule else {}
@@ -6217,7 +6220,7 @@ class ReferenceChargePoint:
             (period.get("operationMode") or "ChargingOnly")
             for period in schedule.get("chargingSchedulePeriod") or []
         }
-        return bool(modes & {"ExternalLimits", "ExternalSetpoint"})
+        return bool(modes - {"ChargingOnly"})
 
     def composite_schedule(self, evse_id: int, duration: int, unit: str) -> dict:
         """The schedule a charge on this EVSE would follow: the lowest limit that applies."""
@@ -6350,7 +6353,11 @@ class ReferenceChargePoint:
         if evse_id > evse_count and not self.faults.on("composite_schedule_unknown_evse_accepted"):
             return {"status": "Rejected"}
         duration = int(payload.get("duration") or 0)
-        unit = payload.get("chargingRateUnit") or (self.device_model.get_value("SmartChargingCtrlr", "RateUnit") or "A")
+        unit = payload.get("chargingRateUnit")
+        if not unit:
+            # A station that declares more than one rate unit answers in the first one it offers.
+            supported = sorted(self._supported_rate_units())
+            unit = "A" if "A" in supported else (supported[0] if supported else "A")
         if unit not in self._supported_rate_units() and not self.faults.on(
             "composite_schedule_unsupported_unit_accepted"
         ):
