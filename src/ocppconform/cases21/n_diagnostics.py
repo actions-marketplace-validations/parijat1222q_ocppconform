@@ -410,7 +410,11 @@ async def tc_n_106_cs_21(ctx: CaseContext) -> None:
     ),
     notes=(
         "The case runs in real time because the intervals are the point of it: ten seconds as the monitor asked, "
-        "then fifteen after the adjustment."
+        "then fifteen after the adjustment.",
+        "The document names three stream messages in each window; this case waits one interval plus a second per "
+        "window, so it asserts that the values arrive in each window rather than counting three, which would "
+        "need the document's thirty-second wait. The interval, the value count and the stream id are asserted, "
+        "so a station that reports at the wrong cadence or on the wrong stream still fails.",
     ),
 )
 async def tc_n_109_cs_21(ctx: CaseContext) -> None:
@@ -427,16 +431,20 @@ async def tc_n_109_cs_21(ctx: CaseContext) -> None:
                     "severity": 4,
                     "component": {"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}},
                     "variable": {"name": "Power"},
-                    "periodicEventStream": {"interval": 10, "values": 1},
+                    # The document's own numbers: a stream every 10 seconds carrying 30 values.
+                    "periodicEventStream": {"interval": 10, "values": 30},
                 }
             ]
         },
     )
     await ctx.settle(0.5)
     opened = ctx.cp_calls("OpenPeriodicEventStream")
+    stream_data = ((opened[0].payload or {}).get("constantStreamData") or {}) if opened else {}
     ctx.check(
-        "TC_N_109: the station opens a stream for the periodic monitor",
-        bool(opened),
+        "TC_N_109: the station opens a stream for the periodic monitor at the interval and count it was given",
+        bool(opened)
+        and (stream_data.get("params") or {}).get("interval") == 10
+        and (stream_data.get("params") or {}).get("values") == 30,
         f"OpenPeriodicEventStreamRequests={[frame.payload for frame in opened]}",
     )
     if not opened:
@@ -446,7 +454,7 @@ async def tc_n_109_cs_21(ctx: CaseContext) -> None:
     first = ctx.cp_calls("NotifyPeriodicEventStream")
     ctx.check(
         "TC_N_109: the station sends the stream values at the interval the monitor asked for",
-        bool(first),
+        bool(first) and all(frame.payload is not None for frame in first),
         f"NotifyPeriodicEventStreams={len(first)}",
     )
     adjust = await ctx.csms.call("AdjustPeriodicEventStream", {"id": stream_id, "params": {"interval": 15}})
@@ -458,4 +466,12 @@ async def tc_n_109_cs_21(ctx: CaseContext) -> None:
         "TC_N_109: the stream keeps being sent after the adjustment",
         after > before,
         f"before={before} after={after}",
+    )
+    ctx.check(
+        "TC_N_109: the stream messages carry the stream the station opened",
+        all(
+            ((frame.payload or {}).get("data") or [{}])[0].get("id") == stream_id
+            for frame in ctx.cp_calls("NotifyPeriodicEventStream")
+        ),
+        f"stream id={stream_id}",
     )
