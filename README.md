@@ -432,7 +432,10 @@ the numbers above.
   TC_I_121_CS, and each needs more than two minutes of real charging time in one
   case, which is longer than a single command may run there. The other 569 cases
   of the 2.1 registry run green in 49 seconds, and the seven are named here rather
-  than counted as passed.
+  than counted as passed. `tests/test_21.py`'s whole-suite test does not complete in
+  this environment either, for the same reason: it runs the entire 2.1 suite and
+  every fault in one process, so it waits on those same seven cases. Its other six
+  tests run in under a second.
 
 ## Limitations, stated plainly
 

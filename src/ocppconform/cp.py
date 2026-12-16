@@ -166,6 +166,11 @@ class ChargePointConfig:
     """Structural facts about the charge point under test."""
 
     identity: str = "CP001"
+    #: The idToken the station treats as a master pass. The group idToken that goes with it
+    #: comes from the CSMS's AuthorizeResponse; the station no longer holds
+    #: AuthCtrlr.MasterPassGroupId, which the OCPP errata removed from the test tool
+    #: (2.0.1 Errata 2026-11, section 6.2.8, pages 102-143).
+    master_pass_token: str = ""
     #: The OCPP-J subprotocol this station speaks; 2.1 changes it and the message set.
     subprotocol: str = "ocpp2.0.1"
     vendor_name: str = "ocppconform"
@@ -2808,12 +2813,17 @@ class ReferenceChargePoint:
     ) -> str | None:
         """An idToken is presented at the reader; returns the status that decided."""
         key = self._key(evse_id, connector_id)
-        master_pass = self.device_model.get_value("AuthCtrlr", "MasterPassGroupId")
-        if master_pass and token == master_pass:
+        if self.cfg.master_pass_token and token == self.cfg.master_pass_token:
             if not self.faults.on("master_pass_starts_transaction"):
-                await self._authorize(key, token)
-                await self.master_pass_stop(token, evse_id)
-                return "Accepted"
+                status = await self._authorize(key, token)
+                if token in self.group_tokens:
+                    # The CSMS answered with the group idToken it generated for the master
+                    # pass; that answer, not a configured variable, is what makes this a
+                    # master pass (2.0.1 Errata 2026-11, section 6.2.8, pages 102-143).
+                    # A master pass is a stop credential: it never starts a transaction.
+                    self.auth_state[key] = ("MasterPass", token)
+                    await self.master_pass_stop(token, evse_id)
+                return status
             status = await self._authorize(key, token)
             self.auth_state[key] = ("Accepted", token)
             await self._maybe_start(key)
@@ -3296,11 +3306,6 @@ class ReferenceChargePoint:
         """Decide an idToken: local list, then cache, then the CSMS."""
         if not self.device_model.get_bool("AuthCtrlr", "AuthEnabled"):
             self.auth_state[key] = ("Accepted", token)
-            return "Accepted"
-        master_pass = self.device_model.get_value("AuthCtrlr", "MasterPassGroupId")
-        if master_pass and token == master_pass:
-            # A master pass is a stop credential: it never starts a transaction.
-            self.auth_state[key] = ("MasterPass", token)
             return "Accepted"
         local_refusal: str | None = None
         local = self.auth.local_list.lookup(token)

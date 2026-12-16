@@ -38,6 +38,30 @@ class SmokeTest(unittest.TestCase):
         for case_id, status in statuses.items():
             self.assertEqual(status, "pass", f"{case_id} did not pass")
 
+    def test_the_master_pass_comes_from_the_response_not_the_device_model(self) -> None:
+        """Errata 2026-11 6.2.8 (pages 102-143) removed AuthCtrlr.MasterPassGroupId.
+
+        The station must take the group idToken from the CSMS's AuthorizeResponse, so the
+        five master-pass cases are the regression test for it: they configure a master-pass
+        idToken and no device-model variable, and they pass only if the station accepts the
+        group token the CSMS returns.
+        """
+        report = run_suite("TC_C_14_CS", "TC_C_45_CS", "TC_C_47_CS", "TC_C_48_CS", "TC_C_49_CS")
+        statuses = {case["id"]: case["status"] for case in report["cases"]}
+        for case_id, status in statuses.items():
+            self.assertEqual(status, "pass", f"{case_id} did not pass")
+        checks = {
+            check["name"]
+            for case in report["cases"]
+            for check in case["checks"]
+        }
+        self.assertIn(
+            "C14: the station takes the master pass group idToken from the AuthorizeResponse", checks
+        )
+        self.assertIn(
+            "C45: the station takes the master pass group idToken from the AuthorizeResponse", checks
+        )
+
     def test_assertion_counts_are_deterministic(self) -> None:
         """Two runs of the same cases must assert the same number of things.
 

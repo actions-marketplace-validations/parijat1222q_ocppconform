@@ -687,7 +687,10 @@ async def tc_c_44_cs(ctx: CaseContext) -> None:
 @_auth_case(
     "TC_C_45_CS", "Table 82", "Authorization by GroupId - Master pass - Not able to start transaction",
     "The master pass authorizes but never starts a transaction.", "C04.FR.02",
-    ("no transaction starts on the master pass",),
+    (
+        "the station takes the master pass group idToken from the AuthorizeResponse",
+        "no transaction starts on the master pass",
+    ),
     FaultSpec(
         name="master_pass_starts_transaction",
         description="Starts a transaction when the master pass is presented.",
@@ -696,8 +699,8 @@ async def tc_c_44_cs(ctx: CaseContext) -> None:
     ),
     configure=lambda config: replace(
         config,
+        master_pass_token=MASTER_PASS,
         variables={
-            ("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS,
             ("TxCtrlr", "TxStartPoint"): "Authorized",
             ("TxCtrlr", "TxStopPoint"): "Authorized",
         },
@@ -709,6 +712,11 @@ async def tc_c_45_cs(ctx: CaseContext) -> None:
         "Authorize", {"idTokenInfo": {"status": "Accepted", "groupIdToken": {"idToken": MASTER_PASS, "type": "ISO14443"}}}
     )
     await ctx.cp.present_token(MASTER_PASS)
+    ctx.check_equal(
+        "C45: the station takes the master pass group idToken from the AuthorizeResponse",
+        ctx.cp.group_tokens.get(MASTER_PASS),
+        MASTER_PASS,
+    )
     await common.ev_connected_pre_session(ctx)
     await ctx.cp.start_energy_transfer()
     await ctx.settle(0.3)
@@ -741,7 +749,7 @@ async def _master_pass_stops(ctx: CaseContext, *, evse: int | None, label: str) 
     configure=lambda config: replace(
         config,
         connectors=((1, 1), (2, 1)),
-        variables={("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS},
+        master_pass_token=MASTER_PASS,
     ),
 )
 async def tc_c_47_cs(ctx: CaseContext) -> None:
@@ -769,7 +777,7 @@ async def tc_c_47_cs(ctx: CaseContext) -> None:
     configure=lambda config: replace(
         config,
         connectors=((1, 1), (2, 1)),
-        variables={("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS},
+        master_pass_token=MASTER_PASS,
     ),
 )
 async def tc_c_48_cs(ctx: CaseContext) -> None:
@@ -800,7 +808,7 @@ async def tc_c_48_cs(ctx: CaseContext) -> None:
     configure=lambda config: replace(
         config,
         connectors=((1, 1), (2, 1)),
-        variables={("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS},
+        master_pass_token=MASTER_PASS,
     ),
 )
 async def tc_c_49_cs(ctx: CaseContext) -> None:
@@ -1011,6 +1019,7 @@ async def tc_c_26_cs(ctx: CaseContext) -> None:
     "A token whose group is the master pass group stops the running transaction, and the event says why.",
     "C12.FR.09, C16.FR.03",
     (
+        "the station takes the master pass group idToken from the AuthorizeResponse",
         "the running transaction is stopped",
         "the stop names the master pass token",
         "the transaction ends with stoppedReason MasterPass",
@@ -1024,8 +1033,8 @@ async def tc_c_26_cs(ctx: CaseContext) -> None:
     ),
     configure=lambda config: replace(
         config,
+        master_pass_token=MASTER_PASS,
         variables={
-            ("AuthCtrlr", "MasterPassGroupId"): MASTER_PASS,
             ("TxCtrlr", "TxStartPoint"): "Authorized",
             ("TxCtrlr", "TxStopPoint"): "Authorized",
             ("AuthCacheCtrlr", "Enabled"): "true",
@@ -1052,6 +1061,11 @@ async def tc_c_14_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
     seen = len(_tx(ctx))
     await ctx.cp.present_token(MASTER_PASS)
+    ctx.check_equal(
+        "C14: the station takes the master pass group idToken from the AuthorizeResponse",
+        ctx.cp.group_tokens.get(MASTER_PASS),
+        MASTER_PASS,
+    )
     await ctx.settle(0.5)
     events = _tx(ctx)[seen:]
     stops = [
