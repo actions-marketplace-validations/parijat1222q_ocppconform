@@ -10,6 +10,7 @@ from the 2.0.1 one, it is written here in full instead.
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 from ..case import CaseContext
 from ..cases import _common as common
@@ -1446,3 +1447,194 @@ async def tc_k_110_cs_21(ctx: CaseContext) -> None:
     )
     above = await ctx.send("SetChargingProfile", profile(100))
     ctx.check_equal("K110: a profile id above the band is accepted", above.get("status"), "Accepted")
+
+
+@case21(
+    id="TC_K_102_CS",
+    block=BLOCK,
+    title="Set Charging Profile - limitAtSoc",
+    purpose=(
+        "A schedule that names a limitAtSoc caps the charge once the EV reaches that state of charge and "
+        "lifts the cap again when it drops back below it."
+    ),
+    requirements="K01.FR.100",
+    preconditions="the station receives the EV's state of charge, SmartChargingCtrlr.SupportsFeature[LimitAtSoC]",
+    assertions=(
+        "the profile with a limitAtSoc is accepted",
+        "the composite schedule keeps the profile's limit while the SoC is below the threshold",
+        "the limit drops to the one the limitAtSoc names once the EV reaches it",
+        "the higher limit comes back when the SoC drops below the threshold again",
+    ),
+    fault=FaultSpec(
+        name="soc_limit_ignored_21",
+        description="Accepts a limitAtSoc schedule and keeps charging at the uncapped limit above that SoC.",
+        expected_case="TC_K_102_CS",
+        expected_check="K102: the limit drops to the one the limitAtSoc names once the EV reaches it",
+        station_switch="soc_limit_ignored",
+    ),
+    notes=(
+        "The EV's state of charge is the station's own input, set here through the station's SoC interface, "
+        "which is the same value the station reports in its meter values. The document's 8 and 6 assume its "
+        "limit multiplier; here the two limits are the ones the request carries."
+    ),
+)
+async def tc_k_102_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": 0,
+            "csChargingProfiles": {
+                "id": 1021,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxDefaultProfile",
+                "chargingProfileKind": "Absolute",
+                "chargingSchedule": {
+                    "id": 1,
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 8.0, "numberPhases": 3}],
+                    "limitAtSoc": {"soc": 60, "limit": 6.0},
+                },
+            },
+        },
+    )
+    ctx.check_equal("K102: the profile with a limitAtSoc is accepted", response.get("status"), "Accepted")
+    await common.energy_transfer_started(ctx)
+
+    async def composite() -> tuple[float | None, float | None, str | None]:
+        answer = await ctx.send(
+            "GetCompositeSchedule",
+            {"evseId": ctx.cp.cfg.evse_id, "duration": 900, "chargingRateUnit": "A"},
+        )
+        schedule = answer.get("schedule") or {}
+        periods = schedule.get("chargingSchedulePeriod") or []
+        first = periods[0] if periods else {}
+        return first.get("limit"), first.get("startPeriod"), schedule.get("chargingRateUnit")
+
+    ctx.cp.set_ev_soc(40)
+    limit, start, unit = await composite()
+    ctx.check_equal("K102: the composite schedule keeps the profile's limit while the SoC is below the threshold", limit, 8.0)
+    ctx.check_equal("K102: the schedule starts at period 0", start, 0)
+    ctx.check_equal("K102: the schedule keeps the profile's charging rate unit", unit, "A")
+    ctx.cp.set_ev_soc(60)
+    limit, _start, _unit = await composite()
+    ctx.check_equal("K102: the limit drops to the one the limitAtSoc names once the EV reaches it", limit, 6.0)
+    ctx.cp.set_ev_soc(40)
+    limit, _start, _unit = await composite()
+    ctx.check_equal("K102: the higher limit comes back when the SoC drops below the threshold again", limit, 8.0)
+
+
+@case21(
+    id="TC_K_103_CS",
+    block=BLOCK,
+    title="Set Charging Profile - Local time - TimeOffset",
+    purpose=(
+        "A schedule whose start is a local time is turned into the Zulu instant that local time names, using "
+        "the time offset the CSMS set."
+    ),
+    requirements="K01.FR.90",
+    preconditions="SmartChargingCtrlr.SupportsFeature[UseLocalTime], ClockCtrlr.TimeOffset is present",
+    assertions=(
+        "SetVariables accepts the time offset and names the component and variable it set",
+        "the local-time profile is accepted",
+        "the profile the station reports carries the Zulu instant the local start named",
+        "the converted start is the local time minus the offset",
+        "the composite schedule answers with a start at the current time",
+    ),
+    fault=FaultSpec(
+        name="local_time_not_converted_21",
+        description="Keeps a local-time schedule start as the CSMS wrote it instead of converting it to Zulu.",
+        expected_case="TC_K_103_CS",
+        expected_check="K103: the converted start is the local time minus the offset",
+        station_switch="local_time_not_converted",
+    ),
+    notes=(
+        "The document's own note says one of its validations is incorrect: the composite schedule it asks for "
+        "always starts at the current dateTime, so the converted start cannot be read there. The conversion is "
+        "read from the profile the station reports instead, which is the same instant the document computes. "
+        "The check allows a minute either way, because the request names the start relative to the clock."
+    ),
+)
+async def tc_k_103_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    variables = await ctx.send(
+        "SetVariables",
+        {
+            "setVariableData": [
+                {
+                    "attributeType": "Actual",
+                    "attributeValue": "+02:00",
+                    "component": {"name": "ClockCtrlr"},
+                    "variable": {"name": "TimeOffset"},
+                },
+                {
+                    "attributeType": "Actual",
+                    "attributeValue": "",
+                    "component": {"name": "ClockCtrlr"},
+                    "variable": {"name": "TimeZone"},
+                },
+            ]
+        },
+    )
+    results = variables.get("setVariableResult") or [{}]
+    first = results[0]
+    ctx.check_equal("K103: SetVariables accepts the time offset and names the component and variable it set", first.get("attributeStatus"), "Accepted")
+    ctx.check_equal("K103: the variable set is the clock's time offset", (first.get("component") or {}).get("name"), "ClockCtrlr")
+    ctx.check_equal("K103: the variable set is TimeOffset", (first.get("variable") or {}).get("name"), "TimeOffset")
+
+    local_start = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=2, minutes=10)
+    profile = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": 0,
+            "csChargingProfiles": {
+                "id": 1031,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxDefaultProfile",
+                "chargingProfileKind": "Absolute",
+                "chargingSchedule": {
+                    "id": 1,
+                    "useLocalTime": True,
+                    "startSchedule": local_start.isoformat(timespec="seconds"),
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
+                },
+            },
+        },
+    )
+    ctx.check_equal("K103: the local-time profile is accepted", profile.get("status"), "Accepted")
+    await ctx.settle(0.2)
+    reports = [frame.payload or {} for frame in ctx.cp_calls("ReportChargingProfiles")]
+    if not reports:
+        request = await ctx.send(
+            "GetChargingProfiles",
+            {"requestId": 10301, "chargingProfile": {"chargingProfileId": 1031}},
+        )
+        ctx.check_equal("K103: the profile can be read back", request.get("status"), "Accepted")
+        await ctx.settle(0.3)
+        reports = [frame.payload or {} for frame in ctx.cp_calls("ReportChargingProfiles")]
+    starts = [
+        ((item.get("chargingSchedule") or {}).get("startSchedule"))
+        for report in reports
+        for item in (report.get("chargingProfile") or [])
+        if item.get("id") == 1031
+    ]
+    ctx.check("K103: the profile the station reports carries the Zulu instant the local start named", bool(starts), "no profile 1031 was reported")
+    if starts:
+        try:
+            reported = datetime.fromisoformat(str(starts[0]).replace("Z", "+00:00"))
+        except ValueError:
+            reported = None
+        expected = datetime.now(timezone.utc) + timedelta(minutes=10)
+        converted = reported is not None and reported.tzinfo is not None
+        ctx.check(
+            "K103: the converted start is the local time minus the offset",
+            converted and abs((reported - expected).total_seconds()) < 60,
+            f"reported={starts[0]} expected about {expected.isoformat()}",
+        )
+    composite = await ctx.send(
+        "GetCompositeSchedule", {"evseId": 0, "duration": 900, "chargingRateUnit": "A"}
+    )
+    schedule = composite.get("schedule") or {}
+    ctx.check_equal("K103: the composite schedule answers with a start at the current time", composite.get("status"), "Accepted")
+    ctx.check("K103: the composite schedule carries periods", bool(schedule.get("chargingSchedulePeriod")), f"schedule={schedule}")

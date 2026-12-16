@@ -446,6 +446,8 @@ class ReferenceChargePoint:
         self.charging_profiles: dict[int, dict] = {}
         #: Profiles that an offline period longer than their maxOfflineDuration invalidated.
         self.invalid_profiles: set = set()
+        #: The state of charge the EV last reported, when it reports one (K01.FR.100).
+        self.ev_soc: float | None = None
         #: Charging limits an external system put on the station, by profile id (K12).
         self.external_constraints: dict[int, dict] = {}
         if self._external_constraint_band():
@@ -4036,6 +4038,51 @@ class ReferenceChargePoint:
         )
         return profile_id
 
+    def set_ev_soc(self, value: float | None) -> None:
+        """Record the state of charge the EV reported, which a limitAtSoc schedule follows."""
+        self.ev_soc = None if value is None else float(value)
+
+    def _soc_capped_limit(self, profile: dict, value: float, kind: str) -> float:
+        """The limit a schedule asks for once the EV reached its limitAtSoc (K01.FR.100)."""
+        if kind != "limit" or self.ev_soc is None or self.faults.on("soc_limit_ignored"):
+            return value
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        cap = schedule.get("limitAtSoc")
+        if not cap:
+            return value
+        try:
+            threshold = float(cap.get("soc"))
+            capped = float(cap.get("limit"))
+        except (TypeError, ValueError):
+            return value
+        return capped if self.ev_soc >= threshold else value
+
+    def _apply_local_time(self, profile: dict) -> None:
+        """Turn a local-time startSchedule into the Zulu instant it names (K01.FR.90)."""
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        if not schedule.get("useLocalTime") or not schedule.get("startSchedule"):
+            return
+        if self.faults.on("local_time_not_converted"):
+            return
+        try:
+            when = datetime.fromisoformat(str(schedule["startSchedule"]).replace("Z", "+00:00"))
+        except ValueError:
+            return
+        if when.tzinfo is None:
+            offset = self.device_model.get_value("ClockCtrlr", "TimeOffset") or "+00:00"
+            try:
+                sign = -1 if str(offset).startswith("-") else 1
+                hours, _, minutes = str(offset).lstrip("+-").partition(":")
+                delta = timedelta(hours=int(hours or 0), minutes=int(minutes or 0)) * sign
+            except (TypeError, ValueError):
+                return
+            when = when.replace(tzinfo=timezone(delta))
+        schedule["startSchedule"] = when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
     def install_external_constraint(self, profile_id: int, limit: float, *, evse_id: int = 0) -> None:
         """Record a charging limit an external system imposed on the station (K12)."""
         self.external_constraints[profile_id] = {
@@ -4075,6 +4122,7 @@ class ReferenceChargePoint:
                 self._spawn(
                     self._tx_update(key, "OperationModeChanged"), name="cp-operation-mode"
                 )
+        self._apply_local_time(profile)
         self.invalid_profiles.discard(profile_id)
         if any(period.get("operationMode") for period in periods):
             # A dynamic schedule records when its limits were last updated (2.1).
@@ -4261,6 +4309,8 @@ class ReferenceChargePoint:
         ):
             try:
                 when = datetime.fromisoformat(str(schedule["startSchedule"]).replace("Z", "+00:00"))
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
                 base = max(0.0, (when - start).total_seconds())
             except ValueError:
                 base = 0.0
@@ -4349,7 +4399,7 @@ class ReferenceChargePoint:
                     else:
                         break
                 if active is not None:
-                    values.append(active)
+                    values.append((self._soc_capped_limit(profile, active[0], active[1]), active[1]))
             if not values:
                 chosen, kind = self.cfg.local_limit_amps, "limit"
             elif self.faults.on("composite_uses_highest_limit"):

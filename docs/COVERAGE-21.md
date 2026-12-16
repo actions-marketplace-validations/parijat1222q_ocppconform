@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 448 implemented, 0 excluded, 130 not implemented.
+578 charge-point cases in the document: 450 implemented, 0 excluded, 128 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -381,8 +381,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_58_CS | Renegotiating a Charging Schedule ISO 15118-2 - Initiated by CSMS | implemented |  |
 | TC_K_100_CS | Set Charging Profile - maxOfflineDuration | implemented |  |
 | TC_K_101_CS | Set Charging Profile - Change operation mode | implemented |  |
-| TC_K_102_CS | Set Charging Profile - limitAtSoc | not_implemented |  |
-| TC_K_103_CS | Set Charging Profile - Local time - TimeOffset | not_implemented |  |
+| TC_K_102_CS | Set Charging Profile - limitAtSoc | implemented |  |
+| TC_K_103_CS | Set Charging Profile - Local time - TimeOffset | implemented |  |
 | TC_K_104_CS | Set Charging Profile - PriorityCharging | implemented |  |
 | TC_K_105_CS | Set Charging Profile - ChargingStationMaxProfile persistent over | implemented |  |
 | TC_K_106_CS | Set Charging Profile - randomizedDelay | not_implemented |  |

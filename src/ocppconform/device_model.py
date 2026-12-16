@@ -344,6 +344,8 @@ DEFAULTS: tuple[tuple, ...] = (
     V("ClockCtrlr", "TimeSource", "SequenceList", "ReadWrite", "Heartbeat",
       values="Heartbeat,NTP,GPS,RealTimeClock,MobileNetwork,RadioTimeTransmitter"),
     V("ClockCtrlr", "NextTimeOffsetTransitionDateTime", "dateTime", "ReadWrite", ""),
+    V("ClockCtrlr", "TimeOffset", "string", "ReadWrite", "+00:00"),
+    V("ClockCtrlr", "TimeZone", "string", "ReadWrite", "UTC"),
     # Message size limits
     V("DeviceDataCtrlr", "BytesPerMessage", "integer", "ReadOnly", "1000", instance="GetReport"),
     V("DeviceDataCtrlr", "BytesPerMessage", "integer", "ReadOnly", "1000", instance="GetVariables"),
