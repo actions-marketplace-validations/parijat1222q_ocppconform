@@ -185,8 +185,11 @@ ocppconform compare old/suite.json new/suite.json
 ```
 
 Reports what changed between two runs: cases that regressed, cases that got fixed,
-cases that appeared or disappeared from the registry, and cases whose assertion
-count changed. Exit 1 when there is a regression.
+cases that appeared or disappeared from the registry, cases whose assertion count
+changed, charge-point cases that moved between implemented and not implemented, and
+per profile where the mandatory result moved. Exit 1 when there is a regression,
+which includes losing a case of the document. Two runs of different documents are
+named as such, because the same case id can mean two different things in them.
 
 ## Configuration
 
