@@ -443,11 +443,11 @@ the numbers above.
   of the 2.1 registry run green, and the seven are named here rather than counted
   as passed. That figure was measured with `ocppconform run --protocol 2.1` at
   `--concurrency 8` and the default 60-second per-case timeout: 570 of 570 cases,
-  5738 of 5738 assertions, 89.3 seconds. The timeout matters: `TC_I_101_CS` took
+  5739 of 5739 assertions, 89.6 seconds. The timeout matters: `TC_I_101_CS` took
   45 seconds of that run, so it needs more than 40 seconds per case when the suite
   runs at that concurrency, and a shorter timeout turns it into a failure that says
   nothing about the station. The same cases in a randomised order pass too: `--shuffle
-  20261217` at the same `--concurrency 8` gives 570 of 570 cases and 5738 of 5738
+  20261217` at the same `--concurrency 8` gives 570 of 570 cases and 5739 of 5739
   assertions in 90.8 seconds, and 1.6 and 2.0.1 pass shuffled as well (107 of 107 and
   424 of 424). The seed is recorded in the report, so a randomised run can be repeated
   exactly; `--shuffle` on its own draws one. `tests/test_21.py`'s whole-suite test does not complete in
