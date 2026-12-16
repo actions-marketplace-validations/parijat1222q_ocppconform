@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 476 implemented, 0 excluded, 102 not implemented.
+578 charge-point cases in the document: 477 implemented, 0 excluded, 101 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_54_CS | Authorization using Contract Certificates 15118 - Offline - | implemented |  |
 | TC_C_55_CS | Authorization using Contract Certificates 15118 - Offline - | implemented |  |
 | TC_C_56_CS | Local start transaction - Authorization Unknown | implemented |  |
-| TC_C_100_CS | Local start transaction - Authorization first - Cable plugin timeout | not_implemented |  |
+| TC_C_100_CS | Local start transaction - Authorization first - Cable plugin timeout | implemented |  |
 | TC_C_103_CS | Authorization with prepaid card - success | not_implemented |  |
 | TC_C_104_CS | Authorization with prepaid card - no credit | not_implemented |  |
 | TC_C_105_CS | Integrated Payment Terminal - CSMS rejects authorization | not_implemented |  |
