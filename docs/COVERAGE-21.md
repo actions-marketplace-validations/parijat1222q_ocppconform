@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B, D, H, I, J, L, R are complete; blocks C, E, F, G, K, M, N, O, P, Q, S are in progress. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B, D, E, H, I, J, L, R are complete; blocks C, F, G, K, M, N, O, P, Q, S are in progress. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 532 implemented, 0 excluded, 46 not implemented.
+578 charge-point cases in the document: 536 implemented, 0 excluded, 42 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -221,13 +221,13 @@ Source: https://openchargealliance.org/downloads/
 | TC_E_46_CS | End of charging process 15118 | implemented |  |
 | TC_E_100_CS | Transactions with fixed cost, energy or time - CSMS specifies | implemented |  |
 | TC_E_101_CS | Transactions with fixed cost, energy or time - CSMS calculates | implemented |  |
-| TC_E_102_CS | Transactions with fixed cost, energy or time - CSMS and CS both | not_implemented |  |
-| TC_E_103_CS | Transactions with fixed cost, energy or time - CS calculates costs | not_implemented |  |
-| TC_E_104_CS | Transactions with fixed cost, energy or time - CSMS calculates | not_implemented |  |
+| TC_E_102_CS | Transactions with fixed cost, energy or time - CSMS and CS both | implemented |  |
+| TC_E_103_CS | Transactions with fixed cost, energy or time - CS calculates costs | implemented |  |
+| TC_E_104_CS | Transactions with fixed cost, energy or time - CSMS calculates | implemented |  |
 | TC_E_105_CS | Transactions with fixed cost, energy or time - CSMS specifies time | implemented |  |
 | TC_E_106_CS | Transactions with fixed cost, energy or time - CS specifies energy | implemented |  |
 | TC_E_107_CS | Transactions with fixed cost, energy or time - CS specifies time | implemented |  |
-| TC_E_108_CS | Transactions with fixed cost, energy or time - CS calculates costs | not_implemented |  |
+| TC_E_108_CS | Transactions with fixed cost, energy or time - CS calculates costs | implemented |  |
 | TC_E_112_CS | Resuming transaction after interruption - TxResumptionTimeout not | implemented |  |
 | TC_E_113_CS | Resuming transaction after interruption - TxResumptionTimeout not | implemented |  |
 | TC_E_114_CS | Resuming transaction after interruption - Powerloss - | implemented |  |

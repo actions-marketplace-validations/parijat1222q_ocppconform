@@ -1454,6 +1454,7 @@ class ReferenceChargePoint:
         if limit and not self.faults.on("transaction_limit_not_applied"):
             # E: the CSMS set a limit on this transaction; the station reports it back.
             transaction.transaction_limit = limit
+            transaction.csms_limit = dict(limit)
             if payload.get("triggerReason") != "LimitSet":
                 self._spawn(self._report_transaction_limit(transaction), name="cp-tx-limit")
         self._show_message(
@@ -1466,6 +1467,12 @@ class ReferenceChargePoint:
             "final_cost_not_displayed" if payload.get("eventType") == "Ended" else "transaction_cost_not_displayed"
         )
         self._show_cost(body.get("totalCost"), "TransactionEventResponse", cost_fault)
+        if body.get("totalCost") is not None and transaction is not None:
+            # The cost the CSMS reports counts against the limit the transaction holds (E16).
+            self.csms_cost[(transaction.evse_id, transaction.connector_id)] = float(body["totalCost"])
+            self._spawn(
+                self._check_cost_limit((transaction.evse_id, transaction.connector_id)), name="cp-cost-limit"
+            )
         status = info.get("status")
         token = (payload.get("idToken") or {}).get("idToken") or (transaction.id_token if transaction else None)
         if status and token and self.auth.cache.enabled and not self.faults.on("cache_not_updated_from_tx_response"):
@@ -1885,6 +1892,10 @@ class ReferenceChargePoint:
             total[name] = entry
         if len(total) == 2:
             return None
+        # The report always carries what the session adds up to, next to the groups (E16).
+        excl = sum(float((total[name] or {}).get("exclTax") or 0.0) for name in total if name not in ("currency", "typeOfCost"))
+        incl = sum(float((total[name] or {}).get("inclTax") or 0.0) for name in total if name not in ("currency", "typeOfCost"))
+        total["total"] = {"exclTax": round(excl, 2), "inclTax": round(incl, 2)}
         # A tariff can put a floor and a ceiling on what a session costs (I12.FR.38, I12.FR.39, I12.FR.40).
         subtotal = sum(state["cost"][name] for name in ("energy", "chargingTime", "idleTime", "fixed", "reservationFixed", "reservationTime"))
         clamp: tuple[str, dict] | None = None
@@ -3298,11 +3309,19 @@ class ReferenceChargePoint:
                 reached = ("TimeLimitReached", "TimeLimit")
             elif max_energy is not None and transaction.energy_wh >= float(max_energy):
                 reached = ("EnergyLimitReached", "EnergyLimit")
-            elif max_cost is not None and transaction.id_token and str(transaction.id_token).startswith("PAY-"):
-                state = self.cost_state.get(key)
-                tariff = self._tariff_in_force(transaction.evse_id)
-                if state is not None and tariff is not None and self._authorized_spend(state, tariff) >= float(max_cost):
-                    reached = ("CostLimitReached", "CostLimit")
+            elif max_cost is not None:
+                await self._check_cost_limit(key)
+                if self.transactions.get(key) is not None:
+                    state = self.cost_state.get(key)
+                    tariff = self._tariff_in_force(transaction.evse_id)
+                    if (
+                        state is not None
+                        and tariff is not None
+                        and self._authorized_spend(state, tariff) >= float(max_cost)
+                        and transaction.id_token
+                        and str(transaction.id_token).startswith("PAY-")
+                    ):
+                        reached = ("CostLimitReached", "CostLimit")
             if reached is None:
                 continue
             if self.faults.on("transaction_limit_not_enforced"):
@@ -4239,17 +4258,37 @@ class ReferenceChargePoint:
         if evse is not None:
             evse.energy_transfer = False
         transaction.omit_limit_once = True
-        await self._tx_update(key, "CostLimitReached", "SuspendedEVSE")
+        await self._tx_update(
+            key, "CostLimitReached", "SuspendedEVSE", cost_details=self._cost_details(transaction)
+        )
 
-    def set_transaction_limit(self, max_cost: float, currency: str | None = None) -> None:
-        """A cost limit is entered at the station for the running transaction (E16)."""
+    def set_transaction_limit(
+        self,
+        max_cost: float | None = None,
+        currency: str | None = None,
+        *,
+        max_energy: float | None = None,
+        max_time: float | None = None,
+    ) -> None:
+        """A limit is entered at the station for the running transaction (E16).
+
+        A limit the CSMS set is a ceiling: the station never reports a higher one, which is what the
+        document's case with both actors setting limits asks for.
+        """
         transaction = self.transaction
         if transaction is None:
             return
-        transaction.transaction_limit = {
-            "maxCost": float(max_cost),
-            "currency": currency or self.cfg.payment_currency,
-        }
+        current = dict(transaction.transaction_limit or {})
+        ceiling = dict(getattr(transaction, "csms_limit", None) or {})
+        for name, value in (("maxCost", max_cost), ("maxEnergy", max_energy), ("maxTime", max_time)):
+            if value is None:
+                continue
+            wanted = float(value)
+            if name in ceiling and not self.faults.on("limit_above_csms_limit_accepted"):
+                wanted = min(wanted, float(ceiling[name]))
+            current[name] = wanted
+        current.setdefault("currency", currency or self.cfg.payment_currency)
+        transaction.transaction_limit = current
         self._spawn(self._report_transaction_limit(transaction), name="cp-tx-limit")
 
     # ------------------------------------------------------------ reservations

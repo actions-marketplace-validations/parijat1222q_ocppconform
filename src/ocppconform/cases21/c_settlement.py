@@ -1346,3 +1346,335 @@ async def tc_e_101_cs_21(ctx: CaseContext) -> None:
         and "transactionLimit" not in (reached[-1].get("transactionInfo") or {}),
         f"reached={reached}",
     )
+
+
+@case21(
+    id="TC_E_108_CS",
+    block="E",
+    title="Transactions with fixed cost, energy or time - CS calculates costs and specifies limit",
+    purpose=(
+        "The station prices the session itself and holds a cost limit entered at the station: it reports the "
+        "running cost below the limit, then reports the limit being reached and stops the energy flow."
+    ),
+    requirements="E16.FR.03, E16.FR.05, E16.FR.06, E16.FR.08",
+    preconditions="local cost calculation with RunningCost, TxCtrlr.SupportedLimits contains maxCost",
+    assertions=(
+        "the running cost is reported without a limit",
+        "the cost limit is reported on the transaction",
+        "the running cost stays below the limit until it is reached",
+        "the session reports the cost limit being reached",
+    ),
+    fault=FaultSpec(
+        name="local_cost_limit_ignored_21",
+        description="Keeps charging past a cost limit the station holds while pricing the session itself.",
+        expected_case="TC_E_108_CS",
+        expected_check="TC_E_108: the session reports the cost limit being reached",
+        station_switch="cost_limit_ignored",
+    ),
+    timeout=180.0,
+    notes=(
+        "The document runs the session at 1.00 per minute against a limit of 2.00, which needs two minutes; the "
+        "case keeps the price and shortens the limit so the same rule is reached in seconds."
+    ),
+)
+async def tc_e_108_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    model = ctx.cp.device_model
+    model.set_value("TariffCostCtrlr", "Enabled", "true", instance="RunningCost")
+    model.set_value("TariffCostCtrlr", "Interval", "1", instance="Cost")
+    model.set_value("SampledDataCtrlr", "TxUpdatedInterval", "0")
+    answer = await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1",
+                "currency": "EUR",
+                "chargingTime": {
+                    "prices": [{"priceMinute": 1.0}],
+                    "taxRates": [{"type": "No Tax", "tax": 0.0}],
+                },
+                "idleTime": {
+                    "prices": [{"priceMinute": 1.0}],
+                    "taxRates": [{"type": "No Tax", "tax": 0.0}],
+                },
+            },
+        },
+    )
+    ctx.check_equal("TC_E_108: the default tariff is accepted", answer.get("status"), "Accepted")
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        raise CaseAborted("no running transaction to limit")
+    await ctx.collect(["TransactionEvent"], 2.5)
+    running = [
+        payload
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "RunningCost" and "transactionLimit" not in (payload.get("transactionInfo") or {})
+    ]
+    ctx.check(
+        "TC_E_108: the running cost is reported without a limit",
+        bool(running)
+        and ((running[0].get("costDetails") or {}).get("totalCost") or {}).get("typeOfCost") == "NormalCost",
+        f"running={running[:1]}",
+    )
+    ctx.cp.set_transaction_limit(0.10)
+    await ctx.settle(0.6)
+    limits = [
+        payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "LimitSet"
+    ]
+    ctx.check(
+        "TC_E_108: the cost limit is reported on the transaction",
+        bool(limits)
+        and abs(float(((limits[-1].get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxCost") or 0) - 0.10)
+        <= 0.01,
+        f"limit events={limits}",
+    )
+    await ctx.collect(["TransactionEvent"], 12.0)
+    totals = [
+        float((((payload.get("costDetails") or {}).get("totalCost") or {}).get("total") or {}).get("exclTax") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "RunningCost"
+    ]
+    ctx.check(
+        "TC_E_108: the running cost stays below the limit until it is reached",
+        any(0.0 < value < 0.10 for value in totals),
+        f"running totals={totals}",
+    )
+    reached = [
+        payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "CostLimitReached"
+    ]
+    ctx.check(
+        "TC_E_108: the session reports the cost limit being reached",
+        bool(reached) and (reached[-1].get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE",
+        f"reached={reached}",
+    )
+
+
+@case21(
+    id="TC_E_102_CS",
+    block="E",
+    title="Transactions with fixed cost, energy or time - CSMS and CS both specify limits",
+    purpose=(
+        "The CSMS puts a limit on the session and a lower one is entered at the station: the station reports the "
+        "lower limit, and refuses to report one above what the CSMS set."
+    ),
+    requirements="E13.FR.01, E13.FR.02, E13.FR.03",
+    preconditions="State is Authorized, EVConnectedPreSession",
+    assertions=(
+        "the limit the CSMS set is reported on the transaction",
+        "a lower limit entered at the station is reported",
+        "a limit above the CSMS limit is not reported",
+    ),
+    fault=FaultSpec(
+        name="limit_above_csms_limit_accepted_21",
+        description="Reports a limit higher than the one the CSMS set.",
+        expected_case="TC_E_102_CS",
+        expected_check="TC_E_102: a limit above the CSMS limit is not reported",
+        station_switch="limit_above_csms_limit_accepted",
+    ),
+)
+async def tc_e_102_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default(
+        "TransactionEvent", {"transactionLimit": {"maxEnergy": 20000, "maxTime": 3600, "currency": "EUR"}}
+    )
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.6)
+
+    def reported() -> list[dict]:
+        return [
+            payload.get("transactionInfo", {}).get("transactionLimit") or {}
+            for payload in ctx.payloads("TransactionEvent")
+            if payload.get("triggerReason") == "LimitSet"
+        ]
+
+    ctx.check(
+        "TC_E_102: the limit the CSMS set is reported on the transaction",
+        any(
+            abs(float(limit.get("maxEnergy") or 0) - 20000) <= 0.01 and abs(float(limit.get("maxTime") or 0) - 3600) <= 0.01
+            for limit in reported()
+        ),
+        f"limits={reported()}",
+    )
+    ctx.cp.set_transaction_limit(max_energy=10000)
+    await ctx.settle(0.6)
+    ctx.check(
+        "TC_E_102: a lower limit entered at the station is reported",
+        any(
+            abs(float(limit.get("maxEnergy") or 0) - 10000) <= 0.01 and abs(float(limit.get("maxTime") or 0) - 3600) <= 0.01
+            for limit in reported()
+        ),
+        f"limits={reported()}",
+    )
+    ctx.cp.set_transaction_limit(max_energy=40000)
+    await ctx.settle(0.6)
+    ctx.check(
+        "TC_E_102: a limit above the CSMS limit is not reported",
+        all(float(limit.get("maxEnergy") or 0) <= 20000 for limit in reported()),
+        f"limits={reported()}",
+    )
+
+
+@case21(
+    id="TC_E_104_CS",
+    block="E",
+    title="Transactions with fixed cost, energy or time - CSMS calculates costs and specifies limit",
+    purpose=(
+        "The CSMS answers the transaction events with the running cost and sets a cost limit: the station reports "
+        "the limit, keeps charging below it, and suspends the session when the reported cost passes it."
+    ),
+    requirements="E16.FR.03, E16.FR.05, E16.FR.06, E16.FR.08",
+    preconditions="no local cost calculation, the CSMS reports the cost in its transaction event responses",
+    assertions=(
+        "the cost limit the CSMS set is reported on the transaction",
+        "the session keeps going while the reported cost is below the limit",
+        "the session reports the cost limit being reached",
+    ),
+    fault=FaultSpec(
+        name="reported_cost_not_counted_21",
+        description="Ignores the running cost the CSMS reports when deciding whether the limit is reached.",
+        expected_case="TC_E_104_CS",
+        expected_check="TC_E_104: the session reports the cost limit being reached",
+        station_switch="cost_limit_ignored",
+    ),
+)
+async def tc_e_104_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Enabled", "false", instance="Cost")
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 99.13, "currency": "EUR"}})
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.6)
+    limits = [
+        payload.get("transactionInfo", {}).get("transactionLimit") or {}
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "LimitSet"
+    ]
+    ctx.check(
+        "TC_E_104: the cost limit the CSMS set is reported on the transaction",
+        any(abs(float(limit.get("maxCost") or 0) - 99.13) <= 0.01 for limit in limits),
+        f"limits={limits}",
+    )
+    ctx.csms.set_default("TransactionEvent", {"totalCost": 50.34})
+    await ctx.cp.suspend_evse()
+    await ctx.settle(0.5)
+    ctx.check(
+        "TC_E_104: the session keeps going while the reported cost is below the limit",
+        not [payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "CostLimitReached"],
+        f"events={[payload.get('triggerReason') for payload in ctx.payloads('TransactionEvent')]}",
+    )
+    await ctx.cp.resume_evse()
+    await ctx.settle(0.3)
+    ctx.csms.set_default("TransactionEvent", {"totalCost": 120.34})
+    await ctx.cp.suspend_evse()
+    await ctx.settle(0.6)
+    reached = [
+        payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "CostLimitReached"
+    ]
+    ctx.check(
+        "TC_E_104: the session reports the cost limit being reached",
+        bool(reached)
+        and (reached[-1].get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
+        and "transactionLimit" not in (reached[-1].get("transactionInfo") or {}),
+        f"reached={reached}",
+    )
+
+
+@case21(
+    id="TC_E_103_CS",
+    block="E",
+    title="Transactions with fixed cost, energy or time - CS calculates costs and CSMS specifies limit",
+    purpose=(
+        "The station prices the session itself while the CSMS sets a cost limit: it reports the limit, reports the "
+        "running cost, and suspends the session when its own cost reaches the limit."
+    ),
+    requirements="E14.FR.01, E14.FR.02, E14.FR.03",
+    preconditions="local cost calculation with RunningCost, the CSMS sets a cost limit",
+    assertions=(
+        "the cost limit the CSMS set is reported on the transaction",
+        "the running cost is reported below the limit",
+        "the session reports the cost limit being reached",
+        "the final report carries the cost of the session",
+    ),
+    fault=FaultSpec(
+        name="local_cost_limit_from_csms_ignored_21",
+        description="Prices the session itself and ignores the cost limit the CSMS set.",
+        expected_case="TC_E_103_CS",
+        expected_check="TC_E_103: the session reports the cost limit being reached",
+        station_switch="cost_limit_ignored",
+    ),
+    timeout=180.0,
+    notes=(
+        "The document's own validation for the final event names triggerReason EnergyLimitReached although the case "
+        "is about a cost limit, which contradicts its own steps and its title. The case follows the purpose and the "
+        "rest of the document: the station reports CostLimitReached. The document's 120.00 limit at 1.00 per second "
+        "would need two minutes, so the case uses a limit of a few cents and keeps the same rule."
+    ),
+)
+async def tc_e_103_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    model = ctx.cp.device_model
+    model.set_value("TariffCostCtrlr", "Enabled", "true", instance="RunningCost")
+    model.set_value("TariffCostCtrlr", "Interval", "1", instance="Cost")
+    model.set_value("SampledDataCtrlr", "TxUpdatedInterval", "0")
+    await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Tariff1",
+                "currency": "EUR",
+                "chargingTime": {
+                    "prices": [{"priceMinute": 1.0}],
+                    "taxRates": [{"type": "MyTax1", "tax": 0.0}],
+                },
+                "idleTime": {
+                    "prices": [{"priceMinute": 1.0}],
+                    "taxRates": [{"type": "MyTax2", "tax": 0.0}],
+                },
+            },
+        },
+    )
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 0.20, "currency": "EUR"}})
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.6)
+    limits = [
+        payload.get("transactionInfo", {}).get("transactionLimit") or {}
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "LimitSet"
+    ]
+    ctx.check(
+        "TC_E_103: the cost limit the CSMS set is reported on the transaction",
+        any(abs(float(limit.get("maxCost") or 0) - 0.20) <= 0.01 for limit in limits),
+        f"limits={limits}",
+    )
+    await ctx.collect(["TransactionEvent"], 12.0)
+    totals = [
+        float((((payload.get("costDetails") or {}).get("totalCost") or {}).get("total") or {}).get("exclTax") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "RunningCost"
+    ]
+    ctx.check(
+        "TC_E_103: the running cost is reported below the limit",
+        any(0.0 < value < 0.20 for value in totals),
+        f"running totals={totals}",
+    )
+    reached = [
+        payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "CostLimitReached"
+    ]
+    ctx.check(
+        "TC_E_103: the session reports the cost limit being reached",
+        bool(reached) and (reached[-1].get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE",
+        f"reached={reached}",
+    )
+    ctx.check(
+        "TC_E_103: the final report carries the cost of the session",
+        bool(reached)
+        and ((reached[-1].get("costDetails") or {}).get("totalCost") or {}).get("currency") == "EUR"
+        and ((reached[-1].get("costDetails") or {}).get("totalCost") or {}).get("typeOfCost") == "NormalCost",
+        f"cost details={reached[-1].get('costDetails') if reached else None}",
+    )
