@@ -159,6 +159,22 @@ fault bends.
   3.11 and newer take from the standard library.
 - **Schema validation from the official files.** The alternative is hand-written
   field checks, which drift from the spec quietly.
+- **A configuration file supplies settings, never the subprotocol.** The 2.1 runner
+  builds its station from the same configuration the 2.0.1 runner uses, because the
+  file describes a station and not a document; the subprotocol stays with the 2.1
+  station and CSMS classes. Copying the configured subprotocol across as well made
+  a 2.1 run behave as a 2.0.1 station and silently drop the fields that exist only
+  on 2.1 - `selectedChargingScheduleId` was missing from every schedule the station
+  reported, which two smart-charging cases caught. `tests/test_smoke.py` pins the
+  rule for both classes.
+- **The counts in the documents are counted, not remembered.** The Part 6 totals
+  come from the registries and are checked by `tests/test_coverage_docs.py`; the
+  Part 5 figures come from the matrix files in `src/ocppconform` by the rule stated
+  in `docs/COVERAGE-RECONCILIATION.md` (distinct case ids marked `M` or `C` for the
+  charge point, joined on the bare id), and the same test recomputes them so the
+  README and the reconciliation cannot drift apart. A run's own assertion total is
+  what the tool prints in its summary line, which leaves out `note:` entries by
+  design; summing the per-case checks counts those notes and comes out one higher.
 - **Fresh everything per case.** Conformance cases fail in order-dependent ways
   when state leaks; isolation buys reproducibility at a cost of about half a
   second per case.
