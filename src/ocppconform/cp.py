@@ -3971,12 +3971,35 @@ class ReferenceChargePoint:
                     self._tx_update(key, "OperationModeChanged"), name="cp-operation-mode"
                 )
         self.invalid_profiles.discard(profile_id)
+        if any(period.get("operationMode") for period in periods):
+            # A dynamic schedule records when its limits were last updated (2.1).
+            profile["dynUpdateTime"] = utc_now()
         # A profile with the same id replaces the old one.
         if self.faults.on("charging_profile_replace_appends"):
             profile_id = max(self.charging_profiles, default=0) + 1
         self.charging_profiles[profile_id] = dict(profile, evseId=evse_id)
         if profile.get("chargingProfilePurpose") == "TxProfile" and not self.faults.on("no_schedule_after_tx_profile"):
             self._spawn(self._after_tx_profile(profile, evse_id), name="cp-ev-schedule")
+        return {"status": "Accepted"}
+
+    async def _on_update_dynamic_schedule(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        payload = call.payload or {}
+        profile_id = payload.get("chargingProfileId")
+        profile = self.charging_profiles.get(profile_id)
+        if profile is None:
+            return {"status": "Rejected"}
+        if self.faults.on("dynamic_schedule_update_ignored"):
+            return {"status": "Accepted"}
+        update = payload.get("scheduleUpdate") or {}
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        periods = schedule.get("chargingSchedulePeriod") or []
+        if periods and update.get("limit") is not None:
+            periods[0]["limit"] = update["limit"]
+        if not self.faults.on("dyn_update_time_not_reported"):
+            profile["dynUpdateTime"] = utc_now()
         return {"status": "Accepted"}
 
     async def _on_clear_charging_profile(self, call: rpc.Call) -> dict:

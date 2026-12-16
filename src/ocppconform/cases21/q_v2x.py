@@ -146,3 +146,86 @@ async def tc_q_100_cs_21(ctx: CaseContext) -> None:
             set(configured) <= seen and "Energy.Active.Import.Register" in seen,
             f"measurands={sorted(seen)} configured={configured}",
         )
+
+
+def _reported_profile(ctx: CaseContext, request_id: int) -> dict:
+    for frame in ctx.cp_calls("ReportChargingProfiles"):
+        payload = frame.payload or {}
+        if payload.get("requestId") != request_id:
+            continue
+        for profile in payload.get("chargingProfile") or []:
+            return profile
+    return {}
+
+
+@case21(
+    id="TC_Q_109_CS",
+    block=BLOCK,
+    title="Central dynamic schedule control with setpoint - push",
+    purpose="A dynamic schedule records when its limits were last updated, and an update moves that time.",
+    requirements="K28.FR.05, K28.FR.06",
+    preconditions="the station runs a transaction with a dynamic schedule",
+    assertions=(
+        "the dynamic profile is accepted",
+        "the report carries the time the profile was set",
+        "the update is accepted",
+        "the report carries the later update time",
+    ),
+    fault=FaultSpec(
+        name="dyn_update_time_not_reported_21",
+        description="Never records when a dynamic schedule's limits were updated.",
+        expected_case="TC_Q_109_CS",
+        expected_check="Q109: the report carries the later update time",
+        station_switch="dyn_update_time_not_reported",
+    ),
+    configure=lambda config: replace(config, v2x_session=True),
+)
+async def tc_q_109_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    set_response = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 123,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": {
+                    "id": 123,
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [
+                        {"startPeriod": 0, "limit": 6.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
+                    ],
+                },
+            },
+        },
+    )
+    ctx.check_equal("Q109: the dynamic profile is accepted", set_response.get("status"), "Accepted")
+    first = await ctx.send("GetChargingProfiles", {"requestId": 10901, "chargingProfile": {"chargingProfileId": 123}})
+    ctx.check_equal("Q109: the profile is reported", first.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    first_profile = _reported_profile(ctx, 10901)
+    first_time = first_profile.get("dynUpdateTime")
+    ctx.check(
+        "Q109: the report carries the time the profile was set",
+        bool(first_time),
+        f"profile={first_profile}",
+    )
+    await ctx.settle(1.1)
+    update = await ctx.send(
+        "UpdateDynamicSchedule", {"chargingProfileId": 123, "scheduleUpdate": {"limit": 8.0}}
+    )
+    ctx.check_equal("Q109: the update is accepted", update.get("status"), "Accepted")
+    second = await ctx.send("GetChargingProfiles", {"requestId": 10902, "chargingProfile": {"chargingProfileId": 123}})
+    ctx.check_equal("Q109: the profile is reported again", second.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    second_profile = _reported_profile(ctx, 10902)
+    second_time = second_profile.get("dynUpdateTime")
+    ctx.check(
+        "Q109: the report carries the later update time",
+        bool(first_time) and bool(second_time) and str(second_time) > str(first_time),
+        f"first={first_time} second={second_time}",
+    )
