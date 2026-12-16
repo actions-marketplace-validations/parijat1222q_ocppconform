@@ -120,6 +120,13 @@ Certification is a laboratory process run by the
 a green run here says the suite's checks hold for the station that ran, and
 `docs/COVERAGE-RECONCILIATION.md` ends with that sentence rather than burying it.
 
+**6. A red case says what it found and which message to look at.** A suite that
+reports "FAIL" leaves the work of finding the problem to whoever reads it. Every
+failure here carries the assertion that failed, the value it actually found, the
+last request the charge point sent while that check ran, and the Part 6 table it
+comes from, in the JSON report and in a table at the top of the HTML report. A
+station engineer starts from the message, not from a stack trace.
+
 ## What is not a differentiator
 
 Speed of the suite, the number of assertions, and the language it is written in

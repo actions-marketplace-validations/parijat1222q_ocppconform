@@ -154,6 +154,44 @@ class ReportHeaderTest(unittest.TestCase):
         self.assertEqual(run["concurrency"], 1)
 
 
+class FailuresTest(unittest.TestCase):
+    """A red report has to say what it found and where to look, not just that it failed."""
+
+    def test_a_failed_check_carries_what_it_found_and_the_last_message(self) -> None:
+        from ocppconform.case import Check
+        from ocppconform.cases import all_cases
+        from ocppconform.runner import CaseResult
+        from ocppconform.trace import FrameRecord
+
+        case = {c.id: c for c in all_cases()}["TC_A_01_CS"]
+        frame = FrameRecord(
+            index=0, t=0.0, at="", direction="cp->csms", kind="CALL",
+            action="BootNotification", unique_id="1", payload={},
+        )
+        result = CaseResult(
+            case=case,
+            status="fail",
+            duration_s=0.1,
+            checks=[Check(name="a check", ok=False, detail="expected 'x', got 'y'")],
+            frames=[frame],
+        )
+        rows = result.failures()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["check"], "a check")
+        self.assertEqual(rows[0]["detail"], "expected 'x', got 'y'")
+        self.assertEqual(rows[0]["last_charge_point_message"], "BootNotification")
+        self.assertIn("TC_A_01_CS", rows[0]["part6"])
+
+    def test_a_passing_case_has_no_failure_rows(self) -> None:
+        from ocppconform.case import Check
+        from ocppconform.cases import all_cases
+        from ocppconform.runner import CaseResult
+
+        case = {c.id: c for c in all_cases()}["TC_A_01_CS"]
+        result = CaseResult(case=case, status="pass", duration_s=0.1, checks=[Check(name="a check", ok=True)])
+        self.assertEqual(result.failures(), [])
+
+
 class SlowestCasesTest(unittest.TestCase):
     """A station that stalls on one message should be visible without reading 400 rows."""
 

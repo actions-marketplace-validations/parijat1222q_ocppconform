@@ -54,6 +54,39 @@ class CaseResult:
     def failed_checks(self) -> list[Check]:
         return [c for c in self.checks if not c.ok]
 
+    def failures(self) -> list[dict]:
+        """Each failed check with what it wanted, what it found, and the message it judged.
+
+        The last charge-point request in the case is recorded beside every failure because it
+        is the message the station sent when the check ran, which is where a station engineer
+        starts looking. It is a fact about the case, not a claim that this message is the
+        cause: the check's own name says what was expected.
+        """
+        requests = [
+            frame for frame in self.frames if frame.direction == "cp->csms" and frame.kind == "CALL"
+        ]
+        last = requests[-1] if requests else None
+        rows = []
+        for check in self.failed_checks:
+            rows.append(
+                {
+                    "check": check.name,
+                    "detail": check.detail,
+                    "last_charge_point_message": last.action if last else None,
+                    "part6": self.case.part6,
+                }
+            )
+        if not rows and self.status in ("error", "skip") and self.error:
+            rows.append(
+                {
+                    "check": None,
+                    "detail": self.error,
+                    "last_charge_point_message": last.action if last else None,
+                    "part6": self.case.part6,
+                }
+            )
+        return rows
+
     def to_dict(self) -> dict:
         return {
             "id": self.case.id,
@@ -74,6 +107,7 @@ class CaseResult:
             "error": self.error,
             "checks": [c.to_dict() for c in self.checks],
             "failed_checks": [c.name for c in self.failed_checks],
+            "failures": self.failures(),
             "charge_point_errors": list(self.cp_errors),
             "charge_point_events": list(self.cp_events),
             "frames": [f.to_dict() for f in self.frames],

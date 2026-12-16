@@ -86,6 +86,20 @@ def render_markdown(result: SuiteResult) -> str:
             f"| {case.case.id} | {STATUS_LABEL[case.status]} | {checks} | {case.duration_s * 1000:.0f} ms | {_md_escape(case.case.part6)} |"
         )
     lines.append("")
+    failures = [row for case in result.cases for row in case.failures()] if result.cases else []
+    if failures:
+        lines.append("What failed, and the message the station sent when it did:")
+        lines.append("")
+        lines.append("| Case | Check | What it found | Last charge-point message | Part 6 |")
+        lines.append("| --- | --- | --- | --- | --- |")
+        for case in result.cases:
+            for row in case.failures():
+                lines.append(
+                    f"| {case.case.id} | {_md_escape(row['check'] or 'case did not run')} | "
+                    f"{_md_escape(row['detail'] or '')} | {row['last_charge_point_message'] or '-'} | "
+                    f"{_md_escape(row['part6'])} |"
+                )
+        lines.append("")
     slowest = slowest_cases(result)
     if slowest:
         lines.append("Slowest cases, as a share of the time the cases spent (cases run concurrently, "
@@ -335,6 +349,27 @@ def render_html(result: SuiteResult) -> str:
             "</tr>"
         )
     out.append("</tbody></table>")
+
+    failing = [(case, row) for case in result.cases for row in case.failures()]
+    if failing:
+        out.append("<h2>What failed</h2>")
+        out.append(
+            "<p>Each failed check, what it found, and the last request the charge point sent while "
+            "the check ran. The message is where to start looking; the check's own name says what "
+            "was expected.</p>"
+        )
+        out.append(
+            "<table><thead><tr><th>Case</th><th>Check</th><th>What it found</th>"
+            "<th>Last charge-point message</th></tr></thead><tbody>"
+        )
+        for case, row in failing:
+            out.append(
+                f'<tr><td class="id">{esc(case.case.id)}</td>'
+                f"<td>{esc(row['check'] or 'case did not run')}</td>"
+                f"<td>{esc(row['detail'] or '')}</td>"
+                f"<td>{esc(row['last_charge_point_message'] or '-')}</td></tr>"
+            )
+        out.append("</tbody></table>")
 
     slowest = slowest_cases(result)
     if slowest:
