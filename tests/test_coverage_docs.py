@@ -48,12 +48,12 @@ class CoverageDocTest(unittest.TestCase):
         self.assertEqual(readme, expected, "README.md is out of date: run scripts/coverage_docs.py")
 
     def test_the_edition4_line_every_renderer_draws_is_the_same(self) -> None:
-        """The README quotes 424 of 424; the HTML report has to say the same thing."""
+        """The README quotes 423 of 423; the HTML report has to say the same thing."""
         coverage = coverage_mod.build(all_cases())
         totals = coverage_mod.edition4_totals(coverage)
         self.assertIsNotNone(totals)
-        self.assertEqual(totals["document_cases"], 424)
-        self.assertEqual(totals["implemented"], 424)
+        self.assertEqual(totals["document_cases"], 423)
+        self.assertEqual(totals["implemented"], 423)
         self.assertEqual(totals["portable_pending"], 0)
         self.assertEqual(coverage["summary"]["document_cases"], 230)
         self.assertEqual(coverage["summary"]["implemented"], 230)
@@ -66,7 +66,7 @@ class CoverageDocTest(unittest.TestCase):
             summary["portable"] + summary["2_1_only"] + summary["undetermined"],
             summary["total"],
         )
-        self.assertEqual(len(portability["edition4_ids"]), 424)
+        self.assertEqual(len(portability["edition4_ids"]), 423)
         verdicts = {record["id"]: record["verdict"] for record in portability["cases"]}
         self.assertEqual(sum(1 for verdict in verdicts.values() if verdict == "portable"),
                          summary["portable"])

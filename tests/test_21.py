@@ -87,7 +87,7 @@ class Cases21Test(unittest.TestCase):
 class Inventory21Test(unittest.TestCase):
     def test_the_inventory_is_the_documents_charge_point_cases(self) -> None:
         rows = coverage21.inventory()
-        self.assertEqual(len(rows), 578)
+        self.assertEqual(len(rows), 577)
         ids = [row["id"] for row in rows]
         self.assertEqual(len(ids), len(set(ids)), "the inventory repeats a case id")
         for row in rows:
@@ -108,18 +108,18 @@ class Inventory21Test(unittest.TestCase):
             self.assertEqual(getattr(case, "protocol", ""), "2.1")
         report = coverage21.build([case.id for case in cases])
         self.assertEqual(report["counts"]["implemented"], len(cases))
-        self.assertEqual(report["counts"]["document"], 578)
+        self.assertEqual(report["counts"]["document"], 577)
 
     def test_coverage_starts_with_every_case_unimplemented(self) -> None:
         counts = coverage21.build([])["counts"]
-        self.assertEqual(counts["document"], 578)
+        self.assertEqual(counts["document"], 577)
         self.assertEqual(counts["implemented"], 0)
-        self.assertEqual(counts["not_implemented"], 578)
+        self.assertEqual(counts["not_implemented"], 577)
 
     def test_coverage_accounts_for_every_case_when_all_are_implemented(self) -> None:
         counts = coverage21.build([row["id"] for row in coverage21.inventory()])["counts"]
-        self.assertEqual(counts["implemented"], 578)
-        self.assertEqual(counts["accounted"], 578)
+        self.assertEqual(counts["implemented"], 577)
+        self.assertEqual(counts["accounted"], 577)
         self.assertEqual(counts["not_implemented"], 0)
 
 

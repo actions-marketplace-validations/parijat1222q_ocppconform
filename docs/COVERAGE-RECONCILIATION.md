@@ -10,15 +10,23 @@ ids are exact.
 
 | | 2.0.1 Edition 4 | 2.1 Edition 2 |
 | --- | --- | --- |
-| Part 6 charge-point cases (headings ending `_CS`) | 424 | 578 |
-| Distinct charge-point cases in the Part 5 matrix | 407 | 562 |
-| Cases this suite implements | 425 | 578 |
-| Part 6 cases not implemented | 0 | 0 |
+| Part 6 charge-point cases (headings ending `_CS`), Errata 2026-11 applied | 423 | 577 |
+| Distinct charge-point cases in the Part 5 matrix | 407 | 561 |
+| Cases this suite implements | 424 | 576 |
+| Part 6 cases not implemented | 0 | 1 |
 
-The 425 is 424 Edition 4 cases plus `TC_B_08_CS`, which is a charge-point case in
+The 424 is 423 Edition 4 cases plus `TC_B_08_CS`, which is a charge-point case in
 the 2023-06-30 list at table 25 and has no Edition 4 counterpart: Edition 4 puts
-a CSMS-side case, `TC_B_08_CSMS`, at that table number. Both lines are complete
-for their own edition.
+a CSMS-side case, `TC_B_08_CSMS`, at that table number.
+
+Errata 2026-11 is applied to both editions, and the 2.1 line has one case left to
+write. From the 2.0.1 errata, section 6.2.11 (page 162, errata PDF page 34):
+`TC_C_127_CS` was removed because it was accidentally added to 2.0.1 Part 6
+instead of 2.1 Part 6. From the 2.1 errata, section 5.1 (page 20) and 6.2.18
+(page 184): `TC_C_100_CS` removed; section 5.7 (page 61) and 6.2.65 (page 881):
+`TC_R_101_CS` removed; section 5.3 (page 50 and 56) and 6.1.1 (page 28 and 970):
+`TC_A_111_CSMS` and `TC_A_112_CS`/`TC_A_112_CSMS` added. `TC_A_112_CS` is the one
+case not yet implemented, and this report names it rather than rounding it away.
 
 ## Why 407 and 424 are both right
 

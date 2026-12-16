@@ -15,9 +15,9 @@
   "rule": "the case block in the Edition 4 charging-station document is searched for every 2.1 action name in camel case, spaced form and Request/Response form; a case whose actions all exist in 2.0.1 is portable, a case naming an action that 2.0.1 does not define is 2.1-only"
  },
  "summary": {
-  "total": 195,
+  "total": 194,
   "portable": 194,
-  "2_1_only": 1,
+  "2_1_only": 0,
   "undetermined": 0,
   "with_2_1_field_note": 2
  },
@@ -96,7 +96,6 @@
   "TC_C_100_CS",
   "TC_C_10_CS",
   "TC_C_11_CS",
-  "TC_C_127_CS",
   "TC_C_12_CS",
   "TC_C_13_CS",
   "TC_C_14_CS",
@@ -567,17 +566,6 @@
     "TransactionEvent"
    ],
    "reason": "every action exists in 2.0.1",
-   "notes": []
-  },
-  {
-   "id": "TC_C_127_CS",
-   "block": "C",
-   "verdict": "2.1-only",
-   "actions": [
-    "NotifyWebPaymentStarted",
-    "SetDefaultTariff"
-   ],
-   "reason": "action not in 2.0.1: NotifyWebPaymentStarted, SetDefaultTariff",
    "notes": []
   },
   {

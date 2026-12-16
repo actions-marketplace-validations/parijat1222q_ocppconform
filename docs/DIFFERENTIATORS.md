@@ -34,7 +34,7 @@ scenarios, which is the honest state of a young project rather than a criticism.
   both sides.
 - The documents themselves move under a team's feet. Between the 2.0.1 Part 6
   document of 2023-06-30 and Edition 4 of 2025-12-03 the charge-point list grew
-  from 230 cases to 424. Between the 2025-04 and 2025-09 OCPP 1.6 test case
+  from 230 cases to 423 (424 before Errata 2026-11 removed one). Between the 2025-04 and 2025-09 OCPP 1.6 test case
   documents, five case ids were split into ten. A suite that does not say which
   edition it reconciles to cannot be compared with anything.
 
@@ -75,8 +75,8 @@ stamp to a fault, `--scope expected` reports every fault caught and none missed:
 | Document | Faults caught | Not run |
 | --- | --- | --- |
 | 1.6 OCTT 2025-09 | 107 of 107 | - |
-| 2.0.1 Part 6 Edition 4 | 424 of 424 | - |
-| 2.1 Part 6 Edition 2 | 571 of 578 | 7 |
+| 2.0.1 Part 6 Edition 4 | 423 of 423 | - |
+| 2.1 Part 6 Edition 2 | 570 of 577 | 7 |
 
 The seven 2.1 entries not run are the cases that need real charging time:
 C_121, C_122, I_116, I_118, I_119, I_120 and I_121. They are named here rather
@@ -102,7 +102,7 @@ another document's fault against the case that shares its id.
 **4. Coverage is reconciled by case id, against a named edition.** Not a count of
 tests written, but the document's own list, joined on the id, with the
 certification matrix set beside it: 1.6 OCTT 2025-09 at 107 of 107, 2.0.1 Part 6
-Edition 4 at 424 of 424, 2.1 Part 6 Edition 2 at 578 of 578, and the Part 5
+Edition 4 at 423 of 423, 2.1 Part 6 Edition 2 at 576 of 577, and the Part 5
 matrix assigning 407 and 562 of those. `docs/COVERAGE-RECONCILIATION.md` shows
 the three numbers side by side, so a reader can tell a scoping difference from a
 missing case. The edition churn above is why this matters. Every run report

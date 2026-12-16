@@ -186,7 +186,7 @@ class ProfileSummaryTest(unittest.TestCase):
         self.assertEqual(163, len({
             row["id"] for row in profiles.matrix("2.0.1")["rows"] if row["cs"] == profiles.MANDATORY
         }))
-        self.assertEqual(176, len({
+        self.assertEqual(173, len({
             row["id"] for row in profiles.matrix("2.1")["rows"] if row["cs"] == profiles.MANDATORY
         }))
 

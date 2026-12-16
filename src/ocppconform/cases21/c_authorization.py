@@ -1236,58 +1236,6 @@ async def tc_c_53_cs(ctx: CaseContext) -> None:
     await run_c_53_cs(ctx)
 
 
-@case21(
-    id="TC_C_100_CS",
-    block=BLOCK,
-    title="Deauthorize transaction after EVConnectionTimeout",
-    purpose=(
-        "When the EV does not turn up within the connection timeout, the station ends the transaction it "
-        "opened for an authorized token and never offers energy."
-    ),
-    requirements="C02.FR.05",
-    preconditions="an authorized token, TxStopPoint contains Authorized",
-    assertions=(
-        "the station ends the transaction when the EV connection times out",
-        "the ended event names the timeout as the reason it stopped",
-        "power transfer never started",
-    ),
-    fault=FaultSpec(
-        name="deauthorize_timeout_ignored_21",
-        description="Leaves the transaction open when the EV connection times out.",
-        expected_case="TC_C_100_CS",
-        expected_check="TC_C_100: the station ends the transaction when the EV connection times out",
-        station_switch="no_ev_connect_timeout_stop",
-    ),
-    configure=lambda config: replace(
-        config,
-        variables={
-            ("TxCtrlr", "TxStartPoint"): "Authorized",
-            ("TxCtrlr", "TxStopPoint"): "Authorized",
-            ("TxCtrlr", "EVConnectionTimeOut"): "1",
-        },
-    ),
-)
-async def tc_c_100_cs_21(ctx: CaseContext) -> None:
-    await common.booted(ctx)
-    await common.authorized(ctx)
-    await ctx.cp.ev_connect_timeout()
-    await ctx.settle(0.3)
-    events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
-    last = events[-1] if events else {}
-    info = last.get("transactionInfo") or {}
-    ctx.check(
-        "TC_C_100: the station ends the transaction when the EV connection times out",
-        last.get("eventType") == "Ended" and last.get("triggerReason") == "EVConnectTimeout",
-        f"last={ {key: last.get(key) for key in ('eventType', 'triggerReason')} }",
-    )
-    ctx.check_equal("TC_C_100: the ended event names the timeout as the reason it stopped", info.get("stoppedReason"), "Timeout")
-    ctx.check(
-        "TC_C_100: power transfer never started",
-        not any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events),
-        f"states={[(event.get('transactionInfo') or {}).get('chargingState') for event in events]}",
-    )
-
-
 PREPAID_TOKEN = "04A1B2C3D4E5F8"
 
 

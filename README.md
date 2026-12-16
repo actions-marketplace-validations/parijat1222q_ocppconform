@@ -180,7 +180,7 @@ into an instance-specific OCTT import file
 (https://toolbox.octt.openchargealliance.org/pics), so this tool does not pretend
 to read it. It ships its own declaration with the same purpose: say what the
 product claims, then report by case ID exactly which cases the claim leaves
-untested, and why. A station that declares only Core runs 237 of the 425 cases and
+untested, and why. A station that declares only Core runs 236 of the 424 cases and
 is told why each of the other 188 is left out: 41 need advanced security, 45 smart
 charging, 31 the display, 22 a local authorization list, 21 reservations, 16 plug
 and charge, 14 meter values, 5 data transfer and 3 tariff and cost. Nothing is silently skipped and nothing is called a failure.
@@ -351,8 +351,8 @@ Three documents, each counted case for case against the edition it comes from:
 | Document | Edition | Charge-point cases | Implemented |
 | --- | --- | --- | --- |
 | OCPP 1.6 Test case document OCTT | 2025-09 | 107 | 107 |
-| OCPP 2.0.1 Part 6 | Edition 4, 2025-12-03 | 424 | 424 |
-| OCPP 2.1 Part 6 | Edition 2, 2025-12-03 | 578 | 578 |
+| OCPP 2.0.1 Part 6 | Edition 4, 2025-12-03, with Errata 2026-11 | 423 | 423 |
+| OCPP 2.1 Part 6 | Edition 2, 2025-12-03, with Errata 2026-11 | 577 | 576 |
 
 `docs/COVERAGE-16.md`, `docs/COVERAGE.md` and `docs/COVERAGE-21.md` list every
 case of each document with its status, and the run report prints the same
@@ -380,7 +380,7 @@ The table below is the 2023 list this project started from, block by block.
 | **Total** | | **230** | **230** | **230** |
 
 On top of the 2023 list the suite runs the cases Edition 4 (2025-12-03) added,
-so a run reports 425 cases: the 230 of the 2023 list plus 195 that Edition 4
+so a run reports 424 cases: the 230 of the 2023 list plus 194 that Edition 4
 added; `docs/COVERAGE.md` names which ones those are and
 which of them the 2023 document does not contain.
 
@@ -416,6 +416,23 @@ Of the 163 distinct mandatory charge-point cases across the profiles,
 The ISO 15118 mandatory cases sit in blocks A, C, E, K and M, so that profile
 fills in a case at a time; the Smart Charging and Core lines are complete. What
 is left in each profile is listed by case ID in `docs/COVERAGE-PART5.md`.
+
+## What this repository has not verified
+
+Two things are stated here because they are not proven by the runs that produced
+the numbers above.
+
+- **The install path is not tested in this environment.** `pip install .` and a
+  wheel build need the `hatchling` build backend and, on a clean machine, the
+  network to fetch it; neither is available where this work ran, so the install
+  is unverified. A reader can check it in a fresh virtual environment:
+  `python3 -m venv /tmp/v && . /tmp/v/bin/activate && pip install . && ocppconform --version`.
+- **Seven 2.1 cases cannot be run in the environment this work ran in.** They are
+  TC_C_121_CS, TC_C_122_CS, TC_I_116_CS, TC_I_118_CS, TC_I_119_CS, TC_I_120_CS and
+  TC_I_121_CS, and each needs more than two minutes of real charging time in one
+  case, which is longer than a single command may run there. The other 569 cases
+  of the 2.1 registry run green in 49 seconds, and the seven are named here rather
+  than counted as passed.
 
 ## Limitations, stated plainly
 

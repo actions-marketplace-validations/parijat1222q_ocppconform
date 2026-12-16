@@ -650,11 +650,6 @@
   "name": "Local start transaction - Authorization Unknown"
  },
  {
-  "id": "TC_C_100_CS",
-  "block": "C",
-  "name": "Local start transaction - Authorization first - Cable plugin timeout"
- },
- {
   "id": "TC_C_103_CS",
   "block": "C",
   "name": "Authorization with prepaid card - success"
@@ -2840,11 +2835,6 @@
   "name": "Configure DER control - Persistent DERControls"
  },
  {
-  "id": "TC_R_101_CS",
-  "block": "R",
-  "name": "Configure DER control - Device model"
- },
- {
   "id": "TC_R_102_CS",
   "block": "R",
   "name": "Configure DER control - Clearing controlTypes"
@@ -2888,5 +2878,10 @@
   "id": "TC_S_105_CS",
   "block": "S",
   "name": "Battery Swap - Charging - Battery Swap Charging"
+ },
+ {
+  "id": "TC_A_112_CS",
+  "block": "A",
+  "name": "Certificate renewal - V2G certificate"
  }
 ]

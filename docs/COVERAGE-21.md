@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S are complete. A row marked `not_implemented` is the honest state of that case.
+Status: blocks B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S are complete; block A is in progress. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 578 implemented, 0 excluded, 0 not implemented.
+577 charge-point cases in the document: 576 implemented, 0 excluded, 1 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -138,7 +138,6 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_54_CS | Authorization using Contract Certificates 15118 - Offline - | implemented |  |
 | TC_C_55_CS | Authorization using Contract Certificates 15118 - Offline - | implemented |  |
 | TC_C_56_CS | Local start transaction - Authorization Unknown | implemented |  |
-| TC_C_100_CS | Local start transaction - Authorization first - Cable plugin timeout | implemented |  |
 | TC_C_103_CS | Authorization with prepaid card - success | implemented |  |
 | TC_C_104_CS | Authorization with prepaid card - no credit | implemented |  |
 | TC_C_105_CS | Integrated Payment Terminal - CSMS rejects authorization | implemented |  |
@@ -576,7 +575,6 @@ Source: https://openchargealliance.org/downloads/
 | TC_Q_128_CS | Going offline during V2X operation - invalidAfterOfflineDuration = | implemented |  |
 | TC_Q_130_CS | V2X Authorisation - ISO15118-20 - has | implemented |  |
 | TC_R_100_CS | Configure DER control - Persistent DERControls | implemented |  |
-| TC_R_101_CS | Configure DER control - Device model | implemented |  |
 | TC_R_102_CS | Configure DER control - Clearing controlTypes | implemented |  |
 | TC_R_103_CS | Configure DER control - Validations | implemented |  |
 | TC_R_104_CS | Configure DER control - Superseding future DER control | implemented |  |
@@ -586,3 +584,4 @@ Source: https://openchargealliance.org/downloads/
 | TC_S_102_CS | Battery Swap - Remote Start - not enough batteries | implemented |  |
 | TC_S_104_CS | Battery Swap - Charging - Variables validation | implemented |  |
 | TC_S_105_CS | Battery Swap - Charging - Battery Swap Charging | implemented |  |
+| TC_A_112_CS | Certificate renewal - V2G certificate | not_implemented |  |
