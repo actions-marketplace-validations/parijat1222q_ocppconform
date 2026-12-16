@@ -113,6 +113,24 @@ class SmokeTest(unittest.TestCase):
             f"the reusable state did not report itself: {names}",
         )
 
+    def test_a_2_1_station_keeps_the_2_1_subprotocol(self) -> None:
+        """The configuration file describes the station; it does not choose the subprotocol.
+
+        Building the 2.1 station from the 2.0.1 settings copied the 2.0.1 subprotocol over the 2.1
+        class's own, which quietly made a 2.1 run behave as a 2.0.1 station: fields that exist only
+        on the 2.1 subprotocol were dropped from the messages the station sent.
+        """
+        from ocppconform import runner21
+        from ocppconform.config import load
+        from ocppconform.cp21 import ChargePoint21Config
+        from ocppconform.csms21 import Csms21Config
+
+        config = load(None)
+        station = runner21.station_config(config)
+        self.assertIsInstance(station, ChargePoint21Config)
+        self.assertEqual(station.subprotocol, ChargePoint21Config().subprotocol)
+        self.assertEqual(runner21.csms_config(config).subprotocols, Csms21Config().subprotocols)
+
     def test_a_2_1_run_reads_the_station_configuration_file(self) -> None:
         """A configuration file describes the station, not the subprotocol.
 

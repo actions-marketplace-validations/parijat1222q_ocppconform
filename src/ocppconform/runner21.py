@@ -23,15 +23,25 @@ def station_config(config) -> ChargePoint21Config:
     its station from the same settings the 2.0.1 runner does; only the subprotocol differs.
     """
     base = config.cp_config()
-    return ChargePoint21Config(
-        **{field.name: getattr(base, field.name) for field in fields(ChargePoint21Config)}
-    )
+    # The subprotocol belongs to the 2.1 station class, not to the configuration file: copying the
+    # 2.0.1 value over it would make a 2.1 run behave as a 2.0.1 station.
+    values = {
+        field.name: getattr(base, field.name)
+        for field in fields(ChargePoint21Config)
+        if field.name != "subprotocol"
+    }
+    return ChargePoint21Config(**values)
 
 
 def csms_config(config) -> Csms21Config:
     """The configured CSMS, as the 2.1 CSMS class, for the same reason."""
     base = config.csms_config()
-    return Csms21Config(**{field.name: getattr(base, field.name) for field in fields(Csms21Config)})
+    values = {
+        field.name: getattr(base, field.name)
+        for field in fields(Csms21Config)
+        if field.name != "subprotocols"
+    }
+    return Csms21Config(**values)
 
 
 class SuiteRunner21(SuiteRunner):
