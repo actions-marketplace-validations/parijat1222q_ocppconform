@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P, R are in progress; blocks D, H, I, Q, S have not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P, Q, R are in progress; blocks D, H, I, S have not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 267 implemented, 0 excluded, 311 not implemented.
+578 charge-point cases in the document: 268 implemented, 0 excluded, 310 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -550,7 +550,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_P_01_CS | Data Transfer to the Charging Station - Rejected / Unknown VendorId | implemented |  |
 | TC_P_03_CS | CustomData - Receive custom data | implemented |  |
 | TC_P_04_CS | Able to receive customData - ChargingProfile | not_implemented |  |
-| TC_Q_100_CS | V2X Authorisation - ISO15118-20 - V2X Tx Measurands defined | not_implemented |  |
+| TC_Q_100_CS | V2X Authorisation - ISO15118-20 - V2X Tx Measurands defined | implemented |  |
 | TC_Q_101_CS | V2X Authorisation - ISO15118-20 - Processing charging needs | not_implemented |  |
 | TC_Q_102_CS | V2X Authorisation - ISO15118-20 - Charging only (V2X control) | not_implemented |  |
 | TC_Q_103_CS | V2X Authorisation - ISO15118-20 - Charging needs rejected | not_implemented |  |

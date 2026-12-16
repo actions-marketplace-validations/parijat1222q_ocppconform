@@ -170,6 +170,10 @@ class ChargePointConfig:
     display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "Normal")
     display_formats: tuple[str, ...] = ("ASCII", "UTF8", "URI")
     der_control_types: tuple[str, ...] = ("FixedVar", "LimitMaxDischarge")
+    v2x_session: bool = False
+    v2x_measurands_started: tuple[str, ...] = ("Power.Active.Export", "Current.Export")
+    v2x_measurands_updated: tuple[str, ...] = ("Power.Active.Export", "Current.Export", "Voltage")
+    v2x_measurands_ended: tuple[str, ...] = ("Power.Active.Export",)
     heartbeat_interval: int = 300
     auto_heartbeat: bool = False
     valid_id_token: str = "04A1B2C3D4E5F6"
@@ -1183,6 +1187,9 @@ class ReferenceChargePoint:
         status, token = self._auth_for(key)
         if not self._reservation_allows(key, token):
             return
+        if self.cfg.v2x_session and not self.faults.on("v2x_charging_needs_missing"):
+            # Q01: a V2X session tells the CSMS what the EV asks for before it starts.
+            await self.notify_ev_charging_needs(evse_id=key[0], ac=False)
         transaction = Transaction(
             transaction_id=f"TX-{uuid.uuid4().hex[:12].upper()}",
             evse_id=key[0],
@@ -1252,6 +1259,20 @@ class ReferenceChargePoint:
             }
         if meter_values:
             payload["meterValue"] = meter_values
+        if self.cfg.v2x_session and not self.faults.on("v2x_measurands_missing"):
+            configured = {
+                "Started": self.cfg.v2x_measurands_started,
+                "Updated": self.cfg.v2x_measurands_updated,
+                "Ended": self.cfg.v2x_measurands_ended,
+            }.get(event_type, ())
+            sampled = [
+                {"value": 0.0, "measurand": measurand, "context": f"Transaction.{event_type}"}
+                for measurand in configured
+            ]
+            sampled.append(
+                {"value": float(transaction.energy_wh), "measurand": "Energy.Active.Import.Register", "unitOfMeasure": {"unit": "Wh"}}
+            )
+            payload.setdefault("meterValue", []).append({"timestamp": utc_now(), "sampledValue": sampled})
         if transaction.started_offline or not self.online:
             payload["offline"] = True
         if self.faults.on("tx_wrong_trigger") and trigger_reason == "Authorized":
@@ -1967,7 +1988,14 @@ class ReferenceChargePoint:
         if renegotiation and self.faults.on("renegotiation_not_forwarded"):
             self.events.append("renegotiation: the new charging needs are not forwarded")
             return {}
-        if ac:
+        if self.cfg.v2x_session:
+            needs = {
+                "requestedEnergyTransfer": "DC_BPT",
+                "availableEnergyTransfer": ["DC", "DC_BPT", "DC_ACDP", "DC_ACDP_BPT"],
+                "controlMode": "DynamicControl",
+                "v2xChargingParameters": {"maxChargePower": 10000, "maxDischargePower": 5000},
+            }
+        elif ac:
             needs: dict = {
                 "requestedEnergyTransfer": "AC_single_phase",
                 "acChargingParameters": {

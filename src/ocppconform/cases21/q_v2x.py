@@ -9,6 +9,8 @@ Q and the V2X side of block K.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..case import CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
@@ -78,3 +80,69 @@ async def tc_k_101_cs_21(ctx: CaseContext) -> None:
         (updates[0].get("transactionInfo") or {}).get("operationMode") if updates else None,
         "CentralSetpoint",
     )
+
+
+@case21(
+    id="TC_Q_100_CS",
+    block=BLOCK,
+    title="V2X Authorisation - ISO15118-20 - V2X Tx Measurands defined",
+    purpose="A V2X session announces the EV's charging needs and reports the V2X measurands on every transaction event.",
+    requirements="Q01.FR.33, Q01.FR.34, Q01.FR.35",
+    preconditions="V2XChargingCtrlr.SupportedOperationModes contains CentralSetpoint",
+    assertions=(
+        "the station announces the V2X charging needs before the transaction starts",
+        "the Started event carries the configured V2X measurands and the imported energy",
+        "the Updated event carries the configured V2X measurands and the imported energy",
+        "the Ended event carries the configured V2X measurands and the imported energy",
+    ),
+    fault=FaultSpec(
+        name="v2x_measurands_missing_21",
+        description="Reports a V2X transaction without the V2X measurands.",
+        expected_case="TC_Q_100_CS",
+        expected_check="Q100: the Started event carries the configured V2X measurands and the imported energy",
+        station_switch="v2x_measurands_missing",
+    ),
+    configure=lambda config: replace(config, v2x_session=True),
+)
+async def tc_q_100_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    needs = ctx.payloads("NotifyEVChargingNeeds")
+    charging_needs = (needs[0].get("chargingNeeds") if needs else {}) or {}
+    ctx.check(
+        "Q100: the station announces the V2X charging needs before the transaction starts",
+        bool(needs)
+        and charging_needs.get("requestedEnergyTransfer") == "DC_BPT"
+        and charging_needs.get("controlMode") == "DynamicControl"
+        and (charging_needs.get("v2xChargingParameters") or {}).get("maxDischargePower") == 5000,
+        f"needs={needs}",
+    )
+
+    def measurands(event_type: str) -> set[str]:
+        found = set()
+        for payload in ctx.payloads("TransactionEvent"):
+            if payload.get("eventType") != event_type:
+                continue
+            for meter in payload.get("meterValue") or []:
+                for sampled in meter.get("sampledValue") or []:
+                    if sampled.get("measurand"):
+                        found.add(sampled["measurand"])
+        return found
+
+    for event_type, configured in (
+        ("Started", ctx.cp.cfg.v2x_measurands_started),
+        ("Updated", ctx.cp.cfg.v2x_measurands_updated),
+        ("Ended", ctx.cp.cfg.v2x_measurands_ended),
+    ):
+        if event_type == "Updated":
+            # The transaction already reported an update when it started charging.
+            await ctx.settle(0.3)
+        elif event_type == "Ended":
+            await common.stop_authorized(ctx)
+            await ctx.settle(0.4)
+        seen = measurands(event_type)
+        ctx.check(
+            f"Q100: the {event_type} event carries the configured V2X measurands and the imported energy",
+            set(configured) <= seen and "Energy.Active.Import.Register" in seen,
+            f"measurands={sorted(seen)} configured={configured}",
+        )
