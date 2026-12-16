@@ -1893,6 +1893,9 @@ class ReferenceChargePoint:
         self._guard(call.action)
         payload = call.payload or {}
         evse_id = int(payload.get("evseId") or 0)
+        if self.faults.on("tariff_clear_silent"):
+            self.tariffs.get(evse_id, {}).clear()
+            return {"clearTariffsResult": []}
         wanted = list(payload.get("tariffIds") or [])
         held = self.tariffs.get(evse_id, {})
         results = []

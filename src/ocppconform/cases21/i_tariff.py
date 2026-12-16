@@ -427,3 +427,69 @@ async def tc_i_106_cs_21(ctx: CaseContext) -> None:
         any(item.get("tariffId") == "Test System5" for item in after),
         f"assignments={[item.get('tariffId') for item in after]}",
     )
+
+
+@case21(
+    id="TC_I_110_CS",
+    block=BLOCK,
+    title="Tariff - clearing tariffs",
+    purpose=(
+        "The station clears the tariffs it is asked for and says which ones it cleared, then clears the rest "
+        "when it is asked for all of them."
+    ),
+    requirements="I01.FR.07",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] is true",
+    assertions=(
+        "all four tariffs are accepted",
+        "the clear names the two tariffs it was asked for",
+        "both of them are reported cleared",
+        "the clear without ids names the tariffs that were left",
+        "the tariffs that were left are reported cleared",
+    ),
+    fault=FaultSpec(
+        name="tariff_clear_silent_21",
+        description="Clears tariffs without saying which ones it cleared.",
+        expected_case="TC_I_110_CS",
+        expected_check="TC_I_110: the clear names the two tariffs it was asked for",
+        station_switch="tariff_clear_silent",
+    ),
+)
+async def tc_i_110_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    for suffix in ("1A", "1B", "1C", "1D"):
+        answer = await ctx.csms.call(
+            "SetDefaultTariff",
+            {
+                "evseId": 0,
+                "tariff": {
+                    "tariffId": f"Test System{suffix}",
+                    "currency": "EUR",
+                    "energy": {"prices": [{"priceKwh": 1.0}]},
+                },
+            },
+        )
+        ctx.check_equal(f"TC_I_110: tariff {suffix} is accepted", answer.get("status"), "Accepted")
+    first = await ctx.csms.call("ClearTariffs", {"evseId": 0, "tariffIds": ["Test System1B", "Test System1A"]})
+    results = first.get("clearTariffsResult") or []
+    ctx.check_equal(
+        "TC_I_110: the clear names the two tariffs it was asked for",
+        sorted(item.get("tariffId") for item in results),
+        ["Test System1A", "Test System1B"],
+    )
+    ctx.check(
+        "TC_I_110: both of them are reported cleared",
+        bool(results) and all(item.get("status") == "Accepted" for item in results),
+        f"results={results}",
+    )
+    second = await ctx.csms.call("ClearTariffs", {"evseId": 0})
+    rest = second.get("clearTariffsResult") or []
+    ctx.check_equal(
+        "TC_I_110: the clear without ids names the tariffs that were left",
+        sorted(item.get("tariffId") for item in rest),
+        ["Test System1C", "Test System1D"],
+    )
+    ctx.check(
+        "TC_I_110: the tariffs that were left are reported cleared",
+        bool(rest) and all(item.get("status") == "Accepted" for item in rest),
+        f"results={rest}",
+    )
