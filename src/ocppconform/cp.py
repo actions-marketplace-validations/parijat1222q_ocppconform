@@ -190,6 +190,9 @@ class ChargePointConfig:
         "RandomizedDelay",
         "LimitAtSoC",
     )
+    #: Whether this station swaps batteries, and how many charged ones it holds (S01).
+    battery_swapping: bool = False
+    batteries_available: int = 0
     #: Whether a VAT validation request names the EVSE it was typed at (C07).
     vat_number_evse: bool = True
     #: What a payment terminal authorizes for one transaction (C05).
@@ -479,6 +482,10 @@ class ReferenceChargePoint:
         self.randomized_delays: dict = {}
         #: Whether the station is sleeping the EVSE for the running transaction (Q10).
         self.evse_sleep: bool = False
+        #: Battery swaps the CSMS asked for, by request id (S01).
+        self.battery_swaps: dict = {}
+        #: How many charged batteries the station holds right now (S01).
+        self.battery_batteries: int = self.cfg.batteries_available
         #: The limits a scanned QR code set for its session, by token (C10).
         self.qr_limits: dict[str, dict] = {}
         #: The VAT numbers the driver typed and what the CSMS said about them (C07).
@@ -1806,6 +1813,34 @@ class ReferenceChargePoint:
             await self._tx_update(key, "EVConnectTimeout", "Idle")
 
     # -------------------------------------------------------------- authorize
+    async def _on_request_battery_swap(self, call: rpc.Call) -> dict:
+        """The CSMS asks the station to swap a battery for a driver (S01)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        if (
+            not self.cfg.battery_swapping or self.battery_batteries <= 0
+        ) and not self.faults.on("battery_swap_accepted_without_battery"):
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "NoBatteryAvailable"}}
+        request_id = payload.get("requestId")
+        self.battery_swaps[request_id] = {
+            "idToken": payload.get("idToken"),
+            "battery": f"BAT-{self.battery_batteries:04d}",
+        }
+        self.battery_batteries -= 1
+        if not self.faults.on("battery_swap_status_not_reported"):
+            self._spawn(
+                self._send(
+                    "BatterySwap",
+                    {
+                        "requestId": request_id,
+                        "idToken": payload.get("idToken"),
+                        "batteryData": [{"evseId": self.cfg.evse_id, "batteryId": self.battery_swaps[request_id]["battery"]}],
+                    },
+                ),
+                name="cp-battery-swap",
+            )
+        return {"status": "Accepted"}
+
     async def present_qr_payment(
         self,
         *,
