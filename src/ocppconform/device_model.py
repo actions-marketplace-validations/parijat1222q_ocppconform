@@ -468,6 +468,9 @@ VARIABLES_21 = (
     # The tariff mechanism is a 2.1 feature; the instance names which part is enabled.
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Tariff"),
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Cost"),
+    # Whether a tariff the station cannot process is flagged, and what it does then (I08).
+    V("TariffCostCtrlr", "Problem", "boolean", "ReadOnly", "false"),
+    V("TariffCostCtrlr", "HandleFailedTariff", "string", "ReadWrite", "Deauthorize", instance="Tariff"),
     # Whether the station reports a running cost during a transaction, and how often.
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadWrite", "false", instance="RunningCost"),
     V("TariffCostCtrlr", "Interval", "integer", "ReadWrite", "0", instance="Cost"),

@@ -194,6 +194,10 @@ class ChargePointConfig:
     tariff_support: bool = True
     #: Whether a tariff may carry conditions on its prices (I01).
     tariff_conditions_supported: bool = False
+    #: Whether the station can process a driver-specific tariff from an authorization (I08).
+    driver_tariff_support: bool = True
+    #: What the station does with a tariff it cannot process: Deauthorize, UseDefaultTariff, CentralCost.
+    tariff_handle_failed: str = "Deauthorize"
     #: Whether this station swaps batteries, and how many charged ones it holds (S01).
     battery_swapping: bool = False
     batteries_available: int = 0
@@ -494,6 +498,10 @@ class ReferenceChargePoint:
         self.cost_state: dict[tuple[int, int], dict] = {}
         #: Driver-specific tariffs, by EVSE and tariff id, with the tokens they belong to (I08, I09).
         self.driver_tariffs: dict[int, dict[str, dict]] = {}
+        #: Sessions whose tariff could not be processed, and sessions priced by the CSMS (I08).
+        self.tariff_refused: dict[tuple[int, int], bool] = {}
+        self.tariff_central_cost: dict[tuple[int, int], bool] = {}
+        self.tariff_problems: list[dict] = []
         #: Battery swaps the CSMS asked for, by request id (S01).
         self.battery_swaps: dict = {}
         #: How many charged batteries the station holds right now (S01).
@@ -1505,6 +1513,8 @@ class ReferenceChargePoint:
             # A driver tariff is only good for the session it was taken for (I08, I09).
             self.driver_tariffs.pop(key[0], None)
         self.cost_state.pop(key, None)
+        self.tariff_refused.pop(key, None)
+        self.tariff_central_cost.pop(key, None)
         await self._tx_event(
             transaction,
             "Ended",
@@ -1712,6 +1722,8 @@ class ReferenceChargePoint:
             state["fixed_applied"] = True
 
     def _cost_details(self, transaction: Transaction) -> dict | None:
+        if self.tariff_central_cost.get((transaction.evse_id, transaction.connector_id)):
+            return None
         tariff = self._tariff_in_force(transaction.evse_id)
         state = self.cost_state.get((transaction.evse_id, transaction.connector_id))
         if tariff is None or state is None:
@@ -1941,6 +1953,12 @@ class ReferenceChargePoint:
 
     async def start_energy_transfer(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         key = self._key(evse_id, connector_id)
+        if self.tariff_refused.get(key) and not self.faults.on("tariff_failed_energy_delivered"):
+            # The tariff this session was authorized with cannot be processed and the station was told
+            # to deauthorize: no energy flows (I08.FR.31).
+            if self.transactions.get(key) is not None:
+                await self._tx_update(key, "ChargingStateChanged", "SuspendedEVSE")
+            return
         await self._set_evse_power(key[0], float(self.device_model.get_int("EVSE", "Power", 22000) or 22000))
         self.evs[key].energy_transfer = True
         self.evs[key].power_path_closed = True
@@ -2865,7 +2883,7 @@ class ReferenceChargePoint:
             status = local_refusal
         self.auth_state[key] = (status, token)
         if status == "Accepted" and response.get("tariff"):
-            self._take_driver_tariff(key, token, response["tariff"])
+            await self._handle_authorize_tariff(key, token, response["tariff"])
         self._show_message(info.get("personalMessage"), "AuthorizeResponse", "personal_message_not_displayed")
         group = (info.get("groupIdToken") or {}).get("idToken")
         if group and not self.faults.on("group_id_ignored"):
@@ -2879,6 +2897,73 @@ class ReferenceChargePoint:
                 token_type=self.cfg.id_token_type,
             )
         return status
+
+    def _tariff_processable(self, tariff: dict) -> bool:
+        """Whether this station can price a session with this tariff at all (I08.FR.30)."""
+        if not self.cfg.driver_tariff_support or not tariff.get("tariffId"):
+            return False
+        if not any(
+            (tariff.get(group) or {}).get("prices")
+            for group in ("energy", "chargingTime", "idleTime", "fixedFee")
+        ):
+            return False
+        if not self.cfg.tariff_conditions_supported:
+            for group in ("energy", "chargingTime", "idleTime", "fixedFee"):
+                prices = (tariff.get(group) or {}).get("prices") or []
+                if any(price.get("conditions") for price in prices):
+                    return False
+        return True
+
+    async def _notify_tariff_problem(self) -> None:
+        """Tell the CSMS the station cannot use a tariff it was sent (I08.FR.30)."""
+        await self._send(
+            "NotifyEvent",
+            {
+                "generatedAt": utc_now(),
+                "seqNo": 0,
+                "tbc": False,
+                "eventData": [
+                    {
+                        "eventId": self._next_event_id(),
+                        "timestamp": utc_now(),
+                        "trigger": "Alerting",
+                        "eventNotificationType": "HardWiredNotification",
+                        "actualValue": "true",
+                        "techCode": "UnsupportedParam",
+                        "component": {"name": "TariffCostCtrlr"},
+                        "variable": {"name": "Problem"},
+                    }
+                ],
+            },
+        )
+
+    async def _handle_authorize_tariff(self, key: tuple[int, int], token: str, tariff: dict) -> None:
+        """A tariff arrived with the authorization: price with it, or say why not and follow the setting."""
+        if self._tariff_processable(tariff):
+            self._take_driver_tariff(key, token, tariff)
+            return
+        self.device_model.set_value("TariffCostCtrlr", "Problem", "true")
+        self.tariff_problems.append(
+            {"evse_id": key[0], "idToken": token, "tariffId": tariff.get("tariffId")}
+        )
+        if not self.faults.on("tariff_problem_event_missing"):
+            await self._notify_tariff_problem()
+        mode = self.device_model.get_value(
+            "TariffCostCtrlr", "HandleFailedTariff", self.cfg.tariff_handle_failed, instance="Tariff"
+        )
+        if mode in ("Deauthorize", "Deauthorized"):
+            self.tariff_refused[key] = True
+            if self.faults.on("tariff_failed_energy_delivered"):
+                return
+            evse = self.evs.get(key)
+            if evse is not None:
+                evse.energy_transfer = False
+                evse.power_path_closed = False
+            if self.transactions.get(key) is not None:
+                await self._tx_update(key, "ChargingStateChanged", "SuspendedEVSE")
+            return
+        # UseDefaultTariff runs the session on the default tariff; CentralCost leaves the cost to the CSMS.
+        self.tariff_central_cost[key] = mode == "CentralCost"
 
     def _take_driver_tariff(self, key: tuple[int, int], token: str, tariff: dict) -> None:
         """A driver-specific tariff arrives with the authorization that accepts the token (I08, I09)."""

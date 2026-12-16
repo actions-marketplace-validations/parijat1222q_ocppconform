@@ -1008,3 +1008,163 @@ async def tc_i_114_cs_21(ctx: CaseContext) -> None:
         answer.get("status"),
         "ConditionNotSupported",
     )
+
+
+def _no_driver_tariff_config(handle: str):
+    """The station of these cases: it cannot process a tariff arriving with an authorization."""
+
+    def configure(config):
+        return replace(config, driver_tariff_support=False, tariff_handle_failed=handle)
+
+    return configure
+
+
+def _problem_events(ctx: CaseContext) -> list[dict]:
+    found = []
+    for payload in ctx.payloads("NotifyEvent"):
+        for event in payload.get("eventData") or []:
+            if (event.get("component") or {}).get("name") == "TariffCostCtrlr" and (
+                event.get("variable") or {}
+            ).get("name") == "Problem":
+                found.append(event)
+    return found
+
+
+def _driver_tariff() -> dict:
+    return {"tariffId": "Test System1", "currency": "EUR", "energy": {"prices": [{"priceKwh": 2.0}]}}
+
+
+@case21(
+    id="TC_I_107_CS",
+    block=BLOCK,
+    title="Receive Driver Tariff - CS cannot process tariff - UseDefault/CentralCost",
+    purpose=(
+        "A station that cannot process the tariff arriving with an authorization reports the tariff problem and "
+        "still charges the session, on its default tariff or with the cost left to the CSMS."
+    ),
+    requirements="I08.FR.30, I08.FR.32, I08.FR.33",
+    preconditions="TariffCostCtrlr.HandleFailedTariff is UseDefaultTariff or CentralCost",
+    assertions=(
+        "the default tariff is accepted",
+        "the station reports the tariff problem",
+        "the session delivers energy",
+        "the session runs on the default tariff",
+    ),
+    fault=FaultSpec(
+        name="tariff_problem_event_missing_21",
+        description="Cannot process the tariff and never reports the problem to the CSMS.",
+        expected_case="TC_I_107_CS",
+        expected_check="TC_I_107: the station reports the tariff problem",
+        station_switch="tariff_problem_event_missing",
+    ),
+    configure=_no_driver_tariff_config("UseDefaultTariff"),
+    notes=(
+        "The document's configuration state disables the tariff mechanism for driver tariffs while its step 2 "
+        "still expects the default tariff to be accepted, so the station here is configured to accept default "
+        "tariffs and to be unable to process a driver tariff. The same case covers the CentralCost setting: both "
+        "authorize the session and differ only in who calculates the cost."
+    ),
+)
+async def tc_i_107_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "HandleFailedTariff", "UseDefaultTariff", instance="Tariff")
+    answer = await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1A",
+                "currency": "EUR",
+                "energy": {"prices": [{"priceKwh": 1.0}]},
+            },
+        },
+    )
+    ctx.check_equal("TC_I_107: the default tariff is accepted", answer.get("status"), "Accepted")
+    await common.ev_connected_pre_session(ctx)
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}, "tariff": _driver_tariff()})
+    await ctx.csms.call(
+        "RequestStartTransaction",
+        {"idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}, "remoteStartId": 9, "evseId": 1},
+    )
+    await ctx.settle(0.6)
+    problems = _problem_events(ctx)
+    ctx.check(
+        "TC_I_107: the station reports the tariff problem",
+        bool(problems)
+        and all(event.get("trigger") in ("Alerting", "Delta") for event in problems)
+        and all(str(event.get("actualValue")) == "true" for event in problems),
+        f"problem events={problems}",
+    )
+    started = [event for event in common.tx_events(ctx) if event.get("eventType") == "Started"]
+    charging = [
+        event
+        for event in common.tx_events(ctx)
+        if (event.get("transactionInfo") or {}).get("chargingState") == "Charging"
+    ]
+    ctx.check(
+        "TC_I_107: the session delivers energy",
+        bool(started) and bool(charging),
+        f"started={bool(started)} charging={bool(charging)}",
+    )
+    ctx.check_equal(
+        "TC_I_107: the session runs on the default tariff",
+        ((started[-1].get("transactionInfo") or {}) if started else {}).get("tariffId"),
+        "Test System1A",
+    )
+
+
+@case21(
+    id="TC_I_108_CS",
+    block=BLOCK,
+    title="Receive Driver Tariff - CS cannot process tariff - Deauthorize",
+    purpose=(
+        "A station told to deauthorize on a tariff it cannot process reports the problem and delivers no energy "
+        "for that session."
+    ),
+    requirements="I08.FR.30, I08.FR.31",
+    preconditions="TariffCostCtrlr.HandleFailedTariff is Deauthorize",
+    assertions=(
+        "the station reports the tariff problem",
+        "the station never reports the session as charging",
+        "no energy is delivered",
+    ),
+    fault=FaultSpec(
+        name="tariff_failed_energy_delivered_21",
+        description="Charges a session whose tariff it could not process and was told to deauthorize.",
+        expected_case="TC_I_108_CS",
+        expected_check="TC_I_108: no energy is delivered",
+        station_switch="tariff_failed_energy_delivered",
+    ),
+    configure=_no_driver_tariff_config("Deauthorize"),
+)
+async def tc_i_108_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}, "tariff": _driver_tariff()})
+    await common.authorized(ctx)
+    await ctx.settle(0.4)
+    problems = _problem_events(ctx)
+    ctx.check(
+        "TC_I_108: the station reports the tariff problem",
+        bool(problems)
+        and all(event.get("trigger") in ("Alerting", "Delta") for event in problems)
+        and all(str(event.get("actualValue")) == "true" for event in problems),
+        f"problem events={problems}",
+    )
+    await ctx.cp.start_energy_transfer()
+    await ctx.settle(0.4)
+    charging = [
+        event
+        for event in common.tx_events(ctx)
+        if (event.get("transactionInfo") or {}).get("chargingState") == "Charging"
+    ]
+    ctx.check(
+        "TC_I_108: the station never reports the session as charging",
+        not charging,
+        f"charging events={charging}",
+    )
+    ctx.check(
+        "TC_I_108: no energy is delivered",
+        not ctx.cp.evs[ctx.cp._key()].energy_transfer,
+        f"energy transfer={ctx.cp.evs[ctx.cp._key()].energy_transfer}",
+    )
