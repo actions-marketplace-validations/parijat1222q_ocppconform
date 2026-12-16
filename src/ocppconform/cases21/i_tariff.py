@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
-from ..case import CaseContext
+from ..case import CaseAborted, CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
 from . import case21
@@ -797,3 +797,133 @@ async def tc_i_109_cs_21(ctx: CaseContext) -> None:
     )
     report = await ctx.csms.call("GetTariffs", {"evseId": ctx.cp.cfg.evse_id})
     ctx.check_equal("TC_I_109: the driver tariff of that session is gone too", report.get("status"), "NoTariff")
+
+
+def _prices(count: int, field: str, value: float) -> list[dict]:
+    return [{field: value} for _ in range(count)]
+
+
+@case21(
+    id="TC_I_113_CS",
+    block=BLOCK,
+    title="Local Cost Calculation - Change transaction tariff - TariffMaxElements",
+    purpose=(
+        "The CSMS changes the tariff of a running transaction: the station refuses a price group with more "
+        "prices than it can hold and accepts one that fits, for every group a tariff can carry."
+    ),
+    requirements="I11.FR.02",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] is true, EnergyTransferStarted",
+    assertions=(
+        "the station reports how many prices a group may hold",
+        "an energy group one price too large is refused",
+        "an energy group that fits is accepted",
+        "a second group one price too large is refused",
+        "two groups that fit are accepted",
+        "a third group one price too large is refused",
+        "three groups that fit are accepted",
+        "a fourth group one price too large is refused",
+        "all four groups that fit are accepted",
+    ),
+    fault=FaultSpec(
+        name="transaction_tariff_limits_ignored_21",
+        description="Takes a transaction tariff with a price group larger than it can hold.",
+        expected_case="TC_I_113_CS",
+        expected_check="TC_I_113: an energy group one price too large is refused",
+        station_switch="transaction_tariff_limits_ignored",
+    ),
+)
+async def tc_i_113_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    answer = await ctx.csms.call(
+        "GetVariables",
+        {
+            "getVariableData": [
+                {
+                    "component": {"name": "TariffCostCtrlr"},
+                    "variable": {"name": "MaxElements", "instance": "Tariff"},
+                }
+            ]
+        },
+    )
+    result = (answer.get("getVariableResult") or [{}])[0]
+    ctx.check(
+        "TC_I_113: the station reports how many prices a group may hold",
+        (result.get("variable") or {}).get("instance") == "Tariff" and str(result.get("attributeValue") or "").isdigit(),
+        f"result={result}",
+    )
+    limit = int(result.get("attributeValue") or 3)
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        raise CaseAborted("no running transaction to change the tariff of")
+
+    async def change(tariff_id: str, **groups) -> str:
+        tariff: dict = {"tariffId": tariff_id, "currency": "EUR"}
+        for group, prices in groups.items():
+            tariff[group] = {"prices": prices}
+        reply = await ctx.csms.call(
+            "ChangeTransactionTariff", {"transactionId": transaction.transaction_id, "tariff": tariff}
+        )
+        return str(reply.get("status"))
+
+    steps = [
+        ("an energy group one price too large is refused", "Test System1", {"energy": _prices(limit + 1, "priceKwh", 1.0)}, "TooManyElements"),
+        ("an energy group that fits is accepted", "Test System1", {"energy": _prices(limit, "priceKwh", 1.0)}, "Accepted"),
+        (
+            "a second group one price too large is refused",
+            "Test System2",
+            {"energy": _prices(limit, "priceKwh", 1.0), "chargingTime": _prices(limit + 1, "priceMinute", 1.0)},
+            "TooManyElements",
+        ),
+        (
+            "two groups that fit are accepted",
+            "Test System2",
+            {"energy": _prices(limit, "priceKwh", 1.0), "chargingTime": _prices(limit, "priceMinute", 1.0)},
+            "Accepted",
+        ),
+        (
+            "a third group one price too large is refused",
+            "Test System3",
+            {
+                "energy": _prices(limit, "priceKwh", 1.0),
+                "chargingTime": _prices(limit, "priceMinute", 1.0),
+                "idleTime": _prices(limit + 1, "priceMinute", 1.0),
+            },
+            "TooManyElements",
+        ),
+        (
+            "three groups that fit are accepted",
+            "Test System3",
+            {
+                "energy": _prices(limit, "priceKwh", 1.0),
+                "chargingTime": _prices(limit, "priceMinute", 1.0),
+                "idleTime": _prices(limit, "priceMinute", 1.0),
+            },
+            "Accepted",
+        ),
+        (
+            "a fourth group one price too large is refused",
+            "Test System4",
+            {
+                "energy": _prices(limit, "priceKwh", 1.0),
+                "chargingTime": _prices(limit, "priceMinute", 1.0),
+                "idleTime": _prices(limit, "priceMinute", 1.0),
+                "fixedFee": _prices(limit + 1, "priceFixed", 1.0),
+            },
+            "TooManyElements",
+        ),
+        (
+            "all four groups that fit are accepted",
+            "Test System4",
+            {
+                "energy": _prices(limit, "priceKwh", 1.0),
+                "chargingTime": _prices(limit, "priceMinute", 1.0),
+                "idleTime": _prices(limit, "priceMinute", 1.0),
+                "fixedFee": _prices(limit, "priceFixed", 1.0),
+            },
+            "Accepted",
+        ),
+    ]
+    for label, tariff_id, groups, expected in steps:
+        status = await change(tariff_id, **groups)
+        ctx.check_equal(f"TC_I_113: {label}", status, expected)

@@ -58,6 +58,7 @@ CHARGING_STATION_ACTIONS = (
     "NotifyDERStartStop",
     "ReportDERControl",
     "VatNumberValidation",
+    "ChangeTransactionTariff",
 )
 
 ResponseSpec = dict | Callable[[rpc.Call], Awaitable[dict]] | rpc.CallErrorResponse

@@ -1696,7 +1696,7 @@ class ReferenceChargePoint:
         state["energy"] = state["energy_wh"] / 1000.0
         fixed = self._applicable_price(tariff, "fixedFee", at, used, transaction.evse_id)
         if fixed is not None and not state["fixed_applied"]:
-            state["cost"]["fixed"] = float(fixed.get("priceFlat") or 0.0)
+            state["cost"]["fixed"] = float(fixed.get("priceFixed") or fixed.get("priceFlat") or 0.0)
             state["fixed_applied"] = True
 
     def _cost_details(self, transaction: Transaction) -> dict | None:
@@ -2051,6 +2051,36 @@ class ReferenceChargePoint:
                 return {"status": "DuplicateTariffId"}
         stored = dict(tariff, evseId=evse_id)
         self.tariffs.setdefault(evse_id, {})[tariff_id] = stored
+        return {"status": "Accepted"}
+
+    async def _on_change_transaction_tariff(self, call: rpc.Call) -> dict:
+        """The CSMS changes the tariff of a running transaction (I11)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        tariff = payload.get("tariff") or {}
+        transaction_id = payload.get("transactionId")
+        transaction = next(
+            (item for item in self.transactions.values() if item.transaction_id == transaction_id), None
+        )
+        if transaction is None or not tariff.get("tariffId"):
+            return {"status": "Rejected"}
+        if not self.faults.on("transaction_tariff_limits_ignored"):
+            limit = self.device_model.get_int("TariffCostCtrlr", "MaxElements", 3, instance="Tariff")
+            for group in ("energy", "chargingTime", "idleTime", "fixedFee"):
+                if len((tariff.get(group) or {}).get("prices") or []) > limit:
+                    return {"status": "TooManyElements"}
+            if not any(
+                (tariff.get(group) or {}).get("prices")
+                for group in ("energy", "chargingTime", "idleTime", "fixedFee")
+            ):
+                return {"status": "Rejected"}
+        stored = dict(tariff, evseId=transaction.evse_id)
+        tokens = [transaction.id_token] if transaction.id_token else []
+        self.driver_tariffs.setdefault(transaction.evse_id, {})[tariff["tariffId"]] = {
+            "tariff": stored,
+            "idTokens": tokens,
+        }
+        self.events.append(f"transaction tariff {tariff['tariffId']} taken for {transaction_id}")
         return {"status": "Accepted"}
 
     async def _on_get_tariffs(self, call: rpc.Call) -> dict:
