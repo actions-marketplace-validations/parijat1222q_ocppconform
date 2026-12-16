@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from . import OCPP_VERSION, __version__
+from .coverage import edition4_totals
 from .coverage import render_markdown as render_coverage_markdown
 from .runner import PART6_DOCUMENT, CaseResult, SuiteResult
 
@@ -271,6 +272,7 @@ def render_html(result: SuiteResult) -> str:
     out.append('<main class="wrap">')
     coverage = result.coverage or {}
     counts = coverage.get("counts") or {}
+    edition4 = edition4_totals(coverage) if counts else None
     if counts:
         out.append("<h2>Coverage</h2>")
         out.append(
@@ -285,6 +287,11 @@ def render_html(result: SuiteResult) -> str:
             for row in missing:
                 out.append(f'<li>{esc(row.get("id", ""))} - {esc(row.get("name", ""))}</li>')
             out.append("</ul>")
+        if edition4:
+            out.append(
+                f'<p>{esc(edition4["document"])} lists {edition4["document_cases"]} charge-point '
+                f'cases; {edition4["implemented"]} of them are implemented.</p>'
+            )
     profile_report = result.profiles()
     if profile_report:
         out.append("<h2>Certification profiles</h2>")

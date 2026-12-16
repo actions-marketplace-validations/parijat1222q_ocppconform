@@ -189,6 +189,34 @@ def load_portability() -> dict | None:
         return None
 
 
+def edition4_totals(coverage: dict, portability: dict | None = None) -> dict | None:
+    """The Edition 4 counts, so every renderer draws the same numbers."""
+    portability = portability if portability is not None else load_portability()
+    if not portability:
+        return None
+    edition4 = set(portability.get("edition4_ids") or [])
+    if not edition4:
+        return None
+    records = portability.get("cases") or []
+    implemented = {row["id"] for row in coverage["cases"] if row["status"] == "implemented"}
+    # Cases the suite registers that the 2023 inventory does not list are the Edition 4 ones.
+    implemented |= set(coverage["summary"].get("extra_cases_not_in_document") or [])
+    shared = sorted(implemented & edition4)
+    return {
+        "document": portability.get("document") or "Edition 4 of the same document (2025-12-03)",
+        "document_cases": len(edition4),
+        "implemented": len(shared),
+        "portable_pending": len(
+            [
+                record["id"]
+                for record in records
+                if record["verdict"] == "portable" and record["id"] not in implemented
+            ]
+        ),
+        "not_countable": len([record for record in records if record["verdict"] != "portable"]),
+    }
+
+
 def render_edition4_markdown(coverage: dict, portability: dict) -> list[str]:
     """The Edition 4 line, next to the 2023 line the rest of this report draws."""
     edition4 = set(portability.get("edition4_ids") or [])

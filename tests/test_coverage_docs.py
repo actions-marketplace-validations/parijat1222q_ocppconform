@@ -47,6 +47,17 @@ class CoverageDocTest(unittest.TestCase):
         expected = script.replace_readme_block(readme, script.render_readme_part5(registered))
         self.assertEqual(readme, expected, "README.md is out of date: run scripts/coverage_docs.py")
 
+    def test_the_edition4_line_every_renderer_draws_is_the_same(self) -> None:
+        """The README quotes 424 of 424; the HTML report has to say the same thing."""
+        coverage = coverage_mod.build(all_cases())
+        totals = coverage_mod.edition4_totals(coverage)
+        self.assertIsNotNone(totals)
+        self.assertEqual(totals["document_cases"], 424)
+        self.assertEqual(totals["implemented"], 424)
+        self.assertEqual(totals["portable_pending"], 0)
+        self.assertEqual(coverage["summary"]["document_cases"], 229)
+        self.assertEqual(coverage["summary"]["implemented"], 229)
+
     def test_edition4_counts_are_consistent(self) -> None:
         portability = coverage_mod.load_portability()
         self.assertIsNotNone(portability, "portability201.json is missing")
