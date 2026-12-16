@@ -492,6 +492,8 @@ class ReferenceChargePoint:
         self.tariffs_in_use: dict[int, dict[str, dict]] = {}
         #: Running cost per transaction, and the seconds and energy behind it (I07, I12).
         self.cost_state: dict[tuple[int, int], dict] = {}
+        #: Driver-specific tariffs, by EVSE and tariff id, with the tokens they belong to (I08, I09).
+        self.driver_tariffs: dict[int, dict[str, dict]] = {}
         #: Battery swaps the CSMS asked for, by request id (S01).
         self.battery_swaps: dict = {}
         #: How many charged batteries the station holds right now (S01).
@@ -1499,6 +1501,9 @@ class ReferenceChargePoint:
         if transaction is None:
             return
         self._drop_tariffs_in_use(key[0])
+        if not self.faults.on("driver_tariff_kept"):
+            # A driver tariff is only good for the session it was taken for (I08, I09).
+            self.driver_tariffs.pop(key[0], None)
         self.cost_state.pop(key, None)
         await self._tx_event(
             transaction,
@@ -2055,7 +2060,8 @@ class ReferenceChargePoint:
         evse_id = int(payload.get("evseId") or 0)
         held = list(self.tariffs.get(evse_id, {}).values())
         held.extend(self.tariffs_in_use.get(evse_id, {}).values())
-        if not held:
+        drivers = self.driver_tariffs.get(evse_id) or self.driver_tariffs.get(0) or {}
+        if not held and not drivers:
             return {"status": "NoTariff"}
         if not self.faults.on("tariff_valid_from_ignored"):
             held.sort(key=lambda item: str(item.get("validFrom") or ""), reverse=True)
@@ -2070,6 +2076,18 @@ class ReferenceChargePoint:
             if tariff.get("validFrom"):
                 assignment["validFrom"] = tariff["validFrom"]
             assignments.append(assignment)
+        for tariff_id, entry in drivers.items():
+            # A driver tariff is reported with the tokens it belongs to, ahead of the defaults (I08).
+            assignments.insert(
+                0,
+                {
+                    "tariffId": tariff_id,
+                    "tariffKind": "DriverTariff",
+                    "idTokens": entry.get("idTokens") or [],
+                    "evseIds": [evse_id],
+                    "tariff": entry.get("tariff") or {},
+                },
+            )
         return {"status": "Accepted", "tariffAssignments": assignments}
 
     async def _on_clear_tariffs(self, call: rpc.Call) -> dict:
@@ -2796,6 +2814,8 @@ class ReferenceChargePoint:
         if status == "Accepted" and local_refusal and self.faults.on("csms_accepted_ignored"):
             status = local_refusal
         self.auth_state[key] = (status, token)
+        if status == "Accepted" and response.get("tariff"):
+            self._take_driver_tariff(key, token, response["tariff"])
         self._show_message(info.get("personalMessage"), "AuthorizeResponse", "personal_message_not_displayed")
         group = (info.get("groupIdToken") or {}).get("idToken")
         if group and not self.faults.on("group_id_ignored"):
@@ -2809,6 +2829,15 @@ class ReferenceChargePoint:
                 token_type=self.cfg.id_token_type,
             )
         return status
+
+    def _take_driver_tariff(self, key: tuple[int, int], token: str, tariff: dict) -> None:
+        """A driver-specific tariff arrives with the authorization that accepts the token (I08, I09)."""
+        tariff_id = tariff.get("tariffId")
+        if not tariff_id or self.faults.on("driver_tariff_ignored"):
+            return
+        stored = dict(tariff, evseId=key[0])
+        self.driver_tariffs.setdefault(key[0], {})[tariff_id] = {"tariff": stored, "idTokens": [token]}
+        self.events.append(f"driver tariff {tariff_id} taken for {token}")
 
     async def _deauthorize(self, key: tuple[int, int]) -> None:
         """The CSMS called the token invalid: end the transaction."""
@@ -4714,6 +4743,10 @@ class ReferenceChargePoint:
     def tariff_id_for(self, evse_id: int) -> str | None:
         """The tariff that applies on an EVSE: the latest validFrom that has started."""
         # A tariff set for EVSE 0 is the station-wide default; one set for the EVSE wins over it.
+        driver = self.driver_tariffs.get(evse_id) or self.driver_tariffs.get(0) or {}
+        if driver:
+            # A driver tariff applies to the session it was taken for (I08).
+            return sorted(driver, key=lambda item: str((driver[item].get("tariff") or {}).get("validFrom") or ""))[-1]
         candidates = dict(self.tariffs.get(0, {}))
         if evse_id != 0:
             candidates.update(self.tariffs.get(evse_id, {}))

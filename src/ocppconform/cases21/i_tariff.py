@@ -714,3 +714,86 @@ async def tc_i_101_cs_21(ctx: CaseContext) -> None:
         any(amount > 0.0 for amount in later),
         f"chargingTime costs after the window={later}",
     )
+
+
+def _driver_tariff_config():
+    """The station of this case: remote authorization, and an EV connection timeout it can reach."""
+
+    def configure(config):
+        variables = dict(config.variables)
+        variables[("TxCtrlr", "EVConnectionTimeOut")] = "1"
+        variables[("AuthCtrlr", "AuthorizeRemoteStart")] = "true"
+        return replace(config, variables=variables)
+
+    return configure
+
+
+@case21(
+    id="TC_I_109_CS",
+    block=BLOCK,
+    title="Receive Driver Tariff - Goodflow",
+    purpose=(
+        "A driver-specific tariff arrives with the authorization of the token: the session is priced with it, "
+        "the CSMS reads it back as a driver tariff, and it is gone once the session ends."
+    ),
+    requirements="I08.FR.04, I08.FR.05, I08.FR.06, I08.FR.07, I09.FR.03",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] is true, AuthorizeRemoteStart is true",
+    assertions=(
+        "the started transaction names the driver tariff",
+        "the driver tariff is reported with its token",
+        "the driver tariff is gone after the session",
+        "a session that never got an EV ends on the connection timeout",
+        "the driver tariff of that session is gone too",
+    ),
+    fault=FaultSpec(
+        name="driver_tariff_kept_21",
+        description="Keeps a driver-specific tariff after the session that took it has ended.",
+        expected_case="TC_I_109_CS",
+        expected_check="TC_I_109: the driver tariff is gone after the session",
+        station_switch="driver_tariff_kept",
+    ),
+    configure=_driver_tariff_config(),
+)
+async def tc_i_109_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    token = ctx.cp.cfg.valid_id_token
+    tariff = {
+        "tariffId": "Test System1",
+        "currency": "EUR",
+        "energy": {"prices": [{"priceKwh": 2.0}]},
+    }
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}, "tariff": tariff})
+    await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
+    await ctx.settle(0.4)
+    started = [event for event in common.tx_events(ctx) if event.get("eventType") == "Started"]
+    ctx.check_equal(
+        "TC_I_109: the started transaction names the driver tariff",
+        ((started[-1].get("transactionInfo") or {}) if started else {}).get("tariffId"),
+        "Test System1",
+    )
+    report = await ctx.csms.call("GetTariffs", {"evseId": ctx.cp.cfg.evse_id})
+    assignment = (report.get("tariffAssignments") or [{}])[0]
+    ctx.check(
+        "TC_I_109: the driver tariff is reported with its token",
+        report.get("status") == "Accepted"
+        and assignment.get("tariffId") == "Test System1"
+        and assignment.get("tariffKind") == "DriverTariff"
+        and (assignment.get("idTokens") or [None])[0] == token,
+        f"assignment={assignment}",
+    )
+    await common.stop_authorized(ctx)
+    await common.ev_disconnected(ctx)
+    report = await ctx.csms.call("GetTariffs", {"evseId": ctx.cp.cfg.evse_id})
+    ctx.check_equal("TC_I_109: the driver tariff is gone after the session", report.get("status"), "NoTariff")
+    await common.authorized(ctx)
+    await ctx.cp.ev_connect_timeout()
+    await ctx.settle(0.4)
+    timeouts = [event for event in common.tx_events(ctx) if event.get("triggerReason") == "EVConnectTimeout"]
+    ctx.check_equal(
+        "TC_I_109: a session that never got an EV ends on the connection timeout",
+        ((timeouts[-1].get("transactionInfo") or {}) if timeouts else {}).get("stoppedReason"),
+        "Timeout",
+    )
+    report = await ctx.csms.call("GetTariffs", {"evseId": ctx.cp.cfg.evse_id})
+    ctx.check_equal("TC_I_109: the driver tariff of that session is gone too", report.get("status"), "NoTariff")

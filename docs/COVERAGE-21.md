@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 501 implemented, 0 excluded, 77 not implemented.
+578 charge-point cases in the document: 502 implemented, 0 excluded, 76 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -312,7 +312,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_I_106_CS | Set Default Tariff - validations | implemented |  |
 | TC_I_107_CS | Receive Driver Tariff - CS cannot process tariff - | not_implemented |  |
 | TC_I_108_CS | Receive Driver Tariff - CS cannot process tariff - Deauthorize | not_implemented |  |
-| TC_I_109_CS | Receive Driver Tariff - Goodflow | not_implemented |  |
+| TC_I_109_CS | Receive Driver Tariff - Goodflow | implemented |  |
 | TC_I_110_CS | Clear Tariffs - DefaultTariff | implemented |  |
 | TC_I_111_CS | Clear Tariffs - Tariff in use | implemented |  |
 | TC_I_112_CS | Local Cost Calculation - Change transaction tariff - local cost | implemented |  |
