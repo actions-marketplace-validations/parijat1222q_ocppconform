@@ -1360,3 +1360,251 @@ def _periodic_events(ctx: CaseContext, since: int = 0) -> list[dict]:
         for event in (frame.payload or {}).get("eventData") or []
         if event.get("trigger") == "Periodic"
     ]
+
+
+@_n(
+    "TC_N_45_CS",
+    "Alert Event - Delta value exceeded",
+    "A delta monitor reports the change with trigger Delta, naming the monitor that saw it.",
+    "N07.FR.06, N07.FR.07, N07.FR.18, N07.FR.19",
+    (
+        "the delta monitor is accepted",
+        "a NotifyEvent with trigger Delta reports the change",
+        "the event names the monitor that raised it",
+    ),
+    FaultSpec(
+        name="delta_event_not_raised",
+        description="Never reports a change a delta monitor should have caught.",
+        expected_case="TC_N_45_CS",
+        expected_check="N45: a NotifyEvent with trigger Delta reports the change",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_45_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.send("SetMonitoringLevel", {"severity": 8})
+    component = _evse_component(ctx)
+    installed = await _set_monitors(ctx, _monitoring_data(component, "Power", "Delta", 100.0, 5))
+    monitor_id = (installed[0] if installed else {}).get("id")
+    ctx.check_equal("N45: the delta monitor is accepted", (installed[0] if installed else {}).get("status"), "Accepted")
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.3)
+    events = [
+        event
+        for frame in ctx.cp_calls("NotifyEvent")[seen:]
+        for event in (frame.payload or {}).get("eventData") or []
+        if event.get("variableMonitoringId") == monitor_id
+    ]
+    ctx.check(
+        "N45: a NotifyEvent with trigger Delta reports the change",
+        any(event.get("trigger") == "Delta" for event in events),
+        f"events={[(e.get('trigger'), e.get('actualValue')) for e in events]}",
+    )
+    ctx.check(
+        "N45: the event names the monitor that raised it",
+        bool(events),
+        f"ids={[e.get('variableMonitoringId') for e in events]}",
+    )
+
+
+@_n(
+    "TC_N_56_CS",
+    "Alert Event - Delta value NOT numeric exceeded",
+    "A delta monitor on a non-numeric variable reports any change of it.",
+    "N07.FR.06, N07.FR.07, N07.FR.18, N07.FR.19",
+    (
+        "the monitor on the non-numeric variable is accepted",
+        "a NotifyEvent reports the change of a non-numeric variable",
+    ),
+    FaultSpec(
+        name="non_numeric_delta_ignored",
+        description="Ignores a change of a non-numeric variable that a delta monitor watches.",
+        expected_case="TC_N_56_CS",
+        expected_check="N56: a NotifyEvent reports the change of a non-numeric variable",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_56_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.send("SetMonitoringLevel", {"severity": 8})
+    evse = Component("EVSE", ctx.cp.cfg.evse_id)
+    _clear_monitors(ctx, evse, AVAILABILITY)
+    installed = await _set_monitors(ctx, _monitoring_data(_evse_component(ctx), AVAILABILITY, "Delta", 1, 5))
+    monitor_id = (installed[0] if installed else {}).get("id")
+    ctx.check_equal(
+        "N56: the monitor on the non-numeric variable is accepted",
+        (installed[0] if installed else {}).get("status"),
+        "Accepted",
+    )
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.settle(0.3)
+    events = [
+        event
+        for frame in ctx.cp_calls("NotifyEvent")[seen:]
+        for event in (frame.payload or {}).get("eventData") or []
+        if event.get("variableMonitoringId") == monitor_id
+    ]
+    ctx.check(
+        "N56: a NotifyEvent reports the change of a non-numeric variable",
+        any(event.get("actualValue") == "Occupied" for event in events),
+        f"events={[(e.get('trigger'), e.get('actualValue')) for e in events]}",
+    )
+
+
+@_n(
+    "TC_N_53_CS",
+    "Alert Event - Persistent over reboot",
+    "A monitor the CSMS installed is still there after the station reboots.",
+    "N07.FR.13",
+    (
+        "the monitor is installed",
+        "the station reports the monitor after the reboot",
+    ),
+    FaultSpec(
+        name="monitors_lost_on_reboot",
+        description="Keeps the monitors in volatile memory and loses them on a reboot.",
+        expected_case="TC_N_53_CS",
+        expected_check="N53: the station reports the monitor after the reboot",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_53_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    _clear_monitors(ctx, Component("EVSE", ctx.cp.cfg.evse_id), "Power")
+    installed = await _set_monitors(ctx, _monitoring_data(component, "Power", "UpperThreshold", 21000, 5))
+    monitor_id = (installed[0] if installed else {}).get("id")
+    ctx.check_equal("N53: the monitor is installed", (installed[0] if installed else {}).get("status"), "Accepted")
+    reset = await ctx.send("Reset", {"type": "Immediate"})
+    ctx.check_equal("N53: ResetResponse.status is Accepted", reset.get("status"), "Accepted")
+    boots = ctx.payloads("BootNotification")
+    waited = 0.0
+    while waited < 4.0 and not any(b.get("reason") == "RemoteReset" for b in boots[1:]):
+        await ctx.settle(0.1)
+        waited += 0.1
+        boots = ctx.payloads("BootNotification")
+    await ctx.settle(0.3)
+    await _report(ctx, 5301, criteria=["ThresholdMonitoring"], component_variables=[{"component": component, "variable": {"name": "Power"}}])
+    reported = _monitor_report(ctx, 5301, component, "Power")
+    ctx.check(
+        "N53: the station reports the monitor after the reboot",
+        any((m.get("variableMonitoring") or [{}])[0].get("id") == monitor_id for m in reported),
+        f"reported={reported}",
+    )
+
+
+@_n(
+    "TC_N_48_CS",
+    "Alert Event - Variable monitoring on write only",
+    "A monitor on a write-only variable reports that it changed without reporting the value.",
+    "N07.FR.10",
+    (
+        "SetVariables on the write-only variable is accepted",
+        "a NotifyEvent reports the change with an empty actualValue",
+    ),
+    FaultSpec(
+        name="write_only_value_reported",
+        description="Puts the value of a write-only variable in the event.",
+        expected_case="TC_N_48_CS",
+        expected_check="N48: a NotifyEvent reports the change with an empty actualValue",
+    ),
+    configure=lambda config: replace(config, security_profile=1),
+    preconditions="the station can monitor SecurityCtrlr.BasicAuthPassword",
+)
+async def run_n_48_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = Component("SecurityCtrlr")
+    _monitor(ctx, component, "BasicAuthPassword", "Delta", 1, severity=5)
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    results = await common.set_variables(ctx, [("SecurityCtrlr", "BasicAuthPassword", "another-password-1")])
+    ctx.check(
+        "N48: SetVariables on the write-only variable is accepted",
+        bool(results) and results[0].get("attributeStatus") in ("Accepted", "RebootRequired"),
+        f"results={results}",
+    )
+    if any(result.get("attributeStatus") == "RebootRequired" for result in results):
+        await common.booted(ctx)
+    await ctx.settle(0.3)
+    events = [
+        event
+        for frame in ctx.cp_calls("NotifyEvent")[seen:]
+        for event in (frame.payload or {}).get("eventData") or []
+        if (event.get("component") or {}).get("name") == "SecurityCtrlr"
+        and (event.get("variable") or {}).get("name") == "BasicAuthPassword"
+    ]
+    ctx.check(
+        "N48: a NotifyEvent reports the change with an empty actualValue",
+        any(event.get("actualValue") == "" for event in events),
+        f"events={[(e.get('actualValue'), e.get('trigger')) for e in events]}",
+    )
+
+
+@_n(
+    "TC_N_23_CS",
+    "Offline Notification - OfflineMonitoringEventQueuingSeverity set higher than severityLevel of the monitor",
+    "An event above the offline queuing severity is not queued and does not arrive after the reconnect.",
+    "N07.FR.04",
+    (
+        "the station is offline",
+        "the station does not queue the availability event while offline",
+        "the station reports the new state in a StatusNotification after the reconnect",
+    ),
+    FaultSpec(
+        name="offline_event_queued_above_severity",
+        description="Queues an event whose severity is above the offline queuing severity.",
+        expected_case="TC_N_23_CS",
+        expected_check="N23: the station does not queue the availability event while offline",
+    ),
+    preconditions="MonitoringCtrlr.OfflineQueuingSeverity is below the severity of the monitor",
+)
+async def run_n_23_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.set_variables(ctx, [("MonitoringCtrlr", "OfflineQueuingSeverity", "5")])
+    evse = Component("EVSE", ctx.cp.cfg.evse_id)
+    connector = Component("Connector", ctx.cp.cfg.evse_id, ctx.cp.cfg.connector_id)
+    for component in (evse, connector):
+        _clear_monitors(ctx, component, AVAILABILITY)
+        _monitor(ctx, component, AVAILABILITY, "Delta", 1, severity=6)
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    queued_before = len(ctx.cp.outbox.history)
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    ctx.check("N23: the station is offline", not ctx.cp.online, f"online={ctx.cp.online}")
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.settle(0.2)
+    queued = [
+        item
+        for item in ctx.cp.outbox.history[queued_before:]
+        if item.action == "NotifyEvent"
+        and any(
+            (event.get("variable") or {}).get("name") == AVAILABILITY
+            and event.get("actualValue") == "Occupied"
+            for event in (item.payload or {}).get("eventData") or []
+        )
+    ]
+    ctx.check(
+        "N23: the station does not queue the availability event while offline",
+        not queued,
+        f"queued={[(i.action, i.payload.get('eventData')) for i in queued]}",
+    )
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    await ctx.settle(1.0)
+    statuses = [
+        frame.payload
+        for frame in ctx.cp_calls("StatusNotification")
+        if (frame.payload or {}).get("connectorStatus") == "Occupied"
+    ]
+    ctx.check(
+        "N23: the station reports the new state in a StatusNotification after the reconnect",
+        bool(statuses),
+        f"statuses={[s.get('connectorStatus') for s in statuses]}",
+    )

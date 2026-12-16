@@ -963,6 +963,13 @@ class ReferenceChargePoint:
         event_severity = severity if severity is not None else (
             min(monitor.severity for monitor in monitors) if monitors else 1
         )
+        if (
+            component == "SecurityCtrlr"
+            and variable == "BasicAuthPassword"
+            and not self.faults.on("write_only_value_reported")
+        ):
+            # Write-only: the value never leaves the station (N07.FR.10).
+            event["actualValue"] = ""
         if self._monitoring_suppresses(component, evse_id, connector_id, variable):
             return {}
         if not self.online:
@@ -2579,6 +2586,7 @@ class ReferenceChargePoint:
             return
         self.registration_status = None
         self._forget_local_list_on_reboot()
+        self._forget_monitors_on_reboot()
         await asyncio.sleep(0.05)
         try:
             await self._reconnect(boot_reason=reason)
@@ -2858,13 +2866,18 @@ class ReferenceChargePoint:
         return False
 
     async def _raise_monitor_event(self, monitor, value) -> None:
+        # A threshold monitor alerts, a delta monitor reports the change, a periodic
+        # monitor reports on its interval (N07.FR.01, N07.FR.06, N08.FR.05).
+        trigger = {"Delta": "Delta", "Periodic": "Periodic", "PeriodicClockAligned": "Periodic"}.get(
+            monitor.type, "Alerting"
+        )
         await self.notify_event(
             monitor.component.evse_id,
             monitor.component.connector_id,
             monitor.component.name,
             monitor.variable,
             str(value),
-            trigger="Alerting",
+            trigger=trigger,
             monitoring_id=monitor.id,
             severity=monitor.severity,
         )
@@ -2874,6 +2887,13 @@ class ReferenceChargePoint:
         if self.faults.on("threshold_event_not_raised"):
             return
         for monitor in self.monitors.for_variable(component, variable):
+            if monitor.type in ("Delta", "Periodic", "PeriodicClockAligned") and self.faults.on(
+                "delta_event_not_raised"
+            ):
+                continue
+            if monitor.type == "Delta" and self.faults.on("non_numeric_delta_ignored"):
+                if not isinstance(new_value, (int, float)) or not isinstance(previous_value, (int, float)):
+                    continue
             if self._monitor_fires(monitor, new_value, previous_value):
                 await self._raise_monitor_event(monitor, new_value)
 
@@ -3146,6 +3166,10 @@ class ReferenceChargePoint:
         await self._release_reservation(reservation, fault="cancel_reservation_keeps_status")
         return {"status": "Accepted"}
 
+    def _forget_monitors_on_reboot(self) -> None:
+        if self.faults.on("monitors_lost_on_reboot"):
+            self.monitors.monitors.clear()
+
     def _forget_local_list_on_reboot(self) -> None:
         """A real station keeps the Local Authorization List in non-volatile memory.
 
@@ -3311,6 +3335,17 @@ class ReferenceChargePoint:
             for item in call.payload.get("setVariableData") or []
         }
         results = self.device_model.set_variables(call.payload)
+        for item, result in zip(call.payload.get("setVariableData") or [], results):
+            if result.get("attributeStatus") not in ("Accepted", "RebootRequired"):
+                continue
+            component_name = (item.get("component") or {}).get("name")
+            variable_name = (item.get("variable") or {}).get("name")
+            await self.check_monitors(
+                _component_from_json(item.get("component") or {}),
+                variable_name,
+                item.get("attributeValue"),
+                before_values.get((component_name, variable_name)),
+            )
         for item, result in zip(call.payload.get("setVariableData") or [], results):
             component = (item.get("component") or {}).get("name")
             variable = (item.get("variable") or {}).get("name")
