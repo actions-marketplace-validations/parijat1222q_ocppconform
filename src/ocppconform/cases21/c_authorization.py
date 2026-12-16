@@ -1921,3 +1921,56 @@ async def tc_c_128_cs_21(ctx: CaseContext) -> None:
             ((limit_sets[-1].get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxTime"),
             300,
         )
+
+
+def _qr_limit_case(case_id: str, number: int, key: str, value, kwargs: dict, label: str) -> None:
+    async def body(ctx: CaseContext) -> None:
+        await common.booted(ctx)
+        await ctx.cp.present_qr_payment(**kwargs)
+        await ctx.settle(0.4)
+        events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+        started = next((event for event in events if event.get("eventType") == "Started"), {})
+        ctx.check_equal(
+            f"C{number}: the session starts with the {label} the code carried",
+            ((started.get("transactionInfo") or {}).get("transactionLimit") or {}).get(key),
+            value,
+        )
+        limit_sets = [event for event in events if event.get("triggerReason") == "LimitSet"]
+        ctx.check(f"C{number}: the station reports the limit it set", bool(limit_sets), "no LimitSet event was sent")
+        if limit_sets:
+            ctx.check_equal(
+                f"C{number}: the reported limit is the same {label}",
+                ((limit_sets[-1].get("transactionInfo") or {}).get("transactionLimit") or {}).get(key),
+                value,
+            )
+
+    case21(
+        id=case_id,
+        block=BLOCK,
+        title=f"Ad hoc payment - QR code with a maximum {label}",
+        purpose=(
+            f"A QR code that carries a maximum {label} for the session gives the transaction that limit, and "
+            "the station reports it to the CSMS."
+        ),
+        requirements="C10.FR.02",
+        preconditions=f"the station supports QR codes with a maximum {label}",
+        assertions=(
+            f"the session starts with the {label} the code carried",
+            "the station reports the limit it set",
+            f"the reported limit is the same {label}",
+        ),
+        fault=FaultSpec(
+            name=f"qr_limit_not_reported_{number}_21",
+            description="Starts the session with the code's limit and never reports it.",
+            expected_case=case_id,
+            expected_check=f"C{number}: the station reports the limit it set",
+            station_switch="qr_limit_not_reported",
+        ),
+        configure=lambda config: replace(
+            config, variables={("TxCtrlr", "TxStartPoint"): "Authorized"}
+        ),
+    )(body)
+
+
+_qr_limit_case("TC_C_129_CS", 129, "maxCost", 50.0, {"max_cost": 50.0}, "cost")
+_qr_limit_case("TC_C_130_CS", 130, "maxEnergy", 20000, {"max_energy": 20000}, "energy")
