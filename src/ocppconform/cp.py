@@ -5684,7 +5684,7 @@ class ReferenceChargePoint:
             when = when.replace(tzinfo=zone)
         schedule["startSchedule"] = when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
-    async def apply_single_external_limit(self, limit: float, *, source: str = "EMS") -> int:
+    async def apply_single_external_limit(self, limit: float, *, source: str = "EMS", kind: str = "limit") -> int:
         """An external system sends a single charge limit (Q06).
 
         The station turns the limit into its own ChargingStationExternalConstraints profile, tells
@@ -5694,18 +5694,59 @@ class ReferenceChargePoint:
         profile_id = self.single_external_limit_id or self._next_external_constraint_id()
         self.single_external_limit_id = profile_id
         scaled = round(float(limit) * float(self.cfg.external_setpoint_multiplier), 3)
+        period = {"startPeriod": 0, "operationMode": "ExternalLimits"}
+        # A V2X external system sends a setpoint, a plain one sends a limit (Q06).
+        period["setpoint" if kind == "setpoint" else "limit"] = scaled
         schedule = {
             "id": profile_id,
             "chargingRateUnit": "A",
-            "chargingSchedulePeriod": [
-                {"startPeriod": 0, "limit": scaled, "operationMode": "ExternalLimits"}
-            ],
+            "chargingSchedulePeriod": [period],
         }
         self.external_constraints[profile_id] = {
             "id": profile_id,
             "stackLevel": 0,
             "chargingProfilePurpose": "ChargingStationExternalConstraints",
             "chargingProfileKind": "Dynamic",
+            "evseId": self.cfg.evse_id,
+            "dynUpdateTime": utc_now(),
+            "chargingSchedule": schedule,
+        }
+        if not self.faults.on("external_limit_not_notified"):
+            self._spawn(
+                self._send(
+                    "NotifyChargingLimit",
+                    {
+                        "evseId": self.cfg.evse_id,
+                        "chargingLimit": {"chargingLimitSource": source, "isLocalGeneration": False},
+                        "chargingSchedule": [schedule],
+                    },
+                ),
+                name="cp-charging-limit",
+            )
+        return profile_id
+
+    async def apply_external_limit_schedule(
+        self, periods: list[dict], *, kind: str = "Absolute", source: str = "EMS"
+    ) -> int:
+        """An external system sends a whole schedule of limits (Q06).
+
+        The station passes that schedule on to the CSMS and keeps it as its own
+        ChargingStationExternalConstraints profile of the same kind, so the two schedules match.
+        """
+        profile_id = self.single_external_limit_id or self._next_external_constraint_id()
+        self.single_external_limit_id = profile_id
+        schedule = {
+            "id": profile_id,
+            "chargingRateUnit": "A",
+            "chargingSchedulePeriod": [
+                dict(period, operationMode="ExternalLimits") for period in periods
+            ],
+        }
+        self.external_constraints[profile_id] = {
+            "id": profile_id,
+            "stackLevel": 0,
+            "chargingProfilePurpose": "ChargingStationExternalConstraints",
+            "chargingProfileKind": kind,
             "evseId": self.cfg.evse_id,
             "dynUpdateTime": utc_now(),
             "chargingSchedule": schedule,
