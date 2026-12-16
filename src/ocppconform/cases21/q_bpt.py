@@ -12,6 +12,20 @@ from . import case21
 BLOCK = "Q"
 
 
+async def _profiles_of_purpose(ctx: CaseContext, request_id: int, evse_id: int, purpose: str) -> list[dict]:
+    await ctx.csms.call(
+        "GetChargingProfiles",
+        {"requestId": request_id, "evseId": evse_id, "chargingProfile": {"chargingProfilePurpose": purpose}},
+    )
+    await ctx.settle(0.6)
+    profiles: list[dict] = []
+    for payload in ctx.payloads("ReportChargingProfiles"):
+        if payload.get("requestId") != request_id:
+            continue
+        profiles.extend(payload.get("chargingProfile") or [])
+    return profiles
+
+
 def _v2x_station():
     """A station that offers a V2X session and takes its control mode from the EV."""
 
@@ -413,4 +427,97 @@ async def tc_q_107_cs_21(ctx: CaseContext) -> None:
         and last.get("requestedEnergyTransfer") in ("AC_BPT", "DC_BPT")
         and bool(last.get("availableEnergyTransfer")),
         f"needs={last} count={len(frames)}",
+    )
+
+
+@case21(
+    id="TC_Q_117_CS",
+    block=BLOCK,
+    title="Frequency support - central V2X control - push",
+    purpose=(
+        "The CSMS installs a dynamic station-wide profile that drives the setpoint, and then pushes a new setpoint "
+        "into it; the station reports the profile with the new setpoint and the time it changed."
+    ),
+    requirements="K28.FR.05, K28.FR.06, K28.FR.09",
+    preconditions="the station supports dynamic profiles and offers a V2X session",
+    assertions=(
+        "the dynamic station-wide profile with a setpoint is accepted",
+        "the station reports that profile with the setpoint it carries",
+        "the pushed setpoint replaces it and the report shows the new one",
+    ),
+    fault=FaultSpec(
+        name="dynamic_schedule_update_ignored_21",
+        description="Accepts a pushed setpoint and leaves the schedule as it was.",
+        expected_case="TC_Q_117_CS",
+        expected_check="TC_Q_117: the pushed setpoint replaces it and the report shows the new one",
+        station_switch="dynamic_schedule_update_ignored",
+    ),
+    configure=lambda config: replace(
+        config,
+        v2x_session=True,
+        v2x_control_mode="DynamicControl",
+        variables={
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A,W",
+        },
+    ),
+)
+async def tc_q_117_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    evse_id = ctx.cp.cfg.evse_id
+    multiplier = float(ctx.cp.cfg.external_setpoint_multiplier)
+    first_setpoint = round(8.0 * multiplier, 3)
+    answer = await ctx.csms.call(
+        "SetChargingProfile",
+        {
+            "evseId": 0,
+            "chargingProfile": {
+                "id": 123,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "ChargingStationMaxProfile",
+                "chargingProfileKind": "Dynamic",
+                "chargingSchedule": [
+                    {
+                        "id": 1,
+                        "chargingRateUnit": "W",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "setpoint": first_setpoint}],
+                    }
+                ],
+            },
+        },
+    )
+    ctx.check_equal(
+        "TC_Q_117: the dynamic station-wide profile with a setpoint is accepted", answer.get("status"), "Accepted"
+    )
+    reported = await _profiles_of_purpose(ctx, 71, evse_id, "ChargingStationMaxProfile")
+    profile = next((item for item in reported if item.get("id") == 123), {})
+    schedule = profile.get("chargingSchedule") or {}
+    if isinstance(schedule, list):
+        schedule = schedule[0] if schedule else {}
+    periods = schedule.get("chargingSchedulePeriod") or []
+    ctx.check(
+        "TC_Q_117: the station reports that profile with the setpoint it carries",
+        bool(profile.get("dynUpdateTime"))
+        and len(periods) == 1
+        and periods[0].get("startPeriod") == 0
+        and periods[0].get("setpoint") == first_setpoint,
+        f"profile={profile}",
+    )
+    stamp = str(profile.get("dynUpdateTime"))
+    second_setpoint = round(6.0 * multiplier, 3)
+    update = await ctx.csms.call(
+        "UpdateDynamicSchedule", {"chargingProfileId": 123, "scheduleUpdate": {"setpoint": second_setpoint}}
+    )
+    ctx.check_equal("TC_Q_117: the pushed setpoint is accepted", update.get("status"), "Accepted")
+    reported = await _profiles_of_purpose(ctx, 72, evse_id, "ChargingStationMaxProfile")
+    profile = next((item for item in reported if item.get("id") == 123), {})
+    schedule = profile.get("chargingSchedule") or {}
+    if isinstance(schedule, list):
+        schedule = schedule[0] if schedule else {}
+    periods = schedule.get("chargingSchedulePeriod") or []
+    ctx.check(
+        "TC_Q_117: the pushed setpoint replaces it and the report shows the new one",
+        bool(periods) and periods[0].get("setpoint") == second_setpoint and str(profile.get("dynUpdateTime")) >= stamp,
+        f"profile={profile}",
     )

@@ -49,6 +49,7 @@ TX_POINTS = (
 CSMS_ACTIONS = (
     "CertificateSigned",
     "NotifyAllowedEnergyTransfer",
+    "UpdateDynamicSchedule",
     "ChangeAvailability",
     "ClearCache",
     "ClearCustomerInformation",
@@ -5968,6 +5969,10 @@ class ReferenceChargePoint:
         mode = periods[0].get("operationMode") if periods else None
         if periods and update.get("limit") is not None and mode in (None, "CentralSetpoint"):
             periods[0]["limit"] = update["limit"]
+        # A V2X schedule is driven by a setpoint rather than a limit (Q07).
+        for field in ("setpoint", "setpointReactive", "dischargeLimit"):
+            if periods and update.get(field) is not None:
+                periods[0][field] = update[field]
         if not self.faults.on("dyn_update_time_not_reported"):
             profile["dynUpdateTime"] = utc_now()
         return response
@@ -5998,6 +6003,10 @@ class ReferenceChargePoint:
         mode = periods[0].get("operationMode") if periods else None
         if periods and update.get("limit") is not None and mode in (None, "CentralSetpoint"):
             periods[0]["limit"] = update["limit"]
+        # A V2X schedule is driven by a setpoint rather than a limit (Q07).
+        for field in ("setpoint", "setpointReactive", "dischargeLimit"):
+            if periods and update.get(field) is not None:
+                periods[0][field] = update[field]
         if not self.faults.on("dyn_update_time_not_reported"):
             profile["dynUpdateTime"] = utc_now()
         return {"status": "Accepted"}
