@@ -44,12 +44,21 @@ def run_case_account(result: SuiteResult) -> str | None:
     edition4_ids = set((load_portability() or {}).get("edition4_ids") or [])
     overlap = len(inventory & edition4_ids)
     added = edition4["document_cases"] - overlap
+    registered = document_cases + added
+    executed = len(result.cases)
+    if executed != registered:
+        # A scoped run says only what it ran: the union arithmetic describes the whole
+        # registry, and printing it beside a two-case run is a contradiction.
+        return (
+            f"This run executed {executed} of the {registered} cases the suite registers for these two "
+            f"lists. The lists themselves are {document_cases} charge-point cases in the 2023-06-30 list "
+            f"and {edition4['document_cases']} in Edition 4, sharing {overlap} ids."
+        )
     return (
-        f"This run executed {len(result.cases)} cases. The document lists behind it are {document_cases} "
+        f"This run executed all {registered} cases. The document lists behind it are {document_cases} "
         f"charge-point cases in the 2023-06-30 list and {edition4['document_cases']} in Edition 4, and they "
-        f"share {overlap} ids: {document_cases} + {added} = {document_cases + added}. The run count is one "
-        "more than the Edition 4 list because the 2023 list has a case Edition 4 does not (TC_B_08_CS, "
-        "table 25)."
+        f"share {overlap} ids: {document_cases} + {added} = {registered}. The run count is one more than the "
+        "Edition 4 list because the 2023 list has a case Edition 4 does not (TC_B_08_CS, table 25)."
     )
 
 

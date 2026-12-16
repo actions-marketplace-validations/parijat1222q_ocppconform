@@ -154,6 +154,37 @@ class ReportHeaderTest(unittest.TestCase):
         self.assertEqual(run["concurrency"], 1)
 
 
+class RunCaseAccountTest(unittest.TestCase):
+    """The coverage block and the run count must not contradict each other."""
+
+    def _result(self, executed: int):
+        from ocppconform import coverage, report
+        from ocppconform.cases import all_cases
+
+        coverage_block = coverage.build(all_cases())
+        return report, types.SimpleNamespace(
+            cases=[types.SimpleNamespace(duration_s=0.0, case=types.SimpleNamespace(id=f"C{n}")) for n in range(executed)],
+            coverage=coverage_block,
+        )
+
+    def test_a_full_run_explains_the_union_with_its_arithmetic(self) -> None:
+        report, result = self._result(0)
+        result.cases = [None] * 424
+        account = report.run_case_account(result)
+        self.assertIsNotNone(account)
+        self.assertIn("executed all 424 cases", account)
+        self.assertIn("230 + 194 = 424", account)
+        self.assertIn("TC_B_08_CS", account)
+
+    def test_a_scoped_run_says_only_what_it_ran(self) -> None:
+        report, result = self._result(2)
+        account = report.run_case_account(result)
+        self.assertIsNotNone(account)
+        self.assertIn("executed 2 of the 424 cases", account)
+        self.assertNotIn("executed all", account)
+        self.assertNotIn("= 424", account)
+
+
 class FailuresTest(unittest.TestCase):
     """A red report has to say what it found and where to look, not just that it failed."""
 
