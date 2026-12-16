@@ -47,7 +47,12 @@ def render_markdown(result: SuiteResult) -> str:
     lines.append(f"- Faults enabled: {', '.join(result.faults) if result.faults else 'none'}")
     lines.append(f"- Python: {result.to_dict()['run']['python']}")
     lines.append("")
-    verdict = "PASS" if summary["failed"] == 0 and summary["errors"] == 0 else "FAIL"
+    if summary["total"] == 0:
+        verdict = "EMPTY"
+    elif summary["failed"] == 0 and summary["errors"] == 0:
+        verdict = "PASS"
+    else:
+        verdict = "FAIL"
     skipped = f", {summary['skipped']} skipped" if summary.get("skipped") else ""
     lines.append(f"**Verdict: {verdict}** - {summary['passed']}/{summary['total'] - summary.get('skipped', 0)} run cases passed{skipped}, "
                  f"{summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions held.")
@@ -183,16 +188,28 @@ def _status_class(status: str) -> str:
 
 def render_html(result: SuiteResult) -> str:
     summary = result.summary
-    verdict = "pass" if summary["failed"] == 0 and summary["errors"] == 0 else "fail"
+    # A report with no cases has not passed anything; saying PASS over 0/0 is the one
+    # verdict a conformance report must never print.
+    if summary["total"] == 0:
+        verdict = "fail"
+    elif summary["failed"] == 0 and summary["errors"] == 0:
+        verdict = "pass"
+    else:
+        verdict = "fail"
     ran = summary["total"] - summary.get("skipped", 0)
     skipped_note = f", {summary['skipped']} skipped" if summary.get("skipped") else ""
-    verdict_text = (
-        f"PASS - {summary['passed']}/{ran} run cases passed{skipped_note}, "
-        f"{summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions held."
-        if verdict == "pass"
-        else f"FAIL - {summary['passed']}/{ran} run cases passed{skipped_note}, "
-        f"{summary['checks_failed']} assertion(s) failed."
-    )
+    if summary["total"] == 0:
+        verdict_text = "NO CASES RUN - nothing was tested, so nothing passed."
+    elif verdict == "pass":
+        verdict_text = (
+            f"PASS - {summary['passed']}/{ran} run cases passed{skipped_note}, "
+            f"{summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions held."
+        )
+    else:
+        verdict_text = (
+            f"FAIL - {summary['passed']}/{ran} run cases passed{skipped_note}, "
+            f"{summary['checks_failed']} assertion(s) failed."
+        )
     esc = html.escape
     out: list[str] = []
     out.append("<!doctype html>")
