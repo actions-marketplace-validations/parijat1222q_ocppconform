@@ -1,0 +1,4597 @@
+{
+ "document": "OCPP 2.1 Part 5 - Certification Profiles, Edition 2, 2025-12-03, section 4 test-case matrix",
+ "source": "https://openchargealliance.org/downloads/ (OCPP 2.1 Edition 2, all files)",
+ "note": "case ids, the M/C flags per profile and the extraction's own row_validation flag; no text of the document is reproduced",
+ "values": {
+  "M": "mandatory within the profile",
+  "C": "conditional",
+  "": "the case does not address that role"
+ },
+ "rows": [
+  {
+   "profile": "Core",
+   "id": "TC_A_01",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_02",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_03",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_09",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_10",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_04",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_05",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_06",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_19",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_20",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_A_22",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_01",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_02",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_03",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_30",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_31",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_51",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_52",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_06",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_07",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_32",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_33",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_34",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_09",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_10",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_35",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_36",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_37",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_11",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_39",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_12",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_13",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_14",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_15",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_53",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_20",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_21",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_22",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_23",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_41",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_25",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_26",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_27",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_28",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_29",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_101",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_102",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_103",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_104",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_42",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_43",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_44",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_100",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_105",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_107",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_108",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_109",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_110",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_111",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_45",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_46",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_47",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_49",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_50",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_57",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_58",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_02",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_06",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_07",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_38",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_56",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_05",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_100",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_04",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_06",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_39",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_45",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_42",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_26",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_47",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_48",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_49",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_32",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_33",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_34",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_36",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_46",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_37",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_38",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_41",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_44",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_08",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_09",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_12",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_10",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_11",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_13",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_15",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_16",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_17",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_18",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_20",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_57",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_03",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_04",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_05",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_52",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_09",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_10",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_13",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_11",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_01",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_02",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_12",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_14",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_20",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_54",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_15",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_21",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_16",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_17",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_39",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_07",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_35",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_37",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_08",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_22",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_19",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_24",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_25",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_26",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_27",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_100",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_101",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_102",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_103",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_104",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_105",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_106",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_107",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_108",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_109",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_110",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_111",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_112",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_113",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_114",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_115",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_116",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_41",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_42",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_50",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_51",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_40",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_43",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_44",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_45",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_28",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_29",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_30",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_31",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_32",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_33",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_34",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_E_53",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_01",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_02",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_03",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_04",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_08",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_09",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_05",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_06",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_07",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_10",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_11",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_12",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_13",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_14",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_15",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_16",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_17",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_18",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_19",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_20",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_23",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_24",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_26",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_27",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_F_100",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_01",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_02",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_20",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_03",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_09",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_04",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_10",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_11",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_18",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_05",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_12",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_06",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_13",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_21",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_14",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_07",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_15",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_08",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_16",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_17",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_G_19",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_01",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_02",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_03",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_04",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_06",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_07",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_08",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_09",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_10",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_J_11",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_K_38",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_01",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_02",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_03",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_04",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_05",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_06",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_07",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_08",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_09",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_10",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_11",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_18",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_12",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_13",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_14",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_15",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_L_16",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_12",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_13",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_17",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_18",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_19",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_20",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_21",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_22",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_01",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_02",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_05",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_07",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_09",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_30",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_M_31",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_25",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_34",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_26",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_35",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_36",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_100",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_101",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_102",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_103",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_27",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_28",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_29",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_30",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_31",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_32",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_62",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_P_01",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_P_02",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_P_03",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_S_102",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_S_103",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_S_104",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_S_105",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_21",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_22",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_23",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_24",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_25",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_27",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_28",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_31",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_29",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_30",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_58",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_40",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_43",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_01",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_02",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_03",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_04",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_05",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_06",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_07",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_08",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_09",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_D_10",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_46",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_24",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_01",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_02",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_03",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_04",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_05",
+   "cs": "",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_06",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_07",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_22",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_23",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_19",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_08",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_09",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_10",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_12",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_13",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_14",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_24",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_15",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_16",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_17",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_18",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_20",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_H_21",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_100",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_101",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_102",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_104",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_105",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_106",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_107",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_108",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_109",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_110",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_111",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_113",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_114",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_115",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_116",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_117",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_118",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_119",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_120",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_121",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_122",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_103",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_104",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_105",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_106",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_107",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_108",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_109",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_110",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_111",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_112",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_113",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_114",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_115",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_116",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_117",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_118",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_119",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_120",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_121",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_122",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_123",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_124",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_125",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_126",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_127",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_128",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_129",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_130",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_131",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_132",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_C_133",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_16",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_17",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_18",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_54",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_55",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_B_56",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_01",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_02",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_03",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_47",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_60",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_104",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_05",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_06",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_08",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_09",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_10",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_11",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_12",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_13",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_15",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_24",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_37",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_39",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_40",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_41",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_43",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_51",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_52",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_105",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_106",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_107",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_108",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_109",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_16",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_17",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_18",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_19",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_44",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_20",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_21",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_45",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_48",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_49",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_50",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_53",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_56",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_22",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_N_23",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_01",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_02",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_I_07",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_01",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_26",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_13",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_14",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_17",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_18",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_19",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_20",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_22",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_24",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_36",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_37",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_38",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_12",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_100",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_101",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_06",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_10",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_27",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_28",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_30",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_32",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_02",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_03",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_07",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_08",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_09",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_11",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_33",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_34",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_35",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_04",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Core",
+   "id": "TC_O_05",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_A_07",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_A_08",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_A_11",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_A_14",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_A_15",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_A_23",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_A_21",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_M_23",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_B_112",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Advanced Security",
+   "id": "TC_B_113",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_01",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_10",
+   "cs": "M",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_60",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_02",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_11",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_03",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_19",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_12",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_13",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_14",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_28",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_15",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_16",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_21",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_22",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_23",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_70",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_100",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_102",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_103",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_136",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_104",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_105",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_106",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_107",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_108",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_129",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_130",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_131",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_132",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_133",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_134",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_E_117",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_04",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_37",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_39",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_40",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_41",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_42",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_43",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_44",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_47",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_112",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_29",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_30",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_31",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_32",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_33",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_34",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_35",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_36",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_05",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_06",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_07",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_08",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_09",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_24",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_118",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_119",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_121",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_122",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_123",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_Q_125",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_Q_126",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_Q_127",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_135",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_48",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_50",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_51",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_52",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_120",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_109",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_110",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_124",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_K_125",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_Q_114",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_Q_115",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_Q_116",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_Q_111",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_Q_112",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Smart Charging",
+   "id": "TC_Q_113",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_A_12",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_C_50",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_C_51",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_C_52",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_C_53",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_C_54",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_C_55",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_E_46",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_01",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_10",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_60",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_02",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_11",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_03",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_19",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_12",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_13",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_14",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_28",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_16",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_21",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_22",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_23",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_04",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_39",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_40",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_41",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_42",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_43",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_44",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_47",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_29",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_30",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_31",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_32",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_33",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_34",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_35",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_36",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_05",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_06",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_24",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_07",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_08",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_09",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_53",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_54",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_55",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_56",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_57",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_58",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_59",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_113",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_114",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_116",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_115",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_117",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_K_126",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_26",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_100",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_27",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_28",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_29",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_14",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_15",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_16",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_03",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_04",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_101",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_24",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_M_25",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "ISO 15118 Support",
+   "id": "TC_N_63",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_109",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_110",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_122",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_123",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_124",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_128",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_K_101",
+   "cs": "M",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_100",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_B_116",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_101",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_102",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_103",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_130",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_104",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_107",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_108",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_117",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_118",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_119",
+   "cs": "C",
+   "csms": "",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "Bidirectional Power Transfer",
+   "id": "TC_Q_120",
+   "cs": "C",
+   "csms": "C",
+   "row_validation": "band-calibrated"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_Q_121",
+   "cs": "",
+   "csms": "C",
+   "row_validation": "spot-checked"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_R_100",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "spot-checked"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_R_101",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "spot-checked"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_R_102",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "spot-checked"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_R_103",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "spot-checked"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_R_104",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "spot-checked"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_R_105",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "spot-checked"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_R_106",
+   "cs": "M",
+   "csms": "",
+   "row_validation": "spot-checked"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_R_107",
+   "cs": "",
+   "csms": "M",
+   "row_validation": "spot-checked"
+  },
+  {
+   "profile": "DER Control",
+   "id": "TC_R_108",
+   "cs": "C",
+   "csms": "M",
+   "row_validation": "spot-checked"
+  }
+ ]
+}

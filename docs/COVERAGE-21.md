@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B are complete; blocks C, E, K, M are in progress; blocks D, F, G, H, I, J, L, N, O, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B are complete; blocks C, E, K, M, O are in progress; blocks D, F, G, H, I, J, L, N, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 163 implemented, 0 excluded, 415 not implemented.
+578 charge-point cases in the document: 192 implemented, 0 excluded, 386 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -514,36 +514,36 @@ Source: https://openchargealliance.org/downloads/
 | TC_N_106_CS | Set Variable Monitoring - Set Frequent Periodic Variable Monitoring | not_implemented |  |
 | TC_N_108_CS | Set Variable Monitoring - Close Periodic Event Streams | not_implemented |  |
 | TC_N_109_CS | Set Variable Monitoring - Adjust Periodic Event Streams | not_implemented |  |
-| TC_O_01_CS | Set Display Message - Success | not_implemented |  |
-| TC_O_02_CS | Get all Display Messages - Success | not_implemented |  |
-| TC_O_03_CS | Get all Display Messages - No DisplayMessages configured | not_implemented |  |
-| TC_O_04_CS | Clear Display Message - Success | not_implemented |  |
-| TC_O_05_CS | Clear Display Message - Unknown Key | not_implemented |  |
-| TC_O_06_CS | Set Display Message - Specific transaction - Success | not_implemented |  |
-| TC_O_07_CS | Get a Specific Display Message - Id | not_implemented |  |
-| TC_O_08_CS | Get a Specific Display Message - Priority | not_implemented |  |
-| TC_O_09_CS | Get a Specific Display Message - State | not_implemented |  |
-| TC_O_10_CS | Set Display Message - Specific transaction - UnknownTransaction | not_implemented |  |
-| TC_O_11_CS | Get a Specific Display Message - Unknown parameters | not_implemented |  |
-| TC_O_12_CS | Set Display Message - Replace DisplayMessage | not_implemented |  |
-| TC_O_13_CS | Set Display Message - Display message at StartTime | not_implemented |  |
-| TC_O_14_CS | Set Display Message - Remove message after EndTime | not_implemented |  |
-| TC_O_17_CS | Set Display Message - NotSupportedPriority | not_implemented |  |
+| TC_O_01_CS | Set Display Message - Success | implemented |  |
+| TC_O_02_CS | Get all Display Messages - Success | implemented |  |
+| TC_O_03_CS | Get all Display Messages - No DisplayMessages configured | implemented |  |
+| TC_O_04_CS | Clear Display Message - Success | implemented |  |
+| TC_O_05_CS | Clear Display Message - Unknown Key | implemented |  |
+| TC_O_06_CS | Set Display Message - Specific transaction - Success | implemented |  |
+| TC_O_07_CS | Get a Specific Display Message - Id | implemented |  |
+| TC_O_08_CS | Get a Specific Display Message - Priority | implemented |  |
+| TC_O_09_CS | Get a Specific Display Message - State | implemented |  |
+| TC_O_10_CS | Set Display Message - Specific transaction - UnknownTransaction | implemented |  |
+| TC_O_11_CS | Get a Specific Display Message - Unknown parameters | implemented |  |
+| TC_O_12_CS | Set Display Message - Replace DisplayMessage | implemented |  |
+| TC_O_13_CS | Set Display Message - Display message at StartTime | implemented |  |
+| TC_O_14_CS | Set Display Message - Remove message after EndTime | implemented |  |
+| TC_O_17_CS | Set Display Message - NotSupportedPriority | implemented |  |
 | TC_O_18_CS | Set Display Message - NotSupportedState | not_implemented |  |
-| TC_O_19_CS | Set Display Message - NotSupportedMessageFormat | not_implemented |  |
-| TC_O_20_CS | Set Display Message - Persistent over reboot | not_implemented |  |
-| TC_O_22_CS | Set Display Message - Multiple In front priority | not_implemented |  |
-| TC_O_24_CS | Set Display Message - Second Alwaysfront priority | not_implemented |  |
-| TC_O_27_CS | Set Display Message - Specific transaction - Display message at | not_implemented |  |
-| TC_O_28_CS | Set Display Message - Specific transaction - Remove message after | not_implemented |  |
-| TC_O_30_CS | Set Display Message - Specific transaction - Multiple In front priority | not_implemented |  |
-| TC_O_32_CS | Set Display Message - Specific transaction - Second Alwaysfront | not_implemented |  |
-| TC_O_33_CS | Get a Specific Display Message - No DisplayMessages configured | not_implemented |  |
-| TC_O_34_CS | Get a Specific Display Message - Known Id, but not matching State | not_implemented |  |
-| TC_O_35_CS | Get a Specific Display Message - Known Id, but not matching Priority | not_implemented |  |
-| TC_O_36_CS | Set Display Message - State Charging | not_implemented |  |
-| TC_O_37_CS | Set Display Message - State Idle | not_implemented |  |
-| TC_O_38_CS | Set Display Message - State Unavailable | not_implemented |  |
+| TC_O_19_CS | Set Display Message - NotSupportedMessageFormat | implemented |  |
+| TC_O_20_CS | Set Display Message - Persistent over reboot | implemented |  |
+| TC_O_22_CS | Set Display Message - Multiple In front priority | implemented |  |
+| TC_O_24_CS | Set Display Message - Second Alwaysfront priority | implemented |  |
+| TC_O_27_CS | Set Display Message - Specific transaction - Display message at | implemented |  |
+| TC_O_28_CS | Set Display Message - Specific transaction - Remove message after | implemented |  |
+| TC_O_30_CS | Set Display Message - Specific transaction - Multiple In front priority | implemented |  |
+| TC_O_32_CS | Set Display Message - Specific transaction - Second Alwaysfront | implemented |  |
+| TC_O_33_CS | Get a Specific Display Message - No DisplayMessages configured | implemented |  |
+| TC_O_34_CS | Get a Specific Display Message - Known Id, but not matching State | implemented |  |
+| TC_O_35_CS | Get a Specific Display Message - Known Id, but not matching Priority | implemented |  |
+| TC_O_36_CS | Set Display Message - State Charging | implemented |  |
+| TC_O_37_CS | Set Display Message - State Idle | implemented |  |
+| TC_O_38_CS | Set Display Message - State Unavailable | implemented |  |
 | TC_O_39_CS | Set Display Message - State Faulted | not_implemented |  |
 | TC_O_100_CS | Set Display Message - unsupported language | not_implemented |  |
 | TC_O_101_CS | Set Display Message - Language preference of the EV Driver | not_implemented |  |
