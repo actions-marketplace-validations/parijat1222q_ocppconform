@@ -189,6 +189,13 @@
     "section": ""
   },
   {
+    "id": "TC_023_5_CS",
+    "name": "Start remote Charging Session – Authorize invalid",
+    "document": "OCPP 1.6 Test case document OCTT (2025-04)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
+    "section": ""
+  },
+  {
     "id": "TC_024_CS",
     "name": "Start Charging Session - Lock Failure",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",

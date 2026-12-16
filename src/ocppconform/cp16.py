@@ -827,7 +827,26 @@ class ReferenceChargePoint16:
         self.pending_remote[connector] = payload
         if not self.faults.on("no_preparing_on_remote_start"):
             await self.status_notification(connector, "Preparing")
+        # With AuthorizeRemoteTxRequests the tag is authorized when the CSMS asks for the
+        # remote start, not when the cable arrives (2.11.1).
+        wants_authorize = str(self.configuration.get("AuthorizeRemoteTxRequests", "false")).lower() == "true"
+        tag = str(payload.get("idTag") or self.cfg.id_tag)
+        if wants_authorize and not self._pre_authorized(tag):
+            response = await self.authorize(tag)
+            status = (response.get("idTagInfo") or {}).get("status")
+            self.pending_remote[connector] = dict(payload, authorized=True, authorize_status=status)
         return {"status": "Accepted"}
+
+    def _pre_authorized(self, tag: str) -> bool:
+        """Does the station already hold this tag well enough to skip an Authorize.req?"""
+        cache_enabled = str(self.configuration.get("AuthorizationCacheEnabled", "false")).lower() == "true"
+        pre_authorize = str(self.configuration.get("LocalPreAuthorize", "false")).lower() == "true"
+        if cache_enabled and pre_authorize and tag in self.authorization_cache:
+            return not self.faults.on("remote_start_authorizes_cached_tag")
+        list_enabled = str(self.configuration.get("LocalAuthListEnabled", "false")).lower() == "true"
+        if list_enabled and pre_authorize and self.local_auth_list.get(tag) == "Accepted":
+            return not self.faults.on("remote_start_authorizes_local_tag")
+        return False
 
     async def plug_in(self, connector_id: int = 1, meter_start: int = 0) -> dict[str, Any]:
         """The cable goes in. A pending RemoteStartTransaction is what starts the session."""
@@ -835,6 +854,12 @@ class ReferenceChargePoint16:
         if pending is None:
             return await self.begin_session(connector_id, meter_start=meter_start)
         tag = str(pending.get("idTag") or self.cfg.id_tag)
+        if pending.get("authorize_status") not in (None, "Accepted"):
+            if not self.faults.on("start_with_invalid_tag"):
+                # The tag was refused when the CSMS asked for the remote start: the cable goes in,
+                # the connector says so, and no transaction starts.
+                await self.status_notification(connector_id, "Preparing")
+                return {}
         reservation_id = pending.get("reservationId")
         wants_authorize = str(self.configuration.get("AuthorizeRemoteTxRequests", "false")).lower() == "true"
         # A tag the station already holds and is allowed to pre-authorize needs no Authorize.req,
@@ -849,7 +874,7 @@ class ReferenceChargePoint16:
         local_known = list_enabled and pre_authorize and self.local_auth_list.get(tag) == "Accepted"
         if local_known and self.faults.on("remote_start_authorizes_local_tag"):
             local_known = False
-        if wants_authorize and not cached and not local_known:
+        if wants_authorize and not cached and not local_known and not pending.get("authorized"):
             await self.authorize(tag)
         if self.faults.on("no_start_after_remote_start"):
             return {}

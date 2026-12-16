@@ -2,7 +2,7 @@
 
 Source: https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf
 
-104 charge-point cases in the document: 104 implemented, 0 excluded, 0 not implemented.
+105 charge-point cases in the document: 105 implemented, 0 excluded, 0 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -33,6 +33,7 @@ Source: https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTest
 | TC_019_CS | Retrieve configuration | implemented |  |
 | TC_021_CS | Change/set Configuration | implemented |  |
 | TC_023_4_CS | Start local Charging Session – Authorize invalid | implemented |  |
+| TC_023_5_CS | Start remote Charging Session – Authorize invalid | implemented |  |
 | TC_024_CS | Start Charging Session - Lock Failure | implemented |  |
 | TC_026_CS | Remote Start Charging Session – Rejected | implemented |  |
 | TC_027_CS | Remote start transaction - connector id shall not be 0 | implemented |  |

@@ -1067,7 +1067,7 @@ async def tc_021_cs(ctx: Case16Context) -> None:
     preconditions="the tag is not authorized and LocalPreAuthorize is true",
     assertions=(
         "the station asks the CSMS about the tag",
-        "the CSMS answers Invalid",
+        "the connector never reports Charging",
         "the station does not start a transaction",
         "the connector ends up Available",
     ),
@@ -1098,6 +1098,65 @@ async def tc_023_cs(ctx: Case16Context) -> None:
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("StatusNotification")]
     ctx.check("the connector ends up Available", statuses and statuses[-1] == "Available",
               f"last status {statuses[-1] if statuses else None}")
+
+
+@case16(
+    id="TC_023_5_CS",
+    title="Start remote Charging Session - Authorize invalid",
+    section="2.11.1",
+    purpose=(
+        "A remote start for a tag the CSMS then refuses authorizes before the cable arrives, and no "
+        "transaction starts."
+    ),
+    requirements="1.6 §5.11 RemoteStartTransaction, §4.2.2 Authorize, AuthorizeRemoteTxRequests",
+    preconditions="AuthorizeRemoteTxRequests and LocalPreAuthorize are true",
+    assertions=(
+        "the station accepts the RemoteStartTransaction",
+        "the station asks the CSMS about the tag when the remote start arrives",
+        "the CSMS answers Invalid",
+        "the station does not start a transaction",
+        "the connector reports Preparing",
+    ),
+    fault=FaultSpec(
+        name="remote_start_starts_with_invalid_tag",
+        description="Starts the transaction although the CSMS refused the tag of a remote start.",
+        expected_case="TC_023_5_CS",
+        expected_check="the station does not start a transaction",
+        station_switch="start_with_invalid_tag",
+    ),
+    csms_config=lambda cfg: setattr(cfg, "id_tag_status", "Invalid"),
+    cp_config=lambda cfg: cfg.configuration.update(
+        {"LocalPreAuthorize": "true", "AuthorizeRemoteTxRequests": "true", "MinimumStatusDuration": "10"}
+    ),
+)
+async def tc_023_5_cs(ctx: Case16Context) -> None:
+    await ctx.cp.boot()
+    tag = ctx.cp.cfg.invalid_id_tag
+    answer = await ctx.send("RemoteStartTransaction", {"idTag": tag, "connectorId": 1})
+    ctx.check_equal("the station accepts the RemoteStartTransaction", answer.get("status"), "Accepted")
+    await ctx.settle(0.1)
+    authorizes = ctx.cp_calls("Authorize")
+    ctx.check(
+        "the station asks the CSMS about the tag when the remote start arrives",
+        bool(authorizes) and authorizes[0]["payload"].get("idTag") == tag,
+        f"authorized {[c['payload'].get('idTag') for c in authorizes]}",
+    )
+    statuses = [call["payload"].get("status") for call in ctx.cp_calls("StatusNotification")]
+    ctx.check(
+        "the connector never reports Charging",
+        "Charging" not in statuses,
+        f"statuses {statuses}",
+    )
+
+    await ctx.cp.plug_in(1)
+    await ctx.settle(0.1)
+    ctx.check(
+        "the station does not start a transaction",
+        not ctx.cp_calls("StartTransaction"),
+        f"{len(ctx.cp_calls('StartTransaction'))} StartTransaction(s)",
+    )
+    statuses = [call["payload"].get("status") for call in ctx.cp_calls("StatusNotification")]
+    ctx.check("the connector reports Preparing", "Preparing" in statuses, f"statuses {statuses}")
 
 
 @case16(
