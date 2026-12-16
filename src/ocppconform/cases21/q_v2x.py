@@ -474,3 +474,120 @@ async def tc_q_127_cs_21(ctx: CaseContext) -> None:
         )
     empty = await ctx.send("SetChargingProfile", payload(1279))
     ctx.check_equal("Q127: an Idle period that asks for nothing is accepted", empty.get("status"), "Accepted")
+
+
+def _idle_sleep_profile(ctx: CaseContext, profile_id: int) -> dict:
+    return {
+        "evseId": ctx.cp.cfg.evse_id,
+        "chargingProfile": {
+            "id": profile_id,
+            "stackLevel": 0,
+            "chargingProfilePurpose": "TxProfile",
+            "chargingProfileKind": "Relative",
+            "transactionId": ctx.cp.transaction.transaction_id,
+            "chargingSchedule": {
+                "id": profile_id,
+                "chargingRateUnit": "W",
+                "chargingSchedulePeriod": [
+                    {"startPeriod": 0, "operationMode": "Idle", "evseSleep": True}
+                ],
+            },
+        },
+    }
+
+
+@case21(
+    id="TC_Q_126_CS",
+    block="Q",
+    title="EVSE sleep - not supported",
+    purpose=(
+        "A station that cannot sleep its power electronics takes the request, ignores it, and reports "
+        "evseSleep as false rather than claiming to sleep."
+    ),
+    requirements="Q10.FR.05",
+    preconditions="V2XChargingCtrlr.SupportedOperationModes contains Idle, SupportsFeature[EvseSleep] absent",
+    assertions=(
+        "the sleep request is accepted",
+        "the station does not go to sleep",
+        "the transaction event reports evseSleep as false or leaves it out",
+    ),
+    fault=FaultSpec(
+        name="evse_sleep_claimed_unsupported_21",
+        description="Reports the EVSE as sleeping although it cannot put it to sleep.",
+        expected_case="TC_Q_126_CS",
+        expected_check="Q126: the transaction event reports evseSleep as false or leaves it out",
+        station_switch="evse_sleep_claimed_when_unsupported",
+    ),
+    configure=lambda config: replace(
+        config, v2x_session=True, variables={("SmartChargingCtrlr", "RateUnit"): "W"}
+    ),
+)
+async def tc_q_126_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    answer = await ctx.send("SetChargingProfile", _idle_sleep_profile(ctx, 1261))
+    ctx.check_equal("Q126: the sleep request is accepted", answer.get("status"), "Accepted")
+    await ctx.settle(0.2)
+    ctx.check("Q126: the station does not go to sleep", ctx.cp.evse_sleep is False, f"evse_sleep={ctx.cp.evse_sleep}")
+    await ctx.cp._tx_update((ctx.cp.cfg.evse_id, 1), "ChargingStateChanged")
+    await ctx.settle(0.2)
+    values = [
+        ((frame.payload or {}).get("transactionInfo") or {}).get("evseSleep")
+        for frame in ctx.cp_calls("TransactionEvent")
+        if (frame.payload or {}).get("eventType") == "Updated"
+    ]
+    ctx.check(
+        "Q126: the transaction event reports evseSleep as false or leaves it out",
+        bool(values) and all(value in (None, False) for value in values),
+        f"evseSleep values={values}",
+    )
+
+
+@case21(
+    id="TC_Q_125_CS",
+    block="Q",
+    title="EVSE sleep - supported",
+    purpose=(
+        "A station that can sleep its power electronics does so on an Idle period that asks for it, and "
+        "reports evseSleep as true while it sleeps."
+    ),
+    requirements="Q10.FR.03, Q10.FR.04",
+    preconditions="V2XChargingCtrlr.SupportedOperationModes contains Idle, SupportsFeature[EvseSleep] present",
+    assertions=(
+        "the sleep request is accepted",
+        "the station goes to sleep",
+        "the transaction event reports evseSleep as true",
+    ),
+    fault=FaultSpec(
+        name="evse_sleep_not_entered_21",
+        description="Accepts a sleep request and keeps the power electronics awake.",
+        expected_case="TC_Q_125_CS",
+        expected_check="Q125: the transaction event reports evseSleep as true",
+        station_switch="evse_sleep_not_entered",
+    ),
+    configure=lambda config: replace(
+        config,
+        v2x_session=True,
+        evse_sleep_supported=True,
+        variables={("SmartChargingCtrlr", "RateUnit"): "W"},
+    ),
+)
+async def tc_q_125_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    answer = await ctx.send("SetChargingProfile", _idle_sleep_profile(ctx, 1251))
+    ctx.check_equal("Q125: the sleep request is accepted", answer.get("status"), "Accepted")
+    await ctx.settle(0.2)
+    ctx.check("Q125: the station goes to sleep", ctx.cp.evse_sleep is True, f"evse_sleep={ctx.cp.evse_sleep}")
+    await ctx.cp._tx_update((ctx.cp.cfg.evse_id, 1), "ChargingStateChanged")
+    await ctx.settle(0.2)
+    values = [
+        ((frame.payload or {}).get("transactionInfo") or {}).get("evseSleep")
+        for frame in ctx.cp_calls("TransactionEvent")
+        if (frame.payload or {}).get("eventType") == "Updated"
+    ]
+    ctx.check(
+        "Q125: the transaction event reports evseSleep as true",
+        any(value is True for value in values),
+        f"evseSleep values={values}",
+    )

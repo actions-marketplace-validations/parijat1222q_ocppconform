@@ -4289,7 +4289,7 @@ class ReferenceChargePoint:
         wants_sleep = any(
             period.get("evseSleep") and (period.get("operationMode") or "") == "Idle" for period in periods
         )
-        if wants_sleep and self.cfg.evse_sleep_supported:
+        if wants_sleep and self.cfg.evse_sleep_supported and not self.faults.on("evse_sleep_not_entered"):
             self.evse_sleep = True
         self.invalid_profiles.discard(profile_id)
         has_mode = any(period.get("operationMode") for period in periods)
