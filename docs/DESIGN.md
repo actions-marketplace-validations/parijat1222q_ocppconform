@@ -133,9 +133,9 @@ fails. `fault-matrix` runs the affected case once per fault and reports `caught`
 only when that specific check failed. That distinction matters: without it, "the
 run went red" could mean any of a dozen things.
 
-Every one of the 425 cases in the 2.0.1 registry declares exactly one fault, and
-the matrix catches all 425 with the assertion each one names; the 1.6 registry
-catches all 107 of its own. The 2.1 registry catches 571 of its 578, and the seven
+Every one of the 424 cases in the 2.0.1 registry declares exactly one fault, and
+the matrix catches all 424 with the assertion each one names; the 1.6 registry
+catches all 107 of its own. The 2.1 registry catches 570 of its 577, and the seven
 it does not are the cases that need minutes of real charging time, named in
 `docs/DIFFERENTIATORS.md` rather than counted as passed. The faults cover, per block: TLS and certificate handling and
 basic auth (A), boot and configuration reporting (B), authorization outcomes and

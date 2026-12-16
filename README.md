@@ -352,7 +352,7 @@ Three documents, each counted case for case against the edition it comes from:
 | --- | --- | --- | --- |
 | OCPP 1.6 Test case document OCTT | 2025-09 | 107 | 107 |
 | OCPP 2.0.1 Part 6 | Edition 4, 2025-12-03, with Errata 2026-11 | 423 | 423 |
-| OCPP 2.1 Part 6 | Edition 2, 2025-12-03, with Errata 2026-11 | 577 | 576 |
+| OCPP 2.1 Part 6 | Edition 2, 2025-12-03, with Errata 2026-11 | 577 | 577 |
 
 `docs/COVERAGE-16.md`, `docs/COVERAGE.md` and `docs/COVERAGE-21.md` list every
 case of each document with its status, and the run report prints the same
@@ -430,9 +430,14 @@ the numbers above.
 - **Seven 2.1 cases cannot be run in the environment this work ran in.** They are
   TC_C_121_CS, TC_C_122_CS, TC_I_116_CS, TC_I_118_CS, TC_I_119_CS, TC_I_120_CS and
   TC_I_121_CS, and each needs more than two minutes of real charging time in one
-  case, which is longer than a single command may run there. The other 569 cases
-  of the 2.1 registry run green in 49 seconds, and the seven are named here rather
-  than counted as passed. `tests/test_21.py`'s whole-suite test does not complete in
+  case, which is longer than a single command may run there. The other 570 cases
+  of the 2.1 registry run green, and the seven are named here rather than counted
+  as passed. That figure was measured with `ocppconform run --protocol 2.1` at
+  `--concurrency 8` and the default 60-second per-case timeout: 570 of 570 cases,
+  5733 of 5733 assertions, 87.8 seconds. The timeout matters: `TC_I_101_CS` took
+  45 seconds of that run, so it needs more than 40 seconds per case when the suite
+  runs at that concurrency, and a shorter timeout turns it into a failure that says
+  nothing about the station. `tests/test_21.py`'s whole-suite test does not complete in
   this environment either, for the same reason: it runs the entire 2.1 suite and
   every fault in one process, so it waits on those same seven cases. Its other six
   tests run in under a second.
