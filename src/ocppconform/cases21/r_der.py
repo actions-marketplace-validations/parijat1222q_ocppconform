@@ -1,0 +1,190 @@
+"""OCPP 2.1 block R - DER control.
+
+A DER control is a setting the CSMS installs on the station: a control type, a
+priority, an optional start time and duration, and whether it is a default
+control or one the CSMS applies now. The station keeps them by controlId, reports
+them back, and a control of the same type and default-ness with a higher priority
+number supersedes the one it replaces. Block R has no 2.0.1 counterpart: the
+whole message family is new in 2.1.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from ..case import CaseContext
+from ..cases import _common as common
+from ..faults import FaultSpec
+from . import case21
+
+BLOCK = "R"
+
+
+def _ocpp_time(offset_s: float) -> str:
+    moment = datetime.now(timezone.utc) + timedelta(seconds=offset_s)
+    return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _control(
+    control_id: str,
+    *,
+    is_default: bool,
+    control_type: str = "FixedVar",
+    priority: int = 6,
+    start_in: float | None = None,
+    duration: int = 300,
+    limit: float = 5000.0,
+) -> dict:
+    payload: dict = {
+        "controlId": control_id,
+        "isDefault": is_default,
+        "controlType": control_type,
+        "priority": priority,
+        "fixedVar": {"setpoint": limit, "unit": "W"},
+    }
+    if start_in is not None:
+        payload["startTime"] = _ocpp_time(start_in)
+    if duration:
+        payload["duration"] = duration
+    return payload
+
+
+async def _clear_all(ctx: CaseContext) -> None:
+    """Memory State: no DER controls installed. Clearing what is not held is NotFound."""
+    for is_default in (True, False):
+        response = await ctx.send("ClearDERControl", {"isDefault": is_default})
+        ctx.check(
+            f"setup: clearing the {is_default} controls leaves none",
+            response.get("status") in ("Accepted", "NotFound"),
+            f"status={response.get('status')}",
+        )
+
+
+@case21(
+    id="TC_R_100_CS",
+    block=BLOCK,
+    title="Configure DER control - Persistent DERControls",
+    purpose="A DER control the CSMS installed is still there after the station reboots.",
+    requirements="R01.FR.02",
+    assertions=(
+        "the default control is accepted",
+        "the scheduled control is accepted",
+        "both are reported again after the reboot",
+    ),
+    fault=FaultSpec(
+        name="der_controls_lost_on_reboot_21",
+        description="Keeps DER controls in volatile memory and loses them on a reboot.",
+        expected_case="TC_R_100_CS",
+        expected_check="R100: both controls are reported again after the reboot",
+        station_switch="der_controls_lost_on_reboot",
+    ),
+)
+async def tc_r_100_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _clear_all(ctx)
+    default = await ctx.send("SetDERControl", _control("control1", is_default=True))
+    ctx.check_equal("R100: the default control is accepted", default.get("status"), "Accepted")
+    scheduled = await ctx.send("SetDERControl", _control("control2", is_default=False, start_in=24 * 3600))
+    ctx.check_equal("R100: the scheduled control is accepted", scheduled.get("status"), "Accepted")
+    await common.booted(ctx)
+    response = await ctx.send("GetDERControl", {"requestId": 10001})
+    ctx.check_equal("R100: GetDERControlResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    reported = [
+        entry.get("id")
+        for frame in ctx.cp_calls("ReportDERControl")
+        for field in ("fixedVar", "curve", "limitMaxDischarge")
+        for entry in (frame.payload or {}).get(field) or []
+    ]
+    ctx.check(
+        "R100: both controls are reported again after the reboot",
+        sorted(reported) == ["control1", "control2"],
+        f"reported={reported}",
+    )
+
+
+@case21(
+    id="TC_R_103_CS",
+    block=BLOCK,
+    title="Configure DER control - Validations",
+    purpose="A control type the station does not support is answered NotSupported, and an unknown control NotFound.",
+    requirements="R04.FR.01, R04.FR.30, R04.FR.36, R04.FR.41, R04.FR.42, R04.FR.43",
+    assertions=(
+        "an unsupported control type is NotSupported on set, get and clear",
+        "a control the station does not hold is NotFound",
+        "clearing a whole default-ness is Accepted even when it holds nothing",
+    ),
+    fault=FaultSpec(
+        name="der_unsupported_control_accepted_21",
+        description="Accepts a DER control type the station does not support.",
+        expected_case="TC_R_103_CS",
+        expected_check="R103: SetDERControlResponse status is NotSupported",
+        station_switch="der_unsupported_control_accepted",
+    ),
+)
+async def tc_r_103_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    unsupported = next(
+        (name for name in ("VoltVar", "WattVar", "FreqDroop") if name not in ctx.cp.cfg.der_control_types),
+        "VoltVar",
+    )
+    set_response = await ctx.send("SetDERControl", _control("control1", is_default=True, control_type=unsupported))
+    ctx.check_equal("R103: SetDERControlResponse status is NotSupported", set_response.get("status"), "NotSupported")
+    get_response = await ctx.send("GetDERControl", {"requestId": 10301, "isDefault": True, "controlType": unsupported})
+    ctx.check_equal("R103: GetDERControlResponse status is NotSupported", get_response.get("status"), "NotSupported")
+    clear_response = await ctx.send("ClearDERControl", {"isDefault": True})
+    ctx.check_equal("R103: ClearDERControlResponse status is Accepted", clear_response.get("status"), "Accepted")
+    after = await ctx.send("GetDERControl", {"requestId": 10302, "isDefault": True})
+    ctx.check_equal("R103: GetDERControlResponse status is NotFound", after.get("status"), "NotFound")
+    missing = await ctx.send("ClearDERControl", {"isDefault": True, "controlId": "control1"})
+    ctx.check_equal("R103: clearing a control it does not hold is NotFound", missing.get("status"), "NotFound")
+    unsupported_clear = await ctx.send("ClearDERControl", {"isDefault": True, "controlType": unsupported})
+    ctx.check_equal(
+        "R103: clearing an unsupported control type is NotSupported", unsupported_clear.get("status"), "NotSupported"
+    )
+
+
+@case21(
+    id="TC_R_104_CS",
+    block=BLOCK,
+    title="Configure DER control - Superseding future DER control",
+    purpose="A new default control supersedes a lower-priority default control of the same type, and says which.",
+    requirements="R04.FR.02, R04.FR.03, R04.FR.05, R04.FR.06",
+    assertions=(
+        "the new control is accepted",
+        "the response names the control it superseded",
+        "the report shows the old control as superseded and the new one as not",
+    ),
+    fault=FaultSpec(
+        name="der_supersede_not_reported_21",
+        description="Installs a superseding control without naming what it superseded.",
+        expected_case="TC_R_104_CS",
+        expected_check="R104: the response names the control it superseded",
+        station_switch="der_supersede_not_reported",
+    ),
+)
+async def tc_r_104_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _clear_all(ctx)
+    first = await ctx.send("SetDERControl", _control("control1", is_default=True, priority=6))
+    ctx.check_equal("R104: the first default control is accepted", first.get("status"), "Accepted")
+    second = await ctx.send("SetDERControl", _control("control2", is_default=True, priority=8))
+    ctx.check_equal("R104: the new control is accepted", second.get("status"), "Accepted")
+    ctx.check_equal(
+        "R104: the response names the control it superseded", second.get("supersededIds"), ["control1"]
+    )
+    response = await ctx.send("GetDERControl", {"requestId": 10401, "isDefault": True})
+    ctx.check_equal("R104: GetDERControlResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    entries = [
+        entry
+        for frame in ctx.cp_calls("ReportDERControl")
+        for entry in (frame.payload or {}).get("fixedVar") or []
+    ]
+    by_id = {entry.get("id"): entry for entry in entries}
+    ctx.check(
+        "R104: the report shows the old control as superseded and the new one as not",
+        by_id.get("control1", {}).get("isSuperseded") is True
+        and by_id.get("control2", {}).get("isSuperseded") is False,
+        f"entries={entries}",
+    )

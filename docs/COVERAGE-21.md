@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P are in progress; blocks D, H, I, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P, R are in progress; blocks D, H, I, Q, S have not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 259 implemented, 0 excluded, 319 not implemented.
+578 charge-point cases in the document: 262 implemented, 0 excluded, 316 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -575,11 +575,11 @@ Source: https://openchargealliance.org/downloads/
 | TC_Q_127_CS | Idle operationMode - Idle, minimizing energy consumption - | not_implemented |  |
 | TC_Q_128_CS | Going offline during V2X operation - invalidAfterOfflineDuration = | not_implemented |  |
 | TC_Q_130_CS | V2X Authorisation - ISO15118-20 - has | not_implemented |  |
-| TC_R_100_CS | Configure DER control - Persistent DERControls | not_implemented |  |
+| TC_R_100_CS | Configure DER control - Persistent DERControls | implemented |  |
 | TC_R_101_CS | Configure DER control - Device model | not_implemented |  |
 | TC_R_102_CS | Configure DER control - Clearing controlTypes | not_implemented |  |
-| TC_R_103_CS | Configure DER control - Validations | not_implemented |  |
-| TC_R_104_CS | Configure DER control - Superseding future DER control | not_implemented |  |
+| TC_R_103_CS | Configure DER control - Validations | implemented |  |
+| TC_R_104_CS | Configure DER control - Superseding future DER control | implemented |  |
 | TC_R_105_CS | Configure DER control - Superseding active DER control | not_implemented |  |
 | TC_R_106_CS | Configure DER control - Active DER control supersedes new DER | not_implemented |  |
 | TC_R_108_CS | Charging station reporting a DER event | not_implemented |  |

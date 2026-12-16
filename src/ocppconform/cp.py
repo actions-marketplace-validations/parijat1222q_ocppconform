@@ -101,6 +101,23 @@ def _snake(action: str) -> str:
     return "".join(out)
 
 
+def _snake_action(action: str) -> str:
+    """CamelCase action name -> snake_case, keeping an acronym run together.
+
+    ``SetDERControl`` is ``set_der_control``, not ``set_d_e_r_control``: the 2.1
+    actions carry acronyms (DER, V2X, EV) that the letter-by-letter rule splits.
+    """
+    out: list[str] = []
+    for index, char in enumerate(action):
+        if char.isupper() and index:
+            previous = action[index - 1]
+            following = action[index + 1] if index + 1 < len(action) else ""
+            if not previous.isupper() or (following and following.islower()):
+                out.append("_")
+        out.append(char.lower())
+    return "".join(out)
+
+
 def _sha256_hex(text: str) -> str:
     import hashlib
 
@@ -152,6 +169,7 @@ class ChargePointConfig:
     connector_types: tuple[str, ...] = ()
     display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "Normal")
     display_formats: tuple[str, ...] = ("ASCII", "UTF8", "URI")
+    der_control_types: tuple[str, ...] = ("FixedVar", "LimitMaxDischarge")
     heartbeat_interval: int = 300
     auto_heartbeat: bool = False
     valid_id_token: str = "04A1B2C3D4E5F6"
@@ -411,6 +429,8 @@ class ReferenceChargePoint:
         self.charging_profiles: dict[int, dict] = {}
         #: Profiles that an offline period longer than their maxOfflineDuration invalidated.
         self.invalid_profiles: set = set()
+        #: DER controls the CSMS installed, by controlId (R01, R04).
+        self.der_controls: dict[str, dict] = {}
         self._offline_since: float | None = None
         self.network_profiles: dict[int, dict] = {
             1: {
@@ -569,6 +589,9 @@ class ReferenceChargePoint:
         )
         for action in self.csms_actions:
             handler = getattr(self, f"_on_{_snake(action)}", None)
+            if handler is None:
+                # An action whose name carries an acronym binds under the other spelling.
+                handler = getattr(self, f"_on_{_snake_action(action)}", None)
             if handler is not None:
                 self.peer.on_call(action, handler)
         self.peer.start()
@@ -799,6 +822,8 @@ class ReferenceChargePoint:
 
     # ------------------------------------------------------------------- boot
     async def boot(self, reason: str = "PowerUp") -> dict:
+        if self.faults.on("der_controls_lost_on_reboot"):
+            self.der_controls.clear()
         if self.faults.on("display_messages_lost_on_reboot"):
             self.display_messages.clear()
         if self.faults.on("cache_lost_on_reboot"):
@@ -4645,6 +4670,119 @@ class ReferenceChargePoint:
             self.display_messages.pop(message_id, None)
             self.refresh_display()
         return {"status": "Accepted"}
+
+    # ------------------------------------------------------------ DER control (R)
+    @staticmethod
+    def _der_field(control_type: str) -> str:
+        """The ReportDERControl field a control of this type is reported under."""
+        return {
+            "FixedVar": "fixedVar",
+            "FixedPFAbsorb": "fixedPFAbsorb",
+            "FixedPFInject": "fixedPFInject",
+            "LimitMaxDischarge": "limitMaxDischarge",
+            "EnterService": "enterService",
+            "FreqDroop": "freqDroop",
+            "Gradients": "gradient",
+        }.get(control_type, "curve")
+
+    def _der_superseded(self, control: dict) -> list[str]:
+        """The controls a new one replaces: same type and default-ness, lower priority number."""
+        superseded = []
+        for control_id, existing in self.der_controls.items():
+            if control_id == control["controlId"]:
+                continue
+            if existing["controlType"] != control["controlType"]:
+                continue
+            if existing["isDefault"] != control["isDefault"]:
+                continue
+            if (existing.get("priority") or 0) >= (control.get("priority") or 0):
+                continue
+            superseded.append(control_id)
+        return superseded
+
+    async def _on_set_der_control(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        payload = call.payload or {}
+        control_type = payload.get("controlType")
+        if control_type not in self.cfg.der_control_types and not self.faults.on(
+            "der_unsupported_control_accepted"
+        ):
+            return {"status": "NotSupported"}
+        control = dict(payload)
+        superseded = self._der_superseded(control)
+        if self.faults.on("der_supersede_not_reported"):
+            superseded = []
+        for control_id in superseded:
+            self.der_controls[control_id]["isSuperseded"] = True
+        if not self.faults.on("der_control_not_stored"):
+            self.der_controls[control["controlId"]] = dict(control, isSuperseded=False)
+        response: dict = {"status": "Accepted"}
+        if superseded:
+            response["supersededIds"] = superseded
+        return response
+
+    async def _on_clear_der_control(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        payload = call.payload or {}
+        control_type = payload.get("controlType")
+        if control_type is not None and control_type not in self.cfg.der_control_types:
+            return {"status": "NotSupported"}
+        control_id = payload.get("controlId")
+        is_default = payload.get("isDefault")
+        matches = [
+            key
+            for key, control in self.der_controls.items()
+            if (control_id is None or key == control_id)
+            and (control_type is None or control["controlType"] == control_type)
+            and (is_default is None or control["isDefault"] == is_default)
+        ]
+        if not matches:
+            # Clearing everything of one default-ness is Accepted even when there is
+            # nothing to clear; naming a control that is not held is NotFound (R04.FR.05).
+            if control_id is None and control_type is None:
+                return {"status": "Accepted"}
+            return {"status": "NotFound"}
+        if not self.faults.on("der_clear_keeps_controls"):
+            for key in matches:
+                self.der_controls.pop(key, None)
+        return {"status": "Accepted"}
+
+    async def _on_get_der_control(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        payload = call.payload or {}
+        control_type = payload.get("controlType")
+        if control_type is not None and control_type not in self.cfg.der_control_types:
+            return {"status": "NotSupported"}
+        control_id = payload.get("controlId")
+        is_default = payload.get("isDefault")
+        matches = [
+            control
+            for key, control in sorted(self.der_controls.items())
+            if (control_id is None or key == control_id)
+            and (control_type is None or control["controlType"] == control_type)
+            and (is_default is None or control["isDefault"] == is_default)
+        ]
+        if not matches:
+            return {"status": "NotFound"}
+        if not self.faults.on("der_report_missing"):
+            self._spawn(
+                self._report_der_controls(int(payload.get("requestId") or 0), matches),
+                name="cp-report-der",
+            )
+        return {"status": "Accepted"}
+
+    async def _report_der_controls(self, request_id: int, controls: list[dict]) -> None:
+        payload: dict = {"requestId": request_id, "tbc": False}
+        for control in controls:
+            field = self._der_field(control["controlType"])
+            entry = {
+                "id": control["controlId"],
+                "isDefault": control["isDefault"],
+                "isSuperseded": bool(control.get("isSuperseded")),
+                field: control.get(field) or {},
+            }
+            payload.setdefault(field, []).append(entry)
+        await self._send("ReportDERControl", payload)
 
     async def _on_get_log(self, call: rpc.Call) -> dict:
         self._guard(call.action)
