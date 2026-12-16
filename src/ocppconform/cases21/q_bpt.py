@@ -327,3 +327,90 @@ async def tc_q_104_cs_21(ctx: CaseContext) -> None:
         and (second.get("limit") or 0) <= 2000,
         f"schedule={schedule}",
     )
+
+
+@case21(
+    id="TC_Q_107_CS",
+    block=BLOCK,
+    title="V2X Authorisation - ISO15118-20 - charging only before starting V2X",
+    purpose=(
+        "A station configured to start in charging only asks for plain charging first, and only asks for a "
+        "bidirectional transfer once the CSMS has named the modes it allows."
+    ),
+    requirements="Q01.FR.02, Q01.FR.03, Q02.FR.04, Q02.FR.06, Q02.FR.07",
+    preconditions="the station always starts in charging only, even when the EV asks for a bidirectional transfer",
+    assertions=(
+        "the first needs the station sends ask for plain charging",
+        "the station accepts the allowed modes the CSMS names",
+        "the station then asks again for a bidirectional transfer",
+    ),
+    fault=FaultSpec(
+        name="allowed_energy_transfer_ignored_21",
+        description="Accepts the allowed modes the CSMS names and never asks for the transfer again.",
+        expected_case="TC_Q_107_CS",
+        expected_check="TC_Q_107: the station then asks again for a bidirectional transfer",
+        station_switch="allowed_energy_transfer_ignored",
+    ),
+    configure=lambda config: replace(
+        config,
+        v2x_session=True,
+        v2x_control_mode="ScheduledControl",
+        v2x_starts_charging_only=True,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A,W",
+        },
+    ),
+)
+async def tc_q_107_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.notify_ev_charging_needs()
+    await ctx.settle(0.5)
+    frames = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingNeeds")]
+    first = (frames[-1].get("chargingNeeds") or {}) if frames else {}
+    ctx.check(
+        "TC_Q_107: the first needs the station sends ask for plain charging",
+        first.get("requestedEnergyTransfer")
+        in ("AC_single_phase", "AC_two_phase", "AC_three_phase", "DC", "DC_ACDP", "WPT")
+        and bool(first.get("availableEnergyTransfer")),
+        f"needs={first}",
+    )
+    profile = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 1071,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Dynamic",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": [
+                    {
+                        "id": 1,
+                        "chargingRateUnit": "A",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 16.0, "numberPhases": 3}],
+                    }
+                ],
+            },
+        },
+    )
+    ctx.check_equal("TC_Q_107: the charging only profile is accepted", profile.get("status"), "Accepted")
+    answer = await ctx.csms.call(
+        "NotifyAllowedEnergyTransfer", {"evseId": ctx.cp.cfg.evse_id, "allowedEnergyTransfer": ["DC", "DC_BPT"]}
+    )
+    ctx.check_equal(
+        "TC_Q_107: the station accepts the allowed modes the CSMS names", answer.get("status"), "Accepted"
+    )
+    await ctx.settle(0.8)
+    frames = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingNeeds")]
+    last = (frames[-1].get("chargingNeeds") or {}) if frames else {}
+    ctx.check(
+        "TC_Q_107: the station then asks again for a bidirectional transfer",
+        len(frames) >= 2
+        and last.get("requestedEnergyTransfer") in ("AC_BPT", "DC_BPT")
+        and bool(last.get("availableEnergyTransfer")),
+        f"needs={last} count={len(frames)}",
+    )

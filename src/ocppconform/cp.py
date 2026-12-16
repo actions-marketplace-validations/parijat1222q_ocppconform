@@ -48,6 +48,7 @@ TX_POINTS = (
 
 CSMS_ACTIONS = (
     "CertificateSigned",
+    "NotifyAllowedEnergyTransfer",
     "ChangeAvailability",
     "ClearCache",
     "ClearCustomerInformation",
@@ -220,6 +221,8 @@ class ChargePointConfig:
     v2x_available_modes: tuple[str, ...] = ("DC", "DC_BPT", "DC_ACDP", "DC_ACDP_BPT")
     #: Whether a V2X transfer needs the CSMS to name the allowed energy transfer modes first (Q02).
     v2x_requires_allowed_modes: bool = False
+    #: Whether the station always starts a session in charging only, even when the EV asks for V2X (Q02).
+    v2x_starts_charging_only: bool = False
     #: Whether NotifyChargingLimit carries the schedule behind the limit (K12).
     notify_charging_limit_with_schedules: bool = True
     #: Whether the station can put its power electronics to sleep on request (Q10).
@@ -3080,7 +3083,7 @@ class ReferenceChargePoint:
                 parameters["evTargetEnergyRequest"] = target_energy
             requested = self.cfg.v2x_requested_mode
             if (
-                self.cfg.v2x_requires_allowed_modes
+                (self.cfg.v2x_requires_allowed_modes or self.cfg.v2x_starts_charging_only)
                 and not self.allowed_energy_transfer
                 and not self.faults.on("v2x_fallback_ignored")
             ):
@@ -5870,6 +5873,18 @@ class ReferenceChargePoint:
         return await self._send(
             "NotifyPriorityCharging", {"transactionId": transaction_id, "activated": activated}
         )
+
+    async def _on_notify_allowed_energy_transfer(self, call: rpc.Call) -> dict:
+        """The CSMS names the energy transfer modes it allows for this session (Q02)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        allowed = [str(mode) for mode in payload.get("allowedEnergyTransfer") or []]
+        self.allowed_energy_transfer = allowed
+        bidirectional = any(mode.endswith("_BPT") for mode in allowed)
+        if bidirectional and not self.faults.on("allowed_energy_transfer_ignored"):
+            # The station may now ask the CSMS for the transfer it actually wants.
+            self._spawn(self.notify_ev_charging_needs(), name="cp-ev-needs")
+        return {"status": "Accepted"}
 
     async def _on_set_charging_profile(self, call: rpc.Call) -> dict:
         self._guard(call.action)
