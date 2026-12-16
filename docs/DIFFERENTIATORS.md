@@ -75,7 +75,11 @@ certification matrix set beside it: 1.6 OCTT 2025-09 at 107 of 107, 2.0.1 Part 6
 Edition 4 at 424 of 424, 2.1 Part 6 Edition 2 at 578 of 578, and the Part 5
 matrix assigning 407 and 562 of those. `docs/COVERAGE-RECONCILIATION.md` shows
 the three numbers side by side, so a reader can tell a scoping difference from a
-missing case. The edition churn above is why this matters.
+missing case. The edition churn above is why this matters. Every run report
+carries the same block in the same shape whichever document it ran
+(`document`, `source`, `counts`, and the case rows), so a pipeline can gate on
+the reconciliation rather than on a test count: a run of a document that is not
+fully implemented reports the missing ids by name.
 
 **5. It states what it does not claim.** The suite never says a product conforms.
 Certification is a laboratory process run by the
