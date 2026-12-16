@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ..case import CaseContext
+from ..cases import _common as common
 from ..faults import FaultSpec
 from ..cases.k_edition4 import (
     run_k_13_cs,
@@ -954,3 +955,51 @@ async def tc_k_58_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_56_cs(ctx: CaseContext) -> None:
     await run_k_56_cs(ctx)
+
+
+@case21(
+    id="TC_K_105_CS",
+    block="K",
+    title="Set Charging Profile - ChargingStationMaxProfile persistent over reboot",
+    purpose="A ChargingStationMaxProfile the CSMS installed is still there after the station reboots.",
+    requirements="K01.FR.27",
+    assertions=(
+        "SetChargingProfileResponse status is Accepted",
+        "GetChargingProfiles reports the profile after the reboot",
+    ),
+    fault=FaultSpec(
+        name="charging_profile_max_lost_on_reboot_21",
+        description="Keeps charging profiles in volatile memory and loses the station maximum on a reboot.",
+        expected_case="TC_K_105_CS",
+        expected_check="K105: GetChargingProfiles reports the profile after the reboot",
+        station_switch="charging_profile_max_lost_on_reboot",
+    ),
+)
+async def tc_k_105_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": 0,
+            "csChargingProfiles": {
+                "id": 105,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "ChargingStationMaxProfile",
+                "chargingProfileKind": "Absolute",
+                "chargingSchedule": {
+                    "id": 1,
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 32.0, "numberPhases": 3}],
+                },
+            },
+        },
+    )
+    ctx.check_equal("K105: SetChargingProfileResponse status is Accepted", response.get("status"), "Accepted")
+    await common.booted(ctx)
+    report = await ctx.send(
+        "GetChargingProfiles",
+        {"requestId": 10501, "chargingProfile": {"chargingProfilePurpose": "ChargingStationMaxProfile"}},
+    )
+    ctx.check_equal(
+        "K105: GetChargingProfiles reports the profile after the reboot", report.get("status"), "Accepted"
+    )

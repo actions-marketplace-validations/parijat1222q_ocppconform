@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, K, M, O are in progress; blocks D
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 193 implemented, 0 excluded, 385 not implemented.
+578 charge-point cases in the document: 194 implemented, 0 excluded, 384 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -384,7 +384,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_102_CS | Set Charging Profile - limitAtSoc | not_implemented |  |
 | TC_K_103_CS | Set Charging Profile - Local time - TimeOffset | not_implemented |  |
 | TC_K_104_CS | Set Charging Profile - PriorityCharging | not_implemented |  |
-| TC_K_105_CS | Set Charging Profile - ChargingStationMaxProfile persistent over | not_implemented |  |
+| TC_K_105_CS | Set Charging Profile - ChargingStationMaxProfile persistent over | implemented |  |
 | TC_K_106_CS | Set Charging Profile - randomizedDelay | not_implemented |  |
 | TC_K_107_CS | Set Charging Profile - randomizedDelay - validations | not_implemented |  |
 | TC_K_108_CS | Set Charging Profile - randomizedDelay - random for each tx | not_implemented |  |

@@ -800,6 +800,13 @@ class ReferenceChargePoint:
             self.auth.cache.clear()
         if self.faults.on("profiles_lost_on_reboot"):
             self.charging_profiles.clear()
+        if self.faults.on("charging_profile_max_lost_on_reboot"):
+            # The station keeps the others but forgets the station-wide maximum.
+            self.charging_profiles = {
+                profile_id: profile
+                for profile_id, profile in self.charging_profiles.items()
+                if profile.get("chargingProfilePurpose") != "ChargingStationMaxProfile"
+            }
         if any(
             self.faults.on(name)
             for name in ("evse_unavailable_lost_on_reboot", "connector_unavailable_lost_on_reboot",
