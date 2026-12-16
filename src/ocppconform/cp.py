@@ -6189,6 +6189,11 @@ class ReferenceChargePoint:
         for period in periods:
             if (period.get("operationMode") or "") != "LocalLoadBalancing":
                 continue
+            if "LocalLoadBalancing" not in self.cfg.v2x_operation_modes:
+                # The station does not do local load balancing at all, so it says so (Q09.FR.01).
+                if self.faults.on("unsupported_load_balancing_accepted"):
+                    continue
+                return {"status": "Rejected", "statusInfo": {"reasonCode": "UnsupportedParam"}}
             for instance in ("UpperThreshold", "LowerThreshold", "UpperOffset", "LowerOffset"):
                 value = self.device_model.get_value("V2XChargingCtrlr", "V2XLocalLoadBalancing", instance=instance)
                 if value in (None, ""):

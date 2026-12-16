@@ -820,6 +820,8 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
 async def tc_q_122_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
     ctx.cp.device_model.set_value("SmartChargingCtrlr", "RateUnit", "A,W")
+    # This station does support local load balancing; the case is about its thresholds.
+    ctx.cp.cfg.v2x_operation_modes = (*ctx.cp.cfg.v2x_operation_modes, "LocalLoadBalancing")
     await common.energy_transfer_started(ctx)
     transaction_id = ctx.cp.transaction.transaction_id
     evse_id = ctx.cp.cfg.evse_id
@@ -888,3 +890,65 @@ async def tc_q_122_cs_21(ctx: CaseContext) -> None:
     ctx.check("TC_Q_122: the station takes the four configured thresholds", statuses == ["Accepted"] * 4, f"statuses={statuses}")
     accepted = await send_profile(910)
     ctx.check_equal("TC_Q_122: a fully configured station accepts the profile", accepted.get("status"), "Accepted")
+
+
+@case21(
+    id="TC_Q_123_CS",
+    block="Q",
+    title="Local V2X control for load balancing - not supported",
+    purpose=(
+        "A station that does not offer local load balancing refuses a profile that asks for it, naming the "
+        "parameter it cannot support."
+    ),
+    requirements="Q09.FR.01",
+    preconditions="the station's supported operation modes do not contain LocalLoadBalancing",
+    assertions=(
+        "the station does not list local load balancing as a supported mode",
+        "a local load balancing profile is refused as UnsupportedParam",
+    ),
+    fault=FaultSpec(
+        name="unsupported_load_balancing_accepted_21",
+        description="Installs a local load balancing profile although the station does not support the mode.",
+        expected_case="TC_Q_123_CS",
+        expected_check="TC_Q_123: a local load balancing profile is refused as UnsupportedParam",
+        station_switch="unsupported_load_balancing_accepted",
+    ),
+    notes=(
+        "The station's supported operation modes are configuration, so the case reads them and asserts the "
+        "answer the document asks for from a station that does not list the mode."
+    ),
+)
+async def tc_q_123_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("SmartChargingCtrlr", "RateUnit", "A,W")
+    await common.energy_transfer_started(ctx)
+    modes = tuple(ctx.cp.cfg.v2x_operation_modes)
+    ctx.check(
+        "TC_Q_123: the station does not list local load balancing as a supported mode",
+        "LocalLoadBalancing" not in modes,
+        f"modes={modes}",
+    )
+    response = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 950,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": {
+                    "id": 950,
+                    "chargingRateUnit": "W",
+                    "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "LocalLoadBalancing"}],
+                },
+            },
+        },
+    )
+    ctx.check(
+        "TC_Q_123: a local load balancing profile is refused as UnsupportedParam",
+        response.get("status") == "Rejected"
+        and (response.get("statusInfo") or {}).get("reasonCode") == "UnsupportedParam",
+        f"response={response}",
+    )
