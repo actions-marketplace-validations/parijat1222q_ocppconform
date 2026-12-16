@@ -8,6 +8,8 @@ transaction id. The station keeps them in ``display_messages`` by id.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from ..case import CaseContext, case
 from ..faults import FaultSpec
 from . import _common as common
@@ -414,3 +416,226 @@ async def run_o_12_cs(ctx: CaseContext) -> None:
     ctx.check_equal(
         "O12: the station holds the new content", (stored.get("message") or {}).get("content"), "The message was replaced"
     )
+
+
+def _ocpp_time(offset_s: float) -> str:
+    return (datetime.now(timezone.utc) + timedelta(seconds=offset_s)).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+@case(
+    id="TC_O_13_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Display message at StartTime",
+    part6=f"{DOC} Table 231, TC_O_13_CS",
+    purpose="A message with a start time in the future is kept, and reaches the display when that time comes.",
+    requirements="O01.FR.06",
+    assertions=(
+        "SetDisplayMessageResponse status is Accepted",
+        "the message is not on the display before its start time",
+        "the message reaches the display once its start time has passed",
+    ),
+    fault=FaultSpec(
+        name="display_message_ignores_start_time",
+        description="Shows a message before its start time.",
+        expected_case="TC_O_13_CS",
+        expected_check="O13: the message is not on the display before its start time",
+    ),
+)
+async def run_o_13_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    message = _message(13, "Normal", "Starts later")
+    message["startDateTime"] = _ocpp_time(2)
+    response = await ctx.send("SetDisplayMessage", {"message": message})
+    ctx.check_equal("O13: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
+    ctx.check(
+        "O13: the message is not on the display before its start time",
+        ctx.cp.driver_display.get("message") != "Starts later",
+        f"display={ctx.cp.driver_display}",
+    )
+    waited = 0.0
+    while waited < 6.0 and ctx.cp.driver_display.get("message") != "Starts later":
+        await ctx.settle(0.2)
+        waited += 0.2
+    ctx.check(
+        "O13: the message reaches the display once its start time has passed",
+        ctx.cp.driver_display.get("message") == "Starts later",
+        f"display={ctx.cp.driver_display} waited={waited:.1f}s",
+    )
+
+
+@case(
+    id="TC_O_14_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Remove message after EndTime",
+    part6=f"{DOC} Table 231, TC_O_14_CS",
+    purpose="A message whose end time has passed is gone from the display and from the station's store.",
+    requirements="O01.FR.07",
+    assertions=(
+        "SetDisplayMessageResponse status is Accepted",
+        "the message is on the display while it is valid",
+        "the message is gone after its end time",
+    ),
+    fault=FaultSpec(
+        name="display_expired_message_kept",
+        description="Keeps a message whose end time has passed.",
+        expected_case="TC_O_14_CS",
+        expected_check="O14: the message is gone after its end time",
+    ),
+)
+async def run_o_14_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    message = _message(14, "Normal", "Ends soon")
+    message["endDateTime"] = _ocpp_time(1)
+    response = await ctx.send("SetDisplayMessage", {"message": message})
+    ctx.check_equal("O14: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
+    ctx.check(
+        "O14: the message is on the display while it is valid",
+        ctx.cp.driver_display.get("message") == "Ends soon",
+        f"display={ctx.cp.driver_display}",
+    )
+    waited = 0.0
+    while waited < 6.0 and 14 in ctx.cp.display_messages:
+        await ctx.settle(0.2)
+        waited += 0.2
+    report = await ctx.send("GetDisplayMessages", {"requestId": 114, "id": [14]})
+    ctx.check_equal("O14: the message is gone after its end time", report.get("status"), "Unknown")
+    ctx.check(
+        "O14: the display no longer shows it",
+        ctx.cp.driver_display.get("message") != "Ends soon",
+        f"display={ctx.cp.driver_display}",
+    )
+
+
+@case(
+    id="TC_O_17_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - NotSupportedPriority",
+    part6=f"{DOC} Table 231, TC_O_17_CS",
+    purpose="A priority the display does not support is answered NotSupportedPriority and nothing is stored.",
+    requirements="O01.FR.01, O02.FR.03",
+    assertions=("SetDisplayMessageResponse status is NotSupportedPriority", "the station holds no such message"),
+    fault=FaultSpec(
+        name="display_unsupported_priority_accepted",
+        description="Accepts a display message priority the display does not support.",
+        expected_case="TC_O_17_CS",
+        expected_check="O17: SetDisplayMessageResponse status is NotSupportedPriority",
+    ),
+)
+async def run_o_17_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    unsupported = next(
+        (priority for priority in ("AlwaysFront", "Urgent", "InFront", "Normal") if priority not in ctx.cp.cfg.display_priorities),
+        "Urgent",
+    )
+    response = await ctx.send("SetDisplayMessage", {"message": _message(17, unsupported, "Unsupported priority")})
+    ctx.check_equal(
+        "O17: SetDisplayMessageResponse status is NotSupportedPriority", response.get("status"), "NotSupportedPriority"
+    )
+    ctx.check("O17: the station holds no such message", 17 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}")
+
+
+@case(
+    id="TC_O_19_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - NotSupportedMessageFormat",
+    part6=f"{DOC} Table 231, TC_O_19_CS",
+    purpose="A message format the display does not support is answered NotSupportedMessageFormat.",
+    requirements="O01.FR.03, O02.FR.05",
+    assertions=("SetDisplayMessageResponse status is NotSupportedMessageFormat", "the station holds no such message"),
+    fault=FaultSpec(
+        name="display_unsupported_format_accepted",
+        description="Accepts a display message format the display does not support.",
+        expected_case="TC_O_19_CS",
+        expected_check="O19: SetDisplayMessageResponse status is NotSupportedMessageFormat",
+    ),
+)
+async def run_o_19_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    unsupported = next(
+        (fmt for fmt in ("QRCODE", "HTML", "URI", "ASCII") if fmt not in ctx.cp.cfg.display_formats), "QRCODE"
+    )
+    message = _message(19, "Normal", "Unsupported format")
+    message["message"]["format"] = unsupported
+    response = await ctx.send("SetDisplayMessage", {"message": message})
+    ctx.check_equal(
+        "O19: SetDisplayMessageResponse status is NotSupportedMessageFormat",
+        response.get("status"),
+        "NotSupportedMessageFormat",
+    )
+    ctx.check("O19: the station holds no such message", 19 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}")
+
+
+@case(
+    id="TC_O_20_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Persistent over reboot",
+    part6=f"{DOC} Table 231, TC_O_20_CS",
+    purpose="A display message the CSMS installed is still there after the station reboots.",
+    requirements="O01.FR.10",
+    assertions=(
+        "SetDisplayMessageResponse status is Accepted",
+        "the message is reported again after the reboot",
+    ),
+    fault=FaultSpec(
+        name="display_messages_lost_on_reboot",
+        description="Keeps display messages in volatile memory and loses them on a reboot.",
+        expected_case="TC_O_20_CS",
+        expected_check="O20: the message is reported again after the reboot",
+    ),
+)
+async def run_o_20_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _installed(ctx, 20)
+    await common.booted(ctx)
+    response = await ctx.send("GetDisplayMessages", {"requestId": 120, "id": [20]})
+    ctx.check_equal("O20: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    messages = [message for report in _notified(ctx, 120) for message in report.get("messageInfo") or []]
+    ctx.check(
+        "O20: the message is reported again after the reboot",
+        [message.get("id") for message in messages] == [20],
+        f"ids={[message.get('id') for message in messages]}",
+    )
+
+
+@case(
+    id="TC_O_22_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Multiple In front priority",
+    part6=f"{DOC} Table 231, TC_O_22_CS",
+    purpose="Two InFront messages are both kept, and the display shows the newer one.",
+    requirements="O01.FR.14",
+    assertions=(
+        "both InFront messages are accepted",
+        "both are reported back",
+        "the display shows the newer one",
+    ),
+    fault=FaultSpec(
+        name="display_multiple_infront_rejected",
+        description="Refuses a second message with InFront priority.",
+        expected_case="TC_O_22_CS",
+        expected_check="O22: both InFront messages are accepted",
+    ),
+)
+async def run_o_22_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    first = await ctx.send("SetDisplayMessage", {"message": _message(21, "InFront", "first in front")})
+    second = await ctx.send("SetDisplayMessage", {"message": _message(22, "InFront", "second in front")})
+    ctx.check(
+        "O22: both InFront messages are accepted",
+        first.get("status") == "Accepted" and second.get("status") == "Accepted",
+        f"statuses={first.get('status')}, {second.get('status')}",
+    )
+    response = await ctx.send("GetDisplayMessages", {"requestId": 122, "priority": ["InFront"]})
+    ctx.check_equal("O22: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    messages = [message for report in _notified(ctx, 122) for message in report.get("messageInfo") or []]
+    ids = sorted(message.get("id") for message in messages)
+    ctx.check("O22: both are reported back", ids == [21, 22], f"ids={ids}")
+    ctx.check_equal("O22: the display shows the newer one", ctx.cp.driver_display.get("message"), "second in front")

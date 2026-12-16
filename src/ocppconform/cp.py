@@ -117,6 +117,19 @@ def _parse_time(value: str | None) -> datetime | None:
         return None
 
 
+def _parse_ocpp_time(text) -> "datetime | None":
+    """An OCPP dateTime, or None when it is absent or unreadable."""
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
 def utc_now(offset_s: float = 0.0) -> str:
     moment = datetime.now(timezone.utc) + timedelta(seconds=offset_s)
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -137,6 +150,8 @@ class ChargePointConfig:
     #: ConnectorType of each connector, in the order of ``connectors``. A station
     #: offers what it offers; a case that reserves by connector type says which.
     connector_types: tuple[str, ...] = ()
+    display_priorities: tuple[str, ...] = ("Normal", "InFront")
+    display_formats: tuple[str, ...] = ("ASCII", "UTF8", "URI")
     heartbeat_interval: int = 300
     auto_heartbeat: bool = False
     valid_id_token: str = "04A1B2C3D4E5F6"
@@ -779,6 +794,8 @@ class ReferenceChargePoint:
 
     # ------------------------------------------------------------------- boot
     async def boot(self, reason: str = "PowerUp") -> dict:
+        if self.faults.on("display_messages_lost_on_reboot"):
+            self.display_messages.clear()
         if self.faults.on("cache_lost_on_reboot"):
             self.auth.cache.clear()
         if self.faults.on("profiles_lost_on_reboot"):
@@ -829,6 +846,7 @@ class ReferenceChargePoint:
             self.tls_failures.clear()
             if self.cfg.auto_heartbeat:
                 self._start_heartbeat()
+            self._start_display_loop()
             # Clock-aligned meter values are their own schedule, independent of heartbeats.
             self._start_aligned_loop()
             if self.device_model.get_bool("AuthCacheCtrlr", "Enabled"):
@@ -995,6 +1013,20 @@ class ReferenceChargePoint:
     # -------------------------------------------------------------- heartbeat
     async def heartbeat(self) -> dict:
         return await self._send("Heartbeat", {})
+
+    def _start_display_loop(self) -> None:
+        if any(not t.done() and t.get_name() == "cp-display" for t in self._tasks):
+            return
+        self._spawn(self._display_loop(), name="cp-display")
+
+    async def _display_loop(self) -> None:
+        """A display updates as its messages' start and end times pass."""
+        while True:
+            await asyncio.sleep(0.2)
+            try:
+                self.refresh_display()
+            except Exception as exc:  # noqa: BLE001
+                self.events.append(f"display refresh failed: {exc!r}")
 
     def _start_heartbeat(self) -> None:
         if any(not t.done() and t.get_name() == "cp-heartbeat" for t in self._tasks):
@@ -4374,6 +4406,27 @@ class ReferenceChargePoint:
         message_id = message.get("id")
         if message_id is None:
             return {"status": "Rejected"}
+        priority = message.get("priority")
+        if (
+            self.faults.on("display_multiple_infront_rejected")
+            and priority == "InFront"
+            and any(stored.get("priority") == "InFront" for stored in self.display_messages.values())
+        ):
+            return {"status": "Rejected"}
+        if (
+            priority is not None
+            and priority not in self.cfg.display_priorities
+            and not self.faults.on("display_unsupported_priority_accepted")
+        ):
+            # O01.FR.01: the station answers for what its display can do.
+            return {"status": "NotSupportedPriority"}
+        message_format = (message.get("message") or {}).get("format")
+        if (
+            message_format is not None
+            and message_format not in self.cfg.display_formats
+            and not self.faults.on("display_unsupported_format_accepted")
+        ):
+            return {"status": "NotSupportedMessageFormat"}
         if self.faults.on("display_message_not_stored"):
             return {"status": "Accepted"}
         transaction_id = message.get("transactionId")
@@ -4391,13 +4444,66 @@ class ReferenceChargePoint:
             # The old message stays; the replacement is dropped.
             return {"status": "Accepted"}
         self.display_messages[message_id] = message
-        # A DisplayMessage nests its text one level down; the driver display takes the text.
-        self._show_message(message.get("message"), "csms", "display_message_not_shown")
+        self.refresh_display()
         return {"status": "Accepted"}
+
+    # ------------------------------------------------- display: time and screen
+    def _display_now(self):
+        return datetime.now(timezone.utc)
+
+    def _display_message_is_due(self, message: dict, now) -> bool:
+        """Whether a message is inside its validity window (O01.FR.06, O01.FR.07)."""
+        start = _parse_ocpp_time(message.get("startDateTime"))
+        end = _parse_ocpp_time(message.get("endDateTime"))
+        if self.faults.on("display_message_ignores_start_time"):
+            start = None
+        if start is not None and start > now:
+            return False
+        if end is not None and end <= now:
+            return False
+        return True
+
+    def _prune_display_messages(self) -> int:
+        """Drop messages whose end time has passed; the station removes out-dated messages."""
+        if self.faults.on("display_expired_message_kept"):
+            return 0
+        now = self._display_now()
+        expired = [
+            message_id
+            for message_id, message in self.display_messages.items()
+            if (end := _parse_ocpp_time(message.get("endDateTime"))) is not None and end <= now
+        ]
+        for message_id in expired:
+            self.display_messages.pop(message_id, None)
+        return len(expired)
+
+    def refresh_display(self) -> None:
+        """Show the highest-priority message that is due, most recent first."""
+        self._prune_display_messages()
+        now = self._display_now()
+        due = [
+            message
+            for message in self.display_messages.values()
+            if self._display_message_is_due(message, now)
+            and not self.faults.on("display_message_not_shown")
+        ]
+        if not due:
+            self.driver_display.pop("message", None)
+            self.driver_display.pop("message_source", None)
+            return
+        order = {priority: index for index, priority in enumerate(self.cfg.display_priorities)}
+        # A lower index is a more prominent priority; within one priority the newest wins.
+        chosen = sorted(
+            due,
+            key=lambda message: (order.get(message.get("priority"), len(order)), -int(message.get("id") or 0)),
+        )[0]
+        self.driver_display["message"] = (chosen.get("message") or {}).get("content")
+        self.driver_display["message_source"] = "csms"
 
     async def _on_get_display_messages(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         payload = call.payload or {}
+        self._prune_display_messages()
         wanted = payload.get("id") or []
         priorities = payload.get("priority") or []
         states = payload.get("state") or []
@@ -4440,6 +4546,7 @@ class ReferenceChargePoint:
             return {"status": "Unknown"}
         if not self.faults.on("clear_display_message_ignored"):
             self.display_messages.pop(message_id, None)
+            self.refresh_display()
         return {"status": "Accepted"}
 
     async def _on_get_log(self, call: rpc.Call) -> dict:
