@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, I, J, L, R are complete; blocks C, E, F, G, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 513 implemented, 0 excluded, 65 not implemented.
+578 charge-point cases in the document: 516 implemented, 0 excluded, 62 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -150,9 +150,9 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_111_CS | Integrated Payment Terminal - Cancelation prior to transaction - | not_implemented |  |
 | TC_C_112_CS | Integrated Payment Terminal- Cancelation prior to transaction - | implemented |  |
 | TC_C_113_CS | Integrated Payment Terminal - Cancelation after start of transaction | implemented |  |
-| TC_C_114_CS | Settlement at end of transaction - settled by CS, receipt by CS | not_implemented |  |
-| TC_C_115_CS | Settlement at end of transaction - settled by CSMS | not_implemented |  |
-| TC_C_116_CS | Settlement at end of transaction - settled by CS, receipt by CSMS | not_implemented |  |
+| TC_C_114_CS | Settlement at end of transaction - settled by CS, receipt by CS | implemented |  |
+| TC_C_115_CS | Settlement at end of transaction - settled by CSMS | implemented |  |
+| TC_C_116_CS | Settlement at end of transaction - settled by CS, receipt by CSMS | implemented |  |
 | TC_C_119_CS | Settlement - is rejected or fails - Failed | not_implemented |  |
 | TC_C_120_CS | Settlement - is rejected or fails - Rejected | not_implemented |  |
 | TC_C_121_CS | Incremental authorization - increasing enabled | not_implemented |  |

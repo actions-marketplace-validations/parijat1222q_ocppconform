@@ -1531,6 +1531,7 @@ class ReferenceChargePoint:
             stopped_reason=stopped_reason,
             meter_values=self._ended_meter_values(transaction),
         )
+        await self._settle_transaction(transaction)
         self.transaction_history.append(transaction)
         self.transactions.pop(key, None)
         self.cost_state.pop(key, None)
@@ -1761,6 +1762,12 @@ class ReferenceChargePoint:
             else:
                 state["cost"][cost_key] += float(price.get("priceMinute") or 0.0) * (0.0 if charging else elapsed) / 60.0
         state["energy"] = state["energy_wh"] / 1000.0
+        self._apply_once_costs(transaction, state, tariff, at, used)
+
+    def _apply_once_costs(
+        self, transaction: Transaction, state: dict, tariff: dict, at: datetime, used: dict
+    ) -> None:
+        """The parts of a tariff that are owed once per session, not per tick (I12)."""
         fixed = self._applicable_price(tariff, "fixedFee", at, used, transaction.evse_id)
         if fixed is not None and not state["fixed_applied"]:
             state["cost"]["fixed"] = float(fixed.get("priceFixed") or fixed.get("priceFlat") or 0.0)
@@ -1784,6 +1791,14 @@ class ReferenceChargePoint:
         state = self.cost_state.get((transaction.evse_id, transaction.connector_id))
         if tariff is None or state is None:
             return None
+        # A session shorter than one tick still owes what the tariff charges once (I12).
+        self._apply_once_costs(
+            transaction,
+            state,
+            tariff,
+            datetime.now(timezone.utc),
+            {"charging": state["charging"], "energy": state["energy"], "idle": state["idle"]},
+        )
         total: dict = {
             "currency": tariff.get("currency") or self.cfg.payment_currency,
             "typeOfCost": "NormalCost",
@@ -1871,9 +1886,12 @@ class ReferenceChargePoint:
         return details
 
     def _start_cost_loop(self, key: tuple[int, int]) -> None:
+        enabled = self.device_model.get_value("TariffCostCtrlr", "Enabled", "true", instance="Cost")
         interval = self.device_model.get_int("TariffCostCtrlr", "Interval", 0, instance="Cost")
         running = self.device_model.get_value("TariffCostCtrlr", "Enabled", "false", instance="RunningCost")
-        if interval <= 0 or running.lower() != "true":
+        # A station that prices a session does so whether or not it reports the running cost (I12).
+        reporting = interval if running.lower() == "true" else 0
+        if enabled.lower() != "true":
             return
         if any(not task.done() and task.get_name() == f"cp-cost-{key[0]}-{key[1]}" for task in self._tasks):
             return
@@ -1905,11 +1923,11 @@ class ReferenceChargePoint:
                 "reservationTime": 0.0,
             },
         }
-        self._spawn(self._cost_loop(key, interval), name=f"cp-cost-{key[0]}-{key[1]}")
+        self._spawn(self._cost_loop(key, reporting), name=f"cp-cost-{key[0]}-{key[1]}")
 
     async def _cost_loop(self, key: tuple[int, int], interval: int) -> None:
-        """Report the running cost of the transaction on the configured interval (I07, I12)."""
-        next_send = time.monotonic() + interval
+        """Price the transaction, and report the running cost on the configured interval (I07, I12)."""
+        next_send = time.monotonic() + interval if interval else None
         while self.transactions.get(key) is not None:
             await asyncio.sleep(0.2)
             transaction = self.transactions.get(key)
@@ -1917,7 +1935,7 @@ class ReferenceChargePoint:
             if transaction is None or state is None:
                 return
             self._accrue_cost(transaction, state, time.monotonic())
-            if time.monotonic() < next_send:
+            if next_send is None or time.monotonic() < next_send:
                 continue
             next_send = time.monotonic() + interval
             await self._tx_update(
@@ -2443,6 +2461,52 @@ class ReferenceChargePoint:
             "NotifySettlement",
             {"pspRef": token, "status": "Canceled", "settlementTime": utc_now()},
         )
+
+    def _settlement_settings(self) -> tuple[bool, bool]:
+        """Who settles a paid session, and who gives the receipt (C21)."""
+        settled = self.device_model.get_value("PaymentCtrlr", "SettlementByCSMS", "false").lower() == "true"
+        receipt = self.device_model.get_value("PaymentCtrlr", "ReceiptByCSMS", "false").lower() == "true"
+        return settled, receipt
+
+    async def _settle_transaction(self, transaction: Transaction) -> None:
+        """Settle a paid session with the payment terminal, and tell the CSMS (C21)."""
+        token = transaction.id_token or ""
+        if not token.startswith("PAY-"):
+            return
+        record = self.payments.get(token)
+        if record is None or record.get("cancelled"):
+            return
+        settled_by_csms, receipt_by_csms = self._settlement_settings()
+        if settled_by_csms and not self.faults.on("settlement_sent_despite_csms"):
+            # The CSMS settles; the station only says what the session cost.
+            record["settled_by"] = "CSMS"
+            return
+        details = self._cost_details(transaction, final=True) or {}
+        total = details.get("totalCost") or {}
+        amount = 0.0
+        if total.get("total"):
+            amount = float((total.get("total") or {}).get("inclTax") or 0.0)
+        else:
+            for group in ("fixed", "energy", "chargingTime", "idleTime", "reservationFixed", "reservationTime"):
+                amount += float((total.get(group) or {}).get("inclTax") or 0.0)
+        status = "Failed" if self.faults.on("settlement_fails") else "Settled"
+        payload: dict = {
+            "transactionId": transaction.transaction_id,
+            "pspRef": token,
+            "status": status,
+            "settlementTime": utc_now(),
+            "settlementAmount": round(amount, 2),
+        }
+        if (not receipt_by_csms and not self.faults.on("receipt_url_missing_for_paid_session")) or self.faults.on(
+            "receipt_url_sent_despite_csms"
+        ):
+            payload["receiptUrl"] = f"https://receipts.example.invalid/{transaction.transaction_id}"
+        record["settled"] = True
+        record["settlement_amount"] = payload["settlementAmount"]
+        record["settlement_status"] = status
+        if self.faults.on("payment_settlement_not_sent"):
+            return
+        await self._send("NotifySettlement", payload)
 
     def _release_open_payments(self) -> None:
         """Release what the terminal authorized when the session never starts (C06)."""

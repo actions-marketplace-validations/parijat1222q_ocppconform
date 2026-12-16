@@ -468,6 +468,12 @@ VARIABLES_21 = (
     # The tariff mechanism is a 2.1 feature; the instance names which part is enabled.
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Tariff"),
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Cost"),
+    # An integrated payment terminal: what it authorizes, who settles, and who gives the receipt (C21).
+    V("PaymentCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
+    V("PaymentCtrlr", "AuthorizationAmount", "decimal", "ReadWrite", "50.00"),
+    V("PaymentCtrlr", "AuthorizeDirectPayment", "boolean", "ReadWrite", "false"),
+    V("PaymentCtrlr", "SettlementByCSMS", "boolean", "ReadWrite", "false"),
+    V("PaymentCtrlr", "ReceiptByCSMS", "boolean", "ReadWrite", "false"),
     # Whether a tariff the station cannot process is flagged, and what it does then (I08).
     V("TariffCostCtrlr", "Problem", "boolean", "ReadOnly", "false"),
     V("TariffCostCtrlr", "HandleFailedTariff", "string", "ReadWrite", "Deauthorize", instance="Tariff"),
