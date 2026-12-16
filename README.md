@@ -255,9 +255,22 @@ case's assertion is not actually load-bearing, and the matrix says so by name.
 
 ## Coverage
 
-The suite tracks the charge-point cases of Part 6 (FINAL, 2023-06-30) by ID.
-`docs/COVERAGE.md` lists every case with its block, table and status, and the
-report prints the same reconciliation. Current state:
+Three documents, each counted case for case against the edition it comes from:
+
+| Document | Edition | Charge-point cases | Implemented |
+| --- | --- | --- | --- |
+| OCPP 1.6 Test case document OCTT | 2025-09 | 107 | 107 |
+| OCPP 2.0.1 Part 6 | Edition 4, 2025-12-03 | 424 | 424 |
+| OCPP 2.1 Part 6 | Edition 2, 2025-12-03 | 578 | 578 |
+
+`docs/COVERAGE-16.md`, `docs/COVERAGE.md` and `docs/COVERAGE-21.md` list every
+case of each document with its status, and the run report prints the same
+reconciliation. Part 5, the document a certification claim cites, assigns 407 of
+the 2.0.1 cases and 562 of the 2.1 cases to its profiles; the rest are cases no
+profile runs. `docs/COVERAGE-RECONCILIATION.md` sets the two counts side by side
+and says why they differ.
+
+The table below is the 2023 list this project started from, block by block.
 
 | Block | Topic | Cases | Implemented | Passing |
 | --- | --- | --- | --- | --- |
@@ -276,8 +289,8 @@ report prints the same reconciliation. Current state:
 | **Total** | | **230** | **230** | **230** |
 
 On top of the 2023 list the suite runs the cases Edition 4 (2025-12-03) added,
-so a run reports more than 230 cases; `docs/COVERAGE.md` names which ones those
-are and which of them the 2023 document does not contain.
+so a run reports 424 cases; `docs/COVERAGE.md` names which ones those are and
+which of them the 2023 document does not contain.
 
 Blocks D, H and I contain no charge-point cases in this edition (D is marked
 "intentionally blank", H and I are reserved). The two certificate cases that need
