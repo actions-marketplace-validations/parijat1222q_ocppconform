@@ -169,8 +169,27 @@ class ExternalChargePoint:
             except ActionUnavailable:
                 pass
             if self.registration_status == "Accepted":
-                return
+                break
             await asyncio.sleep(0.2)
+        await self.connectors_operative()
+
+    async def connectors_operative(self) -> None:
+        """Put the connectors back to Operative between cases, the way a lab would.
+
+        A case that ends with a connector Unavailable leaves the station that way, and the
+        next case's boot then reports Unavailable for a connector it expects Available.
+        Best effort: a station that refuses ChangeAvailability is left as it is, and the
+        case that depends on it says so.
+        """
+        for evse_id in range(1, max(1, self.cfg.connectors) + 1):
+            try:
+                await self.csms.call(
+                    "ChangeAvailability",
+                    {"operationalStatus": "Operative", "evse": {"id": evse_id}},
+                    timeout=3,
+                )
+            except Exception:
+                continue
 
     # --------------------------------------------------------- CSMS-driven bits
     async def heartbeat(self) -> dict:
@@ -184,6 +203,19 @@ class ExternalChargePoint:
         )
 
     # ------------------------------------------------- physical actions: no
+    @property
+    def ev(self):
+        raise ActionUnavailable(
+            "the case needs the station's EV state (cable, state of charge, charging), "
+            "which a CSMS cannot see and cannot drive"
+        )
+
+    async def enter_parking_bay(self, evse_id: int = 1) -> None:
+        raise ActionUnavailable("driving into a parking bay is a physical action")
+
+    async def leave_parking_bay(self, evse_id: int = 1) -> None:
+        raise ActionUnavailable("driving out of a parking bay is a physical action")
+
     async def plug_in(self) -> None:
         raise ActionUnavailable("plugging a cable into the charge point is a physical action")
 

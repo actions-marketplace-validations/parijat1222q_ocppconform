@@ -41,6 +41,9 @@ class Case:
     configure: Callable | None = None
     needs_physical_action: bool = False
     needs_cold_boot: bool = False
+    #: The case asserts on the CSMS's own answer to a boot it triggers (Pending, Rejected).
+    #: Against a station that dialled in the boot is already past, so external mode skips it.
+    needs_controlled_boot: bool = False
     #: The injected fault this case must catch, if one is declared.
     fault: FaultSpec | None = None
     #: Notes shown in the report (limits, configuration used).
@@ -66,6 +69,7 @@ class Case:
             "assertions": list(self.assertions),
             "needs_physical_action": self.needs_physical_action,
             "needs_cold_boot": self.needs_cold_boot,
+            "needs_controlled_boot": self.needs_controlled_boot,
             "notes": self.notes,
             "fault": self.fault.name if self.fault else None,
         }
@@ -89,6 +93,7 @@ def case(
     configure: Callable | None = None,
     needs_physical_action: bool = False,
     needs_cold_boot: bool = False,
+    needs_controlled_boot: bool = False,
     fault: FaultSpec | None = None,
     notes: str = "",
     csms_tls: ServerOptions | None = None,
@@ -113,6 +118,7 @@ def case(
                 configure=configure,
                 needs_physical_action=needs_physical_action,
                 needs_cold_boot=needs_cold_boot,
+                needs_controlled_boot=needs_controlled_boot,
                 fault=fault,
                 notes=notes,
                 csms_tls=csms_tls,

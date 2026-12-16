@@ -314,6 +314,17 @@ class SuiteRunner:
                         checks=[],
                         error="needs a cold boot (power cycle) of the charge point; not run in external mode",
                     )
+                elif case.needs_controlled_boot:
+                    result = CaseResult(
+                        case=case,
+                        status="skip",
+                        duration_s=0.0,
+                        checks=[],
+                        error=(
+                            "asserts on the CSMS's answer to a boot the suite triggers, and this station "
+                            "booted before the case started; not run in external mode"
+                        ),
+                    )
                 else:
                     try:
                         result = await self._run_case_on_session(case, csms, cp)
@@ -371,6 +382,11 @@ class SuiteRunner:
         except asyncio.TimeoutError:
             status = "error"
             error = f"case did not finish within {self._case_timeout(case):g}s"
+        except ActionUnavailable as exc:
+            # The case asked for something a CSMS cannot do or see: that is a skip with a
+            # reason, not a failure of the station.
+            status = "skip"
+            error = str(exc)
         except CaseAborted as exc:
             status = "fail"
             error = f"case could not complete: {exc}"

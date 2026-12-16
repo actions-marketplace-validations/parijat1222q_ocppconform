@@ -92,9 +92,11 @@ async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Acce
     status_calls = _calls(ctx, "StatusNotification")
     # The state is about the boot: each connector is reported Available then. Against a
     # station that dialled in, the connection also carries the status reports of every case
-    # since, so this reads the first report per connector rather than every report.
+    # since, so this reads the first report per connector after the boot.
+    boot_index = first.index if first is not None else -1
+    after_boot = [frame for frame in status_calls if frame.index > boot_index] or status_calls
     first_status: dict[tuple, str | None] = {}
-    for frame in status_calls:
+    for frame in after_boot:
         payload = frame.payload or {}
         evse = payload.get("evse") or {}
         key = (
@@ -106,7 +108,7 @@ async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Acce
         "Booted: every connector is reported Available",
         len(first_status) >= len(ctx.cp.cfg.connectors)
         and all(status == "Available" for status in first_status.values()),
-        f"{len(status_calls)} StatusNotificationRequest(s) for {len(ctx.cp.cfg.connectors)} connector(s); "
+        f"{len(after_boot)} StatusNotificationRequest(s) after the boot for {len(ctx.cp.cfg.connectors)} connector(s); "
         f"first status per connector: {sorted(str(s) for s in first_status.values())}",
     )
     events = [f.payload or {} for f in _calls(ctx, "NotifyEvent")]

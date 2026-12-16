@@ -286,8 +286,25 @@ ocppconform cp --url ws://127.0.0.1:9000/CP001 --identity CP001 --auto-heartbeat
 The station connects, boots, and the case runs over that one connection in about
 a third of a second. A station that dialled in before the case started is normal
 here: the reusable Booted state reads the frames the connection produced, not
-only the ones inside the case's own window. Cases that need a cable, a card or a
-power cycle are skipped and named, because no CSMS can do those.
+only the ones inside the case's own window.
+
+What external mode can and cannot run, stated plainly, because a suite that
+pretends to drive hardware is worse than one that says where it stops. A CSMS can
+send messages and see the answers. It cannot press a button, plug a cable, present
+a card, move an EV, open a parking bay or power cycle the unit, so cases that need
+any of those are skipped and named in the report rather than failed. It cannot see
+the station's internal state either: a case that reads the authorization store or
+the offline queue stops with a skip that says so. It also cannot answer a boot the
+station already sent, so the three cases that assert on a Pending or Rejected boot
+are skipped with that reason. And it cannot set up a precondition that lives in the
+station's own memory: a case that expects every connector Available at boot fails
+if the station's connector is Unavailable, and the report shows the status it
+actually reported.
+
+Run against the suite's own reference station, 39 of the block B and C cases that
+need no physical action came out 25 passed, 13 skipped with a reason, 1 failed on a
+value the station had kept from an earlier case, and 3 failed on the connector
+precondition above. Nothing errored.
 
 In external mode the suite waits for the station to dial in and then drives it.
 Cases that need a physical action (plugging a cable, presenting a card, driving
