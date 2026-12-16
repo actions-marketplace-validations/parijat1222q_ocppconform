@@ -69,6 +69,36 @@ for all three documents at once by `tests/test_fault_coverage.py`: no case may
 register without a fault, and every fault must name its own case and its own
 check.
 
+The claim has been run, not just argued. At the commit that added the protocol
+stamp to a fault, `--scope expected` reports every fault caught and none missed:
+
+| Document | Faults caught | Not run |
+| --- | --- | --- |
+| 1.6 OCTT 2025-09 | 107 of 107 | - |
+| 2.0.1 Part 6 Edition 4 | 424 of 424 | - |
+| 2.1 Part 6 Edition 2 | 571 of 578 | 7 |
+
+The seven 2.1 entries not run are the cases that need real charging time:
+C_121, C_122, I_116, I_118, I_119, I_120 and I_121. They are named here rather
+than counted as passed, and the matrix can leave them out by name
+(`--skip-fault`) so the rest of the document can still be verified in one go.
+The commands that produce the table:
+
+```
+ocppconform fault-matrix --protocol 1.6   --scope expected
+ocppconform fault-matrix --protocol 2.0.1 --scope expected
+ocppconform fault-matrix --protocol 2.1   --scope expected \
+    --skip-fault tariff_change_not_applied_21 --skip-fault final_cost_details_missing_21 \
+    --skip-fault incremental_authorization_ignored_21 --skip-fault cost_limit_not_enforced_21 \
+    --skip-fault condition_ignored_when_pricing_21 --skip-fault reservation_cost_ignored_21 \
+    --skip-fault min_max_cost_ignored_21
+```
+
+The 2.1 matrix was run in chunks with `--only-case` to fit the command window
+used for this work; the counts above are the sum of those runs. A fault carries
+the protocol it was registered for, so a matrix for one document never runs
+another document's fault against the case that shares its id.
+
 **4. Coverage is reconciled by case id, against a named edition.** Not a count of
 tests written, but the document's own list, joined on the id, with the
 certification matrix set beside it: 1.6 OCTT 2025-09 at 107 of 107, 2.0.1 Part 6
