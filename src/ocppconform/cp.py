@@ -2006,13 +2006,24 @@ class ReferenceChargePoint:
             schedule = schedule[0] if schedule else {}
         return schedule
 
+    def _selected_schedule(self, profile: dict) -> tuple[dict, bool]:
+        """The schedule the station picks for the EV, and whether it had a choice (K16).
+
+        When the CSMS offers several schedules the station offers the EV the last one,
+        which is the one that stays inside every limit the CSMS sent.
+        """
+        schedules = profile.get("chargingSchedule")
+        if isinstance(schedules, list) and len(schedules) > 1:
+            return schedules[-1], True
+        return self._profile_schedule(profile), False
+
     def ev_schedule_for(self, profile: dict, evse_id: int) -> dict:
         """The schedule the station hands the EV: the CSMS limit, at the profile's own rate unit.
 
         ISO 15118 lets the EV answer with its own schedule, but the station's job is
         to stay inside what the CSMS allowed, and that is what the cases check.
         """
-        schedule = self._profile_schedule(profile)
+        schedule, chose = self._selected_schedule(profile)
         unit = schedule.get("chargingRateUnit") or self.device_model.get_value("SmartChargingCtrlr", "RateUnit", "A")
         periods = [
             {"startPeriod": period.get("startPeriod", 0), "limit": period.get("limit")}
@@ -2020,7 +2031,7 @@ class ReferenceChargePoint:
         ]
         if not periods:
             periods = [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}]
-        return {
+        payload = {
             "evseId": evse_id,
             "timeBase": utc_now(),
             "chargingSchedule": {
@@ -2029,6 +2040,9 @@ class ReferenceChargePoint:
                 "chargingSchedulePeriod": periods,
             },
         }
+        if chose and not self.faults.on("selected_schedule_not_reported"):
+            payload["selectedChargingScheduleId"] = schedule.get("id", 1)
+        return payload
 
     async def send_ev_charging_schedule(self, profile: dict, *, evse_id: int | None = None) -> dict:
         """Hand a schedule to the EV; offline this queues, as every CP->CSMS message does."""
@@ -4372,7 +4386,7 @@ class ReferenceChargePoint:
         profile_id = profile.get("id")
         if profile_id is None:
             return {"status": "Rejected"}
-        schedule = profile.get("chargingSchedule")
+        schedule = self._profile_schedule(profile)
         periods = (schedule or {}).get("chargingSchedulePeriod") or []
         requested_mode = (periods[0] if periods else {}).get("operationMode")
         if requested_mode and requested_mode != self.operation_mode and not self.faults.on(

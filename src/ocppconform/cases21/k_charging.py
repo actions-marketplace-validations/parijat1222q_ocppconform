@@ -3054,3 +3054,82 @@ async def tc_k_120_cs_21(ctx: CaseContext) -> None:
     ctx.check(
         "K120: two notifications were sent for two limits", len(notifications) >= 2, f"count={len(notifications)}"
     )
+
+
+@case21(
+    id="TC_K_113_CS",
+    block=BLOCK,
+    title="Charging with load leveling based on High Level Communication - CSMS initiated renegotiation",
+    purpose=(
+        "When the CSMS offers several schedules for a running ISO 15118-20 session, the station picks one, "
+        "names it to the EV, and the schedule it hands over is that one."
+    ),
+    requirements="K16.FR.04, K17.FR.01",
+    preconditions="ISO 15118-20 session, EnergyTransferStarted",
+    assertions=(
+        "the profile with two schedules is accepted",
+        "the station hands the EV a schedule",
+        "the station names the schedule it selected",
+        "the schedule it hands over is the one it selected",
+    ),
+    fault=FaultSpec(
+        name="selected_schedule_not_reported_21",
+        description="Hands the EV one of several schedules without saying which one it picked.",
+        expected_case="TC_K_113_CS",
+        expected_check="K113: the station names the schedule it selected",
+        station_switch="selected_schedule_not_reported",
+    ),
+    configure=lambda config: replace(
+        config,
+        v2x_session=True,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+    notes=(
+        "The document makes naming the selected schedule a SHOULD requirement and says so, so a station that "
+        "does not name it is wrong but not non-conformant; the case still checks it, because a station that "
+        "picks silently leaves the EV unable to tell which limits it was given."
+    ),
+)
+async def tc_k_113_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    profile = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 1131,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": [
+                    {
+                        "id": 1,
+                        "chargingRateUnit": "A",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 16.0, "numberPhases": 3}],
+                    },
+                    {
+                        "id": 2,
+                        "chargingRateUnit": "A",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 10.0, "numberPhases": 3}],
+                    },
+                ],
+            },
+        },
+    )
+    ctx.check_equal("K113: the profile with two schedules is accepted", profile.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    schedules = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingSchedule")]
+    ctx.check("K113: the station hands the EV a schedule", bool(schedules), "no NotifyEVChargingSchedule was sent")
+    if schedules:
+        latest = schedules[-1]
+        ctx.check_equal("K113: the station names the schedule it selected", latest.get("selectedChargingScheduleId"), 2)
+        periods = ((latest.get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
+        ctx.check_equal("K113: the schedule it hands over is the one it selected", periods[0].get("limit"), 10.0)
+        ctx.check_equal("K113: the schedule names the EVSE", latest.get("evseId"), ctx.cp.cfg.evse_id)
