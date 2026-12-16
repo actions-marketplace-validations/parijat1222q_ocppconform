@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 431 implemented, 0 excluded, 147 not implemented.
+578 charge-point cases in the document: 432 implemented, 0 excluded, 146 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -505,7 +505,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_N_52_CS | Set Variable Monitoring - Removing a VariableMonitor | implemented |  |
 | TC_N_53_CS | Alert Event - Persistant over reboot | implemented |  |
 | TC_N_56_CS | Alert Event - Delta value NOT numeric exceeded | not_implemented |  |
-| TC_N_100_CS | Retrieve Log Information - DataCollectorLog - Success | not_implemented |  |
+| TC_N_100_CS | Retrieve Log Information - DataCollectorLog - Success | implemented |  |
 | TC_N_101_CS | Retrieve Log Information - validations | not_implemented |  |
 | TC_N_102_CS | Retrieve Log Information - Authentication - HTTP | not_implemented |  |
 | TC_N_103_CS | Retrieve Log Information - Authentication - HTTPS | not_implemented |  |
