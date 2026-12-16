@@ -508,6 +508,8 @@ class ReferenceChargePoint:
         self.tariff_refused: dict[tuple[int, int], bool] = {}
         self.tariff_central_cost: dict[tuple[int, int], bool] = {}
         self.tariff_problems: list[dict] = []
+        #: The running cost the CSMS reported for a session (E16).
+        self.csms_cost: dict[tuple[int, int], float] = {}
         #: Battery swaps the CSMS asked for, by request id (S01).
         self.battery_swaps: dict = {}
         #: How many charged batteries the station holds right now (S01).
@@ -4201,12 +4203,54 @@ class ReferenceChargePoint:
         self.driver_display["cost_source"] = source
 
     async def _on_cost_updated(self, call: rpc.Call) -> dict:
-        """The CSMS updates the running total cost; the station shows it and answers with it (I02.FR.02)."""
+        """The CSMS updates the running total cost; the station shows it and answers with it (I02.FR.02).
+
+        When the station holds a cost limit on the transaction, the cost the CSMS reports is what
+        decides whether the limit has been reached (E16).
+        """
         self._guard(call.action)
         payload = call.payload or {}
         total = payload.get("totalCost")
         self._show_cost(total, "CostUpdatedRequest", "cost_updated_not_displayed")
+        key = self._key()
+        if total is not None:
+            self.csms_cost[key] = float(total)
+        await self._check_cost_limit(key)
         return {"totalCost": total}
+
+    async def _check_cost_limit(self, key: tuple[int, int]) -> None:
+        """Suspend the session when the cost reaches the limit that applies to it (E16.FR.05)."""
+        transaction = self.transactions.get(key)
+        if transaction is None:
+            return
+        limit = (transaction.transaction_limit or {}).get("maxCost")
+        if limit is None or self.faults.on("cost_limit_ignored"):
+            return
+        spent = self.csms_cost.get(key)
+        if spent is None:
+            state = self.cost_state.get(key)
+            tariff = self._tariff_in_force(transaction.evse_id)
+            if state is None or tariff is None:
+                return
+            spent = self._authorized_spend(state, tariff)
+        if float(spent) < float(limit):
+            return
+        evse = self.evs.get(key)
+        if evse is not None:
+            evse.energy_transfer = False
+        transaction.omit_limit_once = True
+        await self._tx_update(key, "CostLimitReached", "SuspendedEVSE")
+
+    def set_transaction_limit(self, max_cost: float, currency: str | None = None) -> None:
+        """A cost limit is entered at the station for the running transaction (E16)."""
+        transaction = self.transaction
+        if transaction is None:
+            return
+        transaction.transaction_limit = {
+            "maxCost": float(max_cost),
+            "currency": currency or self.cfg.payment_currency,
+        }
+        self._spawn(self._report_transaction_limit(transaction), name="cp-tx-limit")
 
     # ------------------------------------------------------------ reservations
     def _evse_keys(self, evse_id: int) -> list[tuple[int, int]]:
