@@ -437,6 +437,8 @@ class ReferenceChargePoint:
         self.driver_display: dict[str, Any] = {}
         #: DisplayMessages the CSMS installed, by id (O01-O05).
         self.display_messages: dict[int, dict] = {}
+        #: The language each connector's driver chose (O03).
+        self.driver_language: dict[tuple[int, int], str] = {}
         #: The variable monitors the station holds, and the level and base that apply.
         self.monitors = default_monitors(self.cfg.connectors)
         #: The power each EVSE is delivering, which is what a Power monitor watches.
@@ -3193,6 +3195,10 @@ class ReferenceChargePoint:
         if status == "Accepted" and response.get("tariff"):
             await self._handle_authorize_tariff(key, token, response["tariff"])
         self._show_message(info.get("personalMessage"), "AuthorizeResponse", "personal_message_not_displayed")
+        language = info.get("language1")
+        if language and not self.faults.on("driver_language_ignored"):
+            # The driver's language preference decides which message text is shown (O03).
+            self.driver_language[key] = str(language)
         group = (info.get("groupIdToken") or {}).get("idToken")
         if group and not self.faults.on("group_id_ignored"):
             self.group_tokens[token] = group
@@ -3414,6 +3420,28 @@ class ReferenceChargePoint:
             return
         raise rpc.CallErrorResponse("SecurityError", "Charging station is not registered")
 
+    async def _serve_custom_trigger(self, name: str) -> None:
+        """Answer a custom trigger with the report it names (F03)."""
+        await self._send(
+            "NotifyEvent",
+            {
+                "generatedAt": utc_now(),
+                "seqNo": 0,
+                "tbc": False,
+                "eventData": [
+                    {
+                        "eventId": self._next_event_id(),
+                        "timestamp": utc_now(),
+                        "trigger": "Delta",
+                        "eventNotificationType": "HardWiredNotification",
+                        "actualValue": name,
+                        "component": {"name": "CustomizationCtrlr"},
+                        "variable": {"name": "CustomTriggers"},
+                    }
+                ],
+            },
+        )
+
     async def _on_trigger_message(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         requested = call.payload.get("requestedMessage")
@@ -3428,6 +3456,17 @@ class ReferenceChargePoint:
             "SignChargingStationCertificate",
             "SignV2GCertificate",
         }
+        if requested == "CustomTrigger":
+            # A custom trigger the station reported is served; one it never reported is not (F03).
+            offered = self.device_model.get_value("CustomizationCtrlr", "CustomTriggers", "")
+            wanted = call.payload.get("customTrigger")
+            if not wanted or wanted not in [item.strip() for item in offered.split(",") if item.strip()]:
+                if self.faults.on("custom_trigger_unknown_accepted"):
+                    return {"status": "Accepted"}
+                return {"status": "NotImplemented"}
+            if not self.faults.on("custom_trigger_not_served"):
+                self._spawn(self._serve_custom_trigger(str(wanted)), name="cp-custom-trigger")
+            return {"status": "Accepted"}
         if requested not in supported:
             if self.faults.on("trigger_unknown_accepted") or self.faults.on("trigger_not_implemented_accepted"):
                 return {"status": "Accepted"}
@@ -6323,8 +6362,26 @@ class ReferenceChargePoint:
             # The old message stays; the replacement is dropped.
             return {"status": "Accepted"}
         self.display_messages[message_id] = message
+        self._apply_driver_language(message)
         self.refresh_display()
         return {"status": "Accepted"}
+
+    def _apply_driver_language(self, message: dict) -> None:
+        """Show a message in the language the driver chose, when the CSMS sent it (O03.FR.05)."""
+        language = self.driver_language.get(self._key())
+        extras = message.get("messageExtra") or []
+        if not language or not extras:
+            return
+        chosen = next(
+            (extra for extra in extras if str(extra.get("language") or "").lower() == str(language).lower()),
+            None,
+        )
+        if chosen is None or self.faults.on("display_language_preference_ignored"):
+            return
+        entries = message.get("message") or []
+        if entries:
+            entries[0]["content"] = chosen.get("content")
+            entries[0]["language"] = chosen.get("language")
 
     # ------------------------------------------------- display: time and screen
     def _display_now(self):

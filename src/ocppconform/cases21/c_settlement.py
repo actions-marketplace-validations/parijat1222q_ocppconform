@@ -1678,3 +1678,116 @@ async def tc_e_103_cs_21(ctx: CaseContext) -> None:
         and ((reached[-1].get("costDetails") or {}).get("totalCost") or {}).get("typeOfCost") == "NormalCost",
         f"cost details={reached[-1].get('costDetails') if reached else None}",
     )
+
+
+@case21(
+    id="TC_F_100_CS",
+    block="F",
+    title="Trigger message - CustomTrigger",
+    purpose=(
+        "The station reports the custom triggers it serves, serves the one the CSMS asks for, and refuses a custom "
+        "trigger it never reported."
+    ),
+    requirements="F03.FR.01, F03.FR.02",
+    preconditions="the station reports at least one custom trigger",
+    assertions=(
+        "the station reports the custom triggers it serves",
+        "a custom trigger it reported is served",
+        "a custom trigger it never reported is refused",
+    ),
+    fault=FaultSpec(
+        name="custom_trigger_unknown_accepted_21",
+        description="Accepts a custom trigger it never reported.",
+        expected_case="TC_F_100_CS",
+        expected_check="TC_F_100: a custom trigger it never reported is refused",
+        station_switch="custom_trigger_unknown_accepted",
+    ),
+)
+async def tc_f_100_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    answer = await ctx.csms.call(
+        "GetVariables",
+        {
+            "getVariableData": [
+                {"component": {"name": "CustomizationCtrlr"}, "variable": {"name": "CustomTriggers"}}
+            ]
+        },
+    )
+    result = (answer.get("getVariableResult") or [{}])[0]
+    offered = str(result.get("attributeValue") or "")
+    ctx.check(
+        "TC_F_100: the station reports the custom triggers it serves",
+        (result.get("component") or {}).get("name") == "CustomizationCtrlr"
+        and (result.get("variable") or {}).get("name") == "CustomTriggers"
+        and bool(offered.strip()),
+        f"result={result}",
+    )
+    first = offered.split(",")[0].strip()
+    served = await ctx.csms.call(
+        "TriggerMessage", {"requestedMessage": "CustomTrigger", "customTrigger": first}
+    )
+    ctx.check_equal("TC_F_100: a custom trigger it reported is served", served.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    unknown = await ctx.csms.call(
+        "TriggerMessage", {"requestedMessage": "CustomTrigger", "customTrigger": "not-a-trigger-9f3a"}
+    )
+    ctx.check_equal(
+        "TC_F_100: a custom trigger it never reported is refused", unknown.get("status"), "NotImplemented"
+    )
+
+
+@case21(
+    id="TC_O_101_CS",
+    block="O",
+    title="Set Display Message - Language preference of the EV Driver",
+    purpose=(
+        "The driver's language comes with the authorization, and a message that carries a translation is shown in "
+        "that language rather than the default one."
+    ),
+    requirements="O03.FR.05, O03.FR.06",
+    preconditions="the CSMS answers the authorization with the driver's language",
+    assertions=(
+        "the station takes the driver's language from the authorization",
+        "the message is shown in the driver's language",
+    ),
+    fault=FaultSpec(
+        name="display_language_preference_ignored_21",
+        description="Shows the default message text although the driver's language is known and translated.",
+        expected_case="TC_O_101_CS",
+        expected_check="TC_O_101: the message is shown in the driver's language",
+        station_switch="display_language_preference_ignored",
+    ),
+    notes=(
+        "The document checks the display by visual inspection. The case checks the station's own display state "
+        "instead, which is the same fact without a human looking at a screen."
+    ),
+)
+async def tc_o_101_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default(
+        "Authorize", {"idTokenInfo": {"status": "Accepted", "language1": "de"}}
+    )
+    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.settle(0.3)
+    ctx.check_equal(
+        "TC_O_101: the station takes the driver's language from the authorization",
+        ctx.cp.driver_language.get(ctx.cp._key()),
+        "de",
+    )
+    answer = await ctx.csms.call(
+        "SetDisplayMessage",
+        {
+            "message": {
+                "id": 101,
+                "priority": "InFront",
+                "message": [{"language": "en", "content": "DefaultContent"}],
+                "messageExtra": [{"language": "de", "content": "ContentInCustomerLanguage1"}],
+            }
+        },
+    )
+    ctx.check_equal("TC_O_101: the message is accepted", answer.get("status"), "Accepted")
+    stored = ctx.cp.display_messages.get(101) or {}
+    content = ((stored.get("message") or [{}])[0]).get("content")
+    ctx.check_equal(
+        "TC_O_101: the message is shown in the driver's language", content, "ContentInCustomerLanguage1"
+    )

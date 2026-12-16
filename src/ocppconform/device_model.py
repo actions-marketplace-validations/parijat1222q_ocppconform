@@ -468,6 +468,8 @@ VARIABLES_21 = (
     # The tariff mechanism is a 2.1 feature; the instance names which part is enabled.
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Tariff"),
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Cost"),
+    # The custom triggers this station reports to the CSMS (F03).
+    V("CustomizationCtrlr", "CustomTriggers", "string", "ReadOnly", "ocppconform-diagnostics"),
     # An integrated payment terminal: what it authorizes, who settles, and who gives the receipt (C21).
     V("PaymentCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
     V("PaymentCtrlr", "AuthorizationAmount", "decimal", "ReadWrite", "50.00"),

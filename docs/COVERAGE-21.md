@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B, D, E, H, I, J, L, R are complete; blocks C, F, G, K, M, N, O, P, Q, S are in progress. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B, D, E, F, H, I, J, L, R are complete; blocks C, G, K, M, N, O, P, Q, S are in progress. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 536 implemented, 0 excluded, 42 not implemented.
+578 charge-point cases in the document: 538 implemented, 0 excluded, 40 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -257,7 +257,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_F_24_CS | Trigger message - StatusNotification - Specific EVSE - Occupied | implemented |  |
 | TC_F_26_CS | Trigger message - BootNotification - Rejected | implemented |  |
 | TC_F_27_CS | Trigger message - NotImplemented | implemented |  |
-| TC_F_100_CS | Trigger message - CustomTrigger | not_implemented |  |
+| TC_F_100_CS | Trigger message - CustomTrigger | implemented |  |
 | TC_G_01_CS | Connector status Notification - Available to Occupied | implemented |  |
 | TC_G_02_CS | Connector status Notification - Occupied to Available | implemented |  |
 | TC_G_03_CS | Change Availability EVSE - Operative to inoperative | implemented |  |
@@ -546,7 +546,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_O_38_CS | Set Display Message - State Unavailable | implemented |  |
 | TC_O_39_CS | Set Display Message - State Faulted | not_implemented |  |
 | TC_O_100_CS | Set Display Message - unsupported language | implemented |  |
-| TC_O_101_CS | Set Display Message - Language preference of the EV Driver | not_implemented |  |
+| TC_O_101_CS | Set Display Message - Language preference of the EV Driver | implemented |  |
 | TC_P_01_CS | Data Transfer to the Charging Station - Rejected / Unknown VendorId | implemented |  |
 | TC_P_03_CS | CustomData - Receive custom data | implemented |  |
 | TC_P_04_CS | Able to receive customData - ChargingProfile | not_implemented |  |
