@@ -160,6 +160,24 @@ class SmokeTest(unittest.TestCase):
         self.assertIn("TC_Q_130: the first needs name the modes the station can offer in scheduled control", names)
         self.assertIn("TC_Q_130: the second needs keep the offered modes and the scheduled control mode", names)
 
+    def test_the_evse_sleep_case_reports_the_energy_it_measures(self) -> None:
+        """Errata 2026-11 6.2.61 (pages 863/864) gives TC_Q_125_CS both phases and a measurand rule.
+
+        The station reports the imported energy register on the updated events, stays awake for
+        the profile that does not ask it to sleep, sleeps for the one that does, and carries the
+        same measured energy across the two events it sends while asleep.
+        """
+        report = run_suite("TC_Q_125_CS", protocol="2.1")
+        case = report["cases"][0]
+        self.assertEqual(case["status"], "pass", case)
+        names = {check["name"] for check in case["checks"]}
+        for name in (
+            "Q125: the station reports itself awake, with the measured energy, before it sleeps",
+            "Q125: the station goes to sleep",
+            "Q125: the two events while it sleeps carry the same measured energy",
+        ):
+            self.assertIn(name, names)
+
     def test_assertion_counts_are_deterministic(self) -> None:
         """Two runs of the same cases must assert the same number of things.
 

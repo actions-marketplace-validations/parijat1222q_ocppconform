@@ -477,7 +477,7 @@ async def tc_q_127_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("Q127: an Idle period that asks for nothing is accepted", empty.get("status"), "Accepted")
 
 
-def _idle_sleep_profile(ctx: CaseContext, profile_id: int) -> dict:
+def _idle_sleep_profile(ctx: CaseContext, profile_id: int, *, evse_sleep: bool = True) -> dict:
     return {
         "evseId": ctx.cp.cfg.evse_id,
         "chargingProfile": {
@@ -490,7 +490,7 @@ def _idle_sleep_profile(ctx: CaseContext, profile_id: int) -> dict:
                 "id": profile_id,
                 "chargingRateUnit": "W",
                 "chargingSchedulePeriod": [
-                    {"startPeriod": 0, "operationMode": "Idle", "evseSleep": True}
+                    {"startPeriod": 0, "operationMode": "Idle", "evseSleep": evse_sleep}
                 ],
             },
         },
@@ -556,9 +556,12 @@ async def tc_q_126_cs_21(ctx: CaseContext) -> None:
     requirements="Q10.FR.03, Q10.FR.04",
     preconditions="V2XChargingCtrlr.SupportedOperationModes contains Idle, SupportsFeature[EvseSleep] present",
     assertions=(
+        "the profile that leaves the EVSE awake is accepted",
+        "the station reports itself awake, with the measured energy, before it sleeps",
         "the sleep request is accepted",
         "the station goes to sleep",
         "the transaction event reports evseSleep as true",
+        "the two events while it sleeps carry the same measured energy",
     ),
     fault=FaultSpec(
         name="evse_sleep_not_entered_21",
@@ -571,28 +574,86 @@ async def tc_q_126_cs_21(ctx: CaseContext) -> None:
         config,
         v2x_session=True,
         evse_sleep_supported=True,
-        variables={("SmartChargingCtrlr", "RateUnit"): "W"},
+        variables={
+            ("SmartChargingCtrlr", "RateUnit"): "W",
+            # The document's preparation for this case: the station reports the imported energy
+            # register on every updated event (Errata 2026-11 6.2.61, pages 863/864).
+            ("SampledDataCtrlr", "TxUpdatedInterval"): "10",
+            ("SampledDataCtrlr", "TxUpdatedMeasurands"): "Energy.Active.Import.Register",
+        },
     ),
 )
 async def tc_q_125_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    ctx.csms.set_default("NotifyEVChargingSchedule", {"status": "Accepted"})
+    await common.v2x_control_bpt(ctx)
     await common.energy_transfer_started(ctx)
-    answer = await ctx.send("SetChargingProfile", _idle_sleep_profile(ctx, 1251))
-    ctx.check_equal("Q125: the sleep request is accepted", answer.get("status"), "Accepted")
+    # Without EVSE sleeping: the profile asks the EVSE to stay awake.
+    awake = await ctx.send("SetChargingProfile", _idle_sleep_profile(ctx, 1251, evse_sleep=False))
+    ctx.check_equal("Q125: the profile that leaves the EVSE awake is accepted", awake.get("status"), "Accepted")
     await ctx.settle(0.2)
-    ctx.check("Q125: the station goes to sleep", ctx.cp.evse_sleep is True, f"evse_sleep={ctx.cp.evse_sleep}")
     await ctx.cp._tx_update((ctx.cp.cfg.evse_id, 1), "ChargingStateChanged")
     await ctx.settle(0.2)
-    values = [
-        ((frame.payload or {}).get("transactionInfo") or {}).get("evseSleep")
+    awake_events = [
+        frame.payload or {}
         for frame in ctx.cp_calls("TransactionEvent")
         if (frame.payload or {}).get("eventType") == "Updated"
     ]
+    ctx.check(
+        "Q125: the station reports itself awake, with the measured energy, before it sleeps",
+        bool(awake_events)
+        and _evse_sleep(awake_events[-1]) is not True
+        and _first_measurand(awake_events[-1]) == "Energy.Active.Import.Register",
+        f"event={awake_events[-1] if awake_events else None}",
+    )
+    # With EVSE sleeping: the same Idle period, this time asking the EVSE to sleep.
+    sleep = await ctx.send("SetChargingProfile", _idle_sleep_profile(ctx, 1252, evse_sleep=True))
+    ctx.check_equal("Q125: the sleep request is accepted", sleep.get("status"), "Accepted")
+    await ctx.settle(0.2)
+    ctx.check("Q125: the station goes to sleep", ctx.cp.evse_sleep is True, f"evse_sleep={ctx.cp.evse_sleep}")
+    seen = len(ctx.cp_calls("TransactionEvent"))
+    await ctx.cp._tx_update((ctx.cp.cfg.evse_id, 1), "ChargingStateChanged")
+    await ctx.cp._tx_update((ctx.cp.cfg.evse_id, 1), "ChargingStateChanged")
+    await ctx.settle(0.2)
+    sleeping = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")[seen:]]
+    values = [_evse_sleep(event) for event in sleeping]
     ctx.check(
         "Q125: the transaction event reports evseSleep as true",
         any(value is True for value in values),
         f"evseSleep values={values}",
     )
+    energies = [_first_value(event) for event in sleeping]
+    ctx.check(
+        "Q125: the two events while it sleeps carry the same measured energy",
+        len(energies) >= 2
+        and all(energy is not None for energy in energies)
+        and len(set(energies)) == 1
+        and all(_first_measurand(event) == "Energy.Active.Import.Register" for event in sleeping),
+        f"energies={energies}",
+    )
+
+
+def _evse_sleep(event: dict) -> bool | None:
+    """evseSleep as the event carries it, under transactionInfo or transactionData."""
+    for key in ("transactionInfo", "transactionData"):
+        block = event.get(key) or {}
+        if "evseSleep" in block:
+            return block["evseSleep"]
+    return event.get("evseSleep")
+
+
+def _first_measurand(event: dict) -> str | None:
+    """The measurand of the first sampled value of the event's first meter value."""
+    meter = (event.get("meterValue") or [{}])[0]
+    sampled = (meter.get("sampledValue") or [{}])[0]
+    return sampled.get("measurand")
+
+
+def _first_value(event: dict) -> float | None:
+    meter = (event.get("meterValue") or [{}])[0]
+    sampled = (meter.get("sampledValue") or [{}])[0]
+    value = sampled.get("value")
+    return None if value is None else float(value)
 
 
 def _local_frequency_profile(

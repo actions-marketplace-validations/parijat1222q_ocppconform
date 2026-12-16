@@ -1530,18 +1530,30 @@ class ReferenceChargePoint:
         if cost_details is not None:
             payload["costDetails"] = cost_details
         if self.cfg.v2x_session and not self.faults.on("v2x_measurands_missing"):
+            # What an Updated event carries is the station's own SampledDataCtrlr setting when it
+            # has one; the V2X list is the fallback for a station that was not configured (Q10).
+            updated = tuple(self.device_model.get_list("SampledDataCtrlr", "TxUpdatedMeasurands"))
             configured = {
                 "Started": self.cfg.v2x_measurands_started,
                 "Updated": self.cfg.v2x_measurands_updated,
                 "Ended": self.cfg.v2x_measurands_ended,
             }.get(event_type, ())
+            if event_type == "Updated" and updated:
+                # What the station was told to report comes first, and the V2X measurands follow:
+                # an Updated event in a V2X session carries both (Q01.FR.33, Q10.FR.03).
+                configured = tuple(updated) + tuple(m for m in configured if m not in updated)
             sampled = [
                 {"value": 0.0, "measurand": measurand, "context": f"Transaction.{event_type}"}
                 for measurand in configured
             ]
-            sampled.append(
-                {"value": float(transaction.energy_wh), "measurand": "Energy.Active.Import.Register", "unitOfMeasure": {"unit": "Wh"}}
-            )
+            if "Energy.Active.Import.Register" not in configured:
+                sampled.append(
+                    {
+                        "value": float(transaction.energy_wh),
+                        "measurand": "Energy.Active.Import.Register",
+                        "unitOfMeasure": {"unit": "Wh"},
+                    }
+                )
             payload.setdefault("meterValue", []).append({"timestamp": utc_now(), "sampledValue": sampled})
         if transaction.started_offline or not self.online:
             payload["offline"] = True
