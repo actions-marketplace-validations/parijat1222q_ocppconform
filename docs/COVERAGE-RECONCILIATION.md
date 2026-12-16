@@ -12,8 +12,8 @@ ids are exact.
 | --- | --- | --- |
 | Part 6 charge-point cases (headings ending `_CS`) | 424 | 578 |
 | Distinct charge-point cases in the Part 5 matrix | 407 | 562 |
-| Cases this suite implements | 424 | 577 |
-| Part 6 cases not implemented | 0 | 1 |
+| Cases this suite implements | 424 | 578 |
+| Part 6 cases not implemented | 0 | 0 |
 
 ## Why 407 and 424 are both right
 
@@ -24,26 +24,20 @@ say every mandatory and every conditional case in a profile is implemented while
 Part 6 still has cases the suite does not carry. For 2.0.1 those two statements
 are both true and this table is the reconciliation.
 
-2.0.1 has no charge-point case left unimplemented. For 2.1 the split is not yet
-closed: 1 case is missing and all of them are inside the matrix as conditional
-cases. The
-2.1 conditional figure in `COVERAGE-PART5-21.md` is therefore a real gap, not a
-scoping difference.
+Neither document has a charge-point case left unimplemented: 424 of 424 for
+2.0.1 Edition 4 and 578 of 578 for 2.1 Edition 2. The figures in
+`COVERAGE-PART5.md` and `COVERAGE-PART5-21.md` count the matrix instead, so they
+are lower than the Part 6 totals by the cases no profile runs.
 
 ## 2.0.1 Edition 4
 
 Every charge-point case the document defines is implemented: 424 of 424, and the
 407 the Part 5 matrix assigns are among them.
 
-## The 1 missing in 2.1 Edition 2
+## 2.1 Edition 2
 
-Every one of them is a conditional case inside the Part 5 matrix, so the 2.1
-conditional figure in `COVERAGE-PART5-21.md` is a real gap rather than a scoping
-difference:
-
-| Case | What it checks |
-| --- | --- |
-| TC_Q_130 | V2X authorization with ISO 15118 service renegotiation - needs rejected |
+Every charge-point case the document defines is implemented: 578 of 578, and the
+562 the Part 5 matrix assigns are among them.
 
 ## What the suite does not claim
 
