@@ -1,0 +1,118 @@
+"""OCPP 2.1 block Q - external V2X control (Q05)."""
+
+from __future__ import annotations
+
+from ..case import CaseContext
+from ..cases import _common as common
+from ..faults import FaultSpec
+from . import case21
+
+BLOCK = "Q"
+
+
+def _external_control_config():
+    """The station of these cases: an EMS is connected locally and may limit the charge."""
+
+    def configure(config):
+        return config
+
+    return configure
+
+
+def _dynamic_profile(profile_id: int, limit: float) -> dict:
+    return {
+        "id": profile_id,
+        "stackLevel": 0,
+        "chargingProfilePurpose": "TxDefaultProfile",
+        "chargingProfileKind": "Dynamic",
+        "chargingSchedule": [
+            {
+                "id": 1,
+                "chargingRateUnit": "A",
+                "chargingSchedulePeriod": [
+                    {"startPeriod": 0, "limit": limit, "operationMode": "ExternalSetpoint"}
+                ],
+            }
+        ],
+    }
+
+
+async def _reported_profiles(ctx: CaseContext, request_id: int, evse_id: int) -> list[dict]:
+    await ctx.csms.call(
+        "GetChargingProfiles",
+        {
+            "requestId": request_id,
+            "evseId": evse_id,
+            "chargingProfile": {"chargingProfilePurpose": "TxDefaultProfile"},
+        },
+    )
+    await ctx.settle(0.6)
+    profiles: list[dict] = []
+    for payload in ctx.payloads("ReportChargingProfiles"):
+        if payload.get("requestId") != request_id:
+            continue
+        for profile in payload.get("chargingProfile") or []:
+            profiles.append(profile)
+    return profiles
+
+
+def _periods(profiles: list[dict]) -> list[dict]:
+    periods: list[dict] = []
+    for profile in profiles:
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        periods.extend(schedule.get("chargingSchedulePeriod") or [])
+    return periods
+
+
+@case21(
+    id="TC_Q_111_CS",
+    block=BLOCK,
+    title="External V2X control - with a charging profile from CSMS - setpoint",
+    purpose=(
+        "The CSMS installs a dynamic profile whose periods are driven by an external control system, and the "
+        "station reports the setpoint that system asks for."
+    ),
+    requirements="Q05.FR.01, Q05.FR.03, Q05.FR.05",
+    preconditions="an external control system is connected locally and may set the setpoint",
+    assertions=(
+        "the dynamic profile with an external setpoint is accepted",
+        "the profile is reported back with its id and stack level",
+        "the station reports the setpoint the external system set",
+    ),
+    fault=FaultSpec(
+        name="external_setpoint_not_reported_21",
+        description="Takes the external setpoint but never writes it into the schedule it reports.",
+        expected_case="TC_Q_111_CS",
+        expected_check="TC_Q_111: the station reports the setpoint the external system set",
+        station_switch="external_setpoint_not_reported",
+    ),
+)
+async def tc_q_111_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    evse_id = ctx.cp.cfg.evse_id
+    answer = await ctx.csms.call(
+        "SetChargingProfile", {"evseId": evse_id, "chargingProfile": _dynamic_profile(11, 16.0)}
+    )
+    ctx.check_equal("TC_Q_111: the dynamic profile with an external setpoint is accepted", answer.get("status"), "Accepted")
+    first = await _reported_profiles(ctx, 3, evse_id)
+    ctx.check(
+        "TC_Q_111: the profile is reported back with its id and stack level",
+        any(item.get("id") == 11 and item.get("stackLevel") == 0 for item in first),
+        f"profiles={first}",
+    )
+    multiplier = float(ctx.cp.cfg.external_setpoint_multiplier)
+    ctx.cp.set_external_setpoint(-6.0, -8.0)
+    second = await _reported_profiles(ctx, 4, evse_id)
+    periods = _periods(second)
+    wanted_active = round(-6.0 * multiplier, 3)
+    wanted_reactive = round(-8.0 * multiplier, 3)
+    ctx.check(
+        "TC_Q_111: the station reports the setpoint the external system set",
+        any(
+            period.get("setpoint") == wanted_active and period.get("setpointReactive") == wanted_reactive
+            for period in periods
+        ),
+        f"wanted setpoint={wanted_active} setpointReactive={wanted_reactive} periods={periods}",
+    )

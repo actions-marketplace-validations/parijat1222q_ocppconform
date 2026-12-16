@@ -219,6 +219,9 @@ class ChargePointConfig:
     #: external system has handed it one. A station that generates that profile says so
     #: here; a station that does not is a station that never generates one.
     external_constraint_limit: float = 16.0
+    # The multiplier a station applies to a setpoint an external control system asks for
+    # (Q05). It depends on the site's power electronics, so it is configuration.
+    external_setpoint_multiplier: float = 1.0
     v2x_measurands_started: tuple[str, ...] = ("Power.Active.Export", "Current.Export")
     v2x_measurands_updated: tuple[str, ...] = ("Power.Active.Export", "Current.Export", "Voltage")
     v2x_measurands_ended: tuple[str, ...] = ("Power.Active.Export",)
@@ -535,6 +538,8 @@ class ReferenceChargePoint:
         self.ev_soc: float | None = None
         #: Charging limits an external system put on the station, by profile id (K12).
         self.external_constraints: dict[int, dict] = {}
+        #: The setpoint an external control system last asked for (Q05).
+        self.external_setpoint: dict | None = None
         if self._external_constraint_band():
             self.generate_external_constraint()
         #: DER controls the CSMS installed, by controlId (R01, R04).
@@ -5518,6 +5523,30 @@ class ReferenceChargePoint:
             profile_id, self.cfg.external_constraint_limit if limit is None else limit
         )
         return profile_id
+
+    def set_external_setpoint(self, active: float, reactive: float | None = None) -> dict:
+        """An external control system sets the active and reactive setpoint (Q05).
+
+        The setpoint lands in the periods of every schedule that is driven externally, scaled by
+        the multiplier this station applies, so the CSMS reads it back on the next report.
+        """
+        multiplier = float(self.cfg.external_setpoint_multiplier)
+        active_value = round(float(active) * multiplier, 3)
+        reactive_value = None if reactive is None else round(float(reactive) * multiplier, 3)
+        self.external_setpoint = {"setpoint": active_value, "setpointReactive": reactive_value}
+        if self.faults.on("external_setpoint_not_reported"):
+            return self.external_setpoint
+        for profile in self.charging_profiles.values():
+            schedule = profile.get("chargingSchedule") or {}
+            if isinstance(schedule, list):
+                schedule = schedule[0] if schedule else {}
+            for period in schedule.get("chargingSchedulePeriod") or []:
+                if (period.get("operationMode") or "") != "ExternalSetpoint":
+                    continue
+                period["setpoint"] = active_value
+                if reactive_value is not None:
+                    period["setpointReactive"] = reactive_value
+        return self.external_setpoint
 
     def set_ev_soc(self, value: float | None) -> None:
         """Record the state of charge the EV reported, which a limitAtSoc schedule follows."""
