@@ -1626,11 +1626,23 @@ class ReferenceChargePoint:
             if key == "dayOfWeek":
                 if at.strftime("%A").lower() not in [str(day).lower() for day in value]:
                     return False
-            elif key == "validFrom":
-                if at < datetime.fromisoformat(str(value).replace("Z", "+00:00")):
+            elif key in ("validFromDate", "validToDate"):
+                bound = datetime.fromisoformat(str(value)[:10]).replace(tzinfo=timezone.utc)
+                if key == "validFromDate" and at < bound:
                     return False
-            elif key == "validTo":
-                if at > datetime.fromisoformat(str(value).replace("Z", "+00:00")):
+                if key == "validToDate" and at > bound + timedelta(days=1):
+                    return False
+            elif key in ("minTime", "maxTime"):
+                seconds = used.get("charging", 0.0) + used.get("idle", 0.0)
+                if key == "minTime" and seconds < float(value):
+                    return False
+                if key == "maxTime" and seconds > float(value):
+                    return False
+            elif key in ("minIdleTime", "maxIdleTime"):
+                seconds = used.get("idle", 0.0)
+                if key == "minIdleTime" and seconds < float(value):
+                    return False
+                if key == "maxIdleTime" and seconds > float(value):
                     return False
             elif key == "evseIds":
                 if evse_id not in [int(item) for item in value]:
@@ -2074,6 +2086,14 @@ class ReferenceChargePoint:
                 for group in ("energy", "chargingTime", "idleTime", "fixedFee")
             ):
                 return {"status": "Rejected"}
+            if not self.cfg.tariff_conditions_supported and not self.faults.on(
+                "transaction_tariff_conditions_accepted"
+            ):
+                for group in ("energy", "chargingTime", "idleTime", "fixedFee"):
+                    prices = (tariff.get(group) or {}).get("prices") or []
+                    if any(price.get("conditions") for price in prices):
+                        # This station prices without conditions; it cannot honour them (I11.FR.03).
+                        return {"status": "ConditionNotSupported"}
         stored = dict(tariff, evseId=transaction.evse_id)
         tokens = [transaction.id_token] if transaction.id_token else []
         self.driver_tariffs.setdefault(transaction.evse_id, {})[tariff["tariffId"]] = {

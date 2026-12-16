@@ -927,3 +927,84 @@ async def tc_i_113_cs_21(ctx: CaseContext) -> None:
     for label, tariff_id, groups, expected in steps:
         status = await change(tariff_id, **groups)
         ctx.check_equal(f"TC_I_113: {label}", status, expected)
+
+
+@case21(
+    id="TC_I_114_CS",
+    block=BLOCK,
+    title="Local Cost Calculation - Change transaction tariff - TariffConditionsSupported is false",
+    purpose=(
+        "A station that prices without conditions refuses a transaction tariff whose prices carry conditions, "
+        "rather than accepting a price it cannot evaluate."
+    ),
+    requirements="I11.FR.03",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] is true, ConditionsSupported[Tariff] is false",
+    assertions=("a transaction tariff with price conditions is refused",),
+    fault=FaultSpec(
+        name="transaction_tariff_conditions_accepted_21",
+        description="Takes a transaction tariff whose prices carry conditions although it prices without them.",
+        expected_case="TC_I_114_CS",
+        expected_check="TC_I_114: a transaction tariff with price conditions is refused",
+        station_switch="transaction_tariff_conditions_accepted",
+    ),
+)
+async def tc_i_114_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    transaction = ctx.cp.transaction
+    if transaction is None:
+        raise CaseAborted("no running transaction to change the tariff of")
+    conditions = {
+        "startTimeOfDay": "00:00",
+        "endTimeOfDay": "00:00",
+        "validFromDate": "2012-01-01",
+        "validToDate": "2027-12-31",
+        "minEnergy": 10,
+        "maxEnergy": 10000,
+        "minCurrent": 1,
+        "maxCurrent": 10,
+        "minPower": 1000,
+        "maxPower": 10000,
+        "minTime": 0,
+        "maxTime": 3600,
+        "minChargingTime": 0,
+        "maxChargingTime": 3600,
+        "minIdleTime": 0,
+        "maxIdleTime": 3600,
+        "dayOfWeek": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ],
+        "evseKind": "AC",
+    }
+    answer = await ctx.csms.call(
+        "ChangeTransactionTariff",
+        {
+            "transactionId": transaction.transaction_id,
+            "tariff": {
+                "tariffId": "Test System99",
+                "currency": "EUR",
+                "energy": {"prices": [{"priceKwh": 1.0, "conditions": conditions}]},
+                "fixedFee": {
+                    "prices": [
+                        {
+                            "conditions": {
+                                "paymentBrand": "PayMe",
+                                "paymentRecognition": "Debit",
+                            }
+                        }
+                    ]
+                },
+            },
+        },
+    )
+    ctx.check_equal(
+        "TC_I_114: a transaction tariff with price conditions is refused",
+        answer.get("status"),
+        "ConditionNotSupported",
+    )
