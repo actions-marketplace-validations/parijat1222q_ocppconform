@@ -1050,3 +1050,143 @@ async def tc_e_116_cs_21(ctx: CaseContext) -> None:
         ((ended[-1].get("transactionInfo") or {}) if ended else {}).get("stoppedReason"),
         "PowerLoss",
     )
+
+
+@case21(
+    id="TC_E_107_CS",
+    block="E",
+    title="Transactions with fixed cost, energy or time - CS specifies time limit",
+    purpose=(
+        "The CSMS puts a time limit on a running transaction, the station reports it, and when the time is up the "
+        "station reports that the limit was reached and stops the energy flow."
+    ),
+    requirements="E12.FR.01, E12.FR.02, E12.FR.03",
+    preconditions="State is EnergyTransferStarted",
+    assertions=(
+        "the time limit the CSMS set is reported on the transaction",
+        "the changed limit is reported again",
+        "the session reports the time limit being reached",
+    ),
+    fault=FaultSpec(
+        name="transaction_limit_not_enforced_21",
+        description="Ignores a time limit the CSMS put on the transaction.",
+        expected_case="TC_E_107_CS",
+        expected_check="TC_E_107: the session reports the time limit being reached",
+        station_switch="transaction_limit_not_enforced",
+    ),
+    timeout=180.0,
+    notes=(
+        "The document sets 3600 seconds and then 20. The case keeps the second change at a few seconds so it "
+        "finishes quickly; the limit itself is the CSMS's to choose, and the rule under test is that the station "
+        "reports and enforces it."
+    ),
+)
+async def tc_e_107_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    # The CSMS answers a TransactionEvent with the limit it wants.
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 3600, "currency": "EUR"}})
+    await ctx.cp.suspend_evse()
+    await ctx.settle(0.6)
+    first = [
+        payload
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "LimitSet"
+        and float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxTime") or 0) == 3600
+    ]
+    ctx.check(
+        "TC_E_107: the time limit the CSMS set is reported on the transaction",
+        bool(first),
+        f"triggerReasons={[payload.get('triggerReason') for payload in ctx.payloads('TransactionEvent')]}",
+    )
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 5, "currency": "EUR"}})
+    await ctx.cp.resume_evse()
+    await ctx.settle(0.6)
+    second = [
+        payload
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "LimitSet"
+        and float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxTime") or 0) == 5
+    ]
+    ctx.check(
+        "TC_E_107: the changed limit is reported again",
+        bool(second),
+        f"limits={[((payload.get('transactionInfo') or {}).get('transactionLimit')) for payload in ctx.payloads('TransactionEvent')]}",
+    )
+    await ctx.settle(6.0)
+    reached = [
+        payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "TimeLimitReached"
+    ]
+    ctx.check(
+        "TC_E_107: the session reports the time limit being reached",
+        bool(reached)
+        and ((reached[-1].get("transactionInfo") or {}).get("chargingState")) == "SuspendedEVSE",
+        f"reached={reached}",
+    )
+
+
+@case21(
+    id="TC_E_105_CS",
+    block="E",
+    title="Transactions with fixed cost, energy or time - CSMS specifies time limit",
+    purpose=(
+        "The CSMS sets a time limit on a session as it starts, the station reports it, and a later, shorter limit "
+        "is reported and then enforced."
+    ),
+    requirements="E12.FR.01, E12.FR.02, E12.FR.03",
+    preconditions="State is EVConnectedPreSession",
+    assertions=(
+        "the limit that came with the first event is reported",
+        "the shortened limit is reported",
+        "the session reports the time limit being reached",
+    ),
+    fault=FaultSpec(
+        name="changed_transaction_limit_ignored_21",
+        description="Keeps the first time limit and ignores the shorter one the CSMS sets later.",
+        expected_case="TC_E_105_CS",
+        expected_check="TC_E_105: the session reports the time limit being reached",
+        station_switch="transaction_limit_not_enforced",
+    ),
+    timeout=180.0,
+    notes=(
+        "The document uses 3600 seconds and then 300; the case shortens the second limit to a few seconds so it "
+        "finishes quickly, and the rule under test is the same."
+    ),
+)
+async def tc_e_105_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 3600, "currency": "EUR"}})
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.6)
+    limits = [
+        float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxTime") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+    ]
+    ctx.check(
+        "TC_E_105: the limit that came with the first event is reported",
+        any(abs(value - 3600) <= 0.01 for value in limits),
+        f"limits={limits}",
+    )
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 5, "currency": "EUR"}})
+    await ctx.cp.suspend_evse()
+    await ctx.settle(0.6)
+    limits = [
+        float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxTime") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+    ]
+    ctx.check(
+        "TC_E_105: the shortened limit is reported",
+        any(abs(value - 5) <= 0.01 for value in limits),
+        f"limits={limits}",
+    )
+    await ctx.settle(6.0)
+    reached = [
+        payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "TimeLimitReached"
+    ]
+    ctx.check(
+        "TC_E_105: the session reports the time limit being reached",
+        bool(reached),
+        f"triggerReasons={[payload.get('triggerReason') for payload in ctx.payloads('TransactionEvent')]}",
+    )

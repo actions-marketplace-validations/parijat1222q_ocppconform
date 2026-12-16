@@ -1334,6 +1334,7 @@ class ReferenceChargePoint:
         )
         self._start_meter_loop(key)
         self._start_cost_loop(key)
+        self._start_limit_loop(key)
 
     async def _tx_event(
         self,
@@ -1406,6 +1407,7 @@ class ReferenceChargePoint:
         if meter_values:
             payload["meterValue"] = meter_values
         if event_type == "Started":
+            transaction.started_monotonic = time.monotonic()
             state = self.cost_state.get((transaction.evse_id, transaction.connector_id))
             if state is not None:
                 state["started"] = payload["timestamp"]
@@ -3267,6 +3269,50 @@ class ReferenceChargePoint:
         self.driver_tariffs.setdefault(key[0], {})[tariff_id] = {"tariff": stored, "idTokens": [token]}
         self.events.append(f"driver tariff {tariff_id} taken for {token}")
 
+    def _start_limit_loop(self, key: tuple[int, int]) -> None:
+        if any(not task.done() and task.get_name() == f"cp-limits-{key[0]}-{key[1]}" for task in self._tasks):
+            return
+        self._spawn(self._limit_loop(key), name=f"cp-limits-{key[0]}-{key[1]}")
+
+    async def _limit_loop(self, key: tuple[int, int]) -> None:
+        """Watch the limits the CSMS put on the transaction (E10, E11, E12)."""
+        while self.transactions.get(key) is not None:
+            await asyncio.sleep(0.5)
+            transaction = self.transactions.get(key)
+            if transaction is None:
+                return
+            limit = transaction.transaction_limit or {}
+            if not limit:
+                continue
+            started = getattr(transaction, "started_monotonic", None)
+            if started is None:
+                continue
+            elapsed = time.monotonic() - started
+            reached: tuple[str, str] | None = None
+            max_time = limit.get("maxTime")
+            max_energy = limit.get("maxEnergy")
+            max_cost = limit.get("maxCost")
+            if max_time is not None and elapsed >= float(max_time):
+                reached = ("TimeLimitReached", "TimeLimit")
+            elif max_energy is not None and transaction.energy_wh >= float(max_energy):
+                reached = ("EnergyLimitReached", "EnergyLimit")
+            elif max_cost is not None and transaction.id_token and str(transaction.id_token).startswith("PAY-"):
+                state = self.cost_state.get(key)
+                tariff = self._tariff_in_force(transaction.evse_id)
+                if state is not None and tariff is not None and self._authorized_spend(state, tariff) >= float(max_cost):
+                    reached = ("CostLimitReached", "CostLimit")
+            if reached is None:
+                continue
+            if self.faults.on("transaction_limit_not_enforced"):
+                continue
+            evse = self.evs.get(key)
+            if evse is not None:
+                evse.energy_transfer = False
+            if self.transactions.get(key) is None:
+                return
+            await self._tx_update(key, reached[0], "SuspendedEVSE")
+            return
+
     async def _deauthorize(self, key: tuple[int, int]) -> None:
         """The CSMS called the token invalid: end the transaction."""
         if any(self.faults.on(name) for name in KEEP_RUNNING_FAULTS):
@@ -3641,6 +3687,7 @@ class ReferenceChargePoint:
         )
         self._start_meter_loop(key)
         self._start_cost_loop(key)
+        self._start_limit_loop(key)
         if self.evs[key].energy_transfer:
             return
         self.evs[key].energy_transfer = True
