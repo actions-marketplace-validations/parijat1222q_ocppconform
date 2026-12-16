@@ -7,6 +7,8 @@ remote start; the profile itself is not applied before the transaction exists.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..case import CaseContext, case
 from ..faults import FaultSpec
 from . import _common as common
@@ -75,4 +77,51 @@ async def tc_k_38_cs(ctx: CaseContext) -> None:
         "transactionInfo.remoteStartId is present",
         "remoteStartId" in ((started[-1] if started else {}).get("transactionInfo") or {}),
         f"transactionInfo={(started[-1] if started else {}).get('transactionInfo')}",
+    )
+
+
+@case(
+    id="TC_K_15_CS",
+    block=BLOCK,
+    table="Table 96",
+    title="Set Charging Profile - Not Supported",
+    part6=f"{DOC} Table 96, TC_K_15_CS",
+    purpose="A station that does not support smart charging answers the call with a NotSupported error rather "
+            "than with a status the CSMS would have to interpret.",
+    requirements="N/a",
+    preconditions="SmartChargingCtrlr.Enabled is false",
+    assertions=("the call is answered with a CALLERROR NotSupported",),
+    fault=FaultSpec(
+        name="smart_charging_disabled_answers_response",
+        description="Answers a response status instead of the NotSupported error.",
+        expected_case="TC_K_15_CS",
+        expected_check="K15: the call is answered with a CALLERROR NotSupported",
+    ),
+    configure=lambda config: replace(
+        config, variables={("SmartChargingCtrlr", "Enabled"): "false"}
+    ),
+)
+async def tc_k_15_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 151,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxDefaultProfile",
+                "chargingProfileKind": "Absolute",
+                "chargingSchedule": [
+                    {
+                        "id": 1,
+                        "chargingRateUnit": "A",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 16.0, "numberPhases": 3}],
+                    }
+                ],
+            },
+        },
+    )
+    ctx.check_equal(
+        "K15: the call is answered with a CALLERROR NotSupported", response.get("__error__"), "NotSupported"
     )

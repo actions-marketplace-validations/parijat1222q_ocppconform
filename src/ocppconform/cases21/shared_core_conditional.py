@@ -3833,3 +3833,23 @@ async def run_o_18_cs_21(ctx: CaseContext) -> None:
 )
 async def run_p_04_cs_21(ctx: CaseContext) -> None:
     await p_custom_data.tc_p_04_cs(ctx)
+
+@case21(
+    id='TC_K_15_CS',
+    title='Set Charging Profile - Not Supported',
+    block='K',
+    purpose='A station that does not support smart charging answers the call with a NotSupported error rather than a status.',
+    requirements='N/a',
+    preconditions='SmartChargingCtrlr.Enabled is false',
+    assertions=('the call is answered with a CALLERROR NotSupported',),
+    fault=FaultSpec(
+        name='smart_charging_disabled_answers_response_21',
+        description='Answers a response status instead of the NotSupported error.',
+        expected_case='TC_K_15_CS',
+        expected_check='K15: the call is answered with a CALLERROR NotSupported',
+        station_switch='smart_charging_disabled_answers_response',
+    ),
+    configure=_TWINS['TC_K_15_CS'].configure,
+)
+async def run_k_15_cs_21(ctx: CaseContext) -> None:
+    await k_charging_profiles.tc_k_15_cs(ctx)

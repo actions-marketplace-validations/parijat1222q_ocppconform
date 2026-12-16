@@ -5925,6 +5925,9 @@ class ReferenceChargePoint:
         # 2.0.1 calls it csChargingProfiles, 2.1 calls it chargingProfile.
         profile = payload.get("csChargingProfiles") or payload.get("chargingProfile") or {}
         error = self._charging_profile_error(evse_id, profile)
+        if error == "NotSupported" and not self.faults.on("smart_charging_disabled_answers_response"):
+            # A station without smart charging answers the call itself, not a status (K15).
+            raise rpc.CallErrorResponse("NotSupported", "Smart charging is not supported by this station")
         if error:
             return error if isinstance(error, dict) else {"status": error}
         profile_id = profile.get("id")
