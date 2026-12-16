@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B, D, E, F, H, I, J, L, R are complete; blocks C, G, K, M, N, O, P, Q, S are in progress. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B, D, E, F, H, I, J, L, R, S are complete; blocks C, G, K, M, N, O, P, Q are in progress. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 542 implemented, 0 excluded, 36 not implemented.
+578 charge-point cases in the document: 543 implemented, 0 excluded, 35 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -585,4 +585,4 @@ Source: https://openchargealliance.org/downloads/
 | TC_R_108_CS | Charging station reporting a DER event | implemented |  |
 | TC_S_102_CS | Battery Swap - Remote Start - not enough batteries | implemented |  |
 | TC_S_104_CS | Battery Swap - Charging - Variables validation | implemented |  |
-| TC_S_105_CS | Battery Swap - Charging - Battery Swap Charging | not_implemented |  |
+| TC_S_105_CS | Battery Swap - Charging - Battery Swap Charging | implemented |  |

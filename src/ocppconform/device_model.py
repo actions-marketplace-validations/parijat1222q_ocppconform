@@ -534,6 +534,19 @@ class DeviceModel:
                     values_list=values,
                     supports_monitoring=monitoring,
                 )
+        for evse_id in sorted({connector[0] for connector in connectors}):
+            # A battery cartridge sits in every slot, and the CSMS can read how full it is (S02).
+            key = VariableKey(Component("BatteryCartridge", evse_id), "SoC")
+            self._entries.setdefault(
+                key,
+                VariableEntry(
+                    key=key,
+                    data_type="integer",
+                    mutability="ReadOnly",
+                    values={"Actual": "20"},
+                    supports_monitoring=True,
+                ),
+            )
         for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in extra_variables:
             key = VariableKey(component, variable, instance)
             self._entries[key] = VariableEntry(

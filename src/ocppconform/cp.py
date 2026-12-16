@@ -2454,6 +2454,49 @@ class ReferenceChargePoint:
                 results.append({"tariffId": tariff_id, "status": "NoTariff"})
         return {"clearTariffsResult": results}
 
+    async def charge_battery(self, evse_id: int | None = None, percent_per_second: float = 5.0) -> None:
+        """Charge the battery in a slot, reporting the target and the maximum (S02.FR.03, S02.FR.04)."""
+        evse_id = evse_id or self.cfg.evse_id
+        entry = self.device_model.find(Component("BatteryCartridge", evse_id), "SoC")
+        if entry is None:
+            return
+        target = float(self.device_model.get_int("BatterySwapCtrlr", "TargetSoc", 80))
+        maximum = float(self.device_model.get_int("BatterySwapCtrlr", "MaxSoc", 90))
+        soc = float(entry.actual() or 0)
+        reported_target = False
+        while soc < maximum:
+            await asyncio.sleep(0.2)
+            soc = min(maximum, soc + percent_per_second * 0.2)
+            entry.values["Actual"] = str(int(round(soc)))
+            if not reported_target and soc >= target:
+                reported_target = True
+                if not self.faults.on("battery_target_not_reported"):
+                    await self.status_notification(evse_id, self.cfg.connector_id, "Available")
+                    await self._send(
+                        "NotifyEvent",
+                        {
+                            "generatedAt": utc_now(),
+                            "seqNo": 0,
+                            "tbc": False,
+                            "eventData": [
+                                {
+                                    "eventId": self._next_event_id(),
+                                    "timestamp": utc_now(),
+                                    "trigger": "Delta",
+                                    "eventNotificationType": "HardWiredNotification",
+                                    "actualValue": "Available",
+                                    "component": {"name": "Connector"},
+                                    "variable": {"name": "AvailabilityState"},
+                                }
+                            ],
+                        },
+                    )
+        if soc >= maximum:
+            key = (evse_id, self.cfg.connector_id)
+            if self.transactions.get(key) is not None:
+                self.evs[key].energy_transfer = False
+                await self._tx_update(key, "EnergyLimitReached", "SuspendedEVSE")
+
     async def _on_request_battery_swap(self, call: rpc.Call) -> dict:
         """The CSMS asks the station to swap a battery for a driver (S01)."""
         self._guard(call.action)

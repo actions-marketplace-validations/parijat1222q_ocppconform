@@ -338,3 +338,93 @@ async def tc_n_104_cs_21(ctx: CaseContext) -> None:
         any(item.startswith("TargetDelta") for item in deltas),
         f"types={deltas}",
     )
+
+
+@case21(
+    id="TC_S_105_CS",
+    block="S",
+    title="Battery Swap - Charging - Battery Swap Charging",
+    purpose=(
+        "A swapped battery is charged in its slot: the station reports how full it is, frees the slot when it "
+        "reaches the target, and stops the charge when it reaches the maximum."
+    ),
+    requirements="S02.FR.01, S02.FR.03, S02.FR.04",
+    preconditions="BatterySwapCtrlr.Available is true, one battery below 96 percent",
+    assertions=(
+        "the station reports the state of charge of each slot",
+        "the target and the maximum are accepted",
+        "the slot is freed when the battery reaches the target",
+        "the charge stops when the battery reaches the maximum",
+    ),
+    fault=FaultSpec(
+        name="battery_target_not_reported_21",
+        description="Charges past the target state of charge without freeing the slot.",
+        expected_case="TC_S_105_CS",
+        expected_check="TC_S_105: the slot is freed when the battery reaches the target",
+        station_switch="battery_target_not_reported",
+    ),
+    timeout=180.0,
+)
+async def tc_s_105_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    evse_id = ctx.cp.cfg.evse_id
+    answer = await ctx.csms.call(
+        "GetVariables",
+        {
+            "getVariableData": [
+                {
+                    "component": {"name": "BatteryCartridge", "evse": {"id": evse_id}},
+                    "variable": {"name": "SoC"},
+                }
+            ]
+        },
+    )
+    result = (answer.get("getVariableResult") or [{}])[0]
+    soc = int(result.get("attributeValue") or 0)
+    ctx.check(
+        "TC_S_105: the station reports the state of charge of each slot",
+        result.get("attributeStatus") in ("Accepted", "Success") and 0 <= soc < 96,
+        f"result={result}",
+    )
+    for name, value in (("TargetSoc", str(soc + 2)), ("MaxSoc", str(soc + 4))):
+        reply = await ctx.csms.call(
+            "SetVariables",
+            {
+                "setVariableData": [
+                    {
+                        "component": {"name": "BatterySwapCtrlr"},
+                        "variable": {"name": name},
+                        "attributeValue": value,
+                    }
+                ]
+            },
+        )
+        status = ((reply.get("setVariableResult") or [{}])[0]).get("attributeStatus")
+        ctx.check_equal(f"TC_S_105: the {name} is accepted", status, "Accepted")
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.charge_battery(evse_id, percent_per_second=10.0)
+    await ctx.settle(0.4)
+    statuses = [payload.get("connectorStatus") for payload in ctx.payloads("StatusNotification")]
+    events = [
+        payload
+        for payload in ctx.payloads("NotifyEvent")
+        for event in payload.get("eventData") or []
+        if (event.get("variable") or {}).get("name") == "AvailabilityState"
+        and str(event.get("actualValue")) == "Available"
+        and event.get("trigger") == "Delta"
+    ]
+    ctx.check(
+        "TC_S_105: the slot is freed when the battery reaches the target",
+        bool(events) and statuses[-1:] == ["Available"],
+        f"statuses={statuses} events={events[:1]}",
+    )
+    stopped = [
+        payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "EnergyLimitReached"
+    ]
+    ctx.check(
+        "TC_S_105: the charge stops when the battery reaches the maximum",
+        bool(stopped)
+        and (stopped[-1].get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE",
+        f"stopped={stopped}",
+    )
