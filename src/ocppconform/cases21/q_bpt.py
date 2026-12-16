@@ -174,3 +174,156 @@ async def tc_q_103_cs_21(ctx: CaseContext) -> None:
         info.get("stoppedReason"),
         "ReqEnergyTransferRejected",
     )
+
+
+@case21(
+    id="TC_Q_102_CS",
+    block=BLOCK,
+    title="V2X Authorisation - ISO15118-20 - charging only before starting V2X",
+    purpose=(
+        "When the CSMS names no allowed energy transfer modes, the station falls back to plain charging and asks "
+        "for it, keeping the power the EV can take and give."
+    ),
+    requirements="Q02.FR.04",
+    preconditions="an EV that supports the V2X power transfer loop is connected",
+    assertions=(
+        "the station asks for plain charging rather than a bidirectional transfer",
+        "the needs still name every mode the station can offer",
+        "the needs keep the V2X charging parameters and the control mode",
+    ),
+    fault=FaultSpec(
+        name="v2x_fallback_ignored_21",
+        description="Asks for a bidirectional transfer even though the CSMS named no allowed modes.",
+        expected_case="TC_Q_102_CS",
+        expected_check="TC_Q_102: the station asks for plain charging rather than a bidirectional transfer",
+        station_switch="v2x_fallback_ignored",
+    ),
+    configure=lambda config: replace(
+        config,
+        v2x_session=True,
+        v2x_control_mode="ScheduledControl",
+        v2x_requires_allowed_modes=True,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A",
+        },
+    ),
+    notes=(
+        "Whether a station insists on the CSMS naming the allowed modes before it starts a bidirectional "
+        "transfer, or starts one on the EV's own request, differs between conformant products; the station "
+        "makes that configuration and this case configures the stricter one the document describes."
+    ),
+)
+async def tc_q_102_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.notify_ev_charging_needs()
+    await ctx.settle(0.5)
+    frames = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingNeeds")]
+    needs = (frames[-1].get("chargingNeeds") or {}) if frames else {}
+    ctx.check_equal(
+        "TC_Q_102: the station asks for plain charging rather than a bidirectional transfer",
+        needs.get("requestedEnergyTransfer"),
+        ctx.cp.cfg.v2x_charging_only_request,
+    )
+    ctx.check_equal(
+        "TC_Q_102: the needs still name every mode the station can offer",
+        list(needs.get("availableEnergyTransfer") or []),
+        list(ctx.cp.cfg.v2x_available_modes),
+    )
+    parameters = needs.get("v2xChargingParameters") or {}
+    ctx.check(
+        "TC_Q_102: the needs keep the V2X charging parameters and the control mode",
+        needs.get("controlMode") == "ScheduledControl"
+        and parameters.get("maxChargePower") == 10000
+        and parameters.get("maxDischargePower") == 5000,
+        f"needs={needs}",
+    )
+
+
+@case21(
+    id="TC_Q_104_CS",
+    block=BLOCK,
+    title="V2X Authorisation - ISO15118-20 - scheduled control",
+    purpose=(
+        "In a V2X session the station asks for a bidirectional transfer and hands the EV the two-step schedule the "
+        "CSMS answers with, inside the limits the CSMS set."
+    ),
+    requirements="Q01.FR.03, Q02.FR.05, Q02.FR.07",
+    preconditions="an EV that supports the V2X power transfer loop is connected",
+    assertions=(
+        "the needs the station forwards ask for a bidirectional transfer",
+        "the transaction profile with two steps is accepted",
+        "the schedule handed to the EV carries both steps inside the CSMS limits",
+    ),
+    fault=FaultSpec(
+        name="ev_schedule_periods_dropped_21",
+        description="Hands the EV only the first step of the schedule the CSMS sent.",
+        expected_case="TC_Q_104_CS",
+        expected_check="TC_Q_104: the schedule handed to the EV carries both steps inside the CSMS limits",
+        station_switch="ev_schedule_periods_dropped",
+    ),
+    configure=lambda config: replace(
+        _v2x_station()(config),
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("SmartChargingCtrlr", "RateUnit"): "A,W",
+        },
+    ),
+)
+async def tc_q_104_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    await ctx.cp.notify_ev_charging_needs()
+    await ctx.settle(0.4)
+    frames = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingNeeds")]
+    needs = (frames[-1].get("chargingNeeds") or {}) if frames else {}
+    ctx.check(
+        "TC_Q_104: the needs the station forwards ask for a bidirectional transfer",
+        needs.get("requestedEnergyTransfer") in ("AC_BPT", "DC_BPT")
+        and needs.get("controlMode") == "ScheduledControl"
+        and (needs.get("v2xChargingParameters") or {}).get("maxDischargePower") == 5000,
+        f"needs={needs}",
+    )
+    profile = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 1041,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": [
+                    {
+                        "id": 1,
+                        "chargingRateUnit": "W",
+                        "chargingSchedulePeriod": [
+                            {"startPeriod": 0, "limit": 1000, "numberPhases": 3},
+                            {"startPeriod": 300, "limit": 2000, "numberPhases": 3},
+                        ],
+                    }
+                ],
+            },
+        },
+    )
+    ctx.check_equal("TC_Q_104: the transaction profile with two steps is accepted", profile.get("status"), "Accepted")
+    await ctx.settle(0.5)
+    schedules = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingSchedule")]
+    payload = schedules[-1] if schedules else {}
+    schedule = payload.get("chargingSchedule") or {}
+    periods = schedule.get("chargingSchedulePeriod") or []
+    first = periods[0] if periods else {}
+    second = periods[1] if len(periods) > 1 else {}
+    ctx.check(
+        "TC_Q_104: the schedule handed to the EV carries both steps inside the CSMS limits",
+        payload.get("evseId") == ctx.cp.cfg.evse_id
+        and first.get("startPeriod") == 0
+        and (first.get("limit") or 0) <= 1000
+        and second.get("startPeriod") == 300
+        and (second.get("limit") or 0) <= 2000,
+        f"schedule={schedule}",
+    )

@@ -213,6 +213,13 @@ class ChargePointConfig:
     v2x_control_mode: str = "DynamicControl"
     #: Whether the station can renegotiate the ISO 15118 service when the CSMS rejects its needs (Q01).
     iso15118_renegotiation_supported: bool = True
+    #: The transfer mode a V2X station asks for, and the mode it asks for when the CSMS named no
+    #: allowed modes at all (Q02).
+    v2x_requested_mode: str = "DC_BPT"
+    v2x_charging_only_request: str = "DC"
+    v2x_available_modes: tuple[str, ...] = ("DC", "DC_BPT", "DC_ACDP", "DC_ACDP_BPT")
+    #: Whether a V2X transfer needs the CSMS to name the allowed energy transfer modes first (Q02).
+    v2x_requires_allowed_modes: bool = False
     #: Whether NotifyChargingLimit carries the schedule behind the limit (K12).
     notify_charging_limit_with_schedules: bool = True
     #: Whether the station can put its power electronics to sleep on request (Q10).
@@ -546,6 +553,8 @@ class ReferenceChargePoint:
         self.external_limits: dict | None = None
         #: When each profile was installed, which is where a Relative schedule starts.
         self.profile_installed_at: dict[int, datetime] = {}
+        #: The energy transfer modes the CSMS allowed in its Authorize answer, when it named any (Q02).
+        self.allowed_energy_transfer: list | None = None
         #: The profile id a single external limit is kept under, so a later one replaces it (Q06).
         self.single_external_limit_id: int | None = None
         if self._external_constraint_band():
@@ -2932,6 +2941,7 @@ class ReferenceChargePoint:
                 payload["iso15118CertificateHashData"] = hash_data
             payload["certificate"] = certificate_pem
         response = await self._send("Authorize", payload)
+        self.allowed_energy_transfer = response.get("allowedEnergyTransfer")
         info = response.get("idTokenInfo") or {}
         status = info.get("status") or "Invalid"
         certificate_status = response.get("certificateStatus")
@@ -3014,6 +3024,8 @@ class ReferenceChargePoint:
         # The EV is handed the CSMS schedule as it stands, so the limits it sees are the ones
         # the CSMS set, field for field.
         periods = [dict(period) for period in schedule.get("chargingSchedulePeriod") or []]
+        if self.faults.on("ev_schedule_periods_dropped") and len(periods) > 1:
+            periods = periods[:1]
         if not periods:
             periods = [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}]
         payload = {
@@ -3066,9 +3078,17 @@ class ReferenceChargePoint:
             parameters: dict = {"maxChargePower": 10000, "maxDischargePower": 5000}
             if target_energy is not None:
                 parameters["evTargetEnergyRequest"] = target_energy
+            requested = self.cfg.v2x_requested_mode
+            if (
+                self.cfg.v2x_requires_allowed_modes
+                and not self.allowed_energy_transfer
+                and not self.faults.on("v2x_fallback_ignored")
+            ):
+                # The CSMS named no allowed modes, so the station asks for plain charging (Q02.FR.04).
+                requested = self.cfg.v2x_charging_only_request
             needs = {
-                "requestedEnergyTransfer": "DC_BPT",
-                "availableEnergyTransfer": ["DC", "DC_BPT", "DC_ACDP", "DC_ACDP_BPT"],
+                "requestedEnergyTransfer": requested,
+                "availableEnergyTransfer": list(self.cfg.v2x_available_modes),
                 "controlMode": self.cfg.v2x_control_mode,
                 "v2xChargingParameters": parameters,
             }
