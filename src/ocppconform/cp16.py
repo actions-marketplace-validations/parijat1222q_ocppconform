@@ -844,7 +844,12 @@ class ReferenceChargePoint16:
         cached = cache_enabled and pre_authorize and tag in self.authorization_cache
         if cached and self.faults.on("remote_start_authorizes_cached_tag"):
             cached = False
-        if wants_authorize and not cached:
+        # A tag the CSMS put in the local authorization list needs no Authorize.req either (2.18.4).
+        list_enabled = str(self.configuration.get("LocalAuthListEnabled", "false")).lower() == "true"
+        local_known = list_enabled and pre_authorize and self.local_auth_list.get(tag) == "Accepted"
+        if local_known and self.faults.on("remote_start_authorizes_local_tag"):
+            local_known = False
+        if wants_authorize and not cached and not local_known:
             await self.authorize(tag)
         if self.faults.on("no_start_after_remote_start"):
             return {}

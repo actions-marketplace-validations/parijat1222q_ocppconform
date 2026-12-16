@@ -70,8 +70,15 @@
     "section": ""
   },
   {
-    "id": "TC_008_CS",
+    "id": "TC_008_1_CS",
     "name": "Regular Start Charging Session – Id in Local Authorization List",
+    "document": "OCPP 1.6 Test case document OCTT (2025-04)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
+    "section": ""
+  },
+  {
+    "id": "TC_008_2_CS",
+    "name": "Remote Start Charging Session – Id in Local Authorization List",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""

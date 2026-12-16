@@ -1420,7 +1420,7 @@ async def tc_007_2_cs(ctx: Case16Context) -> None:
 
 
 @case16(
-    id="TC_008_CS",
+    id="TC_008_1_CS",
     title="Regular Start Charging Session - Id in Local Authorization List",
     section="2.17.3",
     purpose="A tag the CSMS put in the local authorization list starts a session without another Authorize.",
@@ -1434,7 +1434,7 @@ async def tc_007_2_cs(ctx: Case16Context) -> None:
     fault=FaultSpec(
         name="authorize_ignores_local_list",
         description="Asks the CSMS to authorize a tag it already has in its local authorization list.",
-        expected_case="TC_008_CS",
+        expected_case="TC_008_1_CS",
         expected_check="the station does not ask the CSMS to authorize a tag it already holds locally",
     ),
 )
@@ -1456,6 +1456,76 @@ async def tc_008_cs(ctx: Case16Context) -> None:
               f"{len(ctx.cp_calls('Authorize')) - before} Authorize.req")
     ctx.check("the station still starts the transaction", bool(ctx.cp_calls("StartTransaction")),
               f"{len(ctx.cp_calls('StartTransaction'))} StartTransaction(s)")
+
+
+@case16(
+    id="TC_008_2_CS",
+    title="Remote Start Charging Session - Id in Local Authorization List",
+    section="2.18.4",
+    purpose=(
+        "A RemoteStartTransaction for a tag the CSMS put in the local authorization list starts without "
+        "an Authorize.req."
+    ),
+    requirements="1.6 §5.9 SendLocalList, §5.11 RemoteStartTransaction, AuthorizeRemoteTxRequests",
+    preconditions="LocalPreAuthorize, LocalAuthListEnabled and AuthorizeRemoteTxRequests are true",
+    assertions=(
+        "the station accepts the local authorization list",
+        "the station accepts the RemoteStartTransaction",
+        "the connector reports Preparing",
+        "the station does not ask the CSMS about a tag it holds locally",
+        "the cable starts the transaction for that tag",
+        "the connector reports Charging",
+    ),
+    fault=FaultSpec(
+        name="remote_start_authorizes_local_tag",
+        description="Asks the CSMS about a tag it holds in its local authorization list before a remote start.",
+        expected_case="TC_008_2_CS",
+        expected_check="the station does not ask the CSMS about a tag it holds locally",
+    ),
+    cp_config=lambda cfg: cfg.configuration.update(
+        {
+            "AuthorizationCacheEnabled": "false",
+            "LocalPreAuthorize": "true",
+            "LocalAuthListEnabled": "true",
+            "AuthorizeRemoteTxRequests": "true",
+        }
+    ),
+)
+async def tc_008_2_cs(ctx: Case16Context) -> None:
+    await ctx.cp.boot()
+    tag = "TAG-16-LOCAL1"
+    answer = await ctx.send(
+        "SendLocalList",
+        {
+            "listVersion": 1,
+            "updateType": "Full",
+            "localAuthorizationList": [{"idTag": tag, "idTagInfo": {"status": "Accepted"}}],
+        },
+    )
+    ctx.check_equal("the station accepts the local authorization list", answer.get("status"), "Accepted")
+    before = len(ctx.cp_calls("Authorize"))
+
+    remote = await ctx.send("RemoteStartTransaction", {"idTag": tag, "connectorId": 1})
+    ctx.check_equal("the station accepts the RemoteStartTransaction", remote.get("status"), "Accepted")
+    await ctx.settle(0.1)
+    statuses = [call["payload"].get("status") for call in ctx.cp_calls("StatusNotification")]
+    ctx.check("the connector reports Preparing", statuses[-1:] == ["Preparing"], f"statuses {statuses}")
+
+    await ctx.cp.plug_in(1)
+    await ctx.settle(0.1)
+    ctx.check(
+        "the station does not ask the CSMS about a tag it holds locally",
+        len(ctx.cp_calls("Authorize")) == before,
+        f"{len(ctx.cp_calls('Authorize')) - before} Authorize.req",
+    )
+    starts = ctx.cp_calls("StartTransaction")
+    ctx.check(
+        "the cable starts the transaction for that tag",
+        bool(starts) and starts[-1]["payload"].get("idTag") == tag,
+        f"payload {starts[-1]['payload'] if starts else None}",
+    )
+    statuses = [call["payload"].get("status") for call in ctx.cp_calls("StatusNotification")]
+    ctx.check("the connector reports Charging", "Charging" in statuses, f"statuses {statuses}")
 
 
 @case16(
