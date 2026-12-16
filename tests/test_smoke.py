@@ -94,6 +94,23 @@ class SmokeTest(unittest.TestCase):
         self.assertIn("TC_Q_102: the needs offer a plain mode together with its bidirectional twin", names)
         self.assertIn("TC_Q_102: the station hands the schedule it follows to the CSMS", names)
 
+    def test_the_v2x_control_state_is_named_for_the_configured_protocol(self) -> None:
+        """Errata 2026-11 6.2.62 (pages 809-878) keeps one BPT state per EV protocol.
+
+        Which state a case runs is configuration, so the state names itself after the protocol
+        rather than assuming ISO 15118, and the cases record it under that name.
+        """
+        from ocppconform.cases._common import v2x_control_state_name
+
+        self.assertEqual(v2x_control_state_name("ISO15118"), "Iso1511820V2xControlBpt")
+        self.assertEqual(v2x_control_state_name("chademo"), "CHAdeMOV2xControlBpt")
+        report = run_suite("TC_Q_126_CS", protocol="2.1")
+        names = [check["name"] for check in report["cases"][0]["checks"]]
+        self.assertTrue(
+            any(name.startswith("Iso1511820V2xControlBpt:") for name in names),
+            f"the reusable state did not report itself: {names}",
+        )
+
     def test_assertion_counts_are_deterministic(self) -> None:
         """Two runs of the same cases must assert the same number of things.
 

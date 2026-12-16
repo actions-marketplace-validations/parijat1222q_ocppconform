@@ -267,11 +267,14 @@ async def tc_q_102_cs_21(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.4)
     schedules = ctx.cp_calls("NotifyEVChargingSchedule")
-    ctx.check(
-        "TC_Q_102: the station hands the schedule it follows to the CSMS",
-        bool(schedules),
-        f"NotifyEVChargingSchedule count={len(schedules)}",
-    )
+    if str(ctx.cp.cfg.ev_protocol).strip().upper() != "CHADEMO":
+        # The document requires the schedule notification for ISO 15118 and leaves it optional
+        # for CHAdeMO, which is why it is asserted only where it is required (6.2.62, p809-878).
+        ctx.check(
+            "TC_Q_102: the station hands the schedule it follows to the CSMS",
+            bool(schedules),
+            f"NotifyEVChargingSchedule count={len(schedules)}",
+        )
 
 
 @case21(
@@ -436,11 +439,13 @@ async def tc_q_107_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("TC_Q_107: the charging only profile is accepted", profile.get("status"), "Accepted")
     await ctx.settle(0.4)
     schedules = ctx.cp_calls("NotifyEVChargingSchedule")
-    ctx.check(
-        "TC_Q_107: the station hands the charging only schedule to the EV",
-        bool(schedules),
-        f"NotifyEVChargingSchedule count={len(schedules)}",
-    )
+    iso = str(ctx.cp.cfg.ev_protocol).strip().upper() != "CHADEMO"
+    if iso:
+        ctx.check(
+            "TC_Q_107: the station hands the charging only schedule to the EV",
+            bool(schedules),
+            f"NotifyEVChargingSchedule count={len(schedules)}",
+        )
     answer = await ctx.csms.call(
         "NotifyAllowedEnergyTransfer", {"evseId": ctx.cp.cfg.evse_id, "allowedEnergyTransfer": ["DC", "DC_BPT"]}
     )
@@ -486,11 +491,12 @@ async def tc_q_107_cs_21(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.5)
     after = ctx.cp_calls("NotifyEVChargingSchedule")
-    ctx.check(
-        "TC_Q_107: the station hands the renegotiated schedule to the EV",
-        len(after) >= 2,
-        f"NotifyEVChargingSchedule count={len(after)}",
-    )
+    if iso:
+        ctx.check(
+            "TC_Q_107: the station hands the renegotiated schedule to the EV",
+            len(after) >= 2,
+            f"NotifyEVChargingSchedule count={len(after)}",
+        )
 
 
 @case21(

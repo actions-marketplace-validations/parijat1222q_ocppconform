@@ -206,6 +206,32 @@ async def energy_transfer_started(ctx: CaseContext) -> None:
     )
 
 
+def v2x_control_state_name(protocol: str) -> str:
+    """The reusable state the document names for the EV protocol the station is configured with."""
+    return "CHAdeMOV2xControlBpt" if str(protocol).strip().upper() == "CHADEMO" else "Iso1511820V2xControlBpt"
+
+
+async def v2x_control_bpt(ctx: CaseContext) -> None:
+    """Reusable state Iso1511820V2xControlBpt / CHAdeMOV2xControlBpt.
+
+    The document keeps one state per EV protocol, and both end in the same place: the EV and the
+    station have agreed a bidirectional transfer, and the station tells the CSMS what it needs in
+    the control mode the EV asked for. Which protocol the EV speaks is configuration, so the state
+    names itself after it rather than assuming ISO 15118 (Errata 2026-11 6.2.62, pages 809-878).
+    """
+    state = v2x_control_state_name(getattr(ctx.cp.cfg, "ev_protocol", "ISO15118"))
+    await ctx.cp.notify_ev_charging_needs()
+    await ctx.settle(0.3)
+    frames = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingNeeds")]
+    needs = (frames[-1].get("chargingNeeds") or {}) if frames else {}
+    ctx.check(
+        f"{state}: the station asks for a bidirectional transfer in {ctx.cp.cfg.v2x_control_mode}",
+        str(needs.get("requestedEnergyTransfer", "")).endswith("BPT")
+        and needs.get("controlMode") == ctx.cp.cfg.v2x_control_mode,
+        f"needs={needs}",
+    )
+
+
 async def stop_authorized(ctx: CaseContext, token: str | None = None) -> None:
     """Reusable state StopAuthorized: the same idToken stops the transaction."""
     token = token or ctx.cp.cfg.valid_id_token

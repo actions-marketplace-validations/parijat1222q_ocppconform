@@ -122,6 +122,15 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     Setting(
         "station",
+        "ev_protocol",
+        "ISO15118",
+        "Which EV control protocol the EV speaks: ISO15118 or CHAdeMO. Both negotiate a "
+        "bidirectional transfer and both send their charging needs; the reusable state that sets "
+        "a V2X session up differs between them.",
+        "str",
+    ),
+    Setting(
+        "station",
         "v2x_measurands_started",
         ["Power.Active.Export", "Current.Export"],
         "Measurands a V2X transaction reports when it starts.",
@@ -270,6 +279,7 @@ class Config:
             display_languages=tuple(s["display_languages"]),
             der_control_types=tuple(s["der_control_types"]),
             v2x_session=bool(s["v2x_session"]),
+            ev_protocol=str(s["ev_protocol"]),
             v2x_measurands_started=tuple(s["v2x_measurands_started"]),
             v2x_measurands_updated=tuple(s["v2x_measurands_updated"]),
             v2x_measurands_ended=tuple(s["v2x_measurands_ended"]),

@@ -423,6 +423,7 @@ async def tc_q_110_cs_21(ctx: CaseContext) -> None:
 async def tc_q_127_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
+    await common.v2x_control_bpt(ctx)
     transaction_id = ctx.cp.transaction.transaction_id
 
     def payload(profile_id: int, **period_values) -> dict:
@@ -525,6 +526,7 @@ def _idle_sleep_profile(ctx: CaseContext, profile_id: int) -> dict:
 async def tc_q_126_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
+    await common.v2x_control_bpt(ctx)
     answer = await ctx.send("SetChargingProfile", _idle_sleep_profile(ctx, 1261))
     ctx.check_equal("Q126: the sleep request is accepted", answer.get("status"), "Accepted")
     await ctx.settle(0.2)
@@ -979,7 +981,10 @@ async def tc_q_123_cs_21(ctx: CaseContext) -> None:
     ),
     notes=(
         "The CSMS answer is scripted: it refuses the V2X needs and answers the second request with "
-        "NoChargingProfile, which is the answer the document's steps name."
+        "NoChargingProfile, which is the answer the document's steps name.",
+        "The needs request is required for ISO 15118 and optional for CHAdeMO, which sends them over "
+        "its own control protocol instead; the case asserts what both protocols send (Errata 2026-11 "
+        "6.2.62, pages 809-878).",
     ),
     configure=lambda config: replace(config, v2x_session=True),
 )

@@ -251,6 +251,10 @@ class ChargePointConfig:
     v2x_operation_modes: tuple[str, ...] = ("ChargingOnly", "CentralSetpoint", "LocalFrequency")
     #: Whether the station always starts a session in charging only, even when the EV asks for V2X (Q02).
     v2x_starts_charging_only: bool = False
+    #: Which EV control protocol the EV speaks: ISO15118 or CHAdeMO. Both negotiate a bidirectional
+    #: transfer and both send their charging needs, but the reusable state that sets the session up
+    #: differs (Q01, Q10; Errata 2026-11 6.2.62, pages 809-878).
+    ev_protocol: str = "ISO15118"
     #: Whether NotifyChargingLimit carries the schedule behind the limit (K12).
     notify_charging_limit_with_schedules: bool = True
     #: Whether the station can put its power electronics to sleep on request (Q10).
