@@ -190,6 +190,8 @@ class ChargePointConfig:
         "RandomizedDelay",
         "LimitAtSoC",
     )
+    #: Whether this station does local cost calculation with tariffs (I01).
+    tariff_support: bool = True
     #: Whether this station swaps batteries, and how many charged ones it holds (S01).
     battery_swapping: bool = False
     batteries_available: int = 0
@@ -1338,6 +1340,10 @@ class ReferenceChargePoint:
             transaction_info["evseSleep"] = self.evse_sleep
         if self.operation_mode != "ChargingOnly" and not self.faults.on("operation_mode_missing_from_tx"):
             transaction_info["operationMode"] = self.operation_mode
+        if not self.faults.on("tariff_id_missing_from_tx"):
+            tariff_id = self.tariff_id_for(transaction.evse_id)
+            if tariff_id:
+                transaction_info["tariffId"] = tariff_id
         if getattr(transaction, "transaction_limit", None) and not self.faults.on(
             "transaction_limit_missing_from_tx"
         ):
@@ -1818,6 +1824,10 @@ class ReferenceChargePoint:
     async def _on_set_default_tariff(self, call: rpc.Call) -> dict:
         """The CSMS installs a tariff for an EVSE (I01)."""
         self._guard(call.action)
+        if not self.cfg.tariff_support and not self.faults.on("tariff_accepted_without_support"):
+            raise rpc.CallErrorResponse(
+                "NotSupported", "This station does not support local cost calculation"
+            )
         payload = call.payload or {}
         tariff = payload.get("tariff") or {}
         tariff_id = tariff.get("tariffId")
@@ -4467,6 +4477,22 @@ class ReferenceChargePoint:
                 payload["chargingSchedule"] = [schedule]
             self._spawn(self._send("NotifyChargingLimit", payload), name="cp-charging-limit")
         return profile_id
+
+    def tariff_id_for(self, evse_id: int) -> str | None:
+        """The tariff that applies on an EVSE: the latest validFrom that has started."""
+        # A tariff set for EVSE 0 is the station-wide default; one set for the EVSE wins over it.
+        candidates = dict(self.tariffs.get(0, {}))
+        if evse_id != 0:
+            candidates.update(self.tariffs.get(evse_id, {}))
+        held = [
+            tariff
+            for tariff in candidates.values()
+            if not tariff.get("validFrom") or str(tariff["validFrom"]) <= utc_now()
+        ]
+        if not held:
+            return None
+        held.sort(key=lambda item: str(item.get("validFrom") or ""), reverse=True)
+        return held[0].get("tariffId")
 
     def _next_local_generation_id(self) -> int:
         used = [

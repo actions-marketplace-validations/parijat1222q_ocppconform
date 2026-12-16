@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 492 implemented, 0 excluded, 86 not implemented.
+578 charge-point cases in the document: 494 implemented, 0 excluded, 84 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -306,8 +306,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_I_100_CS | Set Default Tariff - validFrom | implemented |  |
 | TC_I_101_CS | Set Default Tariff - startTimeOfDay, endTimeOfDay | not_implemented |  |
 | TC_I_102_CS | Set Default Tariff - TariffMaxElements | not_implemented |  |
-| TC_I_103_CS | Set Default Tariff - CS doesn’t support local cost calculation | not_implemented |  |
-| TC_I_104_CS | Set Default Tariff - transaction with default tariff | not_implemented |  |
+| TC_I_103_CS | Set Default Tariff - CS doesn’t support local cost calculation | implemented |  |
+| TC_I_104_CS | Set Default Tariff - transaction with default tariff | implemented |  |
 | TC_I_105_CS | Set Default Tariff - TariffConditionsSupported is false | not_implemented |  |
 | TC_I_106_CS | Set Default Tariff - validations | not_implemented |  |
 | TC_I_107_CS | Receive Driver Tariff - CS cannot process tariff - | not_implemented |  |
