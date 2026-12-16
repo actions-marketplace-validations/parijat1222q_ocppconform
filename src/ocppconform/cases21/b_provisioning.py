@@ -1088,7 +1088,7 @@ async def tc_b_23_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await ctx.send(
         "ChangeAvailability",
-        {"operationalData": {"operationalStatus": "Inoperative", "evse": {"id": 1, "connectorId": 1}}},
+        {"operationalStatus": "Inoperative", "evse": {"id": 1, "connectorId": 1}},
     )
     await ctx.settle(0.3)
     response = await ctx.send("Reset", {"type": "OnIdle"})
@@ -2720,6 +2720,9 @@ async def tc_b_109_cs(ctx: CaseContext) -> None:
         expected_case="TC_B_24_CS",
         expected_check="the connector still reports Reserved after the reboot",
     ),
+    configure=lambda config: replace(
+        config, variables={**dict(config.variables), ("ReservationCtrlr", "Enabled"): "true"}
+    ),
 )
 async def tc_b_24_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
@@ -2729,7 +2732,7 @@ async def tc_b_24_cs(ctx: CaseContext) -> None:
             "id": 7,
             "expiryDateTime": "2030-01-01T00:00:00Z",
             "idToken": {"idToken": "04A1B2C3D4E5F6", "type": "ISO14443"},
-            "evse": {"id": 1, "connectorId": 1},
+            **common.reserve_target(ctx, 1, 1),
         },
     )
     ctx.check_equal("the reservation is accepted and the connector reports Reserved", reserved.get("status"), "Accepted")

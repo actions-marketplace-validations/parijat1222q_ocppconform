@@ -14,6 +14,7 @@ from . import (  # noqa: F401  (imported for their registration side effect)
     e_transactions,
     f_remote_control,
     g_availability,
+    h_reservation,
     j_meter_values,
     k_charging_profiles,
     k_edition4,

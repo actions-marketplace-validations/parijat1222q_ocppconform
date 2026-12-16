@@ -104,6 +104,16 @@ def _sha256_hex(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _parse_time(value: str | None) -> datetime | None:
+    """An OCPP timestamp, or None when it is missing or not a timestamp."""
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def utc_now(offset_s: float = 0.0) -> str:
     moment = datetime.now(timezone.utc) + timedelta(seconds=offset_s)
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -180,6 +190,24 @@ class ChargePointConfig:
     #: The station's own charging limit per connector, in amps: what a composite schedule
     #: falls back to when no profile lowers it.
     local_limit_amps: float = 32.0
+
+
+@dataclass
+class Reservation:
+    """A reservation the CSMS placed on one EVSE.
+
+    The reservation covers the whole EVSE: every connector of it reports
+    Reserved, because that is what the EV driver standing at the station sees.
+    A reservation with no ``evse_id`` is placed on the EVSE the station picks.
+    """
+
+    id: int | None
+    evse_id: int
+    id_token: str | None = None
+    group_id_token: str | None = None
+    expiry: str | None = None
+    connector_type: str | None = None
+    timer: asyncio.Task | None = None
 
 
 @dataclass
@@ -263,6 +291,9 @@ class ReferenceChargePoint:
     #: Actions the CSMS may send to this station. A protocol with more messages
     #: replaces this, so one station implementation serves every version.
     csms_actions: tuple[str, ...] = CSMS_ACTIONS
+    #: How ReserveNowRequest names the EVSE. 2.0.1 has a flat ``evseId``; 2.1
+    #: replaced it with an ``evse`` object, so the field follows the protocol.
+    reserve_now_evse_field: str = "evseId"
 
     def __init__(self, config: ChargePointConfig | None = None, faults: "faults_mod.Faults" | None = None) -> None:
         self.cfg = config or ChargePointConfig()
@@ -273,8 +304,10 @@ class ReferenceChargePoint:
         self.registration_status: str | None = None
         self.connector_status: dict[tuple[int, int], str] = {}
         self.transactions: dict[tuple[int, int], Transaction] = {}
-        #: Reservations by (evse, connector); a reserved connector stays reserved across a reboot.
-        self.reservations: dict[tuple[int, int], dict[str, Any]] = {}
+        #: Reservations by id; a reserved connector stays reserved across a reboot.
+        self.reservations: dict[int, Reservation] = {}
+        #: Which reservation holds a connector, so a connector's status can be explained.
+        self.reserved: dict[tuple[int, int], int] = {}
         self.auth_state: dict[tuple[int, int], tuple[str | None, str | None]] = {}
         self._meter_tasks: dict[tuple[int, int], asyncio.Task] = {}
         self.errors: list[str] = []
@@ -968,6 +1001,8 @@ class ReferenceChargePoint:
         if self.faults.on("no_event_before_cable") and not self.evs[key].connected:
             return
         status, token = self._auth_for(key)
+        if not self._reservation_allows(key, token):
+            return
         transaction = Transaction(
             transaction_id=f"TX-{uuid.uuid4().hex[:12].upper()}",
             evse_id=key[0],
@@ -1430,6 +1465,9 @@ class ReferenceChargePoint:
             await self._maybe_start(key)
             return status
         status = await self._authorize(key, token)
+        reservation = self._reservation_for_key(key)
+        if status == "Accepted" and reservation is not None and self._reservation_allows(key, token):
+            await self._release_reservation(reservation, fault="reservation_not_cleared_on_authorize")
         transaction = self.transactions.get(key)
         if transaction is not None and status == "Accepted" and transaction.id_token not in (None, token):
             group = self.group_tokens.get(token)
@@ -2249,6 +2287,8 @@ class ReferenceChargePoint:
         if self.transactions.get(key) is not None:
             return {"status": "Rejected"}
         token = (call.payload.get("idToken") or {}).get("idToken")
+        if not self._reservation_allows(key, token):
+            return {"status": "Rejected"}
         remote_start_id = call.payload.get("remoteStartId")
         if self.device_model.get_bool("AuthCtrlr", "AuthorizeRemoteStart") and not self.faults.on(
             "remote_start_skips_authorize"
@@ -2436,36 +2476,173 @@ class ReferenceChargePoint:
         except Exception as exc:  # noqa: BLE001
             self.errors.append(f"reconnect after reset failed: {exc!r}")
 
+    # ------------------------------------------------------------ reservations
+    def _evse_keys(self, evse_id: int) -> list[tuple[int, int]]:
+        return [key for key in self.evs if key[0] == evse_id]
+
+    def _reservation_for_key(self, key: tuple[int, int]) -> Reservation | None:
+        reservation_id = self.reserved.get(key)
+        if reservation_id is None:
+            return None
+        return self.reservations.get(reservation_id)
+
+    def _reservation_allows(self, key: tuple[int, int], token: str | None) -> bool:
+        """A reserved EVSE starts a transaction only for the idToken it was reserved for.
+
+        The group idToken counts too: a token that belongs to the reserved group
+        may use the reservation (H03.FR.04).
+        """
+        reservation = self._reservation_for_key(key)
+        if reservation is None or self.faults.on("reservation_ignored_for_start"):
+            return True
+        allowed: set[str] = set()
+        if reservation.id_token:
+            allowed.add(reservation.id_token)
+        if reservation.group_id_token:
+            allowed |= {t for t, group in self.group_tokens.items() if group == reservation.group_id_token}
+        return token is not None and token in allowed
+
+    def _reservation_status(self, evse_id: int, reservation_id: int | None) -> str:
+        """What a ReserveNowRequest for this EVSE has to be answered with."""
+        keys = self._evse_keys(evse_id)
+        if any(self.connector_status.get(key) in ("Unavailable", "Faulted") for key in keys):
+            if not self.faults.on("unavailable_evse_reserved"):
+                return "Unavailable"
+        if any(self.transactions.get(key) is not None for key in keys):
+            if not self.faults.on("occupied_evse_reserved"):
+                return "Occupied"
+        held = {self.reserved[key] for key in keys if key in self.reserved}
+        if held - {reservation_id}:
+            if not self.faults.on("reserved_evse_reserved_again"):
+                return "Occupied"
+        return "Accepted"
+
+    def _free_evse(self, connector_type: str | None) -> int | None:
+        """The EVSE an unspecified reservation goes to: the first one that is free."""
+        for evse_id in sorted({key[0] for key in self.evs}):
+            if self._reservation_status(evse_id, None) != "Accepted":
+                continue
+            if connector_type is not None and not any(
+                self._connector_type(key) == connector_type for key in self._evse_keys(evse_id)
+            ):
+                continue
+            return evse_id
+        return None
+
+    def _no_free_evse_status(self, connector_type: str | None = None) -> str:
+        """Why an unspecified reservation was refused: unavailable, or taken."""
+        statuses = [self.connector_status.get(key) for key in self.evs]
+        if statuses and all(status in ("Unavailable", "Faulted") for status in statuses):
+            return "Unavailable"
+        return "Occupied"
+
+    def _connector_type(self, key: tuple[int, int]) -> str | None:
+        entry = self.device_model.find(Component("Connector", key[0], key[1]), "ConnectorType")
+        return entry.actual() if entry is not None else None
+
+    def _forget_reservation(self, reservation: Reservation) -> None:
+        self.reservations.pop(reservation.id, None)
+        timer = reservation.timer
+        reservation.timer = None
+        if timer is not None and timer is not asyncio.current_task():
+            timer.cancel()
+
+    async def _free_connectors(self, reservation: Reservation) -> None:
+        for key in self._evse_keys(reservation.evse_id):
+            if self.reserved.get(key) == reservation.id:
+                del self.reserved[key]
+                await self.status_notification(key[0], key[1], "Available")
+
+    async def _release_reservation(self, reservation: Reservation, *, fault: str | None = None) -> None:
+        """The reserved driver arrived: the connectors are free again, silently."""
+        self._forget_reservation(reservation)
+        if fault is not None and self.faults.on(fault):
+            return
+        await self._free_connectors(reservation)
+
+    async def _end_reservation(self, reservation: Reservation, update_status: str) -> None:
+        """The reservation ended without being used: free the connectors, tell the CSMS why."""
+        self._forget_reservation(reservation)
+        await self._free_connectors(reservation)
+        if not self.faults.on("reservation_not_expired"):
+            await self._send(
+                "ReservationStatusUpdate",
+                {"reservationId": reservation.id, "reservationUpdateStatus": update_status},
+            )
+
+    async def _reservation_expiry(self, reservation: Reservation) -> None:
+        when = _parse_time(reservation.expiry)
+        if when is None:
+            return
+        delay = (when - datetime.now(timezone.utc)).total_seconds()
+        if delay > 0:
+            await asyncio.sleep(min(delay, 3600))
+        if self.reservations.get(reservation.id) is not reservation:
+            return
+        reservation.timer = None
+        await self._end_reservation(reservation, "Expired")
+
     async def _on_reserve_now(self, call: rpc.Call) -> dict:
-        """A reservation holds a connector until its expiry; it survives a reboot."""
+        """A reservation holds an EVSE until its expiry, or until its idToken arrives."""
         self._guard(call.action)
         payload = call.payload or {}
-        evse = payload.get("evse") or {}
-        evse_id = evse.get("id", 1)
-        connector_id = evse.get("connectorId", payload.get("connectorId", 1))
-        key = (evse_id, connector_id)
-        if key not in self.connector_status or self.transactions.get(key) is not None:
-            return {"status": "Occupied" if key in self.connector_status else "Rejected"}
-        if key in self.reservations:
-            return {"status": "Occupied"}
-        self.reservations[key] = {
-            "id": payload.get("id"),
-            "idToken": payload.get("idToken"),
-            "expiryDateTime": payload.get("expiryDateTime"),
-        }
-        await self.status_notification(evse_id, connector_id, "Reserved")
+        reservation_id = payload.get("id")
+        if not self.device_model.get_bool("ReservationCtrlr", "Enabled") and not self.faults.on(
+            "reservation_accepted_when_disabled"
+        ):
+            return {"status": "Rejected"}
+        target = payload.get(self.reserve_now_evse_field)
+        if isinstance(target, dict):
+            target = target.get("id")
+        evse_id = target
+        connector_type = payload.get("connectorType")
+        if evse_id is None:
+            if not self.device_model.get_bool("ReservationCtrlr", "NonEvseSpecific") and not self.faults.on(
+                "unspecified_reservation_accepted"
+            ):
+                return {"status": "Rejected"}
+            chosen = self._free_evse(connector_type)
+            if chosen is None:
+                return {"status": self._no_free_evse_status(connector_type)}
+            evse_id = chosen
+        elif evse_id not in {key[0] for key in self.evs}:
+            return {"status": "Rejected"}
+        elif connector_type is not None and not any(
+            self._connector_type(key) == connector_type for key in self._evse_keys(evse_id)
+        ):
+            return {"status": "Rejected"}
+        status = self._reservation_status(evse_id, reservation_id)
+        if status != "Accepted":
+            return {"status": status}
+        previous = self.reservations.get(reservation_id) if reservation_id is not None else None
+        if previous is not None:
+            self._forget_reservation(previous)
+        reservation = Reservation(
+            id=reservation_id,
+            evse_id=evse_id,
+            id_token=(payload.get("idToken") or {}).get("idToken"),
+            group_id_token=(payload.get("groupIdToken") or {}).get("idToken"),
+            expiry=payload.get("expiryDateTime"),
+            connector_type=connector_type,
+        )
+        self.reservations[reservation.id] = reservation
+        for key in self._evse_keys(evse_id):
+            self.reserved[key] = reservation.id
+        for key in self._evse_keys(evse_id):
+            await self.status_notification(key[0], key[1], "Reserved")
+        reservation.timer = self._spawn(self._reservation_expiry(reservation), name="cp-reservation-expiry")
         return {"status": "Accepted"}
 
     async def _on_cancel_reservation(self, call: rpc.Call) -> dict:
         self._guard(call.action)
-        payload = call.payload or {}
-        reservation_id = payload.get("reservationId")
-        for key, reservation in list(self.reservations.items()):
-            if reservation_id is None or reservation.get("id") == reservation_id:
-                del self.reservations[key]
-                await self.status_notification(key[0], key[1], "Available")
+        reservation_id = (call.payload or {}).get("reservationId")
+        reservation = self.reservations.get(reservation_id)
+        if reservation is None:
+            if self.faults.on("cancel_unknown_reservation_accepted"):
                 return {"status": "Accepted"}
-        return {"status": "Rejected"}
+            return {"status": "Rejected"}
+        await self._release_reservation(reservation, fault="cancel_reservation_keeps_status")
+        return {"status": "Accepted"}
 
     def _forget_local_list_on_reboot(self) -> None:
         """A real station keeps the Local Authorization List in non-volatile memory.
@@ -2481,7 +2658,7 @@ class ReferenceChargePoint:
     async def _report_statuses_after_reboot(self) -> None:
         """After a reboot the station reports where its connectors actually are."""
         for key, status in list(self.connector_status.items()):
-            if self.faults.on("reservation_not_persisted_across_reset") and key in self.reservations:
+            if self.faults.on("reservation_not_persisted_across_reset") and key in self.reserved:
                 status = "Available"
             await self.status_notification(key[0], key[1], status)
 
@@ -2509,11 +2686,15 @@ class ReferenceChargePoint:
 
     async def _on_change_availability(self, call: rpc.Call) -> dict:
         self._guard(call.action)
-        data = call.payload.get("operationalData") or {}
-        status = data.get("operationalStatus")
-        evse = data.get("evse") or {}
+        # ChangeAvailabilityRequest carries operationalStatus and evse at the top
+        # level in 2.0.1 and in 2.1; there is no operationalData wrapper.
+        payload = call.payload or {}
+        status = payload.get("operationalStatus")
+        evse = payload.get("evse") or {}
         evse_id = evse.get("id")
         connector_id = evse.get("connectorId")
+        if status is None:
+            return {"status": "Rejected"}
         targets = [
             (e, c)
             for (e, c) in self.cfg.connectors

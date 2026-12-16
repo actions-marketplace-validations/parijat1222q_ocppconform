@@ -56,6 +56,7 @@ class ReferenceChargePoint21(ReferenceChargePoint):
     """A 2.1 charge point: the same station, on the 2.1 subprotocol and message set."""
 
     csms_actions = ACTIONS_21
+    reserve_now_evse_field = "evse"
 
     def __init__(self, config: ChargePoint21Config | None = None, faults: Faults | None = None) -> None:
         super().__init__(config or ChargePoint21Config(), faults)

@@ -60,9 +60,9 @@ def _two_connectors(config):
 
 
 async def _change(ctx: CaseContext, status: str, *, evse: dict | None = None) -> dict:
-    payload: dict = {"operationalData": {"operationalStatus": status}}
+    payload: dict = {"operationalStatus": status}
     if evse is not None:
-        payload["operationalData"]["evse"] = evse
+        payload["evse"] = evse
     return await ctx.send("ChangeAvailability", payload)
 
 

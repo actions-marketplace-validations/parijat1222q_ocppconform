@@ -364,6 +364,10 @@ DEFAULTS: tuple[tuple, ...] = (
     V("LogCtrlr", "LogRotation", "boolean", "ReadWrite", "false"),
     V("DisplayMessageCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
     V("ReservationCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
+    V("ReservationCtrlr", "Available", "boolean", "ReadOnly", "true"),
+    #: Whether the station may reserve an EVSE the CSMS did not name. Part 6 calls
+    #: it ReservationNonEvseSpecific; the 2.0.1 device model calls it NonEvseSpecific.
+    V("ReservationCtrlr", "NonEvseSpecific", "boolean", "ReadWrite", "false"),
     V("TariffCostCtrlr", "Currency", "string", "ReadWrite", "EUR"),
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadWrite", "false"),
 )

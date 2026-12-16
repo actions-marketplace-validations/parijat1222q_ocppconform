@@ -1215,7 +1215,7 @@ async def tc_b_23_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await ctx.send(
         "ChangeAvailability",
-        {"operationalData": {"operationalStatus": "Inoperative", "evse": {"id": 1, "connectorId": 1}}},
+        {"operationalStatus": "Inoperative", "evse": {"id": 1, "connectorId": 1}},
     )
     await ctx.settle(0.3)
     response = await ctx.send("Reset", {"type": "OnIdle"})

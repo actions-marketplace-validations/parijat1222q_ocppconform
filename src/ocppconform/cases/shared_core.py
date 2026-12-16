@@ -115,6 +115,7 @@ async def tc_b_18_cs_201(ctx: CaseContext) -> None:
         expected_check='the connector still reports Reserved after the reboot',
         station_switch="reservation_not_persisted_across_reset",
     ),
+    configure=_b21.tc_b_24_cs.configure,
 )
 async def tc_b_24_cs_201(ctx: CaseContext) -> None:
     await _b21.tc_b_24_cs.run(ctx)

@@ -191,6 +191,65 @@ async def ev_disconnected(ctx: CaseContext) -> None:
     )
 
 
+def reserve_target(ctx: CaseContext, evse_id: int = 1, connector_id: int | None = None) -> dict:
+    """The EVSE part of a ReserveNowRequest, in the shape this protocol defines.
+
+    2.0.1 names the EVSE with a flat ``evseId``; 2.1 replaced it with an ``evse``
+    object. A body shared by both protocols asks the station which one it speaks.
+    """
+    field = getattr(ctx.cp, "reserve_now_evse_field", "evseId")
+    if field == "evse":
+        evse: dict = {"id": evse_id}
+        if connector_id is not None:
+            evse["connectorId"] = connector_id
+        return {field: evse}
+    return {field: evse_id}
+
+
+async def reserved(
+    ctx: CaseContext,
+    evse_id: int = 1,
+    token: str | None = None,
+    *,
+    expiry: str | None = None,
+    reservation_id: int = 1,
+) -> int:
+    """Reusable state Reserved: the CSMS reserves an EVSE for an idToken.
+
+    Returns the reservation id, which the cases need for CancelReservation and
+    for the ReservationStatusUpdate the station sends when the reservation ends.
+    """
+    token = token or ctx.cp.cfg.valid_id_token
+    seen = len(ctx.cp_calls("StatusNotification"))
+    response = await ctx.send(
+        "ReserveNow",
+        {
+            "id": reservation_id,
+            "expiryDateTime": expiry or "2030-01-01T00:00:00Z",
+            "idToken": {"idToken": token, "type": ctx.cp.cfg.id_token_type},
+            **reserve_target(ctx, evse_id),
+        },
+    )
+    ctx.check_equal("Reserved: ReserveNowResponse.status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.2)
+    statuses = [f.payload or {} for f in ctx.cp_calls("StatusNotification")][seen:]
+    ctx.check(
+        "Reserved: StatusNotificationRequest reports the connector Reserved",
+        any(p.get("evseId") == evse_id and p.get("connectorStatus") == "Reserved" for p in statuses),
+        f"statuses={[(p.get('evseId'), p.get('connectorStatus')) for p in statuses]}",
+    )
+    events = [e for f in ctx.cp_calls("NotifyEvent") for e in (f.payload or {}).get("eventData") or []]
+    ctx.check(
+        "Reserved: NotifyEventRequest reports AvailabilityState Reserved",
+        any(
+            e.get("actualValue") == "Reserved" and (e.get("variable") or {}).get("name") == "AvailabilityState"
+            for e in events
+        ),
+        "no NotifyEvent with actualValue Reserved",
+    )
+    return reservation_id
+
+
 # ---------------------------------------------------------------------------
 # Configuration helpers
 # ---------------------------------------------------------------------------

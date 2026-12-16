@@ -219,7 +219,14 @@ class Session:
             return {"status": cfg.boot_status, "interval": cfg.boot_interval, "currentTime": utc_now()}
         if call.action == "Heartbeat":
             return {"currentTime": utc_now()}
-        if call.action in ("StatusNotification", "NotifyEvent", "NotifyReport", "MeterValues", "SecurityEventNotification"):
+        if call.action in (
+            "StatusNotification",
+            "NotifyEvent",
+            "NotifyReport",
+            "MeterValues",
+            "SecurityEventNotification",
+            "ReservationStatusUpdate",
+        ):
             return {}
         if call.action == "Authorize":
             token = (call.payload.get("idToken") or {}).get("idToken")
