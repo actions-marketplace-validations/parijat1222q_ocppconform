@@ -106,6 +106,29 @@ class CoverageDocTest(unittest.TestCase):
         self.assertEqual(sum(1 for verdict in verdicts.values() if verdict == "portable"),
                          summary["portable"])
 
+    def test_the_portability_document_quotes_the_record(self) -> None:
+        """docs/PORTABILITY-201.md is generated from portability201.json; this keeps them in step.
+
+        The generator needs the Alliance's schema directories, which are not committed, so the
+        document cannot be regenerated here. What can be checked is that the numbers it prints are
+        the numbers the record holds, which is what went stale when Errata 2026-11 removed a case.
+        """
+        portability = coverage_mod.load_portability()
+        summary = portability["summary"]
+        text = (ROOT / "docs" / "PORTABILITY-201.md").read_text(encoding="utf-8")
+
+        def quoted(label: str) -> int:
+            for line in text.splitlines():
+                cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+                if len(cells) == 2 and cells[0] == label:
+                    return int(cells[1])
+            raise AssertionError(f"the document has no row for {label!r}")
+
+        self.assertEqual(quoted("portable to 2.0.1"), summary["portable"])
+        self.assertEqual(quoted("2.1-only"), summary["2_1_only"])
+        self.assertEqual(quoted("undetermined"), summary["undetermined"])
+        self.assertEqual(quoted("total"), summary["total"])
+
 
 if __name__ == "__main__":
     unittest.main()
