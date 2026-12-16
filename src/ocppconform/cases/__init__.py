@@ -21,6 +21,7 @@ from . import (  # noqa: F401  (imported for their registration side effect)
     m_edition4,
     n_diagnostics,
     p_data_transfer,
+    shared_core,
 )
 
 BLOCK_TITLES = {
