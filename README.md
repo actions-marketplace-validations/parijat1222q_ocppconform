@@ -103,6 +103,20 @@ ocppconform run --concurrency 8                 # whole suite in one process, ~3
 ocppconform list                                # every case the suite knows
 ```
 
+## OCPP 2.1
+
+```bash
+ocppconform run --protocol 2.1
+ocppconform run --protocol 2.1 --case TC_I_ --concurrency 8
+```
+
+The 2.1 side runs against a third reference charge point that speaks 2.1, with
+its own mock CSMS: the payment terminal, tariffs and local cost calculation,
+transaction limits, resumption after a power cut, battery swapping, the display
+and the monitoring streams of that edition. `docs/COVERAGE-PART5-21.md` reconciles
+the 2.1 certification matrix against the cases implemented, and
+`docs/COVERAGE-21.md` reconciles the test-case document.
+
 ## OCPP 1.6J
 
 ```bash
