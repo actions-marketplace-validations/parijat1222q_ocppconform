@@ -1837,3 +1837,86 @@ async def tc_k_119_cs_21(ctx: CaseContext) -> None:
         f"notifications={notifications}",
     )
     ctx.check_equal("K119: the composite schedule is back at the transaction default", await limit_now(), 6.0)
+
+
+def _reported_profile(ctx: CaseContext, request_id: int) -> dict:
+    for frame in reversed(ctx.cp_calls("ReportChargingProfiles")):
+        payload = frame.payload or {}
+        if payload.get("requestId") != request_id:
+            continue
+        profiles = payload.get("chargingProfile") or []
+        if profiles:
+            return profiles[0]
+    return {}
+
+
+@case21(
+    id="TC_K_121_CS",
+    block=BLOCK,
+    title="Charging Profile - Dynamic - Pull",
+    purpose=(
+        "A dynamic profile the CSMS installs makes the station ask for the current setpoint, and the profile "
+        "it reports back carries that setpoint and the time it arrived."
+    ),
+    requirements="K24.FR.01, K24.FR.08",
+    preconditions="SmartChargingCtrlr.SupportsFeature[DynamicProfiles] is true",
+    assertions=(
+        "the dynamic profile is accepted",
+        "the station pulls the current setpoint for the dynamic profile",
+        "the pull names the profile",
+        "the reported profile carries the setpoint the CSMS sent",
+        "the reported profile carries the time of the pull",
+    ),
+    fault=FaultSpec(
+        name="dynamic_pull_skipped_21",
+        description="Accepts a dynamic profile and never asks the CSMS for its current setpoint.",
+        expected_case="TC_K_121_CS",
+        expected_check="K121: the station pulls the current setpoint for the dynamic profile",
+        station_switch="dynamic_pull_skipped",
+    ),
+)
+async def tc_k_121_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    response = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 123,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": {
+                    "id": 123,
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [
+                        {"startPeriod": 0, "limit": 10.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
+                    ],
+                },
+            },
+        },
+    )
+    ctx.check_equal("K121: the dynamic profile is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    pulls = [frame.payload or {} for frame in ctx.cp_calls("PullDynamicScheduleUpdate")]
+    ctx.check(
+        "K121: the station pulls the current setpoint for the dynamic profile",
+        bool(pulls),
+        "no PullDynamicScheduleUpdate was sent",
+    )
+    ctx.check_equal(
+        "K121: the pull names the profile",
+        pulls[-1].get("chargingProfileId") if pulls else None,
+        123,
+    )
+    report = await ctx.send(
+        "GetChargingProfiles", {"requestId": 12101, "chargingProfile": {"chargingProfileId": 123}}
+    )
+    ctx.check_equal("K121: the profile is reported", report.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    profile = _reported_profile(ctx, 12101)
+    periods = ((profile.get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
+    ctx.check_equal("K121: the reported profile carries the setpoint the CSMS sent", periods[0].get("limit"), 6.0)
+    ctx.check("K121: the reported profile carries the time of the pull", bool(profile.get("dynUpdateTime")), f"profile={profile}")

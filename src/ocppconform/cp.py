@@ -4190,8 +4190,11 @@ class ReferenceChargePoint:
         self._apply_local_time(profile)
         self.invalid_profiles.discard(profile_id)
         if any(period.get("operationMode") for period in periods):
-            # A dynamic schedule records when its limits were last updated (2.1).
+            # A dynamic schedule records when its limits were last updated (2.1), and the
+            # station asks for the current setpoint rather than waiting to be told (K24).
             profile["dynUpdateTime"] = utc_now()
+            if not self.faults.on("dynamic_pull_skipped"):
+                self._spawn(self.pull_dynamic_schedule_update(profile_id), name="cp-dynamic-pull")
         # A profile with the same id replaces the old one.
         if self.faults.on("charging_profile_replace_appends"):
             profile_id = max(self.charging_profiles, default=0) + 1
