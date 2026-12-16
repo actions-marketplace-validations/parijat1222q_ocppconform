@@ -226,6 +226,41 @@ def render_html(result: SuiteResult) -> str:
     out.append("</dl></div></header>")
 
     out.append('<main class="wrap">')
+    coverage = result.coverage or {}
+    counts = coverage.get("counts") or {}
+    if counts:
+        out.append("<h2>Coverage</h2>")
+        out.append(
+            f'<p>{counts.get("implemented", 0)} of {counts.get("document", 0)} charge-point cases of '
+            f'{esc(coverage.get("document", result.part6_document))} are implemented'
+            + (f'; {counts.get("not_implemented", 0)} are not.' if counts.get("not_implemented") else ".")
+            + "</p>"
+        )
+        missing = [row for row in coverage.get("cases") or [] if row.get("status") == "not_implemented"]
+        if missing:
+            out.append("<ul>")
+            for row in missing:
+                out.append(f'<li>{esc(row.get("id", ""))} - {esc(row.get("name", ""))}</li>')
+            out.append("</ul>")
+    profile_report = result.profiles()
+    if profile_report:
+        out.append("<h2>Certification profiles</h2>")
+        out.append(
+            f'<p>{profile_report["mandatory_passed"]} of {profile_report["mandatory_distinct"]} distinct '
+            f'mandatory charge-point cases passed in this run.</p>'
+        )
+        out.append(
+            "<table><thead><tr><th>Profile</th><th>Mandatory</th><th>Implemented</th><th>Passed</th>"
+            "<th>Conditional</th><th>Implemented</th><th>Passed</th></tr></thead><tbody>"
+        )
+        for row in profile_report["profiles"]:
+            out.append(
+                f'<tr><td>{esc(row["profile"])}</td><td>{row["mandatory"]}</td>'
+                f'<td>{row["mandatory_implemented"]}</td><td>{row["mandatory_passed"]}</td>'
+                f'<td>{row["conditional"]}</td><td>{row["conditional_implemented"]}</td>'
+                f'<td>{row["conditional_passed"]}</td></tr>'
+            )
+        out.append("</tbody></table>")
     out.append("<h2>Cases</h2>")
     out.append("<table><thead><tr><th>Case</th><th>Status</th><th>Title</th><th>Checks</th><th>Duration</th></tr></thead><tbody>")
     for case in result.cases:
