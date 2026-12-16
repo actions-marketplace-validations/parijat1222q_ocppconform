@@ -58,9 +58,10 @@ class Cases21Test(unittest.TestCase):
             # side by side; a few at a time keeps the suite quick as the list grows.
             semaphore = asyncio.Semaphore(4)
 
-            async def one(case) -> tuple[str, str, list[str], str]:
+            async def one(case) -> tuple[str, str, list[str], list[str], str]:
                 async with semaphore:
                     clean = await runner21.SuiteRunner21(case_timeout=30).run_case(case)
+                    clean_failed = [check.name for check in clean.checks if not check.ok]
                     faulted: list[str] = []
                     if case.fault is not None:
                         result = await runner21.SuiteRunner21(
@@ -68,12 +69,14 @@ class Cases21Test(unittest.TestCase):
                         ).run_case(case)
                         faulted = [check.name for check in result.checks if not check.ok]
                     expected = case.fault.expected_check if case.fault else ""
-                    return case.id, clean.status, faulted, expected
+                    return case.id, clean.status, clean_failed, faulted, expected
 
             return await asyncio.gather(*(one(case) for case in cases))
 
-        for case_id, status, failed, expected in asyncio.run(run()):
-            self.assertEqual(status, "pass", f"{case_id} did not pass clean")
+        for case_id, status, clean_failed, failed, expected in asyncio.run(run()):
+            # The message names the checks that failed, so a case that fails only
+            # now and then says which one to look at.
+            self.assertEqual(status, "pass", f"{case_id} did not pass clean: {clean_failed}")
             self.assertTrue(expected, f"{case_id} declares no fault")
             self.assertTrue(
                 any(expected in name for name in failed),
