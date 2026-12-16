@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B are complete; blocks C, E, K, M, O are in progress; blocks D, F, G, H, I, J, L, N, P, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P are in progress; blocks D, H, I, Q, R, S have not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 195 implemented, 0 excluded, 383 not implemented.
+578 charge-point cases in the document: 259 implemented, 0 excluded, 319 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -203,18 +203,18 @@ Source: https://openchargealliance.org/downloads/
 | TC_E_25_CS | Disconnect cable on EV-side - Deauthorize transaction - | not_implemented |  |
 | TC_E_26_CS | Disconnect cable on EV-side - Suspend transaction | not_implemented |  |
 | TC_E_27_CS | Disconnect cable on EV-side - Suspend transaction - Fixed cable | not_implemented |  |
-| TC_E_28_CS | Check Transaction status - TransactionId unknown | not_implemented |  |
-| TC_E_29_CS | Check Transaction status - Transaction with id ongoing - with | not_implemented |  |
-| TC_E_30_CS | Check Transaction status - Transaction with id ongoing - without | not_implemented |  |
+| TC_E_28_CS | Check Transaction status - TransactionId unknown | implemented |  |
+| TC_E_29_CS | Check Transaction status - Transaction with id ongoing - with | implemented |  |
+| TC_E_30_CS | Check Transaction status - Transaction with id ongoing - without | implemented |  |
 | TC_E_31_CS | Check Transaction status - Transaction with id ended - with message | not_implemented |  |
-| TC_E_32_CS | Check Transaction status - Transaction with id ended - without | not_implemented |  |
-| TC_E_33_CS | Check Transaction status - Without transactionId - with message in | not_implemented |  |
-| TC_E_34_CS | Check Transaction status - Without transactionId - without message | not_implemented |  |
-| TC_E_40_CS | Offline Behaviour - Connection loss during transaction | not_implemented |  |
-| TC_E_41_CS | Retry sending transaction message when failed - Max retry count | not_implemented |  |
-| TC_E_50_CS | Retry sending transaction message when failed - Max retry count | not_implemented |  |
-| TC_E_42_CS | Retry sending transaction message when failed - Success before | not_implemented |  |
-| TC_E_51_CS | Retry sending transaction message when failed - Success before | not_implemented |  |
+| TC_E_32_CS | Check Transaction status - Transaction with id ended - without | implemented |  |
+| TC_E_33_CS | Check Transaction status - Without transactionId - with message in | implemented |  |
+| TC_E_34_CS | Check Transaction status - Without transactionId - without message | implemented |  |
+| TC_E_40_CS | Offline Behaviour - Connection loss during transaction | implemented |  |
+| TC_E_41_CS | Retry sending transaction message when failed - Max retry count | implemented |  |
+| TC_E_50_CS | Retry sending transaction message when failed - Max retry count | implemented |  |
+| TC_E_42_CS | Retry sending transaction message when failed - Success before | implemented |  |
+| TC_E_51_CS | Retry sending transaction message when failed - Success before | implemented |  |
 | TC_E_43_CS | Offline Behaviour - Transaction during offline period | not_implemented |  |
 | TC_E_44_CS | Offline Behaviour - Stop transaction during offline period | not_implemented |  |
 | TC_E_45_CS | Offline Behaviour - Stop transaction during offline period - Same | not_implemented |  |
@@ -240,8 +240,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_F_05_CS | Remote unlock Connector - With ongoing transaction | not_implemented |  |
 | TC_F_06_CS | Remote unlock Connector - Without ongoing transaction - Accepted | not_implemented |  |
 | TC_F_07_CS | Remote unlock Connector - Without ongoing transaction - No cable | not_implemented |  |
-| TC_F_08_CS | Remote stop transaction - Success | not_implemented |  |
-| TC_F_09_CS | Remote stop transaction - Rejected | not_implemented |  |
+| TC_F_08_CS | Remote stop transaction - Success | implemented |  |
+| TC_F_09_CS | Remote stop transaction - Rejected | implemented |  |
 | TC_F_10_CS | Remote unlock Connector - Without ongoing transaction - | not_implemented |  |
 | TC_F_11_CS | Trigger message - MeterValues - Specific EVSE | not_implemented |  |
 | TC_F_12_CS | Trigger message - MeterValues - All EVSE | not_implemented |  |
@@ -252,33 +252,33 @@ Source: https://openchargealliance.org/downloads/
 | TC_F_17_CS | Trigger message - FirmwareStatusNotification - Specific EVSE not | not_implemented |  |
 | TC_F_18_CS | Trigger message - FirmwareStatusNotification - Idle | not_implemented |  |
 | TC_F_19_CS | Trigger message - FirmwareStatusNotification - Downloading | not_implemented |  |
-| TC_F_20_CS | Trigger message - Heartbeat | not_implemented |  |
+| TC_F_20_CS | Trigger message - Heartbeat | implemented |  |
 | TC_F_23_CS | Trigger message - StatusNotification - Specific EVSE - Available | not_implemented |  |
 | TC_F_24_CS | Trigger message - StatusNotification - Specific EVSE - Occupied | not_implemented |  |
 | TC_F_26_CS | Trigger message - BootNotification - Rejected | not_implemented |  |
 | TC_F_27_CS | Trigger message - NotImplemented | not_implemented |  |
 | TC_F_100_CS | Trigger message - CustomTrigger | not_implemented |  |
-| TC_G_01_CS | Connector status Notification - Available to Occupied | not_implemented |  |
-| TC_G_02_CS | Connector status Notification - Occupied to Available | not_implemented |  |
-| TC_G_03_CS | Change Availability EVSE - Operative to inoperative | not_implemented |  |
-| TC_G_04_CS | Change Availability EVSE - Inoperative to operative | not_implemented |  |
-| TC_G_05_CS | Change Availability Charging Station - Operative to inoperative | not_implemented |  |
-| TC_G_06_CS | Change Availability Charging Station - Inoperative to operative | not_implemented |  |
-| TC_G_07_CS | Change Availability Connector - Operative to inoperative | not_implemented |  |
-| TC_G_08_CS | Change Availability Connector - Inoperative to operative | not_implemented |  |
-| TC_G_09_CS | Change Availability EVSE - Operative to operative | not_implemented |  |
-| TC_G_10_CS | Change Availability EVSE - Inoperative to inoperative | not_implemented |  |
-| TC_G_11_CS | Change Availability EVSE - With ongoing transaction | not_implemented |  |
-| TC_G_12_CS | Change Availability Charging Station - Operative to operative | not_implemented |  |
-| TC_G_13_CS | Change Availability Charging Station - Inoperative to inoperative | not_implemented |  |
-| TC_G_14_CS | Change Availability Charging Station - With ongoing transaction | not_implemented |  |
-| TC_G_15_CS | Change Availability Connector - Operative to operative | not_implemented |  |
-| TC_G_16_CS | Change Availability Connector - Inoperative to inoperative | not_implemented |  |
-| TC_G_17_CS | Change Availability Connector - With ongoing transaction | not_implemented |  |
-| TC_G_18_CS | Change Availability EVSE - state persists across reboot | not_implemented |  |
-| TC_G_19_CS | Change Availability Connector - state persists across reboot | not_implemented |  |
+| TC_G_01_CS | Connector status Notification - Available to Occupied | implemented |  |
+| TC_G_02_CS | Connector status Notification - Occupied to Available | implemented |  |
+| TC_G_03_CS | Change Availability EVSE - Operative to inoperative | implemented |  |
+| TC_G_04_CS | Change Availability EVSE - Inoperative to operative | implemented |  |
+| TC_G_05_CS | Change Availability Charging Station - Operative to inoperative | implemented |  |
+| TC_G_06_CS | Change Availability Charging Station - Inoperative to operative | implemented |  |
+| TC_G_07_CS | Change Availability Connector - Operative to inoperative | implemented |  |
+| TC_G_08_CS | Change Availability Connector - Inoperative to operative | implemented |  |
+| TC_G_09_CS | Change Availability EVSE - Operative to operative | implemented |  |
+| TC_G_10_CS | Change Availability EVSE - Inoperative to inoperative | implemented |  |
+| TC_G_11_CS | Change Availability EVSE - With ongoing transaction | implemented |  |
+| TC_G_12_CS | Change Availability Charging Station - Operative to operative | implemented |  |
+| TC_G_13_CS | Change Availability Charging Station - Inoperative to inoperative | implemented |  |
+| TC_G_14_CS | Change Availability Charging Station - With ongoing transaction | implemented |  |
+| TC_G_15_CS | Change Availability Connector - Operative to operative | implemented |  |
+| TC_G_16_CS | Change Availability Connector - Inoperative to inoperative | implemented |  |
+| TC_G_17_CS | Change Availability Connector - With ongoing transaction | implemented |  |
+| TC_G_18_CS | Change Availability EVSE - state persists across reboot | implemented |  |
+| TC_G_19_CS | Change Availability Connector - state persists across reboot | implemented |  |
 | TC_G_20_CS | Connector status Notification - Lock Failure | not_implemented |  |
-| TC_G_21_CS | Change Availability Charging Station - state persists across reboot | not_implemented |  |
+| TC_G_21_CS | Change Availability Charging Station - state persists across reboot | implemented |  |
 | TC_H_01_CS | Reserve a specific EVSE - Accepted - Valid idToken | not_implemented |  |
 | TC_H_02_CS | Reserve a specific EVSE - Accepted - Different idToken | not_implemented |  |
 | TC_H_03_CS | Reserve a specific EVSE - Occupied - EVSE Reserved | not_implemented |  |
@@ -325,15 +325,15 @@ Source: https://openchargealliance.org/downloads/
 | TC_I_119_CS | Local Cost Calculation - Cost Details of Transaction - with tariff | not_implemented |  |
 | TC_I_120_CS | Local Cost Calculation - Cost Details of Transaction - reservation | not_implemented |  |
 | TC_I_121_CS | Local Cost Calculation - Cost Details of Transaction - | not_implemented |  |
-| TC_J_01_CS | Clock-aligned Meter Values - No transaction ongoing | not_implemented |  |
-| TC_J_02_CS | Clock-aligned Meter Values - Transaction ongoing | not_implemented |  |
-| TC_J_03_CS | Clock-aligned Meter Values - EventType Ended | not_implemented |  |
+| TC_J_01_CS | Clock-aligned Meter Values - No transaction ongoing | implemented |  |
+| TC_J_02_CS | Clock-aligned Meter Values - Transaction ongoing | implemented |  |
+| TC_J_03_CS | Clock-aligned Meter Values - EventType Ended | implemented |  |
 | TC_J_04_CS | Clock-aligned Meter Values - Signed | not_implemented |  |
 | TC_J_06_CS | Clock-aligned Meter Values - No Meter Values during transaction | not_implemented |  |
-| TC_J_07_CS | Sampled Meter Values - EventType Started - EVSE known | not_implemented |  |
+| TC_J_07_CS | Sampled Meter Values - EventType Started - EVSE known | implemented |  |
 | TC_J_08_CS | Sampled Meter Values - Context Transaction.Begin - EVSE not known | not_implemented |  |
-| TC_J_09_CS | Sampled Meter Values - EventType Updated | not_implemented |  |
-| TC_J_10_CS | Sampled Meter Values - EventType Ended | not_implemented |  |
+| TC_J_09_CS | Sampled Meter Values - EventType Updated | implemented |  |
+| TC_J_10_CS | Sampled Meter Values - EventType Ended | implemented |  |
 | TC_J_11_CS | Sampled Meter Values - Signed | not_implemented |  |
 | TC_K_01_CS | Set Charging Profile - TxDefaultProfile - Specific EVSE | implemented |  |
 | TC_K_02_CS | Set Charging Profile - TxProfile without ongoing transaction on the | implemented |  |
@@ -411,13 +411,13 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_134_CS | Set Charging Profile - LimitAtSoC unsupported | not_implemented |  |
 | TC_K_135_CS | Idle operationMode - Set Charging Profile - EvseSleep unsupported | not_implemented |  |
 | TC_K_136_CS | Set Charging Profile - Local time - TimeZone | not_implemented |  |
-| TC_L_01_CS | Secure Firmware Update - Installation successful | not_implemented |  |
-| TC_L_02_CS | Secure Firmware Update - InstallScheduled | not_implemented |  |
-| TC_L_03_CS | Secure Firmware Update - DownloadScheduled | not_implemented |  |
-| TC_L_05_CS | Secure Firmware Update - InvalidCertificate | not_implemented |  |
-| TC_L_06_CS | Secure Firmware Update - InvalidSignature | not_implemented |  |
-| TC_L_07_CS | Secure Firmware Update - DownloadFailed | not_implemented |  |
-| TC_L_08_CS | Secure Firmware Update - InstallVerificationFailed or | not_implemented |  |
+| TC_L_01_CS | Secure Firmware Update - Installation successful | implemented |  |
+| TC_L_02_CS | Secure Firmware Update - InstallScheduled | implemented |  |
+| TC_L_03_CS | Secure Firmware Update - DownloadScheduled | implemented |  |
+| TC_L_05_CS | Secure Firmware Update - InvalidCertificate | implemented |  |
+| TC_L_06_CS | Secure Firmware Update - InvalidSignature | implemented |  |
+| TC_L_07_CS | Secure Firmware Update - DownloadFailed | implemented |  |
+| TC_L_08_CS | Secure Firmware Update - InstallVerificationFailed or | implemented |  |
 | TC_L_10_CS | Secure Firmware Update - AcceptedCanceled | not_implemented |  |
 | TC_L_11_CS | Secure Firmware Update - Unable to cancel | not_implemented |  |
 | TC_L_12_CS | Secure Firmware Update - Unable to download/install firmware with | not_implemented |  |
@@ -425,25 +425,25 @@ Source: https://openchargealliance.org/downloads/
 | TC_L_14_CS | Secure Firmware Update - Unable to install and activate firmware | not_implemented |  |
 | TC_L_15_CS | Secure Firmware Update - Unable to install and activate firmware | not_implemented |  |
 | TC_L_16_CS | Secure Firmware Update - Able to update firmware with ongoing | not_implemented |  |
-| TC_L_18_CS | Secure Firmware Update - Missing firmware signing certificate and | not_implemented |  |
-| TC_M_01_CS | Install CA certificate - CSMSRootCertificate | not_implemented |  |
-| TC_M_02_CS | Install CA certificate - ManufacturerRootCertificate | not_implemented |  |
+| TC_L_18_CS | Secure Firmware Update - Missing firmware signing certificate and | implemented |  |
+| TC_M_01_CS | Install CA certificate - CSMSRootCertificate | implemented |  |
+| TC_M_02_CS | Install CA certificate - ManufacturerRootCertificate | implemented |  |
 | TC_M_03_CS | Install CA certificate - V2GRootCertificate | implemented |  |
 | TC_M_04_CS | Install CA certificate - MORootCertificate | implemented |  |
-| TC_M_07_CS | Install CA certificate - Rejected - Certificate invalid | not_implemented |  |
+| TC_M_07_CS | Install CA certificate - Rejected - Certificate invalid | implemented |  |
 | TC_M_09_CS | Install CA certificate - AdditionalRootCertificateCheck - Rejected | not_implemented |  |
 | TC_M_30_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | not_implemented |  |
 | TC_M_31_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | not_implemented |  |
-| TC_M_12_CS | Retrieve certificates from Charging Station - CSMSRootCertificate | not_implemented |  |
-| TC_M_13_CS | Retrieve certificates from Charging Station - | not_implemented |  |
+| TC_M_12_CS | Retrieve certificates from Charging Station - CSMSRootCertificate | implemented |  |
+| TC_M_13_CS | Retrieve certificates from Charging Station - | implemented |  |
 | TC_M_14_CS | Retrieve certificates from Charging Station - V2GRootCertificate | implemented |  |
 | TC_M_15_CS | Retrieve certificates from Charging Station - V2GCertificateChain | implemented |  |
 | TC_M_16_CS | Retrieve certificates from Charging Station - MORootCertificate | implemented |  |
-| TC_M_17_CS | Retrieve certificates from Charging Station - CSMSRootCertificate & | not_implemented |  |
-| TC_M_18_CS | Retrieve certificates from Charging Station - All certificateTypes | not_implemented |  |
-| TC_M_19_CS | Retrieve certificates from Charging Station - No matching certificate | not_implemented |  |
-| TC_M_20_CS | Delete a certificate from a Charging Station - Success | not_implemented |  |
-| TC_M_22_CS | Delete a certificate from a Charging Station - No matching certificate | not_implemented |  |
+| TC_M_17_CS | Retrieve certificates from Charging Station - CSMSRootCertificate & | implemented |  |
+| TC_M_18_CS | Retrieve certificates from Charging Station - All certificateTypes | implemented |  |
+| TC_M_19_CS | Retrieve certificates from Charging Station - No matching certificate | implemented |  |
+| TC_M_20_CS | Delete a certificate from a Charging Station - Success | implemented |  |
+| TC_M_22_CS | Delete a certificate from a Charging Station - No matching certificate | implemented |  |
 | TC_M_23_CS | Delete a certificate from a Charging Station - Unable to delete the | implemented |  |
 | TC_M_24_CS | Get Charging Station Certificate status - Success | implemented |  |
 | TC_M_25_CS | Get Charging Station Certificate status - Rejected | implemented |  |
@@ -476,19 +476,19 @@ Source: https://openchargealliance.org/downloads/
 | TC_N_22_CS | Offline Notification - OfflineMonitoringEventQueuingSeverity set | not_implemented |  |
 | TC_N_23_CS | Offline Notification - OfflineMonitoringEventQueuingSeverity set | not_implemented |  |
 | TC_N_24_CS | Set Variable Monitoring - Periodic event | not_implemented |  |
-| TC_N_25_CS | Retrieve Log Information - Diagnostics Log - Success | not_implemented |  |
-| TC_N_26_CS | Retrieve Log Information - Diagnostics Log - Upload failed | not_implemented |  |
+| TC_N_25_CS | Retrieve Log Information - Diagnostics Log - Success | implemented |  |
+| TC_N_26_CS | Retrieve Log Information - Diagnostics Log - Upload failed | implemented |  |
 | TC_N_27_CS | Get Customer Information - Accepted + data | not_implemented |  |
 | TC_N_28_CS | Get Customer Information - Accepted + no data | not_implemented |  |
 | TC_N_29_CS | Get Customer Information - Not Accepted | not_implemented |  |
 | TC_N_30_CS | Clear Customer Information - Clear and report + data | not_implemented |  |
 | TC_N_31_CS | Clear Customer Information - Clear and report + no data | not_implemented |  |
-| TC_N_32_CS | Clear Customer Information - Clear and no report | not_implemented |  |
+| TC_N_32_CS | Clear Customer Information - Clear and no report | implemented |  |
 | TC_N_62_CS | Clear Customer Information - Clear and report - customerIdentifier | not_implemented |  |
 | TC_N_63_CS | Clear Customer Information - Clear and report - customerCertificate | not_implemented |  |
 | TC_N_33_CS | Clear Customer Information - Invalid | not_implemented |  |
 | TC_N_34_CS | Retrieve Log Information - Rejected | not_implemented |  |
-| TC_N_35_CS | Retrieve Log Information - Security Log - Success | not_implemented |  |
+| TC_N_35_CS | Retrieve Log Information - Security Log - Success | implemented |  |
 | TC_N_36_CS | Retrieve Log Information - Second Request | not_implemented |  |
 | TC_N_37_CS | Set Variable Monitoring - Unknown Variable | not_implemented |  |
 | TC_N_38_CS | Set Variable Monitoring - Not supported MonitorType | not_implemented |  |
@@ -547,8 +547,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_O_39_CS | Set Display Message - State Faulted | not_implemented |  |
 | TC_O_100_CS | Set Display Message - unsupported language | not_implemented |  |
 | TC_O_101_CS | Set Display Message - Language preference of the EV Driver | not_implemented |  |
-| TC_P_01_CS | Data Transfer to the Charging Station - Rejected / Unknown VendorId | not_implemented |  |
-| TC_P_03_CS | CustomData - Receive custom data | not_implemented |  |
+| TC_P_01_CS | Data Transfer to the Charging Station - Rejected / Unknown VendorId | implemented |  |
+| TC_P_03_CS | CustomData - Receive custom data | implemented |  |
 | TC_P_04_CS | Able to receive customData - ChargingProfile | not_implemented |  |
 | TC_Q_100_CS | V2X Authorisation - ISO15118-20 - V2X Tx Measurands defined | not_implemented |  |
 | TC_Q_101_CS | V2X Authorisation - ISO15118-20 - Processing charging needs | not_implemented |  |
