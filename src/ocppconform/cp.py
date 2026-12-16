@@ -4189,7 +4189,9 @@ class ReferenceChargePoint:
                 )
         self._apply_local_time(profile)
         self.invalid_profiles.discard(profile_id)
-        if any(period.get("operationMode") for period in periods):
+        if any(period.get("operationMode") for period in periods) or profile.get(
+            "chargingProfileKind"
+        ) == "Dynamic":
             # A dynamic schedule records when its limits were last updated (2.1), and the
             # station asks for the current setpoint rather than waiting to be told (K24).
             profile["dynUpdateTime"] = utc_now()

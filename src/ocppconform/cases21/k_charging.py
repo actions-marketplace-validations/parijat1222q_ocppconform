@@ -1920,3 +1920,92 @@ async def tc_k_121_cs_21(ctx: CaseContext) -> None:
     periods = ((profile.get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
     ctx.check_equal("K121: the reported profile carries the setpoint the CSMS sent", periods[0].get("limit"), 6.0)
     ctx.check("K121: the reported profile carries the time of the pull", bool(profile.get("dynUpdateTime")), f"profile={profile}")
+
+
+@case21(
+    id="TC_K_122_CS",
+    block=BLOCK,
+    title="Dynamic charging profiles from CSMS - Push",
+    purpose=(
+        "A dynamic profile records when its limits were last set, and each schedule update the CSMS pushes "
+        "moves that time forward and reaches the schedule the station reports."
+    ),
+    requirements="K28.FR.05, K28.FR.06, K28.FR.09, K28.FR.13, K28.FR.14",
+    preconditions="SmartChargingCtrlr.SupportsFeature[DynamicProfiles] is true",
+    assertions=(
+        "both dynamic profiles are accepted",
+        "the reported profile carries the time its limits were set",
+        "the pushed schedule update is accepted",
+        "the report after the update carries a newer time",
+        "the composite schedule still answers",
+    ),
+    fault=FaultSpec(
+        name="dyn_update_time_not_reported_k122_21",
+        description="Applies a pushed schedule update without recording when its limits last changed.",
+        expected_case="TC_K_122_CS",
+        expected_check="K122: the report after the update carries a newer time",
+        station_switch="dyn_update_time_not_reported",
+    ),
+)
+async def tc_k_122_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+
+    def dynamic_profile(profile_id: int, stack_level: int, limit: float, duration: int | None = None) -> dict:
+        schedule = {
+            "id": profile_id,
+            "chargingRateUnit": "A",
+            "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
+        }
+        if duration is not None:
+            schedule["duration"] = duration
+        return {
+            "evseId": 0,
+            "chargingProfile": {
+                "id": profile_id,
+                "stackLevel": stack_level,
+                "chargingProfilePurpose": "ChargingStationMaxProfile",
+                "chargingProfileKind": "Dynamic",
+                "chargingSchedule": schedule,
+            },
+        }
+
+    first = await ctx.send("SetChargingProfile", dynamic_profile(122, 0, 6.0))
+    ctx.check_equal("K122: the station-wide dynamic profile is accepted", first.get("status"), "Accepted")
+    second = await ctx.send("SetChargingProfile", dynamic_profile(123, 1, 8.0, duration=15))
+    ctx.check_equal("K122: the second dynamic profile is accepted", second.get("status"), "Accepted")
+
+    async def reported(request_id: int) -> dict:
+        answer = await ctx.send(
+            "GetChargingProfiles", {"requestId": request_id, "chargingProfile": {"chargingProfileId": 123}}
+        )
+        ctx.check_equal(f"K122: GetChargingProfiles answers {answer.get('status')}", answer.get("status"), "Accepted")
+        await ctx.settle(0.4)
+        return _reported_profile(ctx, request_id)
+
+    before = await reported(12201)
+    ctx.check(
+        "K122: the reported profile carries the time its limits were set",
+        bool(before.get("dynUpdateTime")),
+        f"profile={before}",
+    )
+    # The station records the time with one-second resolution, so the update has to land in
+    # a later second for the two times to be told apart.
+    await ctx.settle(1.1)
+    update = await ctx.send(
+        "UpdateDynamicSchedule", {"chargingProfileId": 123, "scheduleUpdate": {"limit": 8.0}}
+    )
+    ctx.check_equal("K122: the pushed schedule update is accepted", update.get("status"), "Accepted")
+    after = await reported(12202)
+    ctx.check(
+        "K122: the report after the update carries a newer time",
+        bool(after.get("dynUpdateTime")) and after.get("dynUpdateTime") != before.get("dynUpdateTime"),
+        f"before={before.get('dynUpdateTime')} after={after.get('dynUpdateTime')}",
+    )
+    composite = await ctx.send(
+        "GetCompositeSchedule", {"evseId": ctx.cp.cfg.evse_id, "duration": 900, "chargingRateUnit": "A"}
+    )
+    schedule = composite.get("schedule") or {}
+    periods = schedule.get("chargingSchedulePeriod") or []
+    ctx.check_equal("K122: the composite schedule still answers", composite.get("status"), "Accepted")
+    ctx.check_equal("K122: the composite schedule keeps the charging rate unit", schedule.get("chargingRateUnit"), "A")
+    ctx.check_equal("K122: the composite schedule starts at period 0", (periods[0] if periods else {}).get("startPeriod"), 0)
