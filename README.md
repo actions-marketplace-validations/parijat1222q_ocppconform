@@ -434,7 +434,7 @@ the numbers above.
   of the 2.1 registry run green, and the seven are named here rather than counted
   as passed. That figure was measured with `ocppconform run --protocol 2.1` at
   `--concurrency 8` and the default 60-second per-case timeout: 570 of 570 cases,
-  5733 of 5733 assertions, 87.8 seconds. The timeout matters: `TC_I_101_CS` took
+  5737 of 5737 assertions, 87.9 seconds. The timeout matters: `TC_I_101_CS` took
   45 seconds of that run, so it needs more than 40 seconds per case when the suite
   runs at that concurrency, and a shorter timeout turns it into a failure that says
   nothing about the station. `tests/test_21.py`'s whole-suite test does not complete in
