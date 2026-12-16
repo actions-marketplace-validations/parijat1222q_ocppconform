@@ -482,6 +482,8 @@ class ReferenceChargePoint:
         self.randomized_delays: dict = {}
         #: Whether the station is sleeping the EVSE for the running transaction (Q10).
         self.evse_sleep: bool = False
+        #: Tariffs the CSMS installed, by EVSE and then tariff id (I01).
+        self.tariffs: dict[int, dict[str, dict]] = {}
         #: Battery swaps the CSMS asked for, by request id (S01).
         self.battery_swaps: dict = {}
         #: How many charged batteries the station holds right now (S01).
@@ -1813,6 +1815,58 @@ class ReferenceChargePoint:
             await self._tx_update(key, "EVConnectTimeout", "Idle")
 
     # -------------------------------------------------------------- authorize
+    async def _on_set_default_tariff(self, call: rpc.Call) -> dict:
+        """The CSMS installs a tariff for an EVSE (I01)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        tariff = payload.get("tariff") or {}
+        tariff_id = tariff.get("tariffId")
+        if not tariff_id:
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidTariff"}}
+        evse_id = int(payload.get("evseId") or 0)
+        stored = dict(tariff, evseId=evse_id)
+        self.tariffs.setdefault(evse_id, {})[tariff_id] = stored
+        return {"status": "Accepted"}
+
+    async def _on_get_tariffs(self, call: rpc.Call) -> dict:
+        """The CSMS reads back the tariffs that apply, latest validFrom first (I01)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        evse_id = int(payload.get("evseId") or 0)
+        held = list(self.tariffs.get(evse_id, {}).values())
+        if not held:
+            return {"status": "NoTariff"}
+        if not self.faults.on("tariff_valid_from_ignored"):
+            held.sort(key=lambda item: str(item.get("validFrom") or ""), reverse=True)
+        assignments = []
+        for tariff in held:
+            assignment: dict = {"tariffId": tariff.get("tariffId"), "tariff": tariff}
+            if tariff.get("validFrom"):
+                assignment["validFrom"] = tariff["validFrom"]
+            assignments.append(assignment)
+        return {"status": "Accepted", "tariffAssignments": assignments}
+
+    async def _on_clear_tariffs(self, call: rpc.Call) -> dict:
+        """The CSMS removes tariffs, by id or all of them (I01)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        evse_id = int(payload.get("evseId") or 0)
+        wanted = list(payload.get("tariffIds") or [])
+        held = self.tariffs.get(evse_id, {})
+        results = []
+        if not wanted:
+            for tariff_id in list(held):
+                del held[tariff_id]
+                results.append({"tariffId": tariff_id, "status": "Accepted"})
+            return {"clearTariffsResult": results}
+        for tariff_id in wanted:
+            if tariff_id in held:
+                del held[tariff_id]
+                results.append({"tariffId": tariff_id, "status": "Accepted"})
+            else:
+                results.append({"tariffId": tariff_id, "status": "NoTariff"})
+        return {"clearTariffsResult": results}
+
     async def _on_request_battery_swap(self, call: rpc.Call) -> dict:
         """The CSMS asks the station to swap a battery for a driver (S01)."""
         self._guard(call.action)

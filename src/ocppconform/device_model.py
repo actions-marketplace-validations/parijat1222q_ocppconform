@@ -465,6 +465,9 @@ MANDATORY_VARIABLES: tuple[tuple[str, str, str | None], ...] = (
 VARIABLES_21 = (
     # The id band the station keeps for its own external-constraint profiles (K01).
     V("SmartChargingCtrlr", "MaxExternalConstraintsId", "integer", "ReadWrite", "0"),
+    # The tariff mechanism is a 2.1 feature; the instance names which part is enabled.
+    V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Tariff"),
+    V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Cost"),
 )
 
 
