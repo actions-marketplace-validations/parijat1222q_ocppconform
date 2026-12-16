@@ -1416,3 +1416,67 @@ async def tc_c_105_cs_21(ctx: CaseContext) -> None:
         bool(records) and all(record.get("cancelled") for record in records),
         f"payments={records}",
     )
+
+
+def _payment_started_event(ctx: CaseContext) -> dict:
+    for frame in ctx.cp_calls("TransactionEvent"):
+        payload = frame.payload or {}
+        if payload.get("eventType") == "Started" and payload.get("idToken"):
+            return payload
+    return {}
+
+
+def _payment_case(case_id: str, number: int, cost_label: str) -> None:
+    async def body(ctx: CaseContext) -> None:
+        await common.booted(ctx)
+        ctx.csms.override_next("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+        await ctx.cp.plug_in()
+        await ctx.settle(0.2)
+        await ctx.cp.present_payment_token("4242")
+        await ctx.settle(0.3)
+        event = _payment_started_event(ctx)
+        ctx.check(f"C{number}: a transaction starts after the payment authorization", bool(event), "no Started event with a token")
+        if event:
+            token = event.get("idToken") or {}
+            details = token.get("additionalInfo") or [{}]
+            ctx.check_equal(f"C{number}: the token is a direct payment", token.get("type"), "DirectPayment")
+            ctx.check(
+                f"C{number}: the token names the card's last four digits",
+                details[0].get("type") == "CardLast4Digits" and bool(details[0].get("additionalIdToken")),
+                f"additionalInfo={details}",
+            )
+            limit = (event.get("transactionInfo") or {}).get("transactionLimit") or {}
+            ctx.check_equal(
+                f"C{number}: the transaction carries the {cost_label} the terminal authorized",
+                (limit.get("maxCost"), limit.get("currency")),
+                (25.0, "EUR"),
+            )
+
+    case21(
+        id=case_id,
+        block=BLOCK,
+        title="Payment terminal - authorization starts a transaction",
+        purpose=(
+            "A transaction started by the payment terminal carries the card it was paid with and the amount "
+            "the terminal authorized as its limit."
+        ),
+        requirements="C05.FR.01",
+        preconditions="the station has an integrated payment terminal",
+        assertions=(
+            "a transaction starts after the payment authorization",
+            "the token is a direct payment",
+            "the token names the card's last four digits",
+            f"the transaction carries the {cost_label} the terminal authorized",
+        ),
+        fault=FaultSpec(
+            name=f"payment_limit_missing_{number}_21",
+            description="Starts the paid transaction without the limit the terminal authorized.",
+            expected_case=case_id,
+            expected_check=f"C{number}: the transaction carries the {cost_label} the terminal authorized",
+            station_switch="payment_limit_missing",
+        ),
+    )(body)
+
+
+_payment_case("TC_C_106_CS", 106, "25.00 EUR")
+_payment_case("TC_C_107_CS", 107, "25.00")

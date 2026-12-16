@@ -190,6 +190,9 @@ class ChargePointConfig:
         "RandomizedDelay",
         "LimitAtSoC",
     )
+    #: What a payment terminal authorizes for one transaction (C05).
+    payment_max_cost: float = 25.0
+    payment_currency: str = "EUR"
     #: The control mode the EV asks for in a V2X session (K16).
     v2x_control_mode: str = "DynamicControl"
     #: Whether NotifyChargingLimit carries the schedule behind the limit (K12).
@@ -1255,6 +1258,12 @@ class ReferenceChargePoint:
             remote_start_id=remote_start_id,
             started_offline=not self.online,
         )
+        if token and token.startswith("PAY-") and not self.faults.on("payment_limit_missing"):
+            # The terminal's authorization caps what this transaction may cost (C05).
+            transaction.transaction_limit = {
+                "maxCost": self.cfg.payment_max_cost,
+                "currency": self.cfg.payment_currency,
+            }
         self.transactions[key] = transaction
         if remote_start_id is not None:
             trigger = "RemoteStart" if "Authorized" in self.tx_start_points else trigger
@@ -1318,10 +1327,24 @@ class ReferenceChargePoint:
             "evse": {"id": transaction.evse_id, "connectorId": transaction.connector_id},
         }
         if id_token:
-            payload["idToken"] = {
-                "idToken": id_token,
-                "type": self.token_types.get(id_token, self.cfg.id_token_type),
-            }
+            if id_token.startswith("PAY-"):
+                # A payment terminal's authorization names the card, not the driver (C05).
+                card = self.payments.get(id_token) or {}
+                payload["idToken"] = {
+                    "idToken": id_token,
+                    "type": "DirectPayment",
+                    "additionalInfo": [
+                        {
+                            "additionalIdToken": card.get("card_last4", "0000"),
+                            "type": "CardLast4Digits",
+                        }
+                    ],
+                }
+            else:
+                payload["idToken"] = {
+                    "idToken": id_token,
+                    "type": self.token_types.get(id_token, self.cfg.id_token_type),
+                }
         if meter_values:
             payload["meterValue"] = meter_values
         if self.cfg.v2x_session and not self.faults.on("v2x_measurands_missing"):
@@ -1746,7 +1769,12 @@ class ReferenceChargePoint:
         """
         key = self._key()
         token = f"PAY-{card_last4}"
-        self.payments[token] = {"amount": amount, "released": False, "cancelled": False}
+        self.payments[token] = {
+            "amount": amount,
+            "card_last4": card_last4,
+            "released": False,
+            "cancelled": False,
+        }
         response = await self._send(
             "Authorize",
             {
