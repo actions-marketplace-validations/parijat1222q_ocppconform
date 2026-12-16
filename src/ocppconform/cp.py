@@ -4510,6 +4510,29 @@ class ReferenceChargePoint:
             self.display_messages.pop(message_id, None)
         return len(expired)
 
+    def display_state(self) -> str:
+        """The charging state a state-bound display message waits for."""
+        if self.transactions:
+            return "Charging"
+        if any(status == "Unavailable" for status in self.connector_status.values()):
+            return "Unavailable"
+        return "Idle"
+
+    def _display_state_applies(self, message: dict) -> bool:
+        state = message.get("state")
+        if not state:
+            return True
+        if any(
+            self.faults.on(name)
+            for name in (
+                "display_charging_state_ignored",
+                "display_idle_state_ignored",
+                "display_unavailable_state_ignored",
+            )
+        ):
+            return True
+        return state == self.display_state()
+
     def refresh_display(self) -> None:
         """Show the highest-priority message that is due, most recent first."""
         self._prune_display_messages()
@@ -4518,6 +4541,7 @@ class ReferenceChargePoint:
             message
             for message in self.display_messages.values()
             if self._display_message_is_due(message, now)
+            and self._display_state_applies(message)
             and not self.faults.on("display_message_not_shown")
         ]
         if not due:
@@ -4546,6 +4570,10 @@ class ReferenceChargePoint:
             priorities = []
         if self.faults.on("get_display_messages_ignores_state"):
             states = []
+        if wanted and self.faults.on("display_state_filter_ignored_with_id"):
+            states = []
+        if wanted and self.faults.on("display_priority_filter_ignored_with_id"):
+            priorities = []
         found = [
             message for message_id, message in sorted(self.display_messages.items())
             if (not wanted or message_id in wanted)

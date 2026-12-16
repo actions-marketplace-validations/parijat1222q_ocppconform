@@ -875,3 +875,171 @@ async def run_o_33_cs(ctx: CaseContext) -> None:
     ctx.check_equal("O33: GetDisplayMessagesResponse status is Unknown", response.get("status"), "Unknown")
     await ctx.settle(0.2)
     ctx.check("O33: no message is reported", not _notified(ctx, 133), f"reports={_notified(ctx, 133)}")
+
+
+@case(
+    id="TC_O_34_CS",
+    block=BLOCK,
+    table="Table 233",
+    title="Get a Specific Display Message - Known Id, but not matching State",
+    part6=f"{DOC} Table 233, TC_O_34_CS",
+    purpose="An id whose message is in another state is not reported: the answer is Unknown.",
+    requirements="O04.FR.02",
+    assertions=("GetDisplayMessagesResponse status is Unknown", "no message is reported"),
+    fault=FaultSpec(
+        name="display_state_filter_ignored_with_id",
+        description="Ignores the state criterion when the request also names an id.",
+        expected_case="TC_O_34_CS",
+        expected_check="O34: GetDisplayMessagesResponse status is Unknown",
+    ),
+)
+async def run_o_34_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    message = _message(34, "Normal", "charging only")
+    message["state"] = "Charging"
+    response = await ctx.send("SetDisplayMessage", {"message": message})
+    ctx.check_equal("setup: the message is accepted", response.get("status"), "Accepted")
+    report = await ctx.send("GetDisplayMessages", {"requestId": 134, "id": [34], "state": ["Idle"]})
+    ctx.check_equal("O34: GetDisplayMessagesResponse status is Unknown", report.get("status"), "Unknown")
+    await ctx.settle(0.2)
+    ctx.check("O34: no message is reported", not _notified(ctx, 134), f"reports={_notified(ctx, 134)}")
+
+
+@case(
+    id="TC_O_35_CS",
+    block=BLOCK,
+    table="Table 233",
+    title="Get a Specific Display Message - Known Id, but not matching Priority",
+    part6=f"{DOC} Table 233, TC_O_35_CS",
+    purpose="An id whose message has another priority is not reported: the answer is Unknown.",
+    requirements="O04.FR.02",
+    assertions=("GetDisplayMessagesResponse status is Unknown", "no message is reported"),
+    fault=FaultSpec(
+        name="display_priority_filter_ignored_with_id",
+        description="Ignores the priority criterion when the request also names an id.",
+        expected_case="TC_O_35_CS",
+        expected_check="O35: GetDisplayMessagesResponse status is Unknown",
+    ),
+)
+async def run_o_35_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _installed(ctx, 35)
+    report = await ctx.send("GetDisplayMessages", {"requestId": 135, "id": [35], "priority": ["AlwaysFront"]})
+    ctx.check_equal("O35: GetDisplayMessagesResponse status is Unknown", report.get("status"), "Unknown")
+    await ctx.settle(0.2)
+    ctx.check("O35: no message is reported", not _notified(ctx, 135), f"reports={_notified(ctx, 135)}")
+
+
+async def _state_message(ctx: CaseContext, message_id: int, state: str, content: str) -> None:
+    message = _message(message_id, "Normal", content)
+    message["state"] = state
+    response = await ctx.send("SetDisplayMessage", {"message": message})
+    ctx.check_equal(f"setup: the {state} message is accepted", response.get("status"), "Accepted")
+
+
+@case(
+    id="TC_O_36_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - State Charging",
+    part6=f"{DOC} Table 231, TC_O_36_CS",
+    purpose="A message bound to the Charging state waits for a transaction and shows while one runs.",
+    requirements="O01 (state-bound display messages)",
+    assertions=(
+        "the message is not on the display while the station is idle",
+        "the message is on the display while the station is charging",
+    ),
+    fault=FaultSpec(
+        name="display_charging_state_ignored",
+        description="Shows a Charging-state message while the station is not charging.",
+        expected_case="TC_O_36_CS",
+        expected_check="O36: the message is not on the display while the station is idle",
+    ),
+)
+async def run_o_36_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _state_message(ctx, 36, "Charging", "charging only")
+    ctx.check(
+        "O36: the message is not on the display while the station is idle",
+        ctx.cp.driver_display.get("message") != "charging only",
+        f"display={ctx.cp.driver_display} state={ctx.cp.display_state()}",
+    )
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.4)
+    ctx.check_equal("O36: the message is on the display while the station is charging", ctx.cp.driver_display.get("message"), "charging only")
+
+
+@case(
+    id="TC_O_37_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - State Idle",
+    part6=f"{DOC} Table 231, TC_O_37_CS",
+    purpose="A message bound to the Idle state shows while the station is idle and hides while it charges.",
+    requirements="O01 (state-bound display messages)",
+    assertions=(
+        "the message is on the display while the station is idle",
+        "the message is gone once the station is charging",
+    ),
+    fault=FaultSpec(
+        name="display_idle_state_ignored",
+        description="Keeps an Idle-state message on the display while the station is charging.",
+        expected_case="TC_O_37_CS",
+        expected_check="O37: the message is gone once the station is charging",
+    ),
+)
+async def run_o_37_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _state_message(ctx, 37, "Idle", "idle only")
+    ctx.check_equal("O37: the message is on the display while the station is idle", ctx.cp.driver_display.get("message"), "idle only")
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.4)
+    ctx.check(
+        "O37: the message is gone once the station is charging",
+        ctx.cp.driver_display.get("message") != "idle only",
+        f"display={ctx.cp.driver_display} state={ctx.cp.display_state()}",
+    )
+
+
+@case(
+    id="TC_O_38_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - State Unavailable",
+    part6=f"{DOC} Table 231, TC_O_38_CS",
+    purpose="A message bound to the Unavailable state shows only while the connector is inoperative.",
+    requirements="O01 (state-bound display messages)",
+    assertions=(
+        "the message is not on the display while the station is operative",
+        "the message is on the display while the connector is inoperative",
+        "the message is gone once the connector is operative again",
+    ),
+    fault=FaultSpec(
+        name="display_unavailable_state_ignored",
+        description="Shows an Unavailable-state message while the connector is operative.",
+        expected_case="TC_O_38_CS",
+        expected_check="O38: the message is not on the display while the station is operative",
+    ),
+)
+async def run_o_38_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _state_message(ctx, 38, "Unavailable", "out of service")
+    ctx.check(
+        "O38: the message is not on the display while the station is operative",
+        ctx.cp.driver_display.get("message") != "out of service",
+        f"display={ctx.cp.driver_display} state={ctx.cp.display_state()}",
+    )
+    await ctx.send("ChangeAvailability", {"operationalStatus": "Inoperative", "evse": {"id": 1, "connectorId": 1}})
+    await ctx.settle(0.5)
+    ctx.check_equal(
+        "O38: the message is on the display while the connector is inoperative",
+        ctx.cp.driver_display.get("message"),
+        "out of service",
+    )
+    await ctx.send("ChangeAvailability", {"operationalStatus": "Operative", "evse": {"id": 1, "connectorId": 1}})
+    await ctx.settle(0.5)
+    ctx.check(
+        "O38: the message is gone once the connector is operative again",
+        ctx.cp.driver_display.get("message") != "out of service",
+        f"display={ctx.cp.driver_display} state={ctx.cp.display_state()}",
+    )
