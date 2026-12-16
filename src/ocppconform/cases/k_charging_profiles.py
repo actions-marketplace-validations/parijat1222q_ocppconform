@@ -125,3 +125,54 @@ async def tc_k_15_cs(ctx: CaseContext) -> None:
     ctx.check_equal(
         "K15: the call is answered with a CALLERROR NotSupported", response.get("__error__"), "NotSupported"
     )
+
+
+@case(
+    id="TC_K_52_CS",
+    block=BLOCK,
+    table="Table 189",
+    title="EMS Control - external charging limit outside a transaction - reported",
+    part6=f"{DOC} Table 189, TC_K_52_CS",
+    purpose="A limit an external energy management system put on the station is reported when the CSMS asks "
+            "for the station's own external-constraint profiles.",
+    requirements="K12.FR.01",
+    preconditions="an external system has limited the station outside a transaction",
+    assertions=(
+        "the report request is accepted",
+        "the report carries at least one external-constraint profile",
+    ),
+    fault=FaultSpec(
+        name="external_constraints_not_reported_52",
+        description="Leaves the station's own external-constraint profiles out of the report.",
+        expected_case="TC_K_52_CS",
+        expected_check="K52: the report carries at least one external-constraint profile",
+        station_switch="external_constraints_not_reported",
+    ),
+)
+async def tc_k_52_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.generate_external_constraint(8.0)
+    await ctx.settle(0.3)
+    response = await ctx.send(
+        "GetChargingProfiles",
+        {
+            "requestId": 521,
+            "chargingProfile": {"chargingProfilePurpose": "ChargingStationExternalConstraints"},
+        },
+    )
+    ctx.check_equal("K52: the report request is accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.6)
+    reported = [
+        profile
+        for payload in ctx.payloads("ReportChargingProfiles")
+        if payload.get("requestId") == 521
+        for profile in payload.get("chargingProfile") or []
+    ]
+    ctx.check(
+        "K52: the report carries at least one external-constraint profile",
+        any(
+            profile.get("chargingProfilePurpose") == "ChargingStationExternalConstraints"
+            for profile in reported
+        ),
+        f"profiles={reported}",
+    )
