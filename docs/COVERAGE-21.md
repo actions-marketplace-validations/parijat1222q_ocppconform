@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 432 implemented, 0 excluded, 146 not implemented.
+578 charge-point cases in the document: 433 implemented, 0 excluded, 145 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -219,7 +219,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_E_44_CS | Offline Behaviour - Stop transaction during offline period | implemented |  |
 | TC_E_45_CS | Offline Behaviour - Stop transaction during offline period - Same | implemented |  |
 | TC_E_46_CS | End of charging process 15118 | implemented |  |
-| TC_E_100_CS | Transactions with fixed cost, energy or time - CSMS specifies | not_implemented |  |
+| TC_E_100_CS | Transactions with fixed cost, energy or time - CSMS specifies | implemented |  |
 | TC_E_101_CS | Transactions with fixed cost, energy or time - CSMS calculates | not_implemented |  |
 | TC_E_102_CS | Transactions with fixed cost, energy or time - CSMS and CS both | not_implemented |  |
 | TC_E_103_CS | Transactions with fixed cost, energy or time - CS calculates costs | not_implemented |  |

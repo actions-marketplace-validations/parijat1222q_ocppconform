@@ -267,6 +267,8 @@ class Transaction:
     started_offline: bool = False
     energy_wh: float = 0.0
     meter_start: float = 1000.0
+    #: The limit the CSMS set on this transaction, if it set one (2.1).
+    transaction_limit: dict | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -1245,6 +1247,10 @@ class ReferenceChargePoint:
             transaction_info["remoteStartId"] = remote_start_id
         if self.operation_mode != "ChargingOnly" and not self.faults.on("operation_mode_missing_from_tx"):
             transaction_info["operationMode"] = self.operation_mode
+        if getattr(transaction, "transaction_limit", None) and not self.faults.on(
+            "transaction_limit_missing_from_tx"
+        ):
+            transaction_info["transactionLimit"] = transaction.transaction_limit
         payload: dict = {
             "eventType": event_type,
             "timestamp": utc_now(),
@@ -1292,6 +1298,12 @@ class ReferenceChargePoint:
         """What the station does with a TransactionEventResponse (C11.FR.01, C11.FR.02)."""
         info = (response or {}).get("idTokenInfo") or {}
         body = response or {}
+        limit = body.get("transactionLimit")
+        if limit and not self.faults.on("transaction_limit_not_applied"):
+            # E: the CSMS set a limit on this transaction; the station reports it back.
+            transaction.transaction_limit = limit
+            if payload.get("triggerReason") != "LimitSet":
+                self._spawn(self._report_transaction_limit(transaction), name="cp-tx-limit")
         self._show_message(
             body.get("updatedPersonalMessage"), "TransactionEventResponse", "updated_personal_message_not_displayed"
         )
@@ -1338,6 +1350,9 @@ class ReferenceChargePoint:
         return await self._tx_event(
             transaction, "Updated", trigger_reason, charging_state=charging_state, meter_values=meter_values
         )
+
+    async def _report_transaction_limit(self, transaction) -> None:
+        await self._tx_event(transaction, "Updated", "LimitSet")
 
     async def _tx_stop(
         self,
