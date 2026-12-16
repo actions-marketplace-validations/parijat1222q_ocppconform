@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P, Q, R are in progress; blocks D, H, I, S have not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B, D, J, L are complete; blocks C, E, F, G, H, I, K, M, N, O, P, Q, R are in progress; block S has not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 271 implemented, 0 excluded, 307 not implemented.
+578 charge-point cases in the document: 424 implemented, 0 excluded, 154 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -101,43 +101,43 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_16_CS | Authorization through authorization cache - StopTxOnInvalidId = true | implemented |  |
 | TC_C_17_CS | Authorization through authorization cache - StopTxOnInvalidId = | implemented |  |
 | TC_C_18_CS | Authorization through authorization cache - StopTxOnInvalidId = | implemented |  |
-| TC_C_57_CS | Authorization through authorization cache - | not_implemented |  |
+| TC_C_57_CS | Authorization through authorization cache - | implemented |  |
 | TC_C_27_CS | Online authorization through local authorization list - Accepted | implemented |  |
 | TC_C_28_CS | Online authorization through local authorization list - Invalid & Not | implemented |  |
 | TC_C_29_CS | Online authorization through local authorization list - Blocked | implemented |  |
 | TC_C_30_CS | Online authorization through local authorization list - Expired | implemented |  |
 | TC_C_31_CS | Online authorization through local authorization list - Invalid & | implemented |  |
 | TC_C_58_CS | Online authorization through local authorization list - | implemented |  |
-| TC_C_32_CS | Store Authorization Data in the Authorization Cache - Persistent over | not_implemented |  |
-| TC_C_33_CS | Store Authorization Data in the Authorization Cache - Update on | not_implemented |  |
-| TC_C_34_CS | Store Authorization Data in the Authorization Cache - Update on | not_implemented |  |
-| TC_C_36_CS | Store Authorization Data in the Authorization Cache - | not_implemented |  |
-| TC_C_37_CS | Clear Authorization Data in Authorization Cache - Accepted | not_implemented |  |
-| TC_C_38_CS | Clear Authorization Data in Authorization Cache - Rejected | not_implemented |  |
-| TC_C_39_CS | Authorization by GroupId - Success | not_implemented |  |
+| TC_C_32_CS | Store Authorization Data in the Authorization Cache - Persistent over | implemented |  |
+| TC_C_33_CS | Store Authorization Data in the Authorization Cache - Update on | implemented |  |
+| TC_C_34_CS | Store Authorization Data in the Authorization Cache - Update on | implemented |  |
+| TC_C_36_CS | Store Authorization Data in the Authorization Cache - | implemented |  |
+| TC_C_37_CS | Clear Authorization Data in Authorization Cache - Accepted | implemented |  |
+| TC_C_38_CS | Clear Authorization Data in Authorization Cache - Rejected | implemented |  |
+| TC_C_39_CS | Authorization by GroupId - Success | implemented |  |
 | TC_C_40_CS | Authorization by GroupId - Success with Local Authorization List | implemented |  |
-| TC_C_41_CS | Authorization by GroupId - Success with Authorization Cache | not_implemented |  |
-| TC_C_42_CS | Authorization by GroupId - Not stopped by GroupId | not_implemented |  |
+| TC_C_41_CS | Authorization by GroupId - Success with Authorization Cache | implemented |  |
+| TC_C_42_CS | Authorization by GroupId - Not stopped by GroupId | implemented |  |
 | TC_C_43_CS | Authorization by GroupId - Invalid status with Local Authorization | implemented |  |
-| TC_C_44_CS | Authorization by GroupId - Invalid status with Authorization Cache | not_implemented |  |
-| TC_C_45_CS | Authorization by GroupId - Master pass - Not able to start transaction | not_implemented |  |
-| TC_C_46_CS | Store Authorization Data in the Authorization Cache - | not_implemented |  |
-| TC_C_47_CS | Stop Transaction with a Master Pass - With UI - All transactions | not_implemented |  |
-| TC_C_48_CS | Stop Transaction with a Master Pass - With UI - With UI - Specific | not_implemented |  |
-| TC_C_49_CS | Stop Transaction with a Master Pass - Without UI | not_implemented |  |
+| TC_C_44_CS | Authorization by GroupId - Invalid status with Authorization Cache | implemented |  |
+| TC_C_45_CS | Authorization by GroupId - Master pass - Not able to start transaction | implemented |  |
+| TC_C_46_CS | Store Authorization Data in the Authorization Cache - | implemented |  |
+| TC_C_47_CS | Stop Transaction with a Master Pass - With UI - All transactions | implemented |  |
+| TC_C_48_CS | Stop Transaction with a Master Pass - With UI - With UI - Specific | implemented |  |
+| TC_C_49_CS | Stop Transaction with a Master Pass - Without UI | implemented |  |
 | TC_C_21_CS | Offline authorization through local authorization list - Accepted | implemented |  |
 | TC_C_22_CS | Offline authorization through local authorization list - Invalid | implemented |  |
 | TC_C_23_CS | Offline authorization through local authorization list - Blocked | implemented |  |
 | TC_C_24_CS | Offline authorization through local authorization list - Expired | implemented |  |
 | TC_C_25_CS | Offline authorization through local authorization list - Local | implemented |  |
-| TC_C_26_CS | Offline Authorization - Unknown Id | not_implemented |  |
+| TC_C_26_CS | Offline Authorization - Unknown Id | implemented |  |
 | TC_C_50_CS | Authorization using Contract Certificates 15118 - Online - Local | implemented |  |
 | TC_C_51_CS | Authorization using Contract Certificates 15118 - Online - Local | implemented |  |
 | TC_C_52_CS | Authorization using Contract Certificates 15118 - Online - Central | implemented |  |
 | TC_C_53_CS | Authorization using Contract Certificates 15118 - Online - Central | implemented |  |
 | TC_C_54_CS | Authorization using Contract Certificates 15118 - Offline - | implemented |  |
 | TC_C_55_CS | Authorization using Contract Certificates 15118 - Offline - | implemented |  |
-| TC_C_56_CS | Local start transaction - Authorization Unknown | not_implemented |  |
+| TC_C_56_CS | Local start transaction - Authorization Unknown | implemented |  |
 | TC_C_100_CS | Local start transaction - Authorization first - Cable plugin timeout | not_implemented |  |
 | TC_C_103_CS | Authorization with prepaid card - success | not_implemented |  |
 | TC_C_104_CS | Authorization with prepaid card - no credit | not_implemented |  |
@@ -163,50 +163,50 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_128_CS | Ad hoc payment via static or dynamic QR code - URL parameter | not_implemented |  |
 | TC_C_129_CS | Ad hoc payment via static or dynamic QR code - URL parameter | not_implemented |  |
 | TC_C_130_CS | Ad hoc payment via static or dynamic QR code - URL parameter | not_implemented |  |
-| TC_D_01_CS | Send Local Authorization List - Full | not_implemented |  |
-| TC_D_02_CS | Send Local Authorization List - Differential Update | not_implemented |  |
-| TC_D_03_CS | Send Local Authorization List - Differential Remove | not_implemented |  |
-| TC_D_04_CS | Send Local Authorization List - Full with empy list | not_implemented |  |
-| TC_D_05_CS | Send Local Authorization List - Differential with empty list | not_implemented |  |
-| TC_D_06_CS | Send Local Authorization List - VersionMismatch | not_implemented |  |
-| TC_D_07_CS | Send Local Authorization List - Persistent over reboot | not_implemented |  |
-| TC_D_08_CS | Get Local List Version - Success | not_implemented |  |
-| TC_D_10_CS | Get Local List Version - Function disabled | not_implemented |  |
-| TC_E_01_CS | Start transaction options - PowerPathClosed | not_implemented |  |
-| TC_E_02_CS | Start transaction options - EnergyTransfer | not_implemented |  |
-| TC_E_09_CS | Start transaction options - EVConnected | not_implemented |  |
-| TC_E_10_CS | Start transaction options - Authorized - Local | not_implemented |  |
-| TC_E_13_CS | Start transaction options - Authorized - Remote | not_implemented |  |
-| TC_E_11_CS | Start transaction options - DataSigned | not_implemented |  |
-| TC_E_12_CS | Start transaction options - ParkingBayOccupied | not_implemented |  |
-| TC_E_16_CS | Stop transaction options - Deauthorized - Invalid idToken | not_implemented |  |
-| TC_E_17_CS | Stop transaction options - Deauthorized - EV side disconnect | not_implemented |  |
-| TC_E_39_CS | Stop transaction options - Deauthorized - timeout | not_implemented |  |
-| TC_E_03_CS | Local start transaction - Cable plugin first - Success | not_implemented |  |
-| TC_E_04_CS | Local start transaction - Authorization first - Success | not_implemented |  |
-| TC_E_05_CS | Local start transaction - Authorization first - Cable plugin timeout | not_implemented |  |
-| TC_E_38_CS | Local start transaction - EV not ready | not_implemented |  |
-| TC_E_52_CS | Local start transaction - Authorization first - | not_implemented |  |
-| TC_E_06_CS | Local Stop Transaction - Accepted | not_implemented |  |
-| TC_E_07_CS | Stop transaction options - PowerPathClosed - Local stop | not_implemented |  |
-| TC_E_35_CS | Stop transaction options - PowerPathClosed - Remote stop | not_implemented |  |
-| TC_E_37_CS | Stop transaction options - PowerPathClosed - EV side disconnect | not_implemented |  |
-| TC_E_08_CS | Stop transaction options - EnergyTransfer stopped - StopAuthorized | not_implemented |  |
-| TC_E_22_CS | Stop transaction options - EnergyTransfer stopped - SuspendedEV | not_implemented |  |
-| TC_E_14_CS | Stop transaction options - EVDisconnected - Charging Station side | not_implemented |  |
-| TC_E_20_CS | Stop transaction options - EVDisconnected - EV side (able to charge | not_implemented |  |
-| TC_E_54_CS | Stop transaction options - EVDisconnected - EV side (not able to | not_implemented |  |
-| TC_E_15_CS | Stop transaction options - StopAuthorized - Local | not_implemented |  |
-| TC_E_21_CS | Stop transaction options - StopAuthorized - Remote | not_implemented |  |
-| TC_E_19_CS | Stop transaction options - ParkingBayUnoccupied | not_implemented |  |
-| TC_E_24_CS | Disconnect cable on EV-side - Deauthorize transaction - | not_implemented |  |
-| TC_E_25_CS | Disconnect cable on EV-side - Deauthorize transaction - | not_implemented |  |
-| TC_E_26_CS | Disconnect cable on EV-side - Suspend transaction | not_implemented |  |
-| TC_E_27_CS | Disconnect cable on EV-side - Suspend transaction - Fixed cable | not_implemented |  |
+| TC_D_01_CS | Send Local Authorization List - Full | implemented |  |
+| TC_D_02_CS | Send Local Authorization List - Differential Update | implemented |  |
+| TC_D_03_CS | Send Local Authorization List - Differential Remove | implemented |  |
+| TC_D_04_CS | Send Local Authorization List - Full with empy list | implemented |  |
+| TC_D_05_CS | Send Local Authorization List - Differential with empty list | implemented |  |
+| TC_D_06_CS | Send Local Authorization List - VersionMismatch | implemented |  |
+| TC_D_07_CS | Send Local Authorization List - Persistent over reboot | implemented |  |
+| TC_D_08_CS | Get Local List Version - Success | implemented |  |
+| TC_D_10_CS | Get Local List Version - Function disabled | implemented |  |
+| TC_E_01_CS | Start transaction options - PowerPathClosed | implemented |  |
+| TC_E_02_CS | Start transaction options - EnergyTransfer | implemented |  |
+| TC_E_09_CS | Start transaction options - EVConnected | implemented |  |
+| TC_E_10_CS | Start transaction options - Authorized - Local | implemented |  |
+| TC_E_13_CS | Start transaction options - Authorized - Remote | implemented |  |
+| TC_E_11_CS | Start transaction options - DataSigned | implemented |  |
+| TC_E_12_CS | Start transaction options - ParkingBayOccupied | implemented |  |
+| TC_E_16_CS | Stop transaction options - Deauthorized - Invalid idToken | implemented |  |
+| TC_E_17_CS | Stop transaction options - Deauthorized - EV side disconnect | implemented |  |
+| TC_E_39_CS | Stop transaction options - Deauthorized - timeout | implemented |  |
+| TC_E_03_CS | Local start transaction - Cable plugin first - Success | implemented |  |
+| TC_E_04_CS | Local start transaction - Authorization first - Success | implemented |  |
+| TC_E_05_CS | Local start transaction - Authorization first - Cable plugin timeout | implemented |  |
+| TC_E_38_CS | Local start transaction - EV not ready | implemented |  |
+| TC_E_52_CS | Local start transaction - Authorization first - | implemented |  |
+| TC_E_06_CS | Local Stop Transaction - Accepted | implemented |  |
+| TC_E_07_CS | Stop transaction options - PowerPathClosed - Local stop | implemented |  |
+| TC_E_35_CS | Stop transaction options - PowerPathClosed - Remote stop | implemented |  |
+| TC_E_37_CS | Stop transaction options - PowerPathClosed - EV side disconnect | implemented |  |
+| TC_E_08_CS | Stop transaction options - EnergyTransfer stopped - StopAuthorized | implemented |  |
+| TC_E_22_CS | Stop transaction options - EnergyTransfer stopped - SuspendedEV | implemented |  |
+| TC_E_14_CS | Stop transaction options - EVDisconnected - Charging Station side | implemented |  |
+| TC_E_20_CS | Stop transaction options - EVDisconnected - EV side (able to charge | implemented |  |
+| TC_E_54_CS | Stop transaction options - EVDisconnected - EV side (not able to | implemented |  |
+| TC_E_15_CS | Stop transaction options - StopAuthorized - Local | implemented |  |
+| TC_E_21_CS | Stop transaction options - StopAuthorized - Remote | implemented |  |
+| TC_E_19_CS | Stop transaction options - ParkingBayUnoccupied | implemented |  |
+| TC_E_24_CS | Disconnect cable on EV-side - Deauthorize transaction - | implemented |  |
+| TC_E_25_CS | Disconnect cable on EV-side - Deauthorize transaction - | implemented |  |
+| TC_E_26_CS | Disconnect cable on EV-side - Suspend transaction | implemented |  |
+| TC_E_27_CS | Disconnect cable on EV-side - Suspend transaction - Fixed cable | implemented |  |
 | TC_E_28_CS | Check Transaction status - TransactionId unknown | implemented |  |
 | TC_E_29_CS | Check Transaction status - Transaction with id ongoing - with | implemented |  |
 | TC_E_30_CS | Check Transaction status - Transaction with id ongoing - without | implemented |  |
-| TC_E_31_CS | Check Transaction status - Transaction with id ended - with message | not_implemented |  |
+| TC_E_31_CS | Check Transaction status - Transaction with id ended - with message | implemented |  |
 | TC_E_32_CS | Check Transaction status - Transaction with id ended - without | implemented |  |
 | TC_E_33_CS | Check Transaction status - Without transactionId - with message in | implemented |  |
 | TC_E_34_CS | Check Transaction status - Without transactionId - without message | implemented |  |
@@ -215,9 +215,9 @@ Source: https://openchargealliance.org/downloads/
 | TC_E_50_CS | Retry sending transaction message when failed - Max retry count | implemented |  |
 | TC_E_42_CS | Retry sending transaction message when failed - Success before | implemented |  |
 | TC_E_51_CS | Retry sending transaction message when failed - Success before | implemented |  |
-| TC_E_43_CS | Offline Behaviour - Transaction during offline period | not_implemented |  |
-| TC_E_44_CS | Offline Behaviour - Stop transaction during offline period | not_implemented |  |
-| TC_E_45_CS | Offline Behaviour - Stop transaction during offline period - Same | not_implemented |  |
+| TC_E_43_CS | Offline Behaviour - Transaction during offline period | implemented |  |
+| TC_E_44_CS | Offline Behaviour - Stop transaction during offline period | implemented |  |
+| TC_E_45_CS | Offline Behaviour - Stop transaction during offline period - Same | implemented |  |
 | TC_E_46_CS | End of charging process 15118 | implemented |  |
 | TC_E_100_CS | Transactions with fixed cost, energy or time - CSMS specifies | not_implemented |  |
 | TC_E_101_CS | Transactions with fixed cost, energy or time - CSMS calculates | not_implemented |  |
@@ -233,29 +233,29 @@ Source: https://openchargealliance.org/downloads/
 | TC_E_114_CS | Resuming transaction after interruption - Powerloss - | not_implemented |  |
 | TC_E_115_CS | Resuming transaction after interruption - Powerloss - | not_implemented |  |
 | TC_E_116_CS | Resuming transaction after interruption - Powerloss - | not_implemented |  |
-| TC_F_01_CS | Remote start transaction - Cable plugin first | not_implemented |  |
-| TC_F_02_CS | Remote start transaction - Remote start first - AuthorizeRemoteStart | not_implemented |  |
-| TC_F_03_CS | Remote start transaction - Remote start first - AuthorizeRemoteStart | not_implemented |  |
-| TC_F_04_CS | Remote start transaction - Remote start first - Cable plugin timeout | not_implemented |  |
-| TC_F_05_CS | Remote unlock Connector - With ongoing transaction | not_implemented |  |
-| TC_F_06_CS | Remote unlock Connector - Without ongoing transaction - Accepted | not_implemented |  |
-| TC_F_07_CS | Remote unlock Connector - Without ongoing transaction - No cable | not_implemented |  |
+| TC_F_01_CS | Remote start transaction - Cable plugin first | implemented |  |
+| TC_F_02_CS | Remote start transaction - Remote start first - AuthorizeRemoteStart | implemented |  |
+| TC_F_03_CS | Remote start transaction - Remote start first - AuthorizeRemoteStart | implemented |  |
+| TC_F_04_CS | Remote start transaction - Remote start first - Cable plugin timeout | implemented |  |
+| TC_F_05_CS | Remote unlock Connector - With ongoing transaction | implemented |  |
+| TC_F_06_CS | Remote unlock Connector - Without ongoing transaction - Accepted | implemented |  |
+| TC_F_07_CS | Remote unlock Connector - Without ongoing transaction - No cable | implemented |  |
 | TC_F_08_CS | Remote stop transaction - Success | implemented |  |
 | TC_F_09_CS | Remote stop transaction - Rejected | implemented |  |
-| TC_F_10_CS | Remote unlock Connector - Without ongoing transaction - | not_implemented |  |
-| TC_F_11_CS | Trigger message - MeterValues - Specific EVSE | not_implemented |  |
-| TC_F_12_CS | Trigger message - MeterValues - All EVSE | not_implemented |  |
-| TC_F_13_CS | Trigger message - TransactionEvent - Specific EVSE | not_implemented |  |
-| TC_F_14_CS | Trigger message - TransactionEvent - All EVSE | not_implemented |  |
-| TC_F_15_CS | Trigger message - LogStatusNotification - Idle | not_implemented |  |
-| TC_F_16_CS | Trigger message - LogStatusNotification - Uploading | not_implemented |  |
-| TC_F_17_CS | Trigger message - FirmwareStatusNotification - Specific EVSE not | not_implemented |  |
-| TC_F_18_CS | Trigger message - FirmwareStatusNotification - Idle | not_implemented |  |
-| TC_F_19_CS | Trigger message - FirmwareStatusNotification - Downloading | not_implemented |  |
+| TC_F_10_CS | Remote unlock Connector - Without ongoing transaction - | implemented |  |
+| TC_F_11_CS | Trigger message - MeterValues - Specific EVSE | implemented |  |
+| TC_F_12_CS | Trigger message - MeterValues - All EVSE | implemented |  |
+| TC_F_13_CS | Trigger message - TransactionEvent - Specific EVSE | implemented |  |
+| TC_F_14_CS | Trigger message - TransactionEvent - All EVSE | implemented |  |
+| TC_F_15_CS | Trigger message - LogStatusNotification - Idle | implemented |  |
+| TC_F_16_CS | Trigger message - LogStatusNotification - Uploading | implemented |  |
+| TC_F_17_CS | Trigger message - FirmwareStatusNotification - Specific EVSE not | implemented |  |
+| TC_F_18_CS | Trigger message - FirmwareStatusNotification - Idle | implemented |  |
+| TC_F_19_CS | Trigger message - FirmwareStatusNotification - Downloading | implemented |  |
 | TC_F_20_CS | Trigger message - Heartbeat | implemented |  |
-| TC_F_23_CS | Trigger message - StatusNotification - Specific EVSE - Available | not_implemented |  |
-| TC_F_24_CS | Trigger message - StatusNotification - Specific EVSE - Occupied | not_implemented |  |
-| TC_F_26_CS | Trigger message - BootNotification - Rejected | not_implemented |  |
+| TC_F_23_CS | Trigger message - StatusNotification - Specific EVSE - Available | implemented |  |
+| TC_F_24_CS | Trigger message - StatusNotification - Specific EVSE - Occupied | implemented |  |
+| TC_F_26_CS | Trigger message - BootNotification - Rejected | implemented |  |
 | TC_F_27_CS | Trigger message - NotImplemented | not_implemented |  |
 | TC_F_100_CS | Trigger message - CustomTrigger | not_implemented |  |
 | TC_G_01_CS | Connector status Notification - Available to Occupied | implemented |  |
@@ -279,29 +279,29 @@ Source: https://openchargealliance.org/downloads/
 | TC_G_19_CS | Change Availability Connector - state persists across reboot | implemented |  |
 | TC_G_20_CS | Connector status Notification - Lock Failure | not_implemented |  |
 | TC_G_21_CS | Change Availability Charging Station - state persists across reboot | implemented |  |
-| TC_H_01_CS | Reserve a specific EVSE - Accepted - Valid idToken | not_implemented |  |
-| TC_H_02_CS | Reserve a specific EVSE - Accepted - Different idToken | not_implemented |  |
+| TC_H_01_CS | Reserve a specific EVSE - Accepted - Valid idToken | implemented |  |
+| TC_H_02_CS | Reserve a specific EVSE - Accepted - Different idToken | implemented |  |
 | TC_H_03_CS | Reserve a specific EVSE - Occupied - EVSE Reserved | not_implemented |  |
 | TC_H_04_CS | Reserve a specific EVSE - Occupied - EVSE Occupied | not_implemented |  |
 | TC_H_06_CS | Reserve a specific EVSE - Unavailable | not_implemented |  |
-| TC_H_07_CS | Reserve a specific EVSE - Reservation Ended / not used | not_implemented |  |
-| TC_H_08_CS | Reserve an unspecified EVSE - Accepted | not_implemented |  |
-| TC_H_09_CS | Reserve an unspecified EVSE - Occupied - EVSE Reserved | not_implemented |  |
-| TC_H_10_CS | Reserve an unspecified EVSE - Occupied - EVSE Occupied | not_implemented |  |
-| TC_H_12_CS | Reserve an unspecified EVSE - Unavailable | not_implemented |  |
-| TC_H_13_CS | Reserve an unspecified EVSE - Rejected | not_implemented |  |
-| TC_H_14_CS | Reserve an unspecified EVSE - Amount of EVSEs available equals the | not_implemented |  |
-| TC_H_15_CS | Reserve a connector with a specific type - Success | not_implemented |  |
-| TC_H_16_CS | Reserve a connector with a specific type - Amount of available | not_implemented |  |
-| TC_H_17_CS | Cancel reservation of an EVSE - Success | not_implemented |  |
-| TC_H_18_CS | Cancel reservation of an EVSE - Rejected | not_implemented |  |
+| TC_H_07_CS | Reserve a specific EVSE - Reservation Ended / not used | implemented |  |
+| TC_H_08_CS | Reserve an unspecified EVSE - Accepted | implemented |  |
+| TC_H_09_CS | Reserve an unspecified EVSE - Occupied - EVSE Reserved | implemented |  |
+| TC_H_10_CS | Reserve an unspecified EVSE - Occupied - EVSE Occupied | implemented |  |
+| TC_H_12_CS | Reserve an unspecified EVSE - Unavailable | implemented |  |
+| TC_H_13_CS | Reserve an unspecified EVSE - Rejected | implemented |  |
+| TC_H_14_CS | Reserve an unspecified EVSE - Amount of EVSEs available equals the | implemented |  |
+| TC_H_15_CS | Reserve a connector with a specific type - Success | implemented |  |
+| TC_H_16_CS | Reserve a connector with a specific type - Amount of available | implemented |  |
+| TC_H_17_CS | Cancel reservation of an EVSE - Success | implemented |  |
+| TC_H_18_CS | Cancel reservation of an EVSE - Rejected | implemented |  |
 | TC_H_19_CS | Reserve a specific EVSE - Use a reserved EVSE with GroupId | not_implemented |  |
-| TC_H_21_CS | Charging Station cancels reservation when Unavailable | not_implemented |  |
-| TC_H_22_CS | Reserve a specific EVSE - Configured to Reject | not_implemented |  |
+| TC_H_21_CS | Charging Station cancels reservation when Unavailable | implemented |  |
+| TC_H_22_CS | Reserve a specific EVSE - Configured to Reject | implemented |  |
 | TC_H_23_CS | Reserve a specific EVSE - Replace reservation | not_implemented |  |
-| TC_H_24_CS | Reserve an unspecified EVSE - GroupIdToken | not_implemented |  |
-| TC_I_01_CS | Show EV Driver running total cost during charging - | not_implemented |  |
-| TC_I_02_CS | Show EV Driver Final Total Cost After Charging | not_implemented |  |
+| TC_H_24_CS | Reserve an unspecified EVSE - GroupIdToken | implemented |  |
+| TC_I_01_CS | Show EV Driver running total cost during charging - | implemented |  |
+| TC_I_02_CS | Show EV Driver Final Total Cost After Charging | implemented |  |
 | TC_I_07_CS | Show EV Driver running total cost during charging - | not_implemented |  |
 | TC_I_100_CS | Set Default Tariff - validFrom | not_implemented |  |
 | TC_I_101_CS | Set Default Tariff - startTimeOfDay, endTimeOfDay | not_implemented |  |
@@ -328,13 +328,13 @@ Source: https://openchargealliance.org/downloads/
 | TC_J_01_CS | Clock-aligned Meter Values - No transaction ongoing | implemented |  |
 | TC_J_02_CS | Clock-aligned Meter Values - Transaction ongoing | implemented |  |
 | TC_J_03_CS | Clock-aligned Meter Values - EventType Ended | implemented |  |
-| TC_J_04_CS | Clock-aligned Meter Values - Signed | not_implemented |  |
-| TC_J_06_CS | Clock-aligned Meter Values - No Meter Values during transaction | not_implemented |  |
+| TC_J_04_CS | Clock-aligned Meter Values - Signed | implemented |  |
+| TC_J_06_CS | Clock-aligned Meter Values - No Meter Values during transaction | implemented |  |
 | TC_J_07_CS | Sampled Meter Values - EventType Started - EVSE known | implemented |  |
-| TC_J_08_CS | Sampled Meter Values - Context Transaction.Begin - EVSE not known | not_implemented |  |
+| TC_J_08_CS | Sampled Meter Values - Context Transaction.Begin - EVSE not known | implemented |  |
 | TC_J_09_CS | Sampled Meter Values - EventType Updated | implemented |  |
 | TC_J_10_CS | Sampled Meter Values - EventType Ended | implemented |  |
-| TC_J_11_CS | Sampled Meter Values - Signed | not_implemented |  |
+| TC_J_11_CS | Sampled Meter Values - Signed | implemented |  |
 | TC_K_01_CS | Set Charging Profile - TxDefaultProfile - Specific EVSE | implemented |  |
 | TC_K_02_CS | Set Charging Profile - TxProfile without ongoing transaction on the | implemented |  |
 | TC_K_03_CS | Set Charging Profile - ChargingStationMaxProfile | implemented |  |
@@ -355,7 +355,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_21_CS | Set Charging Profile - ValidFrom | implemented |  |
 | TC_K_22_CS | Set Charging Profile - ValidTo | implemented |  |
 | TC_K_23_CS | Set Charging Profile - StartSchedule | implemented |  |
-| TC_K_24_CS | Clear Charging Profile - With stackLevel/purpose combination for | not_implemented |  |
+| TC_K_24_CS | Clear Charging Profile - With stackLevel/purpose combination for | implemented |  |
 | TC_K_28_CS | Set Charging Profile - TxDefaultProfile with transaction ongoing | implemented |  |
 | TC_K_29_CS | Get Charging Profile - EvseId 0 | implemented |  |
 | TC_K_30_CS | Get Charging Profile - EvseId > 0 | implemented |  |
@@ -367,7 +367,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_36_CS | Get Charging Profile - EvseId > 0 + chargingProfilePurpose + | implemented |  |
 | TC_K_60_CS | Set Charging Profile - TxProfile with ongoing transaction on the | implemented |  |
 | TC_K_37_CS | Remote start transaction with charging profile - Success | implemented |  |
-| TC_K_38_CS | Remote start transaction with charging profile - Ignore | not_implemented |  |
+| TC_K_38_CS | Remote start transaction with charging profile - Ignore | implemented |  |
 | TC_K_39_CS | Get Composite Schedule - No ChargingProfile installed on Charging | implemented |  |
 | TC_K_40_CS | Get Composite Schedule - Stacking ChargingProfiles | implemented |  |
 | TC_K_41_CS | Get Composite Schedule - Combining chargingProfilePurposes | implemented |  |
@@ -418,20 +418,20 @@ Source: https://openchargealliance.org/downloads/
 | TC_L_06_CS | Secure Firmware Update - InvalidSignature | implemented |  |
 | TC_L_07_CS | Secure Firmware Update - DownloadFailed | implemented |  |
 | TC_L_08_CS | Secure Firmware Update - InstallVerificationFailed or | implemented |  |
-| TC_L_10_CS | Secure Firmware Update - AcceptedCanceled | not_implemented |  |
-| TC_L_11_CS | Secure Firmware Update - Unable to cancel | not_implemented |  |
-| TC_L_12_CS | Secure Firmware Update - Unable to download/install firmware with | not_implemented |  |
-| TC_L_13_CS | Secure Firmware Update - Unable to download/install firmware with | not_implemented |  |
-| TC_L_14_CS | Secure Firmware Update - Unable to install and activate firmware | not_implemented |  |
-| TC_L_15_CS | Secure Firmware Update - Unable to install and activate firmware | not_implemented |  |
-| TC_L_16_CS | Secure Firmware Update - Able to update firmware with ongoing | not_implemented |  |
+| TC_L_10_CS | Secure Firmware Update - AcceptedCanceled | implemented |  |
+| TC_L_11_CS | Secure Firmware Update - Unable to cancel | implemented |  |
+| TC_L_12_CS | Secure Firmware Update - Unable to download/install firmware with | implemented |  |
+| TC_L_13_CS | Secure Firmware Update - Unable to download/install firmware with | implemented |  |
+| TC_L_14_CS | Secure Firmware Update - Unable to install and activate firmware | implemented |  |
+| TC_L_15_CS | Secure Firmware Update - Unable to install and activate firmware | implemented |  |
+| TC_L_16_CS | Secure Firmware Update - Able to update firmware with ongoing | implemented |  |
 | TC_L_18_CS | Secure Firmware Update - Missing firmware signing certificate and | implemented |  |
 | TC_M_01_CS | Install CA certificate - CSMSRootCertificate | implemented |  |
 | TC_M_02_CS | Install CA certificate - ManufacturerRootCertificate | implemented |  |
 | TC_M_03_CS | Install CA certificate - V2GRootCertificate | implemented |  |
 | TC_M_04_CS | Install CA certificate - MORootCertificate | implemented |  |
 | TC_M_07_CS | Install CA certificate - Rejected - Certificate invalid | implemented |  |
-| TC_M_09_CS | Install CA certificate - AdditionalRootCertificateCheck - Rejected | not_implemented |  |
+| TC_M_09_CS | Install CA certificate - AdditionalRootCertificateCheck - Rejected | implemented |  |
 | TC_M_30_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | not_implemented |  |
 | TC_M_31_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | not_implemented |  |
 | TC_M_12_CS | Retrieve certificates from Charging Station - CSMSRootCertificate | implemented |  |
@@ -454,56 +454,56 @@ Source: https://openchargealliance.org/downloads/
 | TC_M_100_CS | Certificate Installation EV - ISO 15118-20 - Success | not_implemented |  |
 | TC_M_101_CS | Install CA certificate - OEMRootCertificate | not_implemented |  |
 | TC_N_01_CS | Get Monitoring Report - with monitoringCriteria | not_implemented |  |
-| TC_N_02_CS | Get Monitoring Report - with component/variable | not_implemented |  |
-| TC_N_03_CS | Get Monitoring Report - with component criteria and | not_implemented |  |
+| TC_N_02_CS | Get Monitoring Report - with component/variable | implemented |  |
+| TC_N_03_CS | Get Monitoring Report - with component criteria and | implemented |  |
 | TC_N_04_CS | Get Monitoring Report - for unknown component criteria | not_implemented |  |
-| TC_N_05_CS | Set Monitoring Base - success | not_implemented |  |
-| TC_N_06_CS | Set Monitoring Base - test removal custom monitors | not_implemented |  |
+| TC_N_05_CS | Set Monitoring Base - success | implemented |  |
+| TC_N_06_CS | Set Monitoring Base - test removal custom monitors | implemented |  |
 | TC_N_07_CS | Set Monitoring Base - for unknown base type | not_implemented |  |
-| TC_N_08_CS | Set Variable Monitoring - one setMonitoringData element | not_implemented |  |
-| TC_N_09_CS | Set Variable Monitoring - Multiple elements on different component | not_implemented |  |
-| TC_N_10_CS | Set Variable Monitoring - Multiple monitors on the same component | not_implemented |  |
-| TC_N_11_CS | Set Variable Monitoring - Unknown component | not_implemented |  |
-| TC_N_12_CS | Set Variable Monitoring - Value out of range - Delta monitor | not_implemented |  |
-| TC_N_13_CS | Set Variable Monitoring - Value out of range - Threshold monitor | not_implemented |  |
-| TC_N_15_CS | Set Variable Monitoring - Duplicate Variable type/severity | not_implemented |  |
-| TC_N_16_CS | Set Monitoring Level - Success | not_implemented |  |
-| TC_N_17_CS | Set Monitoring Level - Out of range | not_implemented |  |
-| TC_N_18_CS | Clear Monitoring - Success | not_implemented |  |
-| TC_N_19_CS | Clear Monitoring - Not found | not_implemented |  |
-| TC_N_20_CS | Alert Event - Threshold value exceeded | not_implemented |  |
-| TC_N_21_CS | Alert Event - Caused by hardwired trigger | not_implemented |  |
-| TC_N_22_CS | Offline Notification - OfflineMonitoringEventQueuingSeverity set | not_implemented |  |
-| TC_N_23_CS | Offline Notification - OfflineMonitoringEventQueuingSeverity set | not_implemented |  |
-| TC_N_24_CS | Set Variable Monitoring - Periodic event | not_implemented |  |
+| TC_N_08_CS | Set Variable Monitoring - one setMonitoringData element | implemented |  |
+| TC_N_09_CS | Set Variable Monitoring - Multiple elements on different component | implemented |  |
+| TC_N_10_CS | Set Variable Monitoring - Multiple monitors on the same component | implemented |  |
+| TC_N_11_CS | Set Variable Monitoring - Unknown component | implemented |  |
+| TC_N_12_CS | Set Variable Monitoring - Value out of range - Delta monitor | implemented |  |
+| TC_N_13_CS | Set Variable Monitoring - Value out of range - Threshold monitor | implemented |  |
+| TC_N_15_CS | Set Variable Monitoring - Duplicate Variable type/severity | implemented |  |
+| TC_N_16_CS | Set Monitoring Level - Success | implemented |  |
+| TC_N_17_CS | Set Monitoring Level - Out of range | implemented |  |
+| TC_N_18_CS | Clear Monitoring - Success | implemented |  |
+| TC_N_19_CS | Clear Monitoring - Not found | implemented |  |
+| TC_N_20_CS | Alert Event - Threshold value exceeded | implemented |  |
+| TC_N_21_CS | Alert Event - Caused by hardwired trigger | implemented |  |
+| TC_N_22_CS | Offline Notification - OfflineMonitoringEventQueuingSeverity set | implemented |  |
+| TC_N_23_CS | Offline Notification - OfflineMonitoringEventQueuingSeverity set | implemented |  |
+| TC_N_24_CS | Set Variable Monitoring - Periodic event | implemented |  |
 | TC_N_25_CS | Retrieve Log Information - Diagnostics Log - Success | implemented |  |
 | TC_N_26_CS | Retrieve Log Information - Diagnostics Log - Upload failed | implemented |  |
-| TC_N_27_CS | Get Customer Information - Accepted + data | not_implemented |  |
-| TC_N_28_CS | Get Customer Information - Accepted + no data | not_implemented |  |
+| TC_N_27_CS | Get Customer Information - Accepted + data | implemented |  |
+| TC_N_28_CS | Get Customer Information - Accepted + no data | implemented |  |
 | TC_N_29_CS | Get Customer Information - Not Accepted | not_implemented |  |
-| TC_N_30_CS | Clear Customer Information - Clear and report + data | not_implemented |  |
-| TC_N_31_CS | Clear Customer Information - Clear and report + no data | not_implemented |  |
+| TC_N_30_CS | Clear Customer Information - Clear and report + data | implemented |  |
+| TC_N_31_CS | Clear Customer Information - Clear and report + no data | implemented |  |
 | TC_N_32_CS | Clear Customer Information - Clear and no report | implemented |  |
-| TC_N_62_CS | Clear Customer Information - Clear and report - customerIdentifier | not_implemented |  |
-| TC_N_63_CS | Clear Customer Information - Clear and report - customerCertificate | not_implemented |  |
+| TC_N_62_CS | Clear Customer Information - Clear and report - customerIdentifier | implemented |  |
+| TC_N_63_CS | Clear Customer Information - Clear and report - customerCertificate | implemented |  |
 | TC_N_33_CS | Clear Customer Information - Invalid | not_implemented |  |
 | TC_N_34_CS | Retrieve Log Information - Rejected | not_implemented |  |
 | TC_N_35_CS | Retrieve Log Information - Security Log - Success | implemented |  |
-| TC_N_36_CS | Retrieve Log Information - Second Request | not_implemented |  |
-| TC_N_37_CS | Set Variable Monitoring - Unknown Variable | not_implemented |  |
+| TC_N_36_CS | Retrieve Log Information - Second Request | implemented |  |
+| TC_N_37_CS | Set Variable Monitoring - Unknown Variable | implemented |  |
 | TC_N_38_CS | Set Variable Monitoring - Not supported MonitorType | not_implemented |  |
-| TC_N_39_CS | Set Variable Monitoring - Component/Variable combination does | not_implemented |  |
-| TC_N_40_CS | Set Variable Monitoring - Replace Variable Monitor | not_implemented |  |
-| TC_N_41_CS | Set Variable Monitoring - Return to FactoryDefault | not_implemented |  |
-| TC_N_43_CS | Set Variable Monitoring - First SetMonitoringData and third | not_implemented |  |
-| TC_N_44_CS | Clear Monitoring - Rejected | not_implemented |  |
-| TC_N_45_CS | Alert Event - Delta value exceeded | not_implemented |  |
-| TC_N_47_CS | Get Monitoring report - Report all | not_implemented |  |
-| TC_N_48_CS | Alert Event - Variable monitoring on write only | not_implemented |  |
+| TC_N_39_CS | Set Variable Monitoring - Component/Variable combination does | implemented |  |
+| TC_N_40_CS | Set Variable Monitoring - Replace Variable Monitor | implemented |  |
+| TC_N_41_CS | Set Variable Monitoring - Return to FactoryDefault | implemented |  |
+| TC_N_43_CS | Set Variable Monitoring - First SetMonitoringData and third | implemented |  |
+| TC_N_44_CS | Clear Monitoring - Rejected | implemented |  |
+| TC_N_45_CS | Alert Event - Delta value exceeded | implemented |  |
+| TC_N_47_CS | Get Monitoring report - Report all | implemented |  |
+| TC_N_48_CS | Alert Event - Variable monitoring on write only | implemented |  |
 | TC_N_61_CS | Alert Event - Variable monitoring on numeric | not_implemented |  |
-| TC_N_51_CS | Set Variable Monitoring - Modifying a VariableMonitor and trigger | not_implemented |  |
-| TC_N_52_CS | Set Variable Monitoring - Removing a VariableMonitor | not_implemented |  |
-| TC_N_53_CS | Alert Event - Persistant over reboot | not_implemented |  |
+| TC_N_51_CS | Set Variable Monitoring - Modifying a VariableMonitor and trigger | implemented |  |
+| TC_N_52_CS | Set Variable Monitoring - Removing a VariableMonitor | implemented |  |
+| TC_N_53_CS | Alert Event - Persistant over reboot | implemented |  |
 | TC_N_56_CS | Alert Event - Delta value NOT numeric exceeded | not_implemented |  |
 | TC_N_100_CS | Retrieve Log Information - DataCollectorLog - Success | not_implemented |  |
 | TC_N_101_CS | Retrieve Log Information - validations | not_implemented |  |
