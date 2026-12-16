@@ -61,3 +61,78 @@ async def tc_s_102_cs_21(ctx: CaseContext) -> None:
         not ctx.cp_calls("BatterySwap"),
         f"swaps={len(ctx.cp_calls('BatterySwap'))}",
     )
+
+
+@case21(
+    id="TC_S_104_CS",
+    block="S",
+    title="Battery Swap - Charging - Variables validation",
+    purpose=(
+        "The station reports the battery swap settings in its inventory and refuses a target state of charge above "
+        "the maximum, or a maximum below the target."
+    ),
+    requirements="S01.FR.01, S01.FR.02",
+    preconditions="BatterySwapCtrlr.Available is true, TargetSoc 80, MaxSoc 90",
+    assertions=(
+        "the full inventory report is accepted",
+        "the report carries the transaction settings",
+        "a target above the maximum is refused",
+        "a maximum below the target is refused",
+        "a target below the maximum is accepted",
+        "a maximum equal to the target is accepted",
+    ),
+    fault=FaultSpec(
+        name="battery_soc_limits_ignored_21",
+        description="Takes a battery state-of-charge setting that contradicts the other one.",
+        expected_case="TC_S_104_CS",
+        expected_check="TC_S_104: a target above the maximum is refused",
+        station_switch="battery_soc_limits_ignored",
+    ),
+)
+async def tc_s_104_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    model = ctx.cp.device_model
+    model.set_value("BatterySwapCtrlr", "TargetSoc", "80")
+    model.set_value("BatterySwapCtrlr", "MaxSoc", "90")
+    answer = await ctx.csms.call("GetBaseReport", {"requestId": 5, "reportBase": "FullInventory"})
+    ctx.check_equal("TC_S_104: the full inventory report is accepted", answer.get("status"), "Accepted")
+    await ctx.settle(0.8)
+    reports = ctx.payloads("NotifyReport")
+    components = {
+        (entry.get("component") or {}).get("name")
+        for payload in reports
+        for entry in payload.get("reportData") or []
+    }
+    ctx.check(
+        "TC_S_104: the report carries the transaction settings",
+        "TxCtrlr" in components and "BatterySwapCtrlr" in components,
+        f"components={sorted(components)}",
+    )
+
+    async def set_variable(name: str, value: str) -> str:
+        reply = await ctx.csms.call(
+            "SetVariables",
+            {
+                "setVariableData": [
+                    {
+                        "component": {"name": "BatterySwapCtrlr"},
+                        "variable": {"name": name},
+                        "attributeValue": value,
+                    }
+                ]
+            },
+        )
+        return str(((reply.get("setVariableResult") or [{}])[0]).get("attributeStatus"))
+
+    ctx.check_equal(
+        "TC_S_104: a target above the maximum is refused", await set_variable("TargetSoc", "91"), "Rejected"
+    )
+    ctx.check_equal(
+        "TC_S_104: a maximum below the target is refused", await set_variable("MaxSoc", "79"), "Rejected"
+    )
+    ctx.check_equal(
+        "TC_S_104: a target below the maximum is accepted", await set_variable("TargetSoc", "79"), "Accepted"
+    )
+    ctx.check_equal(
+        "TC_S_104: a maximum equal to the target is accepted", await set_variable("MaxSoc", "79"), "Accepted"
+    )

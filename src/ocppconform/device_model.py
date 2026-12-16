@@ -468,6 +468,10 @@ VARIABLES_21 = (
     # The tariff mechanism is a 2.1 feature; the instance names which part is enabled.
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Tariff"),
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Cost"),
+    # Battery swapping: the state of charge a swap targets, and the most a battery may be charged to (S01).
+    V("BatterySwapCtrlr", "Available", "boolean", "ReadOnly", "true"),
+    V("BatterySwapCtrlr", "TargetSoc", "integer", "ReadWrite", "80"),
+    V("BatterySwapCtrlr", "MaxSoc", "integer", "ReadWrite", "90"),
     # The custom triggers this station reports to the CSMS (F03).
     V("CustomizationCtrlr", "CustomTriggers", "string", "ReadOnly", "ocppconform-diagnostics"),
     # An integrated payment terminal: what it authorizes, who settles, and who gives the receipt (C21).
@@ -714,11 +718,40 @@ class DeviceModel:
             elif not value_matches(entry.data_type, value):
                 result["attributeStatus"] = "Rejected"
                 result["attributeStatusInfo"] = {"reasonCode": "InvalidValue"}
+            elif (
+                component.name == "BatterySwapCtrlr"
+                and variable in ("TargetSoc", "MaxSoc")
+                and not self._battery_soc_allowed(variable, value, entry)
+            ):
+                # A target above the maximum, or a maximum below the target, is not a setting (S01.FR.02).
+                result["attributeStatus"] = "Rejected"
+                result["attributeStatusInfo"] = {"reasonCode": "InvalidValue"}
             else:
                 entry.values[attribute_type] = normalise(entry.data_type, value)
                 result["attributeStatus"] = "Accepted"
             results.append(result)
         return results
+
+    def _battery_soc_allowed(self, variable: str, value, entry: VariableEntry) -> bool:
+        """Whether a state-of-charge setting keeps the target at or below the maximum (S01.FR.02)."""
+        faults = getattr(self, "faults", None)
+        if faults is not None and faults.on("battery_soc_limits_ignored"):
+            return True
+        try:
+            wanted = int(str(value))
+        except (TypeError, ValueError):
+            return False
+        other_name = "MaxSoc" if variable == "TargetSoc" else "TargetSoc"
+        other = self._station_entry("BatterySwapCtrlr", other_name)
+        try:
+            other_value = int(other.actual()) if other is not None else None
+        except (TypeError, ValueError):
+            other_value = None
+        if other_value is None:
+            return True
+        if variable == "TargetSoc":
+            return wanted <= other_value
+        return wanted >= other_value
 
     # -------------------------------------------------------------- base report
     def _render(self, entry: VariableEntry) -> dict:

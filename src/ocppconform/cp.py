@@ -420,6 +420,8 @@ class ReferenceChargePoint:
             der_variables=self.der_variables,
             extra_variables=self.extra_variables,
         )
+        # The device model answers some settings only in the light of what the station knows.
+        self.device_model.faults = self.faults
         if self.cfg.identity_writable:
             identity = self.device_model.find(Component("SecurityCtrlr"), "Identity")
             if identity is not None:
