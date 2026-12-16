@@ -182,3 +182,93 @@ async def tc_i_104_cs_21(ctx: CaseContext) -> None:
         "Test System1" in tariffs,
         f"tariffIds={tariffs}",
     )
+
+
+@case21(
+    id="TC_I_102_CS",
+    block=BLOCK,
+    title="Tariff - structure validation",
+    purpose=(
+        "The station refuses a tariff with more prices in a group than it can hold, accepts one within the "
+        "limit, and refuses a second tariff with an id it already holds."
+    ),
+    requirements="I01.FR.03, I01.FR.04",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] is true",
+    assertions=(
+        "the station reports how many elements a tariff may hold",
+        "a tariff with one price too many is refused",
+        "a tariff with a price group too large is refused",
+        "a tariff within the limits is accepted",
+        "a second tariff with an id the station holds is refused",
+    ),
+    fault=FaultSpec(
+        name="tariff_limits_ignored_21",
+        description="Takes a tariff with more prices than it can hold and a duplicate id.",
+        expected_case="TC_I_102_CS",
+        expected_check="TC_I_102: a tariff with one price too many is refused",
+        station_switch="tariff_limits_ignored",
+    ),
+)
+async def tc_i_102_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    answer = await ctx.csms.call(
+        "GetVariables",
+        {
+            "getVariableData": [
+                {
+                    "component": {"name": "TariffCostCtrlr"},
+                    "variable": {"name": "MaxElements", "instance": "Tariff"},
+                }
+            ]
+        },
+    )
+    result = (answer.get("getVariableResult") or [{}])[0]
+    ctx.check(
+        "TC_I_102: the station reports how many elements a tariff may hold",
+        (result.get("component") or {}).get("name") == "TariffCostCtrlr"
+        and (result.get("variable") or {}).get("name") == "MaxElements"
+        and (result.get("variable") or {}).get("instance") == "Tariff"
+        and str(result.get("attributeValue") or "").isdigit(),
+        f"result={result}",
+    )
+    limit = int(result.get("attributeValue") or 3)
+
+    def tariff(tariff_id: str, **groups) -> dict:
+        payload: dict = {"tariffId": tariff_id, "currency": "EUR"}
+        for group, prices in groups.items():
+            payload[group] = {"prices": prices}
+        return payload
+
+    async def set_tariff(payload: dict) -> dict:
+        return await ctx.csms.call("SetDefaultTariff", {"evseId": 0, "tariff": payload})
+
+    energy = [{"priceKwh": 1.0} for _ in range(limit + 1)]
+    too_many = await set_tariff(tariff("Test System1", energy=energy))
+    ctx.check_equal(
+        "TC_I_102: a tariff with one price too many is refused", too_many.get("status"), "TooManyElements"
+    )
+    ok_energy = [{"priceKwh": 1.0} for _ in range(limit)]
+    ok_charging = [{"priceMinute": 1.0} for _ in range(limit)]
+    ok_idle = [{"priceMinute": 1.0} for _ in range(limit)]
+    ok_fixed = [{"priceFixed": 1.0} for _ in range(limit)]
+    oversized = await set_tariff(
+        tariff(
+            "Test System2",
+            energy=ok_energy,
+            chargingTime=ok_charging,
+            idleTime=[{"priceMinute": 1.0} for _ in range(limit + 1)],
+        )
+    )
+    ctx.check_equal(
+        "TC_I_102: a tariff with a price group too large is refused", oversized.get("status"), "TooManyElements"
+    )
+    within = await set_tariff(
+        tariff("Test System3", energy=ok_energy, chargingTime=ok_charging, idleTime=ok_idle, fixedFee=ok_fixed)
+    )
+    ctx.check_equal("TC_I_102: a tariff within the limits is accepted", within.get("status"), "Accepted")
+    duplicate = await set_tariff(tariff("Test System3", energy=[{"priceKwh": 2.0}]))
+    ctx.check_equal(
+        "TC_I_102: a second tariff with an id the station holds is refused",
+        duplicate.get("status"),
+        "DuplicateTariffId",
+    )

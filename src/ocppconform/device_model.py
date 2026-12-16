@@ -468,6 +468,8 @@ VARIABLES_21 = (
     # The tariff mechanism is a 2.1 feature; the instance names which part is enabled.
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Tariff"),
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Cost"),
+    # How many prices one group of a tariff may carry.
+    V("TariffCostCtrlr", "MaxElements", "integer", "ReadOnly", "3", instance="Tariff"),
 )
 
 

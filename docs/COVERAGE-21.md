@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 494 implemented, 0 excluded, 84 not implemented.
+578 charge-point cases in the document: 495 implemented, 0 excluded, 83 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -305,7 +305,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_I_07_CS | Show EV Driver running total cost during charging - | implemented |  |
 | TC_I_100_CS | Set Default Tariff - validFrom | implemented |  |
 | TC_I_101_CS | Set Default Tariff - startTimeOfDay, endTimeOfDay | not_implemented |  |
-| TC_I_102_CS | Set Default Tariff - TariffMaxElements | not_implemented |  |
+| TC_I_102_CS | Set Default Tariff - TariffMaxElements | implemented |  |
 | TC_I_103_CS | Set Default Tariff - CS doesn’t support local cost calculation | implemented |  |
 | TC_I_104_CS | Set Default Tariff - transaction with default tariff | implemented |  |
 | TC_I_105_CS | Set Default Tariff - TariffConditionsSupported is false | not_implemented |  |

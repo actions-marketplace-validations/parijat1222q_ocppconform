@@ -1834,6 +1834,15 @@ class ReferenceChargePoint:
         if not tariff_id:
             return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidTariff"}}
         evse_id = int(payload.get("evseId") or 0)
+        if not self.faults.on("tariff_limits_ignored"):
+            limit = self.device_model.get_int("TariffCostCtrlr", "MaxElements", 3, instance="Tariff")
+            for group in ("energy", "chargingTime", "idleTime", "fixedFee"):
+                prices = (tariff.get(group) or {}).get("prices") or []
+                if len(prices) > limit:
+                    return {"status": "TooManyElements"}
+            if not tariff.get("validFrom") and tariff_id in self.tariffs.get(evse_id, {}):
+                # Two tariffs with the same id and no validFrom cannot both apply.
+                return {"status": "DuplicateTariffId"}
         stored = dict(tariff, evseId=evse_id)
         self.tariffs.setdefault(evse_id, {})[tariff_id] = stored
         return {"status": "Accepted"}
