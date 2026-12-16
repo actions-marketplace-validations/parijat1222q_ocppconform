@@ -355,8 +355,11 @@ async def tc_q_104_cs_21(ctx: CaseContext) -> None:
     preconditions="the station always starts in charging only, even when the EV asks for a bidirectional transfer",
     assertions=(
         "the first needs the station sends ask for plain charging",
+        "the station hands the charging only schedule to the EV",
         "the station accepts the allowed modes the CSMS names",
         "the station then asks again for a bidirectional transfer",
+        "the station accepts the renegotiated profile under the same id",
+        "the station hands the renegotiated schedule to the EV",
     ),
     fault=FaultSpec(
         name="allowed_energy_transfer_ignored_21",
@@ -379,6 +382,7 @@ async def tc_q_104_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_q_107_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    ctx.csms.set_default("NotifyEVChargingSchedule", {"status": "Accepted"})
     await common.energy_transfer_started(ctx)
     await ctx.cp.notify_ev_charging_needs()
     await ctx.settle(0.5)
@@ -412,6 +416,13 @@ async def tc_q_107_cs_21(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("TC_Q_107: the charging only profile is accepted", profile.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    schedules = ctx.cp_calls("NotifyEVChargingSchedule")
+    ctx.check(
+        "TC_Q_107: the station hands the charging only schedule to the EV",
+        bool(schedules),
+        f"NotifyEVChargingSchedule count={len(schedules)}",
+    )
     answer = await ctx.csms.call(
         "NotifyAllowedEnergyTransfer", {"evseId": ctx.cp.cfg.evse_id, "allowedEnergyTransfer": ["DC", "DC_BPT"]}
     )
@@ -427,6 +438,40 @@ async def tc_q_107_cs_21(ctx: CaseContext) -> None:
         and last.get("requestedEnergyTransfer") in ("AC_BPT", "DC_BPT")
         and bool(last.get("availableEnergyTransfer")),
         f"needs={last} count={len(frames)}",
+    )
+    renegotiated = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 1071,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Dynamic",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": [
+                    {
+                        "id": 1,
+                        "chargingRateUnit": "A",
+                        "chargingSchedulePeriod": [
+                            {"startPeriod": 0, "setpoint": -7.0, "operationMode": "CentralSetpoint"}
+                        ],
+                    }
+                ],
+            },
+        },
+    )
+    ctx.check_equal(
+        "TC_Q_107: the station accepts the renegotiated profile under the same id",
+        renegotiated.get("status"),
+        "Accepted",
+    )
+    await ctx.settle(0.5)
+    after = ctx.cp_calls("NotifyEVChargingSchedule")
+    ctx.check(
+        "TC_Q_107: the station hands the renegotiated schedule to the EV",
+        len(after) >= 2,
+        f"NotifyEVChargingSchedule count={len(after)}",
     )
 
 

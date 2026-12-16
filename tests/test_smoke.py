@@ -18,10 +18,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_suite(*cases: str) -> dict:
+def run_suite(*cases: str, protocol: str = "2.0.1") -> dict:
     out = Path(tempfile.mkdtemp())
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
-    args = [sys.executable, "-m", "ocppconform", "run", "--quiet", "--out", str(out)]
+    args = [sys.executable, "-m", "ocppconform", "run", "--quiet", "--out", str(out), "--protocol", protocol]
     for case in cases:
         args += ["--case", case]
     completed = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
@@ -61,6 +61,25 @@ class SmokeTest(unittest.TestCase):
         self.assertIn(
             "C45: the station takes the master pass group idToken from the AuthorizeResponse", checks
         )
+
+    def test_the_v2x_renegotiation_reaches_the_ev(self) -> None:
+        """Errata 2026-11 6.2.60 (pages 820/821) added the schedule steps to TC_Q_107_CS.
+
+        The renegotiation is only complete when the station hands each schedule to the EV and
+        reports the state it puts the EV in, so the case asserts both NotifyEVChargingSchedule
+        messages and the second profile under the same id.
+        """
+        report = run_suite("TC_Q_107_CS", protocol="2.1")
+        case = report["cases"][0]
+        self.assertEqual(case["status"], "pass", case)
+        checks = {check["name"]: check["ok"] for check in case["checks"]}
+        for name in (
+            "TC_Q_107: the station hands the charging only schedule to the EV",
+            "TC_Q_107: the station accepts the renegotiated profile under the same id",
+            "TC_Q_107: the station hands the renegotiated schedule to the EV",
+        ):
+            self.assertIn(name, checks)
+            self.assertTrue(checks[name], name)
 
     def test_assertion_counts_are_deterministic(self) -> None:
         """Two runs of the same cases must assert the same number of things.
