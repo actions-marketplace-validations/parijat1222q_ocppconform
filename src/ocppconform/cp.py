@@ -1653,21 +1653,29 @@ class ReferenceChargePoint:
         self.events.append(f"contract certificate installation: {status}")
         return status
 
+    def _hash_data_of(self, certificate) -> dict:
+        """The CertificateHashDataType of one certificate (OCSP lookup data)."""
+        issuer = certificate.issuer.get("2.5.4.3", "")
+        return {
+            "hashAlgorithm": "SHA256",
+            "issuerNameHash": _sha256_hex(issuer),
+            "issuerKeyHash": _sha256_hex(f"{issuer}|key"),
+            "serialNumber": certificate.serial.upper(),
+            "responderURL": self.cfg.ocsp_responder_url,
+        }
+
     def _certificate_hash_data(self, pem_text: str) -> list[dict]:
         """The OCSP lookup data for a presented chain, in the shape AuthorizeRequest takes."""
         try:
             certificate = x509.first_certificate(pem_text)
         except x509.X509Error:
             return []
-        issuer = certificate.issuer.get("2.5.4.3", "")
+        return [self._hash_data_of(certificate)]
+
+    def contract_certificate_hash_data(self) -> list[dict]:
+        """The hash data of every contract certificate the station holds (N10)."""
         return [
-            {
-                "hashAlgorithm": "SHA256",
-                "issuerNameHash": _sha256_hex(issuer),
-                "issuerKeyHash": _sha256_hex(f"{issuer}|key"),
-                "serialNumber": certificate.serial.upper(),
-                "responderURL": self.cfg.ocsp_responder_url,
-            }
+            self._hash_data_of(entry.certificate) for entry in self.contract_certificates.entries.values()
         ]
 
     async def request_contract_certificate(
@@ -3875,6 +3883,9 @@ class ReferenceChargePoint:
                 continue
             self.charging_profiles.pop(stored_id, None)
             removed += 1
+            if self.faults.on("clear_criteria_partial"):
+                # Only the first matching profile goes, which a report then reveals.
+                break
         if removed or self.faults.on("clear_profile_unknown_accepted"):
             return {"status": "Accepted"}
         return {"status": "Unknown"}
@@ -4298,11 +4309,49 @@ class ReferenceChargePoint:
     async def _notify_customer_information(self, request_id, data: str) -> None:
         await self._send("NotifyCustomerInformation", {"requestId": request_id, "data": data, "tbc": False})
 
+    def _matching_certificates(self, criteria: dict) -> list[str]:
+        """The EMAIDs of the held contract certificates the request's hash data names."""
+        serial = (criteria or {}).get("serialNumber")
+        issuer_hash = (criteria or {}).get("issuerNameHash")
+        matches = []
+        for emaid, entry in self.contract_certificates.entries.items():
+            hash_data = self._hash_data_of(entry.certificate)
+            if serial is not None and hash_data["serialNumber"] != str(serial).upper():
+                continue
+            if issuer_hash is not None and hash_data["issuerNameHash"] != issuer_hash:
+                continue
+            matches.append(emaid)
+        return matches
+
+    def _forget_certificates(self, emaids: list[str]) -> None:
+        if self.faults.on("customer_certificate_not_cleared"):
+            return
+        for emaid in emaids:
+            self.contract_certificates.entries.pop(emaid, None)
+
     async def _on_clear_customer_information(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         report = bool(call.payload.get("report"))
         request_id = call.payload.get("requestId")
         token = (call.payload.get("idToken") or {}).get("idToken")
+        certificate = call.payload.get("customerCertificate")
+        if certificate is not None:
+            # N10.FR.09: report what the station holds for the certificate, then drop it.
+            matches = self._matching_certificates(certificate)
+            data = ";".join(
+                f"{emaid}:{self._hash_data_of(self.contract_certificates.entries[emaid].certificate)['serialNumber']}"
+                for emaid in matches
+            )
+            if bool(call.payload.get("clear")):
+                self._forget_certificates(matches)
+            silent = self.faults.on("clear_customer_information_silent") or (
+                self.faults.on("clear_report_missing") and data
+            )
+            if (report and not silent) or self.faults.on("clear_without_report_notifies"):
+                self._spawn(
+                    self._notify_customer_information(request_id, data), name="cp-clear-customer-certificate"
+                )
+            return {"status": "Accepted"}
         data = self._customer_record(token)
         if not self.faults.on("clear_keeps_data"):
             self.transaction_history = [t for t in self.transaction_history if token not in (None, t.id_token)]

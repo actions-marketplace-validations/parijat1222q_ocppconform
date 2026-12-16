@@ -7,9 +7,14 @@ NotifyCustomerInformation).
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
+
 from ..case import CaseContext, case
 from ..faults import FaultSpec
 from . import _common as common
+
+CERT_DIR = Path(__file__).resolve().parent.parent / "certs"
 
 BLOCK = "N"
 DOC = "Part 6 (2023-06-30)"
@@ -293,3 +298,73 @@ async def tc_n_62_cs(ctx: CaseContext) -> None:
     ctx.check_equal("a later GetCustomerInformation reports no data", after.get("status"), "Accepted")
     latest = _customer(ctx)[-1]
     ctx.check("a later GetCustomerInformation reports no data", not latest.get("data"), f"notification={latest}")
+
+
+@_n(
+    "TC_N_63_CS",
+    "Table 228",
+    "Clear Customer Information - Clear and report - customerCertificate",
+    "A request that names a contract certificate reports it, clears it, and the next report carries nothing.",
+    "N10.FR.09",
+    (
+        "the first report carries the certificate data",
+        "the second report carries no data",
+    ),
+    FaultSpec(
+        name="customer_certificate_not_cleared",
+        description="Reports the customer certificate but leaves it in the station.",
+        expected_case="TC_N_63_CS",
+        expected_check="N63: the second report carries no data",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("ISO15118Ctrlr", "PnCEnabled"): "true",
+            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
+            ("ISO15118Ctrlr", "V2GCertificateInstallationEnabled"): "true",
+            ("ISO15118Ctrlr", "ContractCertificateInstallationEnabled"): "true",
+            ("AuthCtrlr", "AuthEnabled"): "true",
+            ("AuthCtrlr", "DisableRemoteAuthorization"): "false",
+        },
+    ),
+    preconditions="the station holds a contract certificate from a plug and charge session",
+)
+async def run_n_63_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    for certificate_type, name in (("V2GRootCertificate", "root-ca-1"), ("MORootCertificate", "mo-root")):
+        response = await ctx.send(
+            "InstallCertificate",
+            {"certificateType": certificate_type, "certificate": (CERT_DIR / f"{name}.pem").read_text(encoding="utf-8")},
+        )
+        ctx.check_equal(f"setup: the {certificate_type} is installed", response.get("status"), "Accepted")
+    ctx.check_equal(
+        "setup: the station holds the contract certificate",
+        ctx.cp.install_contract_certificate((CERT_DIR / "contract-cert-valid.pem").read_text(encoding="utf-8")),
+        "Accepted",
+    )
+    hash_data = ctx.cp.contract_certificate_hash_data()[0]
+    # The Edition 4 text names the 2.1 action; the 2.0.1 message is ClearCustomerInformation.
+    first = await ctx.send(
+        "ClearCustomerInformation",
+        {"requestId": 6301, "report": True, "clear": True, "customerCertificate": hash_data},
+    )
+    ctx.check_equal("N63: CustomerInformationResponse.status is Accepted", first.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    first_reports = [payload for payload in _customer(ctx) if payload.get("requestId") == 6301]
+    ctx.check(
+        "N63: the first report carries the certificate data",
+        any(payload.get("data") for payload in first_reports),
+        f"reports={first_reports}",
+    )
+    second = await ctx.send(
+        "ClearCustomerInformation",
+        {"requestId": 6302, "report": True, "clear": False, "customerCertificate": hash_data},
+    )
+    ctx.check_equal("N63: the second CustomerInformationResponse.status is Accepted", second.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    second_reports = [payload for payload in _customer(ctx) if payload.get("requestId") == 6302]
+    ctx.check(
+        "N63: the second report carries no data",
+        bool(second_reports) and all(not payload.get("data") for payload in second_reports),
+        f"reports={second_reports}",
+    )

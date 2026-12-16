@@ -1799,3 +1799,56 @@ async def run_k_56_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_56_cs(ctx: CaseContext) -> None:
     await run_k_56_cs(ctx)
+
+
+@case(
+    id="TC_K_24_CS",
+    block=BLOCK,
+    table="Table 194",
+    title="Clear Charging Profile - With stackLevel/purpose combination for multiple profiles",
+    part6=f"{DOC} Table 194, TC_K_24_CS",
+    purpose=(
+        "A clear request that names only a purpose and a stack level removes every profile that "
+        "matches them, on every EVSE, and the report that follows shows nothing left."
+    ),
+    requirements="K10.FR.04",
+    preconditions="the station has two EVSEs, each with a profile of the same purpose and stack level",
+    assertions=(
+        "both profiles are accepted",
+        "ClearChargingProfile is Accepted",
+        "GetChargingProfiles reports NoProfiles",
+    ),
+    fault=FaultSpec(
+        name="clear_criteria_partial",
+        description="Clears only the first profile that matches the criteria.",
+        expected_case="TC_K_24_CS",
+        expected_check="K24: GetChargingProfiles reports NoProfiles",
+    ),
+    configure=lambda config: replace(config, connectors=[[1, 1], [2, 1]]),
+)
+async def run_k_24_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    for evse_id in (1, 2):
+        response = await ctx.send(
+            "SetChargingProfile",
+            {
+                "evseId": evse_id,
+                "csChargingProfiles": _profile(
+                    profile_id=evse_id, purpose="TxDefaultProfile", stack_level=3, limit=16.0
+                ),
+            },
+        )
+        ctx.check_equal(f"K24: the profile for EVSE {evse_id} is accepted", response.get("status"), "Accepted")
+    cleared = await ctx.send(
+        "ClearChargingProfile",
+        {"chargingProfileCriteria": {"chargingProfilePurpose": "TxDefaultProfile", "stackLevel": 3}},
+    )
+    ctx.check_equal("K24: ClearChargingProfile is Accepted", cleared.get("status"), "Accepted")
+    report = await ctx.send(
+        "GetChargingProfiles",
+        {
+            "requestId": 2401,
+            "chargingProfile": {"chargingProfilePurpose": "TxDefaultProfile", "stackLevel": 3},
+        },
+    )
+    ctx.check_equal("K24: GetChargingProfiles reports NoProfiles", report.get("status"), "NoProfiles")
