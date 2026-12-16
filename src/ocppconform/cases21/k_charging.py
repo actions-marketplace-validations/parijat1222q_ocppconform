@@ -2978,3 +2978,79 @@ async def tc_k_108_cs_21(ctx: CaseContext) -> None:
         first is not None and second is not None and abs(second - first) > 1,
         f"first={first} second={second}",
     )
+
+
+@case21(
+    id="TC_K_120_CS",
+    block=BLOCK,
+    title="EMS Control - Notify charging limit - Local generation",
+    purpose=(
+        "A limit a locally connected system reports reaches the CSMS as a charging limit notification that "
+        "names local generation and carries the limit, and the profile behind it can be read back."
+    ),
+    requirements="K12.FR.01, K12.FR.02",
+    preconditions="SmartChargingCtrlr.LimitChangeSignificance is 0, NotifyChargingLimitWithSchedules is true",
+    assertions=(
+        "no profile is reported before a limit is applied",
+        "the station notifies the CSMS of the limit it was given",
+        "the notification names the limit and local generation",
+        "the notification carries the schedule behind the limit",
+        "the profile can be read back as a local generation profile",
+        "a second limit produces a second notification with the new limit",
+    ),
+    fault=FaultSpec(
+        name="charging_limit_not_notified_21",
+        description="Takes a limit from the local system and leaves the CSMS without the notification.",
+        expected_case="TC_K_120_CS",
+        expected_check="K120: the station notifies the CSMS of the limit it was given",
+        station_switch="charging_limit_not_notified",
+    ),
+    notes=(
+        "The local system's limits are the station's own input, applied through the interface an energy "
+        "management system uses. The document allows the source to be EMS or Other; this station reports EMS."
+    ),
+)
+async def tc_k_120_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    before = await ctx.send(
+        "GetChargingProfiles",
+        {"requestId": 12001, "chargingProfile": {"chargingProfilePurpose": "LocalGeneration"}},
+    )
+    ctx.check_equal("K120: no profile is reported before a limit is applied", before.get("status"), "NoProfiles")
+    await ctx.cp.apply_local_generation(6.0)
+    await ctx.settle(0.4)
+    notifications = [frame.payload or {} for frame in ctx.cp_calls("NotifyChargingLimit")]
+    ctx.check(
+        "K120: the station notifies the CSMS of the limit it was given",
+        bool(notifications),
+        "no NotifyChargingLimit was sent",
+    )
+    if notifications:
+        first = notifications[0]
+        limit = first.get("chargingLimit") or {}
+        ctx.check(
+            "K120: the notification names the limit and local generation",
+            limit.get("chargingLimitSource") in ("EMS", "Other") and limit.get("isLocalGeneration") is True,
+            f"chargingLimit={limit}",
+        )
+        schedules = first.get("chargingSchedule") or []
+        periods = (schedules[0].get("chargingSchedulePeriod") if schedules else None) or [{}]
+        ctx.check_equal(
+            "K120: the notification carries the schedule behind the limit", periods[0].get("limit"), 6.0
+        )
+        ctx.check_equal("K120: the notification names the EVSE", first.get("evseId"), ctx.cp.cfg.evse_id)
+    report = await ctx.send(
+        "GetChargingProfiles",
+        {"requestId": 12002, "chargingProfile": {"chargingProfilePurpose": "LocalGeneration"}},
+    )
+    ctx.check_equal("K120: the profile can be read back as a local generation profile", report.get("status"), "Accepted")
+    await ctx.cp.apply_local_generation(7.0)
+    await ctx.settle(0.4)
+    notifications = [frame.payload or {} for frame in ctx.cp_calls("NotifyChargingLimit")]
+    latest = notifications[-1] if notifications else {}
+    schedules = latest.get("chargingSchedule") or []
+    periods = (schedules[0].get("chargingSchedulePeriod") if schedules else None) or [{}]
+    ctx.check_equal("K120: a second limit produces a second notification with the new limit", periods[0].get("limit"), 7.0)
+    ctx.check(
+        "K120: two notifications were sent for two limits", len(notifications) >= 2, f"count={len(notifications)}"
+    )

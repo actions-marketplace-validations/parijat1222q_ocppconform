@@ -190,6 +190,8 @@ class ChargePointConfig:
         "RandomizedDelay",
         "LimitAtSoC",
     )
+    #: Whether NotifyChargingLimit carries the schedule behind the limit (K12).
+    notify_charging_limit_with_schedules: bool = True
     #: Whether the station can put its power electronics to sleep on request (Q10).
     evse_sleep_supported: bool = False
     #: The limit, in amps, the station's own external-constraint profile carries when an
@@ -4121,6 +4123,44 @@ class ReferenceChargePoint:
                 if candidate not in self.external_constraints:
                     return candidate
         return max(self.external_constraints, default=0) + 1
+
+    async def apply_local_generation(self, limit: float, *, source: str = "EMS") -> int:
+        """An external system reports locally available power (K12, K16).
+
+        The station tells the CSMS what changed with NotifyChargingLimit, which carries the
+        limit and, when the station is configured to, the schedule behind it.
+        """
+        profile_id = self._next_local_generation_id()
+        schedule = {
+            "id": profile_id,
+            "chargingRateUnit": "A",
+            "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
+        }
+        self.charging_profiles[profile_id] = {
+            "id": profile_id,
+            "stackLevel": 0,
+            "chargingProfilePurpose": "LocalGeneration",
+            "chargingProfileKind": "Absolute",
+            "evseId": 0,
+            "chargingSchedule": schedule,
+        }
+        if not self.faults.on("charging_limit_not_notified"):
+            payload: dict = {
+                "evseId": self.cfg.evse_id,
+                "chargingLimit": {"chargingLimitSource": source, "isLocalGeneration": True},
+            }
+            if self.cfg.notify_charging_limit_with_schedules:
+                payload["chargingSchedule"] = [schedule]
+            self._spawn(self._send("NotifyChargingLimit", payload), name="cp-charging-limit")
+        return profile_id
+
+    def _next_local_generation_id(self) -> int:
+        used = [
+            profile.get("id")
+            for profile in self.charging_profiles.values()
+            if profile.get("chargingProfilePurpose") == "LocalGeneration"
+        ]
+        return max(used, default=0) + 1 if used else 9001
 
     def apply_external_limit(self, limit: float) -> int:
         """An external system replaces the limit it imposed (K12, K24).

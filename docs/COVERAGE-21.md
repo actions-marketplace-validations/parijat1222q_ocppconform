@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 471 implemented, 0 excluded, 107 not implemented.
+578 charge-point cases in the document: 472 implemented, 0 excluded, 106 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -397,7 +397,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_116_CS | Renegotiating a Charging Schedule ISO 15118-20 - Adjusting | not_implemented |  |
 | TC_K_118_CS | Priority Charging - Requesting priority charging remotely | implemented |  |
 | TC_K_119_CS | Priority Charging - Requesting priority charging locally | implemented |  |
-| TC_K_120_CS | EMS Control - Smart Charging with EMS and LocalGeneration | not_implemented |  |
+| TC_K_120_CS | EMS Control - Smart Charging with EMS and LocalGeneration | implemented |  |
 | TC_K_121_CS | Dynamic charging profiles from CSMS - Pull | implemented |  |
 | TC_K_122_CS | Dynamic charging profiles from CSMS - Push | implemented |  |
 | TC_K_123_CS | Dynamic charging profiles from CSMS - validations | implemented |  |
