@@ -1,8 +1,8 @@
-# Coverage: charge-point cases of OCPP 1.6 Test case document OCTT, 2025-04
+# Coverage: charge-point cases of OCPP 1.6 Test case document OCTT, 2025-09
 
-Source: https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf
+Source: https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf
 
-106 charge-point cases in the document: 106 implemented, 0 excluded, 0 not implemented.
+107 charge-point cases in the document: 107 implemented, 0 excluded, 0 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -77,7 +77,8 @@ Source: https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTest
 | TC_050_4_CS | Reservation of a Charge Point - Rejected | implemented |  |
 | TC_051_CS | Cancel Reservation | implemented |  |
 | TC_052_CS | Cancel Reservation - Rejected | implemented |  |
-| TC_053_CS | Use a reserved Connector with parentIdTag | implemented |  |
+| TC_053_1_CS | Use a reserved Connector with parentIdTag – Local | implemented |  |
+| TC_053_2_CS | Use a reserved Connector with parentIdTag – Remote | implemented |  |
 | TC_054_CS | Trigger Message | implemented |  |
 | TC_055_CS | Trigger Message - Rejected | implemented |  |
 | TC_056_CS | Central Smart Charging - TxDefaultProfile | implemented |  |

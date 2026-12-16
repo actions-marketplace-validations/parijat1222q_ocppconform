@@ -806,9 +806,20 @@ class ReferenceChargePoint16:
         reservation = self.reservation_for(connector)
         if reservation is not None and str(reservation.get("idTag")) != str(payload.get("idTag")):
             if not self.faults.on("remote_start_ignores_reservation"):
-                return {"status": "Rejected"}
+                # A child tag of the reserved parent may use the reservation (2.21.15), and the
+                # only way to know its parent is to ask the CSMS.
+                info = await self.authorize(str(payload.get("idTag")))
+                parent = (info.get("idTagInfo") or {}).get("parentIdTag")
+                if parent != str(reservation.get("idTag")):
+                    return {"status": "Rejected"}
+                payload = dict(payload, parentIdTag=parent)
         if reservation is not None:
-            payload = dict(payload, reservationId=int(reservation.get("reservationId", 0)))
+            child_of_parent = str(reservation.get("idTag")) != str(payload.get("idTag"))
+            if child_of_parent and self.faults.on("parent_tag_ignores_reservation_remote"):
+                # The fault: a child tag's remote session forgets the parent's reservation.
+                pass
+            else:
+                payload = dict(payload, reservationId=int(reservation.get("reservationId", 0)))
         profile = payload.get("chargingProfile")
         if isinstance(profile, dict) and "chargingSchedule" not in profile:
             if not self.faults.on("accept_unusable_remote_profile"):

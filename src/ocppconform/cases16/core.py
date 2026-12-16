@@ -2871,8 +2871,8 @@ async def tc_052_cs(ctx: Case16Context) -> None:
 
 
 @case16(
-    id="TC_053_CS",
-    title="Use a reserved Connector with parentIdTag",
+    id="TC_053_1_CS",
+    title="Use a reserved Connector with parentIdTag - Local",
     section="2.21.15",
     purpose="A reservation made for a parent tag is honoured by a child tag of that parent.",
     requirements="1.6 §5.13 ReserveNow, idTagInfo.parentIdTag",
@@ -2885,7 +2885,7 @@ async def tc_052_cs(ctx: Case16Context) -> None:
     fault=FaultSpec(
         name="parent_tag_ignores_reservation",
         description="Starts a session for a child tag without honouring the parent tag's reservation.",
-        expected_case="TC_053_CS",
+        expected_case="TC_053_1_CS",
         expected_check="the session starts and carries the reservation id",
     ),
     csms_config=lambda cfg: setattr(cfg, "parent_id_tag", "PARENT-16"),
@@ -2907,6 +2907,47 @@ async def tc_053_cs(ctx: Case16Context) -> None:
               bool(started.get("transactionId")) and bool(starts)
               and starts[-1]["payload"].get("reservationId") == 51,
               f"payload {starts[-1]['payload'] if starts else None}")
+
+
+@case16(
+    id="TC_053_2_CS",
+    title="Use a reserved Connector with parentIdTag - Remote",
+    section="2.21.15",
+    purpose="A remote start with a child tag uses the reservation made for its parent tag.",
+    requirements="1.6 §5.13 ReserveNow, §5.11 RemoteStartTransaction, idTagInfo.parentIdTag",
+    preconditions="connector 1 is reserved for a parent tag and the CSMS answers the child tag with that parent",
+    assertions=(
+        "the station accepts the reservation for the parent tag",
+        "the station accepts the remote start for the child tag",
+        "the session starts and carries the reservation id",
+    ),
+    fault=FaultSpec(
+        name="parent_tag_ignores_reservation_remote",
+        description="Starts a remote session for a child tag without honouring the parent tag's reservation.",
+        expected_case="TC_053_2_CS",
+        expected_check="the session starts and carries the reservation id",
+    ),
+    csms_config=lambda cfg: setattr(cfg, "parent_id_tag", "PARENT-16"),
+    cp_config=lambda cfg: cfg.configuration.update({"AuthorizeRemoteTxRequests": "true"}),
+)
+async def tc_053_2_cs(ctx: Case16Context) -> None:
+    await ctx.cp.boot()
+    parent = ctx.cp.cfg.parent_id_tag
+    answer = await ctx.send(
+        "ReserveNow", {"connectorId": 1, "expiryDate": _now(), "idTag": parent, "reservationId": 52}
+    )
+    ctx.check_equal("the station accepts the reservation for the parent tag", answer.get("status"), "Accepted")
+    child = "TAG-16-CHILD1"
+    remote = await ctx.send("RemoteStartTransaction", {"idTag": child, "connectorId": 1})
+    ctx.check_equal("the station accepts the remote start for the child tag", remote.get("status"), "Accepted")
+    await ctx.cp.plug_in(1)
+    await ctx.settle(0.1)
+    starts = ctx.cp_calls("StartTransaction")
+    ctx.check(
+        "the session starts and carries the reservation id",
+        bool(starts) and starts[-1]["payload"].get("reservationId") == 52,
+        f"payload {starts[-1]['payload'] if starts else None}",
+    )
 
 
 @case16(

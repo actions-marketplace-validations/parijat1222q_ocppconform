@@ -19,7 +19,7 @@ from .csms16 import Csms16Config, MockCSMS16
 from .faults import FaultSpec, register
 
 DOCUMENT16 = "OCPP 1.6 Test case document OCTT, 2025-04"
-SOURCE16 = "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf"
+SOURCE16 = "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf"
 
 #: 1.6 cases, in registration order.
 CASES16: list[Case] = []
