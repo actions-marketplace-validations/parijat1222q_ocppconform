@@ -57,6 +57,7 @@ class ReferenceChargePoint21(ReferenceChargePoint):
 
     csms_actions = ACTIONS_21
     reserve_now_evse_field = "evse"
+    der_variables = True
 
     def __init__(self, config: ChargePoint21Config | None = None, faults: Faults | None = None) -> None:
         super().__init__(config or ChargePoint21Config(), faults)

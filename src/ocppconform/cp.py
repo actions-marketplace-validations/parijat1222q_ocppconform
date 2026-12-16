@@ -330,6 +330,8 @@ class ReferenceChargePoint:
     #: Actions the CSMS may send to this station. A protocol with more messages
     #: replaces this, so one station implementation serves every version.
     csms_actions: tuple[str, ...] = CSMS_ACTIONS
+    #: Whether the station reports the DER controller component (2.1 only).
+    der_variables: bool = False
     #: How ReserveNowRequest names the EVSE. 2.0.1 has a flat ``evseId``; 2.1
     #: replaced it with an ``evse`` object, so the field follows the protocol.
     reserve_now_evse_field: str = "evseId"
@@ -356,6 +358,7 @@ class ReferenceChargePoint:
             self.cfg.variables,
             network_slots=self.cfg.network_profile_slots,
             connector_types=self.cfg.connector_types,
+            der_variables=self.der_variables,
         )
         if self.cfg.identity_writable:
             identity = self.device_model.find(Component("SecurityCtrlr"), "Identity")
@@ -3386,6 +3389,11 @@ class ReferenceChargePoint:
                     result["attributeValue"] = "60"
         if self.faults.on("get_variables_missing_second"):
             results = results[:1]
+        if self.faults.on("der_variable_value_missing"):
+            # The DER controller answers, but without the value it is asked for.
+            for result in results:
+                if (result.get("component") or {}).get("name") == "DCDERCtrlr":
+                    result.pop("attributeValue", None)
         for result in results:
             status = result.get("attributeStatus")
             if status == "UnknownComponent" and self.faults.on("get_variables_unknown_component_accepted"):

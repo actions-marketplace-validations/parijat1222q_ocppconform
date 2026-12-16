@@ -380,6 +380,28 @@ EVSE_VARIABLES = (
     V("EVSE", "Power", "decimal", "ReadOnly", "22000", unit="W", maximum=22000, monitoring=True),
     V("EVSE", "SupplyPhases", "integer", "ReadOnly", "3"),
 )
+#: The DER controller's configuration, a 2.1 component (R01.FR.01). A station that
+#: does not offer DER control does not report it, so these are added only on the
+#: 2.1 station.
+DER_VARIABLES = (
+    V("DCDERCtrlr", "MaxW", "decimal", "ReadOnly", "11000", unit="W"),
+    V("DCDERCtrlr", "MaxVA", "decimal", "ReadOnly", "11000", unit="VA"),
+    V("DCDERCtrlr", "MaxVar", "decimal", "ReadOnly", "5000", unit="var"),
+    V("DCDERCtrlr", "MaxVarNeg", "decimal", "ReadOnly", "-5000", unit="var"),
+    V("DCDERCtrlr", "MaxChargeRateW", "decimal", "ReadOnly", "11000", unit="W"),
+    V("DCDERCtrlr", "MaxChargeRateVA", "decimal", "ReadOnly", "11000", unit="VA"),
+    V("DCDERCtrlr", "OverExcitedW", "decimal", "ReadOnly", "5000", unit="W"),
+    V("DCDERCtrlr", "OverExcitedPF", "decimal", "ReadOnly", "0.9"),
+    V("DCDERCtrlr", "UnderExcitedW", "decimal", "ReadOnly", "-5000", unit="W"),
+    V("DCDERCtrlr", "UnderExcitedPF", "decimal", "ReadOnly", "-0.9"),
+    V("DCDERCtrlr", "ReactiveSusceptance", "decimal", "ReadOnly", "0.1"),
+    V("DCDERCtrlr", "ModesSupported", "string", "ReadOnly", "FixedVar,FixedPF"),
+    V("DCDERCtrlr", "InverterManufacturer", "string", "ReadOnly", "ocppconform"),
+    V("DCDERCtrlr", "InverterModel", "string", "ReadOnly", "reference-inverter"),
+    V("DCDERCtrlr", "InverterSwVersion", "string", "ReadOnly", "1.0.0"),
+    V("DCDERCtrlr", "InverterHwVersion", "string", "ReadOnly", "1.0.0"),
+)
+
 CONNECTOR_VARIABLES = (
     V("Connector", "AvailabilityState", "OptionList", "ReadOnly", "Available", values=CONNECTOR_STATUS_VALUES, monitoring=True),
     V("Connector", "Available", "boolean", "ReadOnly", "true"),
@@ -445,6 +467,7 @@ class DeviceModel:
         overrides: dict[tuple[str, str], str] | None = None,
         network_slots: tuple[int, ...] = (),
         connector_types: tuple[str, ...] = (),
+        der_variables: bool = False,
     ) -> None:
         self.connectors = connectors
         self._entries: dict[VariableKey, VariableEntry] = {}
@@ -460,6 +483,19 @@ class DeviceModel:
                 values_list=values,
                 supports_monitoring=monitoring,
             )
+        if der_variables:
+            for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in DER_VARIABLES:
+                key = VariableKey(component, variable, instance)
+                self._entries[key] = VariableEntry(
+                    key=key,
+                    data_type=data_type,
+                    mutability=mutability,
+                    values={"Actual": value},
+                    unit=unit,
+                    max_limit=maximum,
+                    values_list=values,
+                    supports_monitoring=monitoring,
+                )
         evse_ids = sorted({evse for evse, _connector in connectors})
         for evse_id in evse_ids:
             for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in EVSE_VARIABLES:

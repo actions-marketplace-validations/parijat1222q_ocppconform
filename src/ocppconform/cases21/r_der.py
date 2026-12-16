@@ -188,3 +188,66 @@ async def tc_r_104_cs_21(ctx: CaseContext) -> None:
         and by_id.get("control2", {}).get("isSuperseded") is False,
         f"entries={entries}",
     )
+
+
+DER_VARIABLES = (
+    "MaxW",
+    "OverExcitedW",
+    "OverExcitedPF",
+    "UnderExcitedW",
+    "UnderExcitedPF",
+    "MaxVA",
+    "MaxVar",
+    "MaxVarNeg",
+    "MaxChargeRateW",
+    "MaxChargeRateVA",
+    "ModesSupported",
+    "InverterManufacturer",
+    "InverterModel",
+    "InverterSwVersion",
+    "InverterHwVersion",
+    "ReactiveSusceptance",
+)
+
+
+@case21(
+    id="TC_R_101_CS",
+    block=BLOCK,
+    title="Configure DER control - Device model",
+    purpose="The station reports the DER controller's configuration variables with a value for each.",
+    requirements="R01.FR.01",
+    assertions=(
+        "every DER controller variable is answered",
+        "every DER controller variable carries a value",
+    ),
+    fault=FaultSpec(
+        name="der_variable_value_missing_21",
+        description="Reports a DER controller variable without its value.",
+        expected_case="TC_R_101_CS",
+        expected_check="R101: every DER controller variable carries a value",
+        station_switch="der_variable_value_missing",
+    ),
+)
+async def tc_r_101_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    statuses = []
+    missing = []
+    for name in DER_VARIABLES:
+        response = await ctx.send(
+            "GetVariables", {"getVariableData": [{"component": {"name": "DCDERCtrlr"}, "variable": {"name": name}}]}
+        )
+        result = (response.get("getVariableResult") or [{}])[0]
+        statuses.append((name, result.get("attributeStatus")))
+        value = result.get("attributeValue")
+        if result.get("attributeStatus") != "Accepted" or value in (None, ""):
+            missing.append((name, result.get("attributeStatus"), value))
+    ctx.check(
+        "R101: every DER controller variable is answered",
+        all(status == "Accepted" for _name, status in statuses),
+        f"statuses={statuses}",
+    )
+    ctx.check(
+        "R101: every DER controller variable carries a value",
+        not missing,
+        f"missing={missing}",
+    )
