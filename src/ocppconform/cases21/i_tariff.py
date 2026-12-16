@@ -1416,3 +1416,172 @@ async def tc_i_117_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "TC_I_117: a change that switches the currency is refused", other.get("status"), "NoCurrencyChange"
     )
+
+
+def _tax_rates(*rates: tuple[str, float]) -> list[dict]:
+    return [{"type": name, "tax": tax} for name, tax in rates]
+
+
+@case21(
+    id="TC_I_118_CS",
+    block=BLOCK,
+    title="Local Cost Calculation - Cost Details of Transaction - no tariff conditions",
+    purpose=(
+        "The station reports the cost of a session group by group with the tax that applies to each group, the "
+        "usage behind it, and a per-period break-down on the last event of the session."
+    ),
+    requirements="I12.FR.01, I12.FR.03, I12.FR.05, I12.FR.09, I12.FR.10, I12.FR.16, I12.FR.17, I12.FR.34",
+    preconditions="TariffCostCtrlr.Enabled[Tariff], [RunningCost] and [Cost] are true, Interval[Cost] is 15",
+    assertions=(
+        "the default tariff is accepted",
+        "every running-cost report names the cost type and currency",
+        "the energy cost carries its two taxes",
+        "the charging-time cost carries its two taxes",
+        "the idle-time cost carries its two taxes",
+        "the fixed cost carries its two taxes",
+        "the running report carries the usage behind the cost",
+        "the running report carries no period break-down",
+        "the final report breaks the cost down by period",
+        "the final report carries the usage of the session",
+    ),
+    fault=FaultSpec(
+        name="final_cost_details_missing_21",
+        description="Ends the session without the final cost and usage break-down.",
+        expected_case="TC_I_118_CS",
+        expected_check="TC_I_118: the final report breaks the cost down by period",
+        station_switch="final_cost_details_missing",
+    ),
+    timeout=200.0,
+    notes=(
+        "The document's charging-time usage at the three running-cost events is 15, 30 and 45 seconds. The case "
+        "allows one second either way, because those figures are the clock of the machine running the suite, not "
+        "a rule the station can hit to the second. The published 2.1 schema spells the idle-time dimension "
+        "IdleTIme, with a capital I; the station sends the schema's spelling."
+    ),
+)
+async def tc_i_118_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Enabled", "true", instance="RunningCost")
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Interval", "15", instance="Cost")
+    # The document's configuration state: no periodic or clock-aligned meter values, only the cost report.
+    ctx.cp.device_model.set_value("SampledDataCtrlr", "TxUpdatedInterval", "0")
+    ctx.cp.device_model.set_value("AlignedDataCtrlr", "Interval", "0")
+    tariff = {
+        "tariffId": "Test System1",
+        "currency": "EUR",
+        "energy": {"prices": [{"priceKwh": 5.0}], "taxRates": _tax_rates(("t4_5", 4.5), ("t5_5", 5.5))},
+        "chargingTime": {
+            "prices": [{"priceMinute": 6.0}, {"priceMinute": 60.0}],
+            "taxRates": _tax_rates(("t34_5", 34.5), ("t5_5", 5.5)),
+        },
+        "idleTime": {"prices": [{"priceMinute": 12.0}], "taxRates": _tax_rates(("t24_5", 24.5), ("t5_5", 5.5))},
+        "fixedFee": {"prices": [{"priceFixed": 10.0}], "taxRates": _tax_rates(("t14_5", 14.5), ("t5_5", 5.5))},
+    }
+    answer = await ctx.csms.call("SetDefaultTariff", {"evseId": 0, "tariff": tariff})
+    ctx.check_equal("TC_I_118: the default tariff is accepted", answer.get("status"), "Accepted")
+    await common.energy_transfer_started(ctx)
+    started = [event for event in common.tx_events(ctx) if event.get("eventType") == "Started"]
+    await ctx.collect(["TransactionEvent"], 48.0)
+    reports = [
+        payload.get("costDetails") or {}
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "RunningCost"
+    ]
+    ctx.check(
+        "TC_I_118: every running-cost report names the cost type and currency",
+        bool(reports)
+        and all(
+            (details.get("totalCost") or {}).get("typeOfCost") == "NormalCost"
+            and (details.get("totalCost") or {}).get("currency") == "EUR"
+            for details in reports
+        ),
+        f"reports={[details.get('totalCost') for details in reports]}",
+    )
+    first = reports[0] if reports else {}
+    total = first.get("totalCost") or {}
+
+    def priced(group: str, rate: float, expected_excl: float | None = None) -> bool:
+        entry = total.get(group) or {}
+        excl = entry.get("exclTax")
+        incl = entry.get("inclTax")
+        if excl is None or incl is None:
+            return False
+        if expected_excl is not None and abs(float(excl) - expected_excl) > 0.01:
+            return False
+        return abs(float(incl) - float(excl) * rate) <= 0.01
+
+    def taxed(group: str, names: tuple[str, ...]) -> bool:
+        rates = (total.get(group) or {}).get("taxRates") or []
+        return [rate.get("type") for rate in rates] == list(names)
+
+    ctx.check(
+        "TC_I_118: the energy cost carries its two taxes",
+        priced("energy", 1.1) and taxed("energy", ("t4_5", "t5_5")),
+        f"energy={total.get('energy')}",
+    )
+    ctx.check(
+        "TC_I_118: the charging-time cost carries its two taxes",
+        priced("chargingTime", 1.4) and taxed("chargingTime", ("t34_5", "t5_5")),
+        f"chargingTime={total.get('chargingTime')}",
+    )
+    ctx.check(
+        "TC_I_118: the idle-time cost carries its two taxes",
+        priced("idleTime", 1.3, 0.0) and taxed("idleTime", ("t24_5", "t5_5")),
+        f"idleTime={total.get('idleTime')}",
+    )
+    ctx.check(
+        "TC_I_118: the fixed cost carries its two taxes",
+        priced("fixed", 1.2, 10.0) and taxed("fixed", ("t14_5", "t5_5")),
+        f"fixed={total.get('fixed')}",
+    )
+    usages = [(details.get("totalUsage") or {}) for details in reports]
+    ctx.check(
+        "TC_I_118: the running report carries the usage behind the cost",
+        bool(usages)
+        and all(float(usage.get("energy") or 0) > 0 for usage in usages)
+        and all(usage.get("idleTime") == 0 for usage in usages)
+        and all(
+            abs(int(usage.get("chargingTime") or 0) - 15 * (index + 1)) <= 1
+            for index, usage in enumerate(usages[:3])
+        ),
+        f"usages={usages}",
+    )
+    ctx.check(
+        "TC_I_118: the running report carries no period break-down",
+        all("chargingPeriods" not in details for details in reports),
+        f"reports with periods={[index for index, details in enumerate(reports) if 'chargingPeriods' in details]}",
+    )
+    await common.stop_authorized(ctx)
+    await common.ev_disconnected(ctx)
+    await ctx.settle(0.4)
+    ended = [event for event in common.tx_events(ctx) if event.get("eventType") == "Ended"]
+    final = (ended[-1].get("costDetails") or {}) if ended else {}
+    periods = final.get("chargingPeriods") or []
+    dimensions = (periods[0].get("dimensions") or []) if periods else []
+    by_type = {str(dimension.get("type") or "").lower(): dimension.get("volume") for dimension in dimensions}
+    ctx.check(
+        "TC_I_118: the final report breaks the cost down by period",
+        bool(periods)
+        and periods[0].get("tariffId") == "Test System1"
+        and periods[0].get("startPeriod") == ((started[-1].get("timestamp")) if started else None)
+        and float(by_type.get("energy") or 0) > 0
+        and float(by_type.get("chargingtime") or 0) > 0
+        and float(by_type.get("idletime") or 0) == 0,
+        f"periods={periods}",
+    )
+    final_usage = final.get("totalUsage") or {}
+    duration = 0.0
+    if ended and started:
+        try:
+            began = datetime.fromisoformat(str(started[-1]["timestamp"]).replace("Z", "+00:00"))
+            over = datetime.fromisoformat(str(ended[-1]["timestamp"]).replace("Z", "+00:00"))
+            duration = (over - began).total_seconds()
+        except (KeyError, ValueError):
+            duration = 0.0
+    ctx.check(
+        "TC_I_118: the final report carries the usage of the session",
+        float(final_usage.get("energy") or 0) > 0
+        and abs(int(final_usage.get("chargingTime") or 0) - duration) <= 2
+        and int(final_usage.get("idleTime") or 0) == 0,
+        f"totalUsage={final_usage} duration={duration}",
+    )

@@ -1397,6 +1397,13 @@ class ReferenceChargePoint:
                 }
         if meter_values:
             payload["meterValue"] = meter_values
+        if event_type == "Started":
+            state = self.cost_state.get((transaction.evse_id, transaction.connector_id))
+            if state is not None:
+                state["started"] = payload["timestamp"]
+        if cost_details is None and event_type == "Ended" and not self.faults.on("final_cost_details_missing"):
+            # The last event of a session carries the final cost and what was used (I12).
+            cost_details = self._cost_details(transaction, final=True)
         if cost_details is not None:
             payload["costDetails"] = cost_details
         if self.cfg.v2x_session and not self.faults.on("v2x_measurands_missing"):
@@ -1512,9 +1519,6 @@ class ReferenceChargePoint:
         if not self.faults.on("driver_tariff_kept"):
             # A driver tariff is only good for the session it was taken for (I08, I09).
             self.driver_tariffs.pop(key[0], None)
-        self.cost_state.pop(key, None)
-        self.tariff_refused.pop(key, None)
-        self.tariff_central_cost.pop(key, None)
         await self._tx_event(
             transaction,
             "Ended",
@@ -1525,6 +1529,9 @@ class ReferenceChargePoint:
         )
         self.transaction_history.append(transaction)
         self.transactions.pop(key, None)
+        self.cost_state.pop(key, None)
+        self.tariff_refused.pop(key, None)
+        self.tariff_central_cost.pop(key, None)
         self._stop_meter_loop(key)
         # A station that still has the cable plugged in reports Occupied; one
         # whose EV has gone reports Available.  The EVDisconnected state does the
@@ -1703,9 +1710,14 @@ class ReferenceChargePoint:
         if tariff is None:
             return
         at = datetime.now(timezone.utc)
-        charging = transaction.charging_state == "Charging"
+        charging = self._charging_state_now((transaction.evse_id, transaction.connector_id)) == "Charging"
         if charging:
             state["charging"] += elapsed
+            meter_task = self._meter_tasks.get((transaction.evse_id, transaction.connector_id))
+            if meter_task is None or meter_task.done():
+                # Energy is measured continuously; only its reporting runs on an interval (I12).
+                power = float(self.device_model.get_int("EVSE", "Power", 22000) or 22000)
+                transaction.energy_wh += power * elapsed / 3600.0
         else:
             state["idle"] += elapsed
         used = {"charging": state["charging"], "energy": state["energy"], "idle": state["idle"]}
@@ -1729,14 +1741,18 @@ class ReferenceChargePoint:
             state["cost"]["fixed"] = float(fixed.get("priceFixed") or fixed.get("priceFlat") or 0.0)
             state["fixed_applied"] = True
 
-    def _cost_details(self, transaction: Transaction) -> dict | None:
+    def _cost_details(self, transaction: Transaction, *, final: bool = False) -> dict | None:
+        """The cost of a session so far, with the tax of every group and the usage behind it (I12)."""
         if self.tariff_central_cost.get((transaction.evse_id, transaction.connector_id)):
             return None
         tariff = self._tariff_in_force(transaction.evse_id)
         state = self.cost_state.get((transaction.evse_id, transaction.connector_id))
         if tariff is None or state is None:
             return None
-        total: dict = {"currency": tariff.get("currency") or self.cfg.payment_currency}
+        total: dict = {
+            "currency": tariff.get("currency") or self.cfg.payment_currency,
+            "typeOfCost": "NormalCost",
+        }
         for group, name in (
             ("energy", "energy"),
             ("chargingTime", "chargingTime"),
@@ -1746,10 +1762,40 @@ class ReferenceChargePoint:
             if not (tariff.get(group) or {}).get("prices"):
                 continue
             amount = round(state["cost"][name], 2)
-            total[name] = {"exclTax": amount, "inclTax": amount}
-        if len(total) == 1:
+            rates = (tariff.get(group) or {}).get("taxRates") or []
+            entry: dict = {
+                "exclTax": amount,
+                "inclTax": round(amount * (1 + sum(float(rate.get("tax") or 0.0) for rate in rates) / 100.0), 2),
+            }
+            if rates:
+                entry["taxRates"] = [
+                    {"type": rate.get("type"), "tax": rate.get("tax")} for rate in rates if rate.get("type")
+                ]
+            total[name] = entry
+        if len(total) == 2:
             return None
-        return {"totalCost": total}
+        details: dict = {
+            "totalCost": total,
+            "totalUsage": {
+                "energy": round(state["energy"], 3),
+                "chargingTime": round(state["charging"]),
+                "idleTime": round(state["idle"]),
+            },
+        }
+        if final:
+            details["chargingPeriods"] = [
+                {
+                    "startPeriod": state.get("started") or getattr(transaction, "started_at", None) or utc_now(),
+                    "tariffId": tariff.get("tariffId"),
+                    "dimensions": [
+                        {"type": "Energy", "volume": round(state["energy"], 3)},
+                        {"type": "ChargingTime", "volume": round(state["charging"])},
+                        # The published schema spells this enum value with a capital I.
+                        {"type": "IdleTIme", "volume": round(state["idle"])},
+                    ],
+                }
+            ]
+        return details
 
     def _start_cost_loop(self, key: tuple[int, int]) -> None:
         interval = self.device_model.get_int("TariffCostCtrlr", "Interval", 0, instance="Cost")
@@ -1765,6 +1811,7 @@ class ReferenceChargePoint:
             "energy": 0.0,
             "energy_wh": 0.0,
             "fixed_applied": False,
+            "started": utc_now(),
             "cost": {"energy": 0.0, "chargingTime": 0.0, "idleTime": 0.0, "fixed": 0.0},
         }
         self._spawn(self._cost_loop(key, interval), name=f"cp-cost-{key[0]}-{key[1]}")
