@@ -71,6 +71,12 @@ project, including the failures it exists to catch, is in
 - **Not a conformance oracle for the base specification.** Where Part 6 defers to
   the 2.0.1 specification text, the cases encode the behaviour Part 6 asserts,
   not a full reading of every requirement in the base document.
+- **Not re-checked by one full sweep on every change.** `tests/test_21.py` runs
+  every 2.1 case clean and then again with its injected fault, which is the check
+  that a green case means something. It is the slowest thing in the test suite,
+  and the documentation commits of 17 December 2026 did not run it to completion.
+  They changed nothing under `src/`, and this line is here so that gap is stated
+  rather than left for a reader to infer.
 
 ## Requirements
 
