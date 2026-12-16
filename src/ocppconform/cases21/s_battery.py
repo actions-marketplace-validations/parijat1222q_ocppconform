@@ -136,3 +136,69 @@ async def tc_s_104_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "TC_S_104: a maximum equal to the target is accepted", await set_variable("MaxSoc", "79"), "Accepted"
     )
+
+
+@case21(
+    id="TC_N_108_CS",
+    block="N",
+    title="Set Variable Monitoring - Close Periodic Event Streams",
+    purpose=(
+        "A periodic monitor that carries its values in a stream opens that stream, and clearing the monitor closes "
+        "the stream again."
+    ),
+    requirements="N08.FR.01, N08.FR.02",
+    preconditions="MonitoringBase is All",
+    assertions=(
+        "the periodic monitor with a stream is accepted",
+        "the stream is opened for the monitor",
+        "the stream is closed when the monitor is cleared",
+    ),
+    fault=FaultSpec(
+        name="periodic_event_stream_not_closed_21",
+        description="Clears the monitor but leaves its periodic event stream open.",
+        expected_case="TC_N_108_CS",
+        expected_check="TC_N_108: the stream is closed when the monitor is cleared",
+        station_switch="periodic_event_stream_not_closed",
+    ),
+)
+async def tc_n_108_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.csms.call("SetMonitoringBase", {"monitoringBase": "All"})
+    answer = await ctx.csms.call(
+        "SetVariableMonitoring",
+        {
+            "setMonitoringData": [
+                {
+                    "value": 1,
+                    "type": "Periodic",
+                    "severity": 4,
+                    "component": {"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}},
+                    "variable": {"name": "Power"},
+                    "periodicEventStream": {"interval": 10, "values": 30},
+                }
+            ]
+        },
+    )
+    result = (answer.get("setMonitoringResult") or [{}])[0]
+    ctx.check(
+        "TC_N_108: the periodic monitor with a stream is accepted",
+        result.get("status") == "Accepted" and result.get("id") is not None and result.get("type") == "Periodic",
+        f"result={result}",
+    )
+    monitor_id = result.get("id")
+    await ctx.settle(0.4)
+    opened = ctx.payloads("OpenPeriodicEventStream")
+    ctx.check(
+        "TC_N_108: the stream is opened for the monitor",
+        bool(opened)
+        and ((opened[-1].get("constantStreamData") or {}).get("variableMonitoringId")) == monitor_id,
+        f"open requests={opened}",
+    )
+    await ctx.csms.call("ClearVariableMonitoring", {"id": [monitor_id]})
+    await ctx.settle(0.4)
+    closed = ctx.payloads("ClosePeriodicEventStream")
+    ctx.check(
+        "TC_N_108: the stream is closed when the monitor is cleared",
+        bool(closed) and closed[-1].get("id") == monitor_id,
+        f"close requests={closed}",
+    )

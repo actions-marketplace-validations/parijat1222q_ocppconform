@@ -4,7 +4,7 @@ Status: blocks A, B, D, E, F, H, I, J, L, R are complete; blocks C, G, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 539 implemented, 0 excluded, 39 not implemented.
+578 charge-point cases in the document: 540 implemented, 0 excluded, 38 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -512,7 +512,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_N_104_CS | Get Monitoring report - TargetDeltaMonitoring | not_implemented |  |
 | TC_N_105_CS | Set Variable Monitoring - Set Frequent Periodic Variable Monitoring | implemented |  |
 | TC_N_106_CS | Set Variable Monitoring - Set Frequent Periodic Variable Monitoring | implemented |  |
-| TC_N_108_CS | Set Variable Monitoring - Close Periodic Event Streams | not_implemented |  |
+| TC_N_108_CS | Set Variable Monitoring - Close Periodic Event Streams | implemented |  |
 | TC_N_109_CS | Set Variable Monitoring - Adjust Periodic Event Streams | not_implemented |  |
 | TC_O_01_CS | Set Display Message - Success | implemented |  |
 | TC_O_02_CS | Get all Display Messages - Success | implemented |  |

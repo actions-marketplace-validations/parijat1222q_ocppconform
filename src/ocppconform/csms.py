@@ -59,6 +59,9 @@ CHARGING_STATION_ACTIONS = (
     "ReportDERControl",
     "VatNumberValidation",
     "ChangeTransactionTariff",
+    "ClearVariableMonitoring",
+    "OpenPeriodicEventStream",
+    "ClosePeriodicEventStream",
 )
 
 ResponseSpec = dict | Callable[[rpc.Call], Awaitable[dict]] | rpc.CallErrorResponse
@@ -265,6 +268,8 @@ class Session:
             return {}
         if call.action in ("NotifySettlement", "NotifyDERAlarm", "NotifyDERStartStop", "ReportDERControl"):
             return {}
+        if call.action in ("OpenPeriodicEventStream", "ClosePeriodicEventStream"):
+            return {"status": "Accepted"}
         if call.action == "VatNumberValidation":
             return {"status": "Accepted"}
         if call.action in ("NotifyEVChargingNeeds", "NotifyEVChargingSchedule"):

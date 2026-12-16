@@ -81,6 +81,7 @@ CSMS_ACTIONS = (
     "SetChargingProfile",
     "SetDisplayMessage",
     "ClearMonitoring",
+    "ClearVariableMonitoring",
     "SetMonitoringBase",
     "SetMonitoringLevel",
     "SetNetworkProfile",
@@ -514,6 +515,8 @@ class ReferenceChargePoint:
         self.tariff_problems: list[dict] = []
         #: The running cost the CSMS reported for a session (E16).
         self.csms_cost: dict[tuple[int, int], float] = {}
+        #: Periodic event streams, by the monitor that opened them (N08).
+        self.streams: dict[int, dict] = {}
         #: Battery swaps the CSMS asked for, by request id (S01).
         self.battery_swaps: dict = {}
         #: How many charged batteries the station holds right now (S01).
@@ -4060,6 +4063,15 @@ class ReferenceChargePoint:
             ):
                 return refuse("Duplicate", "InvalidValue")
         monitor = self.monitors.add(component, variable, type_, value, severity=severity)
+        stream = (data or {}).get("periodicEventStream")
+        if stream:
+            # A periodic monitor can carry its values in a stream of its own (N08).
+            self.streams[monitor.id] = {
+                "interval": int(stream.get("interval") or 0),
+                "values": int(stream.get("values") or 0),
+            }
+            if not self.faults.on("periodic_event_stream_not_opened"):
+                self._spawn(self._open_stream(monitor.id), name="cp-stream-open")
         if type_ == "Periodic":
             self._spawn(self._periodic_monitor(monitor), name="cp-periodic-monitor")
         if self.faults.on("set_monitor_not_installed"):
@@ -4067,6 +4079,31 @@ class ReferenceChargePoint:
         result["id"] = monitor.id
         result["status"] = "Accepted"
         return result
+
+    async def _open_stream(self, monitor_id: int) -> None:
+        """Open the stream that carries a periodic monitor's values (N08.FR.01)."""
+        stream = self.streams.get(monitor_id) or {}
+        await self._send(
+            "OpenPeriodicEventStream",
+            {
+                "constantStreamData": {
+                    "id": monitor_id,
+                    "variableMonitoringId": monitor_id,
+                    "params": {
+                        "interval": stream.get("interval", 0),
+                        "values": stream.get("values", 0),
+                    },
+                }
+            },
+        )
+
+    async def _close_stream(self, monitor_id: int) -> None:
+        """Close the stream when the monitor behind it goes away (N08.FR.02)."""
+        if self.streams.pop(monitor_id, None) is None:
+            return
+        if self.faults.on("periodic_event_stream_not_closed"):
+            return
+        await self._send("ClosePeriodicEventStream", {"id": monitor_id})
 
     async def _on_clear_monitoring(self, call: rpc.Call) -> dict:
         """Remove monitors by id (N06). A hard-wired monitor is not the CSMS's to remove."""
@@ -4089,7 +4126,12 @@ class ReferenceChargePoint:
             if self.faults.on("cleared_monitor_still_alerts"):
                 self.monitors.monitors[monitor.id] = monitor
             results.append({"status": "Accepted", "id": monitor_id})
+            await self._close_stream(monitor_id)
         return {"clearMonitoringResult": results}
+
+    async def _on_clear_variable_monitoring(self, call: rpc.Call) -> dict:
+        """The 2.1 name of the same request (N06)."""
+        return await self._on_clear_monitoring(call)
 
     async def _on_set_monitoring_base(self, call: rpc.Call) -> dict:
         """Select a monitoring base; the monitors outside it are removed (N03.FR.05)."""
