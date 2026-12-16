@@ -411,6 +411,11 @@ async def tc_c_37_cs_21(ctx: CaseContext) -> None:
         station_switch='clear_cache_accepted_when_disabled',
     ),
     configure=_TWINS['TC_C_38_CS'].configure,
+    notes=(
+        'Errata 2026-11 6.2.15 (page 147) removed the IdTokenCached memory state from this case, because '
+        'there is nothing to cache while the authorization cache is disabled. The case never seeded the '
+        'cache, so it already ran the state the document now describes.',
+    ),
 )
 async def tc_c_38_cs_21(ctx: CaseContext) -> None:
     await c_authorization.tc_c_38_cs(ctx)

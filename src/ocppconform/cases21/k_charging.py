@@ -2425,6 +2425,17 @@ def _profile_with(profile_id: int, purpose: str, **schedule_extra) -> dict:
     }
 
 
+#: Errata 2026-11 6.2.50 (page 590) removed the reusable state Booted from the preparations of
+#: TC_K_130_CS to TC_K_135_CS. The cases still boot the station first, because a station that is not
+#: booted cannot be driven at all; what changed is that the document no longer asks for that state as
+#: a preparation, so the boot here is setup rather than a documented step.
+_BOOTED_NOTE_2026_11 = (
+    "Errata 2026-11 6.2.50 (page 590) removed the reusable state Booted from this case's preparations. "
+    "The case still boots the station first, because a station that is not booted cannot be driven at "
+    "all; the boot here is setup rather than a documented step."
+)
+
+
 def _unsupported_purpose_case(case_id: str, purpose: str, table: str) -> None:
     """Register one of the two unsupported-purpose cases the document defines."""
 
@@ -2461,7 +2472,8 @@ def _unsupported_purpose_case(case_id: str, purpose: str, table: str) -> None:
         configure=_without_purpose(purpose),
         notes=(
             "The document's configuration state is that the station does not offer the purpose, so the "
-            "case takes it away from the station's own capability list rather than asserting a constant."
+            "case takes it away from the station's own capability list rather than asserting a constant.",
+            _BOOTED_NOTE_2026_11,
         ),
     )(body)
 
@@ -2541,7 +2553,8 @@ _unsupported_feature_case("TC_K_134_CS", "LimitAtSoC", "a state-of-charge limit"
         "be accepted for exactly that reason, so the document contradicts itself here and the suite follows "
         "the specification. The case still catches a station that claims to sleep when it cannot. The "
         "document's request also carries a limit in an Idle period, which the specification's Idle rules "
-        "forbid, so the period asks only for the sleep."
+        "forbid, so the period asks only for the sleep.",
+        _BOOTED_NOTE_2026_11,
     ),
 )
 async def tc_k_135_cs_21(ctx: CaseContext) -> None:
