@@ -1674,3 +1674,66 @@ async def tc_c_109_cs_21(ctx: CaseContext) -> None:
         not ctx.cp_calls("NotifySettlement"),
         f"settlements={len(ctx.cp_calls('NotifySettlement'))}",
     )
+
+
+@case21(
+    id="TC_C_112_CS",
+    block=BLOCK,
+    title="Payment terminal - no EV connects after the CSMS authorized the payment",
+    purpose=(
+        "When the CSMS authorized the payment and no EV connects within the connection timeout, the station "
+        "settles the cancellation with the CSMS and releases the amount."
+    ),
+    requirements="C06.FR.01, C06.FR.02",
+    preconditions="the station has an integrated payment terminal, TxStartPoint has no ParkingBayOccupancy",
+    assertions=(
+        "the payment reaches the CSMS as a direct payment",
+        "the station settles the cancellation with the CSMS",
+        "the settlement names the payment and no transaction",
+        "the authorization amount is released",
+    ),
+    fault=FaultSpec(
+        name="cancelled_payment_not_settled_21",
+        description="Gives the amount back without telling the CSMS the payment was cancelled.",
+        expected_case="TC_C_112_CS",
+        expected_check="TC_C_112: the station settles the cancellation with the CSMS",
+        station_switch="payment_settlement_not_sent",
+    ),
+    configure=lambda config: replace(
+        config, variables={("TxCtrlr", "EVConnectionTimeOut"): "1"}
+    ),
+)
+async def tc_c_112_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.override_next("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    await ctx.cp.present_payment_token("4242", amount=50.0)
+    await ctx.settle(0.2)
+    authorizes = [frame.payload or {} for frame in ctx.cp_calls("Authorize")]
+    tokens = [(item.get("idToken") or {}) for item in authorizes]
+    ctx.check(
+        "TC_C_112: the payment reaches the CSMS as a direct payment",
+        bool(tokens) and tokens[0].get("type") == "DirectPayment",
+        f"tokens={tokens}",
+    )
+    psp_ref = tokens[0].get("idToken") if tokens else None
+    await ctx.cp.ev_connect_timeout()
+    await ctx.settle(0.3)
+    settlements = [frame.payload or {} for frame in ctx.cp_calls("NotifySettlement")]
+    ctx.check(
+        "TC_C_112: the station settles the cancellation with the CSMS",
+        bool(settlements),
+        "no NotifySettlement was sent",
+    )
+    if settlements:
+        latest = settlements[-1]
+        ctx.check_equal(
+            "TC_C_112: the settlement names the payment and no transaction",
+            (latest.get("pspRef"), latest.get("status"), latest.get("transactionId")),
+            (psp_ref, "Canceled", None),
+        )
+    records = list(ctx.cp.payments.values())
+    ctx.check(
+        "TC_C_112: the authorization amount is released",
+        bool(records) and all(record.get("released") for record in records),
+        f"payments={records}",
+    )

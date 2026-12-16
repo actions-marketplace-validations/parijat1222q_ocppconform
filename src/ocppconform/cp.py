@@ -1747,10 +1747,19 @@ class ReferenceChargePoint:
 
     async def ev_connect_timeout(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         key = self._key(evse_id, connector_id)
+        if not self.faults.on("payment_not_released") and any(
+            not record.get("cancelled") for record in self.payments.values()
+        ):
+            # A payment the terminal opened has to be given back when no EV turns up (C06). One
+            # the CSMS authorized is settled with the CSMS; one the terminal authorized with the
+            # payment provider itself is not the CSMS's business.
+            if any(
+                not record.get("cancelled") and not record.get("authorized")
+                for record in self.payments.values()
+            ):
+                await self.cancel_payment()
+            self._release_open_payments()
         if self.transactions.get(key) is None:
-            # Nothing started: a payment the terminal opened has to be given back (C06).
-            if not self.faults.on("payment_not_released"):
-                self._release_open_payments()
             return
         if "Authorized" in self.tx_stop_points or "ParkingBayOccupancy" not in self.tx_stop_points:
             if any(
