@@ -3906,3 +3906,26 @@ async def run_c_14_cs_21(ctx: CaseContext) -> None:
 )
 async def run_g_20_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_20_cs(ctx)
+
+@case21(
+    id='TC_N_61_CS',
+    title='Alert Event - Variable monitoring on numeric',
+    block='N',
+    purpose='A threshold monitor on a numeric variable stays quiet inside the threshold and alerts once the value passes it.',
+    requirements='N07.FR.10',
+    preconditions='the station implements device model monitoring',
+    assertions=(
+        'the monitor is installed',
+        'a value inside the threshold raises no event',
+        'a value past the threshold raises an Alerting event carrying it',
+    ),
+    fault=FaultSpec(
+        name='variable_monitor_not_checked_on_set_21',
+        description='Changes a monitored variable without checking the monitor it exceeds.',
+        expected_case='TC_N_61_CS',
+        expected_check='N61: a value past the threshold raises an Alerting event carrying it',
+        station_switch='variable_monitor_not_checked_on_set',
+    ),
+)
+async def run_n_61_cs_21(ctx: CaseContext) -> None:
+    await n_monitoring.run_n_61_cs(ctx)

@@ -4377,6 +4377,8 @@ class ReferenceChargePoint:
 
     async def check_monitors(self, component: Component, variable: str, new_value, previous_value) -> None:
         """Evaluate the monitors on a variable that just changed."""
+        if self.faults.on("variable_monitor_not_checked_on_set"):
+            return
         if self.faults.on("threshold_event_not_raised"):
             return
         for monitor in self.monitors.for_variable(component, variable):

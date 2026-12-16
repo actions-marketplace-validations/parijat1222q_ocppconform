@@ -1660,3 +1660,74 @@ async def run_n_07_cs(ctx: CaseContext) -> None:
         not info or info.get("reasonCode") in ("UnsupportedParam", "InvalidValue"),
         f"statusInfo={info}",
     )
+
+
+@_n(
+    "TC_N_61_CS",
+    "Alert Event - Variable monitoring on numeric",
+    "A threshold monitor on a numeric variable stays quiet while the value is inside the threshold and raises an "
+    "Alerting event with the new value once it passes it.",
+    "N07.FR.10",
+    (
+        "the monitor is installed",
+        "a value inside the threshold raises no event",
+        "a value past the threshold raises an Alerting event carrying it",
+    ),
+    FaultSpec(
+        name="variable_monitor_not_checked_on_set",
+        description="Changes a monitored variable without checking the monitor it exceeds.",
+        expected_case="TC_N_61_CS",
+        expected_check="N61: a value past the threshold raises an Alerting event carrying it",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_61_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = {"name": "OCPPCommCtrlr"}
+    current = int(ctx.cp.device_model.get_int("OCPPCommCtrlr", "OfflineThreshold", 60))
+    installed = await _set_monitors(
+        ctx, _monitoring_data(component, "OfflineThreshold", "UpperThreshold", current + 1, 5)
+    )
+    ctx.check_equal(
+        "N61: the monitor is installed", (installed[0] if installed else {}).get("status"), "Accepted"
+    )
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    await ctx.send(
+        "SetVariables",
+        {
+            "setVariableData": [
+                {
+                    "attributeValue": str(current + 1),
+                    "component": component,
+                    "variable": {"name": "OfflineThreshold"},
+                }
+            ]
+        },
+    )
+    await ctx.settle(0.4)
+    quiet = _alert_events(ctx, seen)
+    ctx.check(
+        "N61: a value inside the threshold raises no event",
+        not quiet,
+        f"alerts={[(e.get('actualValue'), e.get('trigger')) for e in quiet]}",
+    )
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    await ctx.send(
+        "SetVariables",
+        {
+            "setVariableData": [
+                {
+                    "attributeValue": str(current + 2),
+                    "component": component,
+                    "variable": {"name": "OfflineThreshold"},
+                }
+            ]
+        },
+    )
+    await ctx.settle(0.5)
+    alerts = _alert_events(ctx, seen)
+    ctx.check(
+        "N61: a value past the threshold raises an Alerting event carrying it",
+        any(str(event.get("actualValue")) == str(current + 2) for event in alerts),
+        f"alerts={[(e.get('actualValue'), e.get('trigger')) for e in alerts]} wanted={current + 2}",
+    )

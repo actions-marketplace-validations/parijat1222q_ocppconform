@@ -219,7 +219,7 @@ DEFAULTS: tuple[tuple, ...] = (
     V("ChargingStation", "SupplyPhases", "integer", "ReadOnly", "3"),
     # OCPP communication
     V("OCPPCommCtrlr", "HeartbeatInterval", "integer", "ReadWrite", "300", unit="s"),
-    V("OCPPCommCtrlr", "OfflineThreshold", "integer", "ReadWrite", "300", unit="s"),
+    V("OCPPCommCtrlr", "OfflineThreshold", "integer", "ReadWrite", "300", unit="s", monitoring=True),
     V("OCPPCommCtrlr", "MessageAttempts", "integer", "ReadWrite", "3", instance="TransactionEvent"),
     V("OCPPCommCtrlr", "MessageAttemptInterval", "integer", "ReadWrite", "5", instance="TransactionEvent", unit="s"),
     V("OCPPCommCtrlr", "MessageAttempts", "integer", "ReadWrite", "3"),
@@ -232,6 +232,7 @@ DEFAULTS: tuple[tuple, ...] = (
         "ReadWrite",
         "1",
         values="1,2,3,4,5",
+        monitoring=True,
     ),
     V("OCPPCommCtrlr", "ActiveNetworkProfile", "integer", "ReadOnly", "1"),
     V("OCPPCommCtrlr", "MessageTimeout", "integer", "ReadOnly", "30", instance="Default", unit="s"),
