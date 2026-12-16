@@ -1282,6 +1282,8 @@ class ReferenceChargePoint16:
 
     async def _on_clear_cache(self, call: rpc.Call) -> dict[str, Any]:
         self.inbound.append({"action": call.action, "payload": call.payload or {}})
+        if self.faults.on("clear_cache_rejected"):
+            return {"status": "Rejected"}
         if not self.faults.on("clear_cache_no_effect"):
             self.authorization_cache.clear()
         return {"status": "Accepted"}

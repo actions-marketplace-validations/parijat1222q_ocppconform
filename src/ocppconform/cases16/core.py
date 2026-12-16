@@ -543,8 +543,8 @@ async def tc_007_cs(ctx: Case16Context) -> None:
 
 
 @case16(
-    id="TC_061_CS",
-    title="Clear Authorization Data in Authorization Cache",
+    id="TC_061_1_CS",
+    title="Clear Authorization Data in Authorization Cache - Local",
     section="2.4.2",
     purpose="After the CSMS clears the cache, the station asks the CSMS again for a tag it had cached.",
     requirements="1.6 §4.5 ClearCache, AuthorizationCacheEnabled",
@@ -557,7 +557,7 @@ async def tc_007_cs(ctx: Case16Context) -> None:
     fault=FaultSpec(
         name="clear_cache_no_effect",
         description="Keeps the authorization cache after ClearCache.",
-        expected_case="TC_061_CS",
+        expected_case="TC_061_1_CS",
         expected_check="the station authorizes the tag again after the cache was cleared",
     ),
     cp_config=lambda cfg: cfg.configuration.update(
@@ -583,6 +583,64 @@ async def tc_061_cs(ctx: Case16Context) -> None:
     ctx.check("the station still starts the transaction",
               len(ctx.cp_calls("StartTransaction")) >= 2,
               f"{len(ctx.cp_calls('StartTransaction'))} StartTransaction(s)")
+
+
+@case16(
+    id="TC_061_2_CS",
+    title="Clear Authorization Data in Authorization Cache - Remote",
+    section="2.4.2",
+    purpose=(
+        "After the CSMS clears the cache, a remote start for the tag that was cached still starts, and the "
+        "station asks the CSMS about it again."
+    ),
+    requirements="1.6 §4.5 ClearCache, AuthorizationCacheEnabled, AuthorizeRemoteTxRequests",
+    preconditions="AuthorizationCacheEnabled, LocalPreAuthorize and AuthorizeRemoteTxRequests are true",
+    assertions=(
+        "the station answers ClearCache with Accepted",
+        "the station accepts the remote start for that tag",
+        "the station asks the CSMS about the tag again",
+        "the transaction starts",
+    ),
+    fault=FaultSpec(
+        name="clear_cache_rejected_remote",
+        description="Refuses a ClearCache the CSMS sends.",
+        expected_case="TC_061_2_CS",
+        expected_check="the station answers ClearCache with Accepted",
+        station_switch="clear_cache_rejected",
+    ),
+    cp_config=lambda cfg: cfg.configuration.update(
+        {
+            "AuthorizationCacheEnabled": "true",
+            "LocalPreAuthorize": "true",
+            "AuthorizeRemoteTxRequests": "true",
+        }
+    ),
+)
+async def tc_061_2_cs(ctx: Case16Context) -> None:
+    await ctx.cp.boot()
+    # The tag is in the cache before the CSMS clears it.
+    await ctx.cp.begin_session(1, meter_start=0)
+    first = ctx.cp.transactions[max(ctx.cp.transactions)]
+    await ctx.cp.stop_transaction(first.transaction_id, meter_stop=100)
+
+    answer = await ctx.send("ClearCache", {})
+    ctx.check_equal("the station answers ClearCache with Accepted", answer.get("status"), "Accepted")
+    before = len(ctx.cp_calls("Authorize"))
+
+    remote = await ctx.send("RemoteStartTransaction", {"idTag": ctx.cp.cfg.id_tag, "connectorId": 1})
+    ctx.check_equal("the station accepts the remote start for that tag", remote.get("status"), "Accepted")
+    await ctx.cp.plug_in(1)
+    await ctx.settle(0.1)
+    ctx.check(
+        "the station asks the CSMS about the tag again",
+        len(ctx.cp_calls("Authorize")) > before,
+        f"{len(ctx.cp_calls('Authorize')) - before} Authorize.req after ClearCache",
+    )
+    ctx.check(
+        "the transaction starts",
+        len(ctx.cp_calls("StartTransaction")) >= 2,
+        f"{len(ctx.cp_calls('StartTransaction'))} StartTransaction(s)",
+    )
 
 
 @case16(

@@ -560,8 +560,15 @@
     "section": ""
   },
   {
-    "id": "TC_061_CS",
-    "name": "Clear Authorization Data in Authorization Cache",
+    "id": "TC_061_1_CS",
+    "name": "Clear Authorization Data in Authorization Cache – Local",
+    "document": "OCPP 1.6 Test case document OCTT (2025-04)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
+    "section": ""
+  },
+  {
+    "id": "TC_061_2_CS",
+    "name": "Clear Authorization Data in Authorization Cache – Remote",
     "document": "OCPP 1.6 Test case document OCTT (2025-04)",
     "source": "https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""

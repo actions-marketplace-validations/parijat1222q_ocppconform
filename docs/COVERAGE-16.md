@@ -2,7 +2,7 @@
 
 Source: https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTestTool-TestCaseDocument.pdf
 
-105 charge-point cases in the document: 105 implemented, 0 excluded, 0 not implemented.
+106 charge-point cases in the document: 106 implemented, 0 excluded, 0 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -86,7 +86,8 @@ Source: https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTest
 | TC_058_2_CS | Central Smart Charging - Wrong transactionId | implemented |  |
 | TC_059_CS | Remote Start Transaction with Charging Profile | implemented |  |
 | TC_060_CS | Remote Start Transaction with Charging Profile - Rejected | implemented |  |
-| TC_061_CS | Clear Authorization Data in Authorization Cache | implemented |  |
+| TC_061_1_CS | Clear Authorization Data in Authorization Cache – Local | implemented |  |
+| TC_061_2_CS | Clear Authorization Data in Authorization Cache – Remote | implemented |  |
 | TC_062_CS | Data Transfer to a Charge Point | implemented |  |
 | TC_066_CS | Get Composite Schedule | implemented |  |
 | TC_067_CS | Clear Charging Profile | implemented |  |
