@@ -188,6 +188,8 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         from . import runner21
 
         runner = runner21.SuiteRunner21(
+            cp_config=runner21.station_config(cfg),
+            csms_config=runner21.csms_config(cfg),
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
             verbose=args.verbose,

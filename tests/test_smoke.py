@@ -18,10 +18,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_suite(*cases: str, protocol: str = "2.0.1") -> dict:
+def run_suite(*cases: str, protocol: str = "2.0.1", config: Path | None = None) -> dict:
     out = Path(tempfile.mkdtemp())
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
     args = [sys.executable, "-m", "ocppconform", "run", "--quiet", "--out", str(out), "--protocol", protocol]
+    if config is not None:
+        args += ["--config", str(config)]
     for case in cases:
         args += ["--case", case]
     completed = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
@@ -109,6 +111,22 @@ class SmokeTest(unittest.TestCase):
         self.assertTrue(
             any(name.startswith("Iso1511820V2xControlBpt:") for name in names),
             f"the reusable state did not report itself: {names}",
+        )
+
+    def test_a_2_1_run_reads_the_station_configuration_file(self) -> None:
+        """A configuration file describes the station, not the subprotocol.
+
+        The 2.1 runner used to build its station from the class defaults and ignore the file, so
+        a station configured as CHAdeMO still ran as ISO 15118. The case's state name is the
+        evidence: it only says CHAdeMO when the configuration reached the station.
+        """
+        config = Path(tempfile.mkdtemp()) / "chademo.json"
+        config.write_text('{"station": {"ev_protocol": "CHAdeMO"}}')
+        report = run_suite("TC_Q_126_CS", protocol="2.1", config=config)
+        names = [check["name"] for check in report["cases"][0]["checks"]]
+        self.assertTrue(
+            any(name.startswith("CHAdeMOV2xControlBpt:") for name in names),
+            f"the 2.1 run ignored the configuration file: {names}",
         )
 
     def test_assertion_counts_are_deterministic(self) -> None:

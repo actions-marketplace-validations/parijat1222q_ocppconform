@@ -7,11 +7,31 @@ and nothing else.
 
 from __future__ import annotations
 
+from dataclasses import fields
+
 from . import coverage21
 from .case import Case
 from .cp21 import ChargePoint21Config, ReferenceChargePoint21
 from .csms21 import Csms21Config, MockCSMS21
 from .runner import SuiteRunner
+
+
+def station_config(config) -> ChargePoint21Config:
+    """The configured station, as the 2.1 station class.
+
+    A configuration file describes the station, not the subprotocol, so the 2.1 runner builds
+    its station from the same settings the 2.0.1 runner does; only the subprotocol differs.
+    """
+    base = config.cp_config()
+    return ChargePoint21Config(
+        **{field.name: getattr(base, field.name) for field in fields(ChargePoint21Config)}
+    )
+
+
+def csms_config(config) -> Csms21Config:
+    """The configured CSMS, as the 2.1 CSMS class, for the same reason."""
+    base = config.csms_config()
+    return Csms21Config(**{field.name: getattr(base, field.name) for field in fields(Csms21Config)})
 
 
 class SuiteRunner21(SuiteRunner):
