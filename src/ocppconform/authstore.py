@@ -14,6 +14,7 @@ fresh, then the CSMS.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -60,28 +61,55 @@ class LocalAuthList:
     version: int = 0
     entries: dict[str, AuthEntry] = field(default_factory=dict)
 
-    def apply(self, request: dict) -> dict:
-        """Answer a SendLocalListRequest; returns the response payload."""
+    def apply(self, request: dict, on: "Callable[[str], bool] | None" = None) -> dict:
+        """Answer a SendLocalListRequest; returns the response payload.
+
+        The rules are the ones 2.0.1 gives for the two update types. A Full
+        update replaces the list and stamps the version it was sent, even a
+        version lower than the one the list already had: the CSMS is saying
+        "this is the whole list, as of version N". A Differential update is
+        applied on top of the current list and needs a version higher than the
+        current one, otherwise the station answers VersionMismatch and changes
+        nothing. An entry with no ``idTokenInfo`` in a differential update
+        removes that token; the same entry in a full update simply adds a token
+        with the station's default status.
+
+        ``on`` reads the station's fault switches, so a case can name one
+        defect in this decision and watch the check it declares fail.
+        """
+        switch = on or (lambda name: False)
+        if not self.enabled:
+            return {"status": "NotSupported"}
         update_type = request.get("updateType")
         version = request.get("versionNumber", 0)
         incoming = request.get("localAuthorizationList") or []
         if update_type == "Full":
-            self.entries = {}
-            for item in incoming:
-                entry = _entry_from_json(item)
-                self.entries[entry.id_token] = entry
-        elif update_type == "Differential":
-            for item in incoming:
-                entry = _entry_from_json(item)
-                if entry.status == "Removed" or item.get("idTokenInfo", {}).get("status") == "Removed":
-                    self.entries.pop(entry.id_token, None)
-                else:
+            if not (switch("local_list_full_empty_ignored") and not incoming):
+                self.entries = {}
+                for item in incoming:
+                    entry = _entry_from_json(item)
                     self.entries[entry.id_token] = entry
-        else:
-            return {"status": "Failed"}
-        if version > self.version:
+            if not switch("local_list_full_update_keeps_version"):
+                self.version = version
+            return {"status": "Accepted"}
+        if update_type == "Differential":
+            if version < self.version and not switch("local_list_version_mismatch_accepted"):
+                return {"status": "VersionMismatch"}
+            if not incoming and switch("local_list_differential_empty_clears"):
+                self.entries = {}
+            for item in incoming:
+                entry = _entry_from_json(item)
+                info = item.get("idTokenInfo")
+                if info is None or entry.status == "Removed" or info.get("status") == "Removed":
+                    if not switch("local_list_removal_ignored"):
+                        self.entries.pop(entry.id_token, None)
+                    continue
+                if switch("local_list_differential_replaces_list"):
+                    self.entries = {}
+                self.entries[entry.id_token] = entry
             self.version = version
-        return {"status": "Accepted"}
+            return {"status": "Accepted"}
+        return {"status": "Failed"}
 
     def lookup(self, token: str) -> AuthEntry | None:
         if not self.enabled:

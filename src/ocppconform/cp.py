@@ -2428,6 +2428,7 @@ class ReferenceChargePoint:
         if self.faults.on("reset_no_reboot"):
             return
         self.registration_status = None
+        self._forget_local_list_on_reboot()
         await asyncio.sleep(0.05)
         try:
             await self._reconnect(boot_reason=reason)
@@ -2466,6 +2467,17 @@ class ReferenceChargePoint:
                 return {"status": "Accepted"}
         return {"status": "Rejected"}
 
+    def _forget_local_list_on_reboot(self) -> None:
+        """A real station keeps the Local Authorization List in non-volatile memory.
+
+        The reference station keeps it in the object that survives a simulated
+        reboot, which comes to the same thing; this switch is the station that
+        does not keep it.
+        """
+        if self.faults.on("local_list_lost_on_reboot"):
+            self.auth.local_list.entries.clear()
+            self.auth.local_list.version = 0
+
     async def _report_statuses_after_reboot(self) -> None:
         """After a reboot the station reports where its connectors actually are."""
         for key, status in list(self.connector_status.items()):
@@ -2476,6 +2488,7 @@ class ReferenceChargePoint:
     async def _reboot_and_resume(self, keys: list[tuple[int, int]]) -> None:
         """Reboot and bring the transactions back, as ImmediateAndResume asks."""
         self.registration_status = None
+        self._forget_local_list_on_reboot()
         await asyncio.sleep(0.05)
         try:
             await self._reconnect(boot_reason="RemoteReset")
@@ -3330,10 +3343,15 @@ class ReferenceChargePoint:
         self._guard(call.action)
         if self.faults.on("send_local_list_failed"):
             return {"status": "Failed"}
-        return self.auth.local_list.apply(call.payload)
+        return self.auth.local_list.apply(call.payload, self.faults.on)
 
     async def _on_get_local_list_version(self, call: rpc.Call) -> dict:
         self._guard(call.action)
+        if self.faults.on("get_local_list_version_zero"):
+            return {"versionNumber": 0}
+        # A disabled local list has no version to report, whatever it still holds.
+        if not self.auth.local_list.enabled and not self.faults.on("local_list_version_ignores_disabled"):
+            return {"versionNumber": 0}
         return {"versionNumber": self.auth.local_list.version}
 
     async def _on_clear_cache(self, call: rpc.Call) -> dict:
