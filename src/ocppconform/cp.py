@@ -1752,6 +1752,9 @@ class ReferenceChargePoint:
             await self._maybe_start(key)
             return status
         status = await self._authorize(key, token)
+        if status == "NoCredit" and self.faults.on("no_credit_card_starts_transaction"):
+            status = "Accepted"
+            self.auth_state[key] = ("Accepted", token)
         reservation = self._reservation_for_key(key)
         if status == "Accepted" and reservation is not None and self._reservation_allows(key, token):
             await self._release_reservation(reservation, fault="reservation_not_cleared_on_authorize")

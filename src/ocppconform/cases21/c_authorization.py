@@ -1286,3 +1286,71 @@ async def tc_c_100_cs_21(ctx: CaseContext) -> None:
         not any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events),
         f"states={[(event.get('transactionInfo') or {}).get('chargingState') for event in events]}",
     )
+
+
+PREPAID_TOKEN = "04A1B2C3D4E5F8"
+
+
+@case21(
+    id="TC_C_104_CS",
+    block=BLOCK,
+    title="Prepaid card - no credit",
+    purpose=(
+        "A prepaid card the CSMS answers with NoCredit is refused: the station starts no transaction and "
+        "offers the EV no energy."
+    ),
+    requirements="C03.FR.01, C03.FR.02",
+    preconditions="a prepaid card, TxCtrlr.SupportedLimits contains MaxCost",
+    assertions=(
+        "the station asks the CSMS about the prepaid card",
+        "the token is presented as a contactless card",
+        "no transaction starts",
+        "no energy is offered to the EV",
+    ),
+    fault=FaultSpec(
+        name="no_credit_card_starts_transaction_21",
+        description="Starts a transaction for a prepaid card the CSMS answered with NoCredit.",
+        expected_case="TC_C_104_CS",
+        expected_check="TC_C_104: no transaction starts",
+        station_switch="no_credit_card_starts_transaction",
+    ),
+    notes=(
+        "The CSMS answer is scripted for this case, because the status the card comes back with is the "
+        "CSMS's and not the station's: the station's part is what it does with NoCredit."
+    ),
+)
+async def tc_c_104_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.override_next(
+        "Authorize",
+        {"idTokenInfo": {"status": "NoCredit", "cacheExpiryDateTime": common.now()}},
+    )
+    await ctx.cp.plug_in()
+    await ctx.settle(0.2)
+    await ctx.cp.present_token(PREPAID_TOKEN)
+    await ctx.settle(0.3)
+    authorizes = [frame.payload or {} for frame in ctx.cp_calls("Authorize")]
+    tokens = [(item.get("idToken") or {}) for item in authorizes]
+    ctx.check(
+        "TC_C_104: the station asks the CSMS about the prepaid card",
+        any(token.get("idToken") == PREPAID_TOKEN for token in tokens),
+        f"tokens={tokens}",
+    )
+    prepaid = [token for token in tokens if token.get("idToken") == PREPAID_TOKEN]
+    ctx.check(
+        "TC_C_104: the token is presented as a contactless card",
+        bool(prepaid) and prepaid[0].get("type") in ("ISO14443", "ISO15693"),
+        f"token={prepaid}",
+    )
+    events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+    ctx.check(
+        "TC_C_104: no transaction starts",
+        not any(event.get("eventType") == "Started" for event in events),
+        f"events={[event.get('eventType') for event in events]}",
+    )
+    ctx.check(
+        "TC_C_104: no energy is offered to the EV",
+        not any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events)
+        and not ctx.cp.transactions,
+        f"transactions={list(ctx.cp.transactions)}",
+    )

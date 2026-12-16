@@ -118,6 +118,8 @@ class CsmsConfig:
     boot_interval: int = 300
     valid_id_token: str = "04A1B2C3D4E5F6"
     transaction_id_token_status: str = "Accepted"
+    #: Tokens the CSMS answers with NoCredit, as a prepaid card without credit (C03).
+    no_credit_tokens: tuple[str, ...] = ()
     call_timeout: float = 5.0
     subprotocols: tuple[str, ...] = (OCPP_SUBPROTOCOL,)
     require_basic_auth: bool = False
@@ -232,6 +234,10 @@ class Session:
             return {}
         if call.action == "Authorize":
             token = (call.payload.get("idToken") or {}).get("idToken")
+            if token in cfg.no_credit_tokens:
+                return {
+                    "idTokenInfo": {"status": "NoCredit", "cacheExpiryDateTime": utc_now()}
+                }
             status = "Accepted" if token == cfg.valid_id_token else "Invalid"
             return {"idTokenInfo": {"status": status}}
         if call.action == "TransactionEvent":
