@@ -168,6 +168,19 @@ fault bends.
   suite into about forty seconds without weakening isolation.
 - **Every case carries a fault.** A green case proves the station sent the right
   message; only an injected fault proves the case would notice if it did not.
+- **Stacking is the lowest limit, unless a schedule hands control away.** Two
+  ordinary schedules on the same purpose stack by taking the lowest limit that
+  applies at each step, which is what the stacking case in both documents expects.
+  A schedule whose periods run in an external-control mode (`ExternalLimits`,
+  `ExternalSetpoint`) is the exception: while it applies, it supersedes the lower
+  stack levels of its purpose, because the system that drives it is the authority
+  for that span. The external-setpoint case in the 2.1 document expects exactly
+  that, and the two rules together keep both cases green.
+- **A schedule ends when its own duration ends, and Relative and Dynamic schedules
+  start when the station installed them.** Both documents install a schedule with a
+  duration and then ask for the composite schedule after that duration has run out.
+  The window is computed from the install time rather than from the moment of the
+  question, otherwise a 30-second schedule would look fresh forever.
 
 ## Known limitations
 

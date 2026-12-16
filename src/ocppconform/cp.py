@@ -542,6 +542,8 @@ class ReferenceChargePoint:
         self.external_setpoint: dict | None = None
         #: The charge and discharge limits an external system last applied (Q05).
         self.external_limits: dict | None = None
+        #: When each profile was installed, which is where a Relative schedule starts.
+        self.profile_installed_at: dict[int, datetime] = {}
         if self._external_constraint_band():
             self.generate_external_constraint()
         #: DER controls the CSMS installed, by controlId (R01, R04).
@@ -5798,13 +5800,31 @@ class ReferenceChargePoint:
             # than waiting to be told (K24). A setpoint or limit the CSMS pushed itself is
             # what the profile says, and is left alone.
             self._spawn(self.pull_dynamic_schedule_update(profile_id), name="cp-dynamic-pull")
+        self._fill_external_periods(profile)
         # A profile with the same id replaces the old one.
         if self.faults.on("charging_profile_replace_appends"):
             profile_id = max(self.charging_profiles, default=0) + 1
         self.charging_profiles[profile_id] = dict(profile, evseId=evse_id)
+        self.profile_installed_at[profile_id] = datetime.now(timezone.utc)
         if profile.get("chargingProfilePurpose") == "TxProfile" and not self.faults.on("no_schedule_after_tx_profile"):
             self._spawn(self._after_tx_profile(profile, evse_id), name="cp-ev-schedule")
         return {"status": "Accepted"}
+
+    def _fill_external_periods(self, profile: dict) -> None:
+        """Fill the periods an external system drives with the values it currently imposes (Q05)."""
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        for period in schedule.get("chargingSchedulePeriod") or []:
+            mode = period.get("operationMode") or ""
+            if mode == "ExternalLimits" and period.get("limit") is None and self.external_limits:
+                period["limit"] = self.external_limits.get("limit")
+                if self.external_limits.get("dischargeLimit") is not None:
+                    period["dischargeLimit"] = self.external_limits["dischargeLimit"]
+            elif mode == "ExternalSetpoint" and period.get("setpoint") is None and self.external_setpoint:
+                period["setpoint"] = self.external_setpoint.get("setpoint")
+                if self.external_setpoint.get("setpointReactive") is not None:
+                    period["setpointReactive"] = self.external_setpoint["setpointReactive"]
 
     async def pull_dynamic_schedule_update(self, profile_id: int) -> dict:
         """Ask the CSMS for the current setpoint of a dynamic schedule (K28.FR.08)."""
@@ -5966,10 +5986,21 @@ class ReferenceChargePoint:
         if isinstance(schedule, list):
             schedule = schedule[0] if schedule else {}
         begin = offset(profile.get("validFrom"))
-        begin = 0.0 if begin is None else begin
         end = offset(profile.get("validTo"))
         if end is None:
             end = float("inf")
+        if begin is None:
+            # A Relative or Dynamic schedule starts when the station installed it; the others
+            # start with the schedule the CSMS sent.
+            begin = 0.0
+            if profile.get("chargingProfileKind") in ("Relative", "Dynamic"):
+                installed = self.profile_installed_at.get(profile.get("id"))
+                if installed is not None:
+                    begin = (installed - start).total_seconds()
+        duration = schedule.get("duration")
+        if duration and not self.faults.on("schedule_duration_ignored"):
+            # A schedule stops applying when its own duration has run out (Q05.FR.07).
+            end = min(end, begin + float(duration))
         if (
             profile.get("chargingProfileKind") == "Absolute"
             and schedule.get("startSchedule")
@@ -5980,7 +6011,7 @@ class ReferenceChargePoint:
                 begin = max(begin, schedule_start)
         return begin, end
 
-    def _profile_periods(self, profile: dict, start: datetime) -> list[tuple[float, float]]:
+    def _profile_periods(self, profile: dict, start: datetime) -> list[tuple[float, float, str, dict]]:
         """(offset seconds, limit) pairs for one profile, relative to the schedule start."""
         schedule = profile.get("chargingSchedule") or {}
         if isinstance(schedule, list):
@@ -6016,10 +6047,10 @@ class ReferenceChargePoint:
             # A V2X schedule carries a setpoint, negative when the EV discharges; a
             # plain one carries a limit.
             if period.get("setpoint") is not None:
-                periods.append((offset, float(period.get("setpoint") or 0.0), "setpoint"))
+                periods.append((offset, float(period.get("setpoint") or 0.0), "setpoint", period))
             else:
-                periods.append((offset, float(period.get("limit") or 0.0), "limit"))
-        return periods or [(0.0, 0.0, "limit")]
+                periods.append((offset, float(period.get("limit") or 0.0), "limit", period))
+        return periods or [(0.0, 0.0, "limit", {})]
 
     def _apply_max_offline_duration(self) -> None:
         """A profile that may not outlive an offline period is invalid once it has (K01.FR.101)."""
@@ -6038,6 +6069,20 @@ class ReferenceChargePoint:
                 self.events.append(
                     f"profile {profile_id} invalid: offline for {offline_for:.1f}s, maxOfflineDuration {limit}"
                 )
+
+    @staticmethod
+    def _external_control_mode(profile: dict, value: float, kind: str) -> bool:
+        """Whether this period hands charge control to a system connected locally."""
+        if kind != "limit":
+            return False
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        modes = {
+            (period.get("operationMode") or "ChargingOnly")
+            for period in schedule.get("chargingSchedulePeriod") or []
+        }
+        return bool(modes & {"ExternalLimits", "ExternalSetpoint"})
 
     def composite_schedule(self, evse_id: int, duration: int, unit: str) -> dict:
         """The schedule a charge on this EVSE would follow: the lowest limit that applies."""
@@ -6091,36 +6136,69 @@ class ReferenceChargePoint:
                 boundaries.add(begin)
             if 0 <= end < duration:
                 boundaries.add(end)
-            for offset, _value, _kind in self._profile_periods(profile, start):
+            for offset, _value, _kind, _period in self._profile_periods(profile, start):
                 if 0 <= offset < duration:
                     boundaries.add(offset)
         periods = []
         for offset in sorted(boundaries):
-            values: list[tuple[float, str]] = []
+            # Within one purpose the profile with the highest stack level wins; a purpose that
+            # has no profile applying here simply does not contribute (Q05.FR.07, TC_Q_113).
+            by_purpose: dict[str, list[tuple[int, float, str, bool, dict]]] = {}
             for profile in applicable:
                 begin, end = windows[id(profile)]
                 if self.faults.on("validity_window_ignored"):
                     begin, end = 0.0, float("inf")
                 if not (begin <= offset < end):
                     continue
-                active: tuple[float, str] | None = None
-                for period_offset, value, kind in self._profile_periods(profile, start):
+                active: tuple[float, str, dict] | None = None
+                for period_offset, value, kind, raw in self._profile_periods(profile, start):
                     if period_offset <= offset:
-                        active = (value, kind)
+                        active = (value, kind, raw)
                     else:
                         break
                 if active is not None:
-                    values.append((self._soc_capped_limit(profile, active[0], active[1]), active[1]))
+                    purpose = profile.get("chargingProfilePurpose") or ""
+                    external = self._external_control_mode(profile, active[0], active[1])
+                    by_purpose.setdefault(purpose, []).append(
+                        (
+                            int(profile.get("stackLevel") or 0),
+                            self._soc_capped_limit(profile, active[0], active[1]),
+                            active[1],
+                            external,
+                            active[2],
+                        )
+                    )
+            candidates: list[tuple[float, str, dict]] = []
+            for entries in by_purpose.values():
+                # A schedule that hands control to a locally connected system supersedes the
+                # lower stack levels of its purpose for as long as it applies (TC_Q_113); plain
+                # limits stack by taking the lowest one at each step (TC_K_40).
+                external = [entry for entry in entries if entry[3]]
+                if external:
+                    _level, limit, kind, _external, period = max(external, key=lambda entry: entry[0])
+                    candidates.append((limit, kind, period))
+                else:
+                    candidates.extend((limit, kind, period) for _level, limit, kind, _external, period in entries)
+            values = [(limit, kind) for limit, kind, _period in candidates]
+            chosen_period: dict = {}
             if not values:
                 chosen, kind = self.cfg.local_limit_amps, "limit"
             elif self.faults.on("composite_uses_highest_limit"):
                 chosen, kind = max(values)
+                chosen_period = max(candidates, key=lambda entry: entry[0])[2]
             else:
                 chosen, kind = min(values)
+                chosen_period = min(candidates, key=lambda entry: entry[0])[2]
             if kind == "setpoint" and self.faults.on("v2x_setpoint_not_reported"):
                 periods.append({"startPeriod": int(offset), "limit": chosen})
             else:
-                periods.append({"startPeriod": int(offset), kind: chosen})
+                period: dict = {"startPeriod": int(offset), kind: chosen}
+                if getattr(self, "schedule_operation_mode", False):
+                    # 2.1 carries the mode each period runs in, and the discharge limit it allows.
+                    period["operationMode"] = chosen_period.get("operationMode") or "ChargingOnly"
+                    if chosen_period.get("dischargeLimit") is not None:
+                        period["dischargeLimit"] = chosen_period["dischargeLimit"]
+                periods.append(period)
         return {
             "evseId": evse_id,
             "duration": duration,

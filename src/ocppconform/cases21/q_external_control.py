@@ -201,3 +201,92 @@ async def tc_q_112_cs_21(ctx: CaseContext) -> None:
         and str(second_stamp) >= str(first_stamp),
         f"wanted limit={new_limit} periods={second_periods} dynUpdateTime={first_stamp}->{second_stamp}",
     )
+
+
+@case21(
+    id="TC_Q_113_CS",
+    block=BLOCK,
+    title="External V2X control - with a charging profile from CSMS - duration expired",
+    purpose=(
+        "An external system's limits govern the charge while their schedule lasts, and the profile underneath "
+        "takes over again once that schedule's duration has run out."
+    ),
+    requirements="Q05.FR.07",
+    preconditions="an external control system is connected locally and may limit the charge",
+    assertions=(
+        "both profiles are accepted",
+        "the composite schedule shows the external limits while their schedule lasts",
+        "the composite schedule falls back to the profile underneath once the schedule has expired",
+    ),
+    fault=FaultSpec(
+        name="schedule_duration_ignored_21",
+        description="Keeps applying a schedule after its own duration has run out.",
+        expected_case="TC_Q_113_CS",
+        expected_check="TC_Q_113: the composite schedule falls back to the profile underneath once the schedule has expired",
+        station_switch="schedule_duration_ignored",
+    ),
+    timeout=120.0,
+    notes=(
+        "The document waits 35 seconds, longer than the 30-second duration, and asks for the composite schedule "
+        "before and after; the two answers differ in operationMode, limit and dischargeLimit."
+    ),
+)
+async def tc_q_113_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    evse_id = ctx.cp.cfg.evse_id
+    multiplier = float(ctx.cp.cfg.external_setpoint_multiplier)
+    # The external system limits the charge before the CSMS installs the profile that follows it.
+    ctx.cp.set_external_limits(10.0, 0.0)
+    base = {
+        "id": 21,
+        "stackLevel": 0,
+        "chargingProfilePurpose": "TxDefaultProfile",
+        "chargingProfileKind": "Relative",
+        "chargingSchedule": [
+            {
+                "id": 1,
+                "chargingRateUnit": "A",
+                "chargingSchedulePeriod": [
+                    {"startPeriod": 0, "limit": round(6.0 * multiplier, 3), "operationMode": "ChargingOnly"}
+                ],
+            }
+        ],
+    }
+    external = {
+        "id": 22,
+        "stackLevel": 1,
+        "chargingProfilePurpose": "TxDefaultProfile",
+        "chargingProfileKind": "Dynamic",
+        "chargingSchedule": [
+            {
+                "id": 1,
+                "duration": 30,
+                "chargingRateUnit": "A",
+                "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "ExternalLimits"}],
+            }
+        ],
+    }
+    for profile, label in ((base, "the profile underneath"), (external, "the external-limit profile")):
+        answer = await ctx.csms.call("SetChargingProfile", {"evseId": evse_id, "chargingProfile": profile})
+        ctx.check_equal(f"TC_Q_113: {label} is accepted", answer.get("status"), "Accepted")
+    first = await ctx.csms.call("GetCompositeSchedule", {"evseId": evse_id, "duration": 20})
+    first_period = ((first.get("schedule") or {}).get("chargingSchedulePeriod") or [{}])[0]
+    ctx.check(
+        "TC_Q_113: the composite schedule shows the external limits while their schedule lasts",
+        first.get("status") == "Accepted"
+        and first_period.get("operationMode") == "ExternalLimits"
+        and first_period.get("limit") == round(10.0 * multiplier, 3)
+        and first_period.get("dischargeLimit") == 0,
+        f"period={first_period}",
+    )
+    await ctx.settle(35.0)
+    second = await ctx.csms.call("GetCompositeSchedule", {"evseId": evse_id, "duration": 20})
+    second_period = ((second.get("schedule") or {}).get("chargingSchedulePeriod") or [{}])[0]
+    ctx.check(
+        "TC_Q_113: the composite schedule falls back to the profile underneath once the schedule has expired",
+        second.get("status") == "Accepted"
+        and second_period.get("operationMode") == "ChargingOnly"
+        and second_period.get("limit") == round(6.0 * multiplier, 3)
+        and second_period.get("dischargeLimit") in (0, None),
+        f"period={second_period}",
+    )

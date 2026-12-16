@@ -57,6 +57,8 @@ class ReferenceChargePoint21(ReferenceChargePoint):
     """A 2.1 charge point: the same station, on the 2.1 subprotocol and message set."""
 
     csms_actions = ACTIONS_21
+    # 2.1 schedules carry the operation mode and the discharge limit of each period.
+    schedule_operation_mode = True
     reserve_now_evse_field = "evse"
     der_variables = True
     extra_variables = VARIABLES_21
