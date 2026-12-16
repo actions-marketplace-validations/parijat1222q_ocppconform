@@ -64,7 +64,10 @@ station were broken. Each case here declares one fault, and
 `ocppconform fault-matrix` runs the case with that fault and requires the named
 check to fail. A case whose fault is not caught is reported by name. Nothing in
 the neighbours' documentation makes this claim, and the technique is the one
-mutation testing uses to find assertions that cannot fail.
+mutation testing uses to find assertions that cannot fail. The rule is enforced
+for all three documents at once by `tests/test_fault_coverage.py`: no case may
+register without a fault, and every fault must name its own case and its own
+check.
 
 **4. Coverage is reconciled by case id, against a named edition.** Not a count of
 tests written, but the document's own list, joined on the id, with the
