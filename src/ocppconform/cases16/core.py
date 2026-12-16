@@ -1319,7 +1319,10 @@ async def tc_071_cs(ctx: Case16Context) -> None:
     purpose="When the lock cannot be released the station says so instead of claiming success.",
     requirements="1.6 §5.15 UnlockConnector",
     preconditions="the connector lock is stuck",
-    assertions=("the station answers UnlockConnector with UnlockFailed",),
+    assertions=(
+        "the station answers UnlockConnector with UnlockFailed",
+        "the connector reports Faulted after the failed unlock, and the CSMS answers",
+    ),
     fault=FaultSpec(
         name="unlock_reports_unlocked",
         description="Reports Unlocked although the connector lock could not be released.",
@@ -1333,6 +1336,17 @@ async def tc_030_cs(ctx: Case16Context) -> None:
     await ctx.cp.status_notification(1, "Available")
     answer = await ctx.send("UnlockConnector", {"connectorId": 1})
     ctx.check_equal("the station answers UnlockConnector with UnlockFailed", answer.get("status"), "UnlockFailed")
+    await ctx.settle(0.3)
+    reported = [call["payload"] for call in ctx.cp_calls("StatusNotification")
+                if (call["payload"] or {}).get("connectorId") == 1]
+    # The document allows Faulted or the connector's current status here and leaves the choice to
+    # the test tool, so both pass (OCPP 1.6 test case document 2026-02, TC_030_CS steps 3-4).
+    allowed = ("Faulted", ctx.cp.connector_status.get(1))
+    ctx.check(
+        "the connector reports Faulted after the failed unlock, and the CSMS answers",
+        bool(reported) and reported[-1].get("status") in allowed,
+        f"statuses {[payload.get('status') for payload in reported]}",
+    )
 
 
 @case16(
