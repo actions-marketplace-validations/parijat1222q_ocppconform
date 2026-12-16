@@ -357,7 +357,7 @@ Three documents, each counted case for case against the edition it comes from:
 `docs/COVERAGE-16.md`, `docs/COVERAGE.md` and `docs/COVERAGE-21.md` list every
 case of each document with its status, and the run report prints the same
 reconciliation. Part 5, the document a certification claim cites, assigns 407 of
-the 2.0.1 cases and 562 of the 2.1 cases to its profiles; the rest are cases no
+the 2.0.1 cases and 560 of the 2.1 cases to its profiles; the rest are cases no
 profile runs. `docs/COVERAGE-RECONCILIATION.md` sets the two counts side by side
 and says why they differ.
 

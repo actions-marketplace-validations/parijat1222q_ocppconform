@@ -11,13 +11,20 @@ ids are exact.
 | | 2.0.1 Edition 4 | 2.1 Edition 2 |
 | --- | --- | --- |
 | Part 6 charge-point cases (headings ending `_CS`), Errata 2026-11 applied | 423 | 577 |
-| Distinct charge-point cases in the Part 5 matrix | 407 | 561 |
+| Distinct charge-point cases in the Part 5 matrix | 407 | 560 |
 | Cases this suite implements | 424 | 577 |
 | Part 6 cases not implemented | 0 | 0 |
 
 The 424 is 423 Edition 4 cases plus `TC_B_08_CS`, which is a charge-point case in
 the 2023-06-30 list at table 25 and has no Edition 4 counterpart: Edition 4 puts
 a CSMS-side case, `TC_B_08_CSMS`, at that table number.
+
+The two Part 5 figures are counted the same way: the distinct case ids that the
+matrix marks `M` or `C` for the charge point, joined to Part 6 on the bare id
+(`TC_A_01_CS` matches the matrix row `TC_A_01`). For 2.1 that is 560 of the 577
+cases: 12 appear in no profile at all, and 5 more appear only as CSMS rows, with
+no charge-point role in any profile. The matrix file yields 565 of the 577 ids
+in some row, 560 of them with a charge-point role.
 
 Errata 2026-11 is applied to both editions, and the 2.1 line has one case left to
 write. From the 2.0.1 errata, section 6.2.11 (page 162, errata PDF page 34):
@@ -50,7 +57,7 @@ Every charge-point case the document defines is implemented: 424 of 424, and the
 ## 2.1 Edition 2
 
 Every charge-point case the document defines is implemented: 577 of 577, and the
-562 the Part 5 matrix assigns are among them.
+560 the Part 5 matrix assigns are among them.
 
 ## What the suite does not claim
 

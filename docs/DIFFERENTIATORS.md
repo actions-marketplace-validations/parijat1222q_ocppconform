@@ -103,7 +103,7 @@ another document's fault against the case that shares its id.
 tests written, but the document's own list, joined on the id, with the
 certification matrix set beside it: 1.6 OCTT 2025-09 at 107 of 107, 2.0.1 Part 6
 Edition 4 at 423 of 423, 2.1 Part 6 Edition 2 at 577 of 577, and the Part 5
-matrix assigning 407 and 562 of those. `docs/COVERAGE-RECONCILIATION.md` shows
+matrix assigning 407 and 560 of those. `docs/COVERAGE-RECONCILIATION.md` shows
 the three numbers side by side, so a reader can tell a scoping difference from a
 missing case. The edition churn above is why this matters. Every run report
 carries the same block in the same shape whichever document it ran

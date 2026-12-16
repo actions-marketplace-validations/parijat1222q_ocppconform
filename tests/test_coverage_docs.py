@@ -28,6 +28,41 @@ def _load_script():
     return module
 
 
+class Part5MatrixNumbersTest(unittest.TestCase):
+    """The Part 5 counts in the documents are counted from the matrix files.
+
+    A reader comparing the README with the reconciliation has to get the same
+    number for the same thing, so the figure is computed here the way the
+    documents say it is counted: the distinct case ids the matrix marks ``M`` or
+    ``C`` for the charge point, joined on the bare id.
+    """
+
+    def assigned(self, protocol: str) -> int:
+        from ocppconform import profiles
+
+        data = profiles.matrix(protocol)
+        return len(
+            {
+                row["id"]
+                for row in data["rows"]
+                if (row.get("cs") or "").strip() in (profiles.MANDATORY, profiles.CONDITIONAL)
+            }
+        )
+
+    def test_the_reconciliation_table_quotes_the_matrix(self) -> None:
+        text = (ROOT / "docs" / "COVERAGE-RECONCILIATION.md").read_text(encoding="utf-8")
+        row = next(line for line in text.splitlines() if "Distinct charge-point cases in the Part 5 matrix" in line)
+        cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+        self.assertEqual(cells[1], str(self.assigned("2.0.1")), row)
+        self.assertEqual(cells[2], str(self.assigned("2.1")), row)
+
+    def test_the_readme_quotes_the_same_two_numbers(self) -> None:
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        sentence = f"assigns {self.assigned('2.0.1')} of the 2.0.1 cases and {self.assigned('2.1')} of the 2.1 cases"
+        # The README wraps its prose, so compare the sentence with the wrapping taken out.
+        self.assertIn(sentence, " ".join(text.split()))
+
+
 class CoverageDocTest(unittest.TestCase):
     def test_reports_match_the_registries(self) -> None:
         script = _load_script()
