@@ -531,3 +531,68 @@ async def tc_i_112_cs_21(ctx: CaseContext) -> None:
         getattr(error, "code", None),
         "NotSupported",
     )
+
+
+@case21(
+    id="TC_I_111_CS",
+    block=BLOCK,
+    title="Tariff - clearing a tariff that is in use",
+    purpose=(
+        "A default tariff a running transaction is using is cleared, and it stays valid for that transaction "
+        "while the station keeps reporting it."
+    ),
+    requirements="I10.FR.01",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] is true, EnergyTransferStarted",
+    assertions=(
+        "the default tariff is accepted",
+        "the clear reports the tariff it cleared",
+        "the tariff is still reported for the running transaction",
+        "the reported tariff is still the default tariff",
+    ),
+    fault=FaultSpec(
+        name="tariff_in_use_cleared_21",
+        description="Drops a cleared tariff even though a running transaction is using it.",
+        expected_case="TC_I_111_CS",
+        expected_check="TC_I_111: the tariff is still reported for the running transaction",
+        station_switch="tariff_in_use_cleared",
+    ),
+    notes=(
+        "The specification says a default tariff that is in use can be cleared but remains valid where it is "
+        "used, which is what the document's GetTariffs validation after the clear expects. The station keeps "
+        "such a tariff until the transaction that uses it ends."
+    ),
+)
+async def tc_i_111_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    answer = await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1",
+                "currency": "EUR",
+                "energy": {"prices": [{"priceKwh": 2.0}]},
+            },
+        },
+    )
+    ctx.check_equal("TC_I_111: the default tariff is accepted", answer.get("status"), "Accepted")
+    await common.energy_transfer_started(ctx)
+    cleared = await ctx.csms.call("ClearTariffs", {})
+    results = cleared.get("clearTariffsResult") or []
+    ctx.check_equal(
+        "TC_I_111: the clear reports the tariff it cleared",
+        [(item.get("tariffId"), item.get("status")) for item in results],
+        [("Test System1", "Accepted")],
+    )
+    report = await ctx.csms.call("GetTariffs", {"evseId": 0})
+    assignments = report.get("tariffAssignments") or []
+    ctx.check(
+        "TC_I_111: the tariff is still reported for the running transaction",
+        any(item.get("tariffId") == "Test System1" for item in assignments),
+        f"assignments={[item.get('tariffId') for item in assignments]}",
+    )
+    ctx.check(
+        "TC_I_111: the reported tariff is still the default tariff",
+        all(item.get("tariffKind") == "DefaultTariff" for item in assignments) and bool(assignments),
+        f"kinds={[item.get('tariffKind') for item in assignments]}",
+    )

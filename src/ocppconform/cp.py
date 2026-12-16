@@ -488,6 +488,8 @@ class ReferenceChargePoint:
         self.evse_sleep: bool = False
         #: Tariffs the CSMS installed, by EVSE and then tariff id (I01).
         self.tariffs: dict[int, dict[str, dict]] = {}
+        #: Tariffs that were cleared while a transaction was still using them (I01).
+        self.tariffs_in_use: dict[int, dict[str, dict]] = {}
         #: Battery swaps the CSMS asked for, by request id (S01).
         self.battery_swaps: dict = {}
         #: How many charged batteries the station holds right now (S01).
@@ -1469,6 +1471,10 @@ class ReferenceChargePoint:
     async def _report_transaction_limit(self, transaction) -> None:
         await self._tx_event(transaction, "Updated", "LimitSet")
 
+    def _drop_tariffs_in_use(self, evse_id: int) -> None:
+        """A cleared tariff stops applying once the transaction that used it ends."""
+        self.tariffs_in_use.pop(evse_id, None)
+
     async def _tx_stop(
         self,
         key: tuple[int, int],
@@ -1480,6 +1486,7 @@ class ReferenceChargePoint:
         transaction = self.transactions.get(key)
         if transaction is None:
             return
+        self._drop_tariffs_in_use(key[0])
         await self._tx_event(
             transaction,
             "Ended",
@@ -1871,6 +1878,7 @@ class ReferenceChargePoint:
         payload = call.payload or {}
         evse_id = int(payload.get("evseId") or 0)
         held = list(self.tariffs.get(evse_id, {}).values())
+        held.extend(self.tariffs_in_use.get(evse_id, {}).values())
         if not held:
             return {"status": "NoTariff"}
         if not self.faults.on("tariff_valid_from_ignored"):
@@ -1902,6 +1910,15 @@ class ReferenceChargePoint:
             return {"clearTariffsResult": []}
         wanted = list(payload.get("tariffIds") or [])
         held = self.tariffs.get(evse_id, {})
+        # A default tariff that is in use is cleared but stays valid where it is used.
+        running = {key[0] for key in self.transactions}
+        in_use: dict[str, dict] = {}
+        for running_evse in running or {evse_id}:
+            applied = self.tariff_id_for(running_evse)
+            if applied and applied in held:
+                in_use[applied] = held[applied]
+        if in_use and not self.faults.on("tariff_in_use_cleared"):
+            self.tariffs_in_use.setdefault(evse_id, {}).update(in_use)
         results = []
         if not wanted:
             for tariff_id in list(held):
