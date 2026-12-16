@@ -202,8 +202,9 @@ async def tc_q_103_cs_21(ctx: CaseContext) -> None:
     preconditions="an EV that supports the V2X power transfer loop is connected",
     assertions=(
         "the station asks for plain charging rather than a bidirectional transfer",
-        "the needs still name every mode the station can offer",
+        "the needs offer a plain mode together with its bidirectional twin",
         "the needs keep the V2X charging parameters and the control mode",
+        "the station hands the schedule it follows to the CSMS",
     ),
     fault=FaultSpec(
         name="v2x_fallback_ignored_21",
@@ -231,20 +232,30 @@ async def tc_q_103_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_q_102_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    ctx.csms.set_default("NotifyEVChargingSchedule", {"status": "Accepted"})
     await common.energy_transfer_started(ctx)
     await ctx.cp.notify_ev_charging_needs()
     await ctx.settle(0.5)
     frames = [frame.payload or {} for frame in ctx.cp_calls("NotifyEVChargingNeeds")]
     needs = (frames[-1].get("chargingNeeds") or {}) if frames else {}
-    ctx.check_equal(
+    requested = needs.get("requestedEnergyTransfer")
+    plain_modes = ("AC_single_phase", "AC_two_phase", "AC_three_phase", "DC", "DC_ACDP", "WPT")
+    ctx.check(
         "TC_Q_102: the station asks for plain charging rather than a bidirectional transfer",
-        needs.get("requestedEnergyTransfer"),
-        ctx.cp.cfg.v2x_charging_only_request,
+        requested in plain_modes and requested == ctx.cp.cfg.v2x_charging_only_request,
+        f"requestedEnergyTransfer={requested}",
     )
-    ctx.check_equal(
-        "TC_Q_102: the needs still name every mode the station can offer",
-        list(needs.get("availableEnergyTransfer") or []),
-        list(ctx.cp.cfg.v2x_available_modes),
+    available = list(needs.get("availableEnergyTransfer") or [])
+    ac_family = str(requested).startswith("AC")
+    ctx.check(
+        "TC_Q_102: the needs offer a plain mode together with its bidirectional twin",
+        (
+            any(mode in available for mode in ("AC_single_phase", "AC_two_phase", "AC_three_phase"))
+            and "AC_BPT" in available
+        )
+        if ac_family
+        else ("DC" in available and "DC_BPT" in available),
+        f"availableEnergyTransfer={available}",
     )
     parameters = needs.get("v2xChargingParameters") or {}
     ctx.check(
@@ -253,6 +264,13 @@ async def tc_q_102_cs_21(ctx: CaseContext) -> None:
         and parameters.get("maxChargePower") == 10000
         and parameters.get("maxDischargePower") == 5000,
         f"needs={needs}",
+    )
+    await ctx.settle(0.4)
+    schedules = ctx.cp_calls("NotifyEVChargingSchedule")
+    ctx.check(
+        "TC_Q_102: the station hands the schedule it follows to the CSMS",
+        bool(schedules),
+        f"NotifyEVChargingSchedule count={len(schedules)}",
     )
 
 

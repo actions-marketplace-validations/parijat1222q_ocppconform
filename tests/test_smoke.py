@@ -81,6 +81,19 @@ class SmokeTest(unittest.TestCase):
             self.assertIn(name, checks)
             self.assertTrue(checks[name], name)
 
+    def test_the_charging_only_v2x_session_reports_its_schedule(self) -> None:
+        """Errata 2026-11 6.2.59 (pages 814/815) added the schedule step to TC_Q_102_CS.
+
+        The case may accept any of the plain AC phases or a DC mode, but it must also require the
+        station to report the schedule it follows once the CSMS accepts its needs.
+        """
+        report = run_suite("TC_Q_102_CS", protocol="2.1")
+        case = report["cases"][0]
+        self.assertEqual(case["status"], "pass", case)
+        names = {check["name"] for check in case["checks"]}
+        self.assertIn("TC_Q_102: the needs offer a plain mode together with its bidirectional twin", names)
+        self.assertIn("TC_Q_102: the station hands the schedule it follows to the CSMS", names)
+
     def test_assertion_counts_are_deterministic(self) -> None:
         """Two runs of the same cases must assert the same number of things.
 

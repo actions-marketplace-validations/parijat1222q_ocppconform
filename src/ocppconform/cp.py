@@ -3263,6 +3263,17 @@ class ReferenceChargePoint:
             await self.send_ev_charging_schedule(local, evse_id=key[0])
             if self.transactions.get(key) is not None:
                 await self._tx_update(key, "ChargingStateChanged", "Charging")
+        if response.get("status") == "Accepted" and self.cfg.v2x_session:
+            # The EV picked its own schedule from the needs it gave, so the station reports the one
+            # it will follow rather than one the CSMS set (Errata 2026-11 6.2.59, pages 814/815).
+            chosen = {
+                "chargingSchedule": {
+                    "id": 1,
+                    "chargingRateUnit": self.device_model.get_value("SmartChargingCtrlr", "RateUnit", "A"),
+                    "chargingSchedulePeriod": [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}],
+                }
+            }
+            await self.send_ev_charging_schedule(chosen, evse_id=key[0])
         return response
 
     async def ev_session_stop(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
