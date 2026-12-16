@@ -54,6 +54,15 @@ project, including the failures it exists to catch, is in
 - **Not a certification.** Passing this suite does not make a station
   OCPP-certified, and it is not a substitute for the Open Charge Alliance
   certification process or the official OCTT.
+- **Not the OCTT's certification machinery.** The 1.6 Test Procedure v2.4.1 puts
+  four things around a run that this suite does not do and does not claim to: a
+  test report and a Vendor Declaration of Conformance that the OCTT signs
+  digitally, a hash of the firmware installed during TC_044_1_CS printed on the
+  OCPP certificate, profile selection driven by a loaded PICS, and a Product
+  Family declaration covering the family members listed in that PICS. This suite
+  reads a PICS of its own shape and reports by case id what a declaration leaves
+  untested; it produces no signed document and certifies nothing. The boundary is
+  stated here so a reader does not mistake a green run for a certificate.
 - **Not a CSMS test suite.** It tests the charge point side. It does not tell you
   whether a backend is correct.
 - **Not proof that a product conforms.** The suite covers the charge-point cases
