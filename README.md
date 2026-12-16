@@ -88,6 +88,32 @@ Or run it straight from the source tree without installing:
 PYTHONPATH=src python3.11 -m ocppconform --help
 ```
 
+## See it fail in a minute
+
+A suite that only ever passes proves nothing. Take one case, run it clean, then run
+it again with a plausible way for a station to get it wrong:
+
+```bash
+ocppconform run --case TC_B_01_CS
+```
+```
+PASS  TC_B_01_CS   15/15 checks  Cold Boot Charging Station - Accepted
+```
+
+```bash
+ocppconform run --case TC_B_01_CS --fault status_before_boot
+```
+```
+FAIL  TC_B_01_CS   15/18 checks  Cold Boot Charging Station - Accepted
+        failed: the first charge-point message is a BootNotificationRequest - first was 'StatusNotification'
+        failed: no other charge-point message arrives before the BootNotificationResponse - sent in between: ['NotifyEvent', 'BootNotification']
+        failed: every configured connector is reported once - expected 2, got 3
+```
+
+Every case declares one such fault, and `ocppconform faults` lists them; the failure
+names the assertion that caught it. `ocppconform fault-matrix` runs that pair for
+the whole document at once and reports any case whose fault went unnoticed.
+
 ## Run the suite
 
 ```bash
@@ -96,7 +122,10 @@ ocppconform run
 
 The default mode is **simulated**: the suite starts a mock CSMS and the reference
 charge point in one process and runs every case against it. It prints one line per
-case and writes a report to `reports/` in JSON, Markdown and HTML.
+case and writes a report to `reports/` in JSON, Markdown and HTML. The report ranks
+the cases that held the most time, as a share of the case time rather than of the
+wall clock, so a station that stalls on one message is visible without reading the
+case table.
 
 Useful flags:
 
