@@ -8,6 +8,7 @@ identity and its own fault names.
 from __future__ import annotations
 
 from ..case import CaseContext
+from ..cases import _common as common
 from ..case import CASES as _CASES
 from ..cases.m_certificates import tc_m_23_cs as _run_m_23_cs
 from ..cases.m_certificates import tc_m_30_cs as _run_m_30_cs
@@ -365,3 +366,97 @@ async def tc_m_30_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_31_cs_21(ctx: CaseContext) -> None:
     await _run_m_31_cs(ctx)
+
+
+@case21(
+    id="TC_M_100_CS",
+    block=BLOCK,
+    title="Certificate Installation EV - ISO 15118-20",
+    purpose=(
+        "Over an ISO 15118-20 session the station forwards each certificate the EV installs, says how many "
+        "chains it can hold, and updates an existing contract instead of adding another."
+    ),
+    requirements="M01.FR.01, M01.FR.04",
+    preconditions="the station supports ISO 15118-20, V2G and MO roots installed, EVConnectedPreSession",
+    assertions=(
+        "the station forwards each certificate the EV installs",
+        "the first two requests install and the third updates",
+        "every request says how many chains the station can hold",
+        "the station accepts every installation the CSMS confirms",
+    ),
+    fault=FaultSpec(
+        name="max_contract_chains_omitted_21",
+        description="Leaves maximumContractCertificateChains out of the ISO 15118-20 certificate request.",
+        expected_case="TC_M_100_CS",
+        expected_check="TC_M_100: every request says how many chains the station can hold",
+        station_switch="max_contract_chains_omitted",
+    ),
+    notes=(
+        "The ISO 15118-20 exchange itself is EXI encoded and out of reach for this suite, so the case drives "
+        "the OCPP half: the requests the station sends and what it does with the answers. maximumContractCertificateChains "
+        "is defined by the 2.1 message set and not by the 2.0.1 schema the suite validates against, so it is "
+        "asserted directly rather than through the schema."
+    ),
+)
+async def tc_m_100_cs_21(ctx: CaseContext) -> None:
+    from ..cases.m_edition4 import _accepted_install_response, _iso15118_memory_state
+
+    await common.booted(ctx)
+    await _iso15118_memory_state(ctx)
+    await common.ev_connected_pre_session(ctx)
+    ctx.csms.set_default("Get15118EVCertificate", _accepted_install_response())
+    results = []
+    for action in ("Install", "Install", "Update"):
+        results.append(await ctx.cp.request_contract_certificate(action=action, schema_version="ISO15118-20"))
+    calls = [frame.payload or {} for frame in ctx.cp_calls("Get15118EVCertificate")]
+    ctx.check(
+        "TC_M_100: the station forwards each certificate the EV installs",
+        len(calls) == 3,
+        f"Get15118EVCertificateRequests={calls}",
+    )
+    ctx.check_equal(
+        "TC_M_100: the first two requests install and the third updates",
+        [call.get("action") for call in calls],
+        ["Install", "Install", "Update"],
+    )
+    chains = [call.get("maximumContractCertificateChains") for call in calls]
+    ctx.check(
+        "TC_M_100: every request says how many chains the station can hold",
+        bool(chains) and all(value == ctx.cp.cfg.number_of_supported_ev_certificates for value in chains),
+        f"maximumContractCertificateChains={chains}",
+    )
+    ctx.check(
+        "TC_M_100: the station accepts every installation the CSMS confirms",
+        len(results) == 3 and all(result.get("status") == "Accepted" for result in results),
+        f"results={results}",
+    )
+
+
+@case21(
+    id="TC_M_101_CS",
+    block=BLOCK,
+    title="Install CA certificate - OEMRootCertificate",
+    purpose=(
+        "A root CA the CSMS installs as an OEM root is stored and appears in the station's certificate list, "
+        "which is what an ISO 15118-20 session validates against."
+    ),
+    requirements="M05.FR.01, M05.FR.02",
+    preconditions="the station supports ISO 15118-20",
+    assertions=(
+        "the station accepts the OEM root the CSMS installs",
+        "the station lists the OEM root it installed",
+    ),
+    fault=FaultSpec(
+        name="oem_root_not_listed_21",
+        description="Stores the OEM root the CSMS installs but leaves it out of the certificate list.",
+        expected_case="TC_M_101_CS",
+        expected_check="TC_M_101: GetInstalledCertificateIds lists the installed OEMRootCertificate",
+        station_switch="oem_root_not_listed",
+    ),
+    notes=(
+        "SecurityCtrlr.AdditionalRootCertificateCheck is false in the default configuration, so a CA root "
+        "stands in for a vendor specific OEM root; with the check enabled a custom OEM root would be needed."
+    ),
+)
+async def tc_m_101_cs_21(ctx: CaseContext) -> None:
+    await _install_then_list(ctx, "TC_M_101", "OEMRootCertificate", "mo-root.pem")

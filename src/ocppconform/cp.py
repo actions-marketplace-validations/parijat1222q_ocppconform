@@ -210,6 +210,8 @@ class ChargePointConfig:
     vat_number_evse: bool = True
     #: What a payment terminal authorizes for one transaction (C05).
     payment_max_cost: float = 25.0
+    #: How many contract certificate chains the station can hold (M01, ISO 15118-20).
+    number_of_supported_ev_certificates: int = 5
     #: What the payment terminal answers when the station settles: Settled, Failed or Rejected.
     payment_settlement_outcome: str = "Settled"
     payment_currency: str = "EUR"
@@ -2937,10 +2939,12 @@ class ReferenceChargePoint:
             action = "Install"
         request = {"action": action, "evseId": evse_id or self.cfg.evse_id, "schemaVersion": schema_version}
         exi_request = base64.b64encode(json.dumps(request).encode("utf-8")).decode("ascii")
-        response = await self._send(
-            "Get15118EVCertificate",
-            {"iso15118SchemaVersion": schema_version, "action": action, "exiRequest": exi_request},
-        )
+        payload = {"iso15118SchemaVersion": schema_version, "action": action, "exiRequest": exi_request}
+        # 2.1 asks the station to say how many chains it can hold. The field is part of the
+        # ISO 15118-20 exchange only, so it is sent when the session is a -20 one.
+        if schema_version.startswith("ISO15118-20") and not self.faults.on("max_contract_chains_omitted"):
+            payload["maximumContractCertificateChains"] = self.cfg.number_of_supported_ev_certificates
+        response = await self._send("Get15118EVCertificate", payload)
         status = response.get("status")
         if status != "Accepted" and self.faults.on("certificate_install_failed_accepted"):
             self.events.append("contract certificate installation: the Failed answer is treated as success")
@@ -6621,6 +6625,8 @@ class ReferenceChargePoint:
             sources.pop("CSMSRootCertificate", None)
         if self.faults.on("manufacturer_root_not_listed"):
             sources.pop("ManufacturerRootCertificate", None)
+        if self.faults.on("oem_root_not_listed"):
+            sources.pop("OEMRootCertificate", None)
         if self.faults.on("both_roots_not_listed"):
             sources.pop("ManufacturerRootCertificate", None)
         if self.faults.on("all_types_incomplete"):
