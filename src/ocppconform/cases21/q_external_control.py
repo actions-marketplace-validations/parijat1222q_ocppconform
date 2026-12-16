@@ -290,3 +290,111 @@ async def tc_q_113_cs_21(ctx: CaseContext) -> None:
         and second_period.get("dischargeLimit") in (0, None),
         f"period={second_period}",
     )
+
+
+async def _profiles_of_purpose(ctx: CaseContext, request_id: int, evse_id: int, purpose: str) -> list[dict]:
+    await ctx.csms.call(
+        "GetChargingProfiles",
+        {"requestId": request_id, "evseId": evse_id, "chargingProfile": {"chargingProfilePurpose": purpose}},
+    )
+    await ctx.settle(0.6)
+    profiles: list[dict] = []
+    for payload in ctx.payloads("ReportChargingProfiles"):
+        if payload.get("requestId") != request_id:
+            continue
+        profiles.extend(payload.get("chargingProfile") or [])
+    return profiles
+
+
+@case21(
+    id="TC_Q_114_CS",
+    block=BLOCK,
+    title="External V2X control - with a charging profile from an External System - dynamic external limits",
+    purpose=(
+        "An external system sends a single charge limit, the station tells the CSMS about it and keeps it as its "
+        "own external-constraints profile, and a second limit replaces the first."
+    ),
+    requirements="Q06.FR.02, Q06.FR.05, Q06.FR.07, Q06.FR.11",
+    preconditions="an external control system is connected locally and can send a single charge limit",
+    assertions=(
+        "the station reports the first limit to the CSMS as an EMS limit",
+        "the station reports an external-constraints profile carrying that limit",
+        "the second limit replaces the first in both the report and the profile",
+    ),
+    fault=FaultSpec(
+        name="external_limit_not_notified_21",
+        description="Takes the external single limit without telling the CSMS about it.",
+        expected_case="TC_Q_114_CS",
+        expected_check="TC_Q_114: the station reports the first limit to the CSMS as an EMS limit",
+        station_switch="external_limit_not_notified",
+    ),
+)
+async def tc_q_114_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    evse_id = ctx.cp.cfg.evse_id
+    multiplier = float(ctx.cp.cfg.external_setpoint_multiplier)
+
+    def notified_limits() -> list[float]:
+        values = []
+        for payload in ctx.payloads("NotifyChargingLimit"):
+            limit = payload.get("chargingLimit") or {}
+            schedules = payload.get("chargingSchedule") or []
+            periods = (schedules[0] or {}).get("chargingSchedulePeriod") or [] if schedules else []
+            if limit.get("chargingLimitSource") != "EMS" or limit.get("isLocalGeneration") is not False:
+                continue
+            if len(periods) == 1 and periods[0].get("startPeriod") == 0:
+                values.append(float(periods[0].get("limit")))
+        return values
+
+    await ctx.cp.apply_single_external_limit(8.0)
+    await ctx.settle(0.8)
+    first_limit = round(8.0 * multiplier, 3)
+    ctx.check(
+        "TC_Q_114: the station reports the first limit to the CSMS as an EMS limit",
+        first_limit in notified_limits(),
+        f"notified={notified_limits()} wanted={first_limit}",
+    )
+    first = await _profiles_of_purpose(ctx, 21, evse_id, "ChargingStationExternalConstraints")
+    first_profile = next((item for item in first if item.get("chargingProfilePurpose") == "ChargingStationExternalConstraints"), {})
+    first_schedule = first_profile.get("chargingSchedule") or {}
+    if isinstance(first_schedule, list):
+        first_schedule = first_schedule[0] if first_schedule else {}
+    first_periods = first_schedule.get("chargingSchedulePeriod") or []
+    ctx.check(
+        "TC_Q_114: the station reports an external-constraints profile carrying that limit",
+        first_profile.get("chargingProfileKind") == "Dynamic"
+        and bool(first_profile.get("dynUpdateTime"))
+        and len(first_periods) == 1
+        and first_periods[0].get("startPeriod") == 0
+        and first_periods[0].get("limit") == first_limit
+        and first_periods[0].get("operationMode") == "ExternalLimits",
+        f"profile={first_profile}",
+    )
+    first_stamp = str(first_profile.get("dynUpdateTime"))
+    await ctx.cp.apply_single_external_limit(10.0)
+    await ctx.settle(0.8)
+    second_limit = round(10.0 * multiplier, 3)
+    second = await _profiles_of_purpose(ctx, 22, evse_id, "ChargingStationExternalConstraints")
+    second_profile = next(
+        (item for item in second if item.get("chargingProfilePurpose") == "ChargingStationExternalConstraints"), {}
+    )
+    second_schedule = second_profile.get("chargingSchedule") or {}
+    if isinstance(second_schedule, list):
+        second_schedule = second_schedule[0] if second_schedule else {}
+    second_periods = second_schedule.get("chargingSchedulePeriod") or []
+    ctx.check(
+        "TC_Q_114: the second limit replaces the first in both the report and the profile",
+        second_limit in notified_limits()
+        and len(second_periods) == 1
+        and second_periods[0].get("limit") == second_limit
+        and str(second_profile.get("dynUpdateTime")) >= first_stamp
+        and len(
+            [
+                item
+                for item in second
+                if item.get("chargingProfilePurpose") == "ChargingStationExternalConstraints"
+            ]
+        )
+        == 1,
+        f"notified={notified_limits()} profile={second_profile} count={len(second)}",
+    )

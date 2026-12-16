@@ -544,6 +544,8 @@ class ReferenceChargePoint:
         self.external_limits: dict | None = None
         #: When each profile was installed, which is where a Relative schedule starts.
         self.profile_installed_at: dict[int, datetime] = {}
+        #: The profile id a single external limit is kept under, so a later one replaces it (Q06).
+        self.single_external_limit_id: int | None = None
         if self._external_constraint_band():
             self.generate_external_constraint()
         #: DER controls the CSMS installed, by controlId (R01, R04).
@@ -5681,6 +5683,46 @@ class ReferenceChargePoint:
                 return
             when = when.replace(tzinfo=zone)
         schedule["startSchedule"] = when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    async def apply_single_external_limit(self, limit: float, *, source: str = "EMS") -> int:
+        """An external system sends a single charge limit (Q06).
+
+        The station turns the limit into its own ChargingStationExternalConstraints profile, tells
+        the CSMS about it, and keeps it so the CSMS can read it back. A later single limit replaces
+        that profile rather than adding a second one.
+        """
+        profile_id = self.single_external_limit_id or self._next_external_constraint_id()
+        self.single_external_limit_id = profile_id
+        scaled = round(float(limit) * float(self.cfg.external_setpoint_multiplier), 3)
+        schedule = {
+            "id": profile_id,
+            "chargingRateUnit": "A",
+            "chargingSchedulePeriod": [
+                {"startPeriod": 0, "limit": scaled, "operationMode": "ExternalLimits"}
+            ],
+        }
+        self.external_constraints[profile_id] = {
+            "id": profile_id,
+            "stackLevel": 0,
+            "chargingProfilePurpose": "ChargingStationExternalConstraints",
+            "chargingProfileKind": "Dynamic",
+            "evseId": self.cfg.evse_id,
+            "dynUpdateTime": utc_now(),
+            "chargingSchedule": schedule,
+        }
+        if not self.faults.on("external_limit_not_notified"):
+            self._spawn(
+                self._send(
+                    "NotifyChargingLimit",
+                    {
+                        "evseId": self.cfg.evse_id,
+                        "chargingLimit": {"chargingLimitSource": source, "isLocalGeneration": False},
+                        "chargingSchedule": [schedule],
+                    },
+                ),
+                name="cp-charging-limit",
+            )
+        return profile_id
 
     def install_external_constraint(self, profile_id: int, limit: float, *, evse_id: int = 0) -> None:
         """Record a charging limit an external system imposed on the station (K12)."""
