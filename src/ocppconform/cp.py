@@ -339,6 +339,8 @@ class ReferenceChargePoint:
         #: What the station shows the EV driver: the last message it was given, and the
         #: running or final total cost. A case reads this to see what the driver sees.
         self.driver_display: dict[str, Any] = {}
+        #: DisplayMessages the CSMS installed, by id (O01-O05).
+        self.display_messages: dict[int, dict] = {}
         #: The variable monitors the station holds, and the level and base that apply.
         self.monitors = default_monitors(self.cfg.connectors)
         #: The power each EVSE is delivering, which is what a Power monitor watches.
@@ -4365,6 +4367,52 @@ class ReferenceChargePoint:
         return {"status": "Accepted"}
 
     # ------------------------------------------------------------ logging (N)
+    # -------------------------------------------------- display messages (O)
+    async def _on_set_display_message(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        message = (call.payload or {}).get("message") or {}
+        message_id = message.get("id")
+        if message_id is None:
+            return {"status": "Rejected"}
+        if self.faults.on("display_message_not_stored"):
+            return {"status": "Accepted"}
+        self.display_messages[message_id] = message
+        self._show_message(message, "csms", "display_message_not_shown")
+        return {"status": "Accepted"}
+
+    async def _on_get_display_messages(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        payload = call.payload or {}
+        wanted = payload.get("id") or []
+        found = [
+            message for message_id, message in sorted(self.display_messages.items())
+            if not wanted or message_id in wanted
+        ]
+        if not found:
+            if self.faults.on("get_display_messages_always_accepted"):
+                return {"status": "Accepted"}
+            return {"status": "Unknown"}
+        if not self.faults.on("display_messages_not_reported"):
+            self._spawn(
+                self._notify_display_messages(payload.get("requestId"), found), name="cp-notify-display"
+            )
+        return {"status": "Accepted"}
+
+    async def _notify_display_messages(self, request_id, messages: list[dict]) -> None:
+        await self._send(
+            "NotifyDisplayMessages",
+            {"requestId": int(request_id or 0), "tbc": False, "messageInfo": messages},
+        )
+
+    async def _on_clear_display_message(self, call: rpc.Call) -> dict:
+        self._guard(call.action)
+        message_id = (call.payload or {}).get("id")
+        if message_id not in self.display_messages:
+            return {"status": "Unknown"}
+        if not self.faults.on("clear_display_message_ignored"):
+            self.display_messages.pop(message_id, None)
+        return {"status": "Accepted"}
+
     async def _on_get_log(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         request_id = call.payload.get("requestId", 1)
