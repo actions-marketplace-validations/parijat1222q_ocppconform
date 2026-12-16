@@ -91,6 +91,9 @@ class SuiteResult:
     case_timeout_s: float
     mode: str = "simulated"
     coverage: dict | None = None
+    #: Which document this run's cases come from, so a report cannot claim the wrong one.
+    ocpp_version: str = OCPP_VERSION
+    part6_document: str = PART6_DOCUMENT
     #: The capability declaration this run was scoped to, if any.
     declaration: dict | None = None
     #: Cases the declaration left out, with the capability each needs.
@@ -127,8 +130,8 @@ class SuiteResult:
             "suite": {
                 "name": "ocppconform",
                 "version": __version__,
-                "ocpp_version": OCPP_VERSION,
-                "part6_document": PART6_DOCUMENT,
+                "ocpp_version": self.ocpp_version,
+                "part6_document": self.part6_document,
             },
             "run": {
                 "started_at": self.started_at,
@@ -155,6 +158,13 @@ class SuiteRunner:
     #: so the runner, the reporting and the checks stay one implementation.
     cp_class = ReferenceChargePoint
     csms_class = MockCSMS
+    #: The document this runner's cases come from. A subclass names its own, so the
+    #: report and its coverage block cannot describe the wrong edition.
+    ocpp_version = OCPP_VERSION
+    part6_document = PART6_DOCUMENT
+
+    def _coverage(self) -> dict:
+        return _coverage()
 
     def __init__(
         self,
@@ -192,7 +202,9 @@ class SuiteRunner:
             faults=self.faults.enabled(),
             case_timeout_s=self.case_timeout,
             mode="simulated",
-            coverage=_coverage(),
+            coverage=self._coverage(),
+            ocpp_version=self.ocpp_version,
+            part6_document=self.part6_document,
         )
 
     async def run_parallel(self, cases: list[Case], concurrency: int = 8) -> SuiteResult:
@@ -223,7 +235,9 @@ class SuiteRunner:
             faults=self.faults.enabled(),
             case_timeout_s=self.case_timeout,
             mode="simulated",
-            coverage=_coverage(),
+            coverage=self._coverage(),
+            ocpp_version=self.ocpp_version,
+            part6_document=self.part6_document,
         )
 
     async def run_external(
@@ -285,7 +299,9 @@ class SuiteRunner:
             faults=[],
             case_timeout_s=self.case_timeout,
             mode="external",
-            coverage=_coverage(),
+            coverage=self._coverage(),
+            ocpp_version=self.ocpp_version,
+            part6_document=self.part6_document,
         )
 
     async def _run_case_on_session(self, case: Case, csms: MockCSMS, cp) -> CaseResult:

@@ -63,3 +63,36 @@ class EveryCaseOwnsAFaultTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EachProtocolNamesItsOwnDocumentTest(unittest.TestCase):
+    """A report says which document it ran, and its coverage block agrees."""
+
+    def test_the_2_1_runner_names_the_2_1_document(self) -> None:
+        from ocppconform import coverage21
+        from ocppconform.runner21 import SuiteRunner21
+
+        self.assertEqual("2.1", SuiteRunner21.ocpp_version)
+        self.assertEqual(coverage21.DOCUMENT, SuiteRunner21.part6_document)
+        report = SuiteRunner21()._coverage()
+        self.assertEqual(coverage21.DOCUMENT, report["document"])
+        self.assertEqual(len(coverage21.inventory()), report["counts"]["document"])
+
+    def test_the_2_0_1_runner_names_the_2_0_1_document(self) -> None:
+        from ocppconform import coverage, runner
+
+        self.assertEqual("2.0.1", runner.SuiteRunner.ocpp_version)
+        report = runner.SuiteRunner()._coverage()
+        self.assertEqual(report["document"], runner.SuiteRunner.part6_document)
+        self.assertEqual(coverage.DOCUMENT, report["document"])
+        # One entry of the inventory is a CSMS-side case, so it is not in the charge-point list.
+        self.assertEqual(len(coverage.load_inventory()) - 1, report["counts"]["document"])
+        self.assertEqual(report["counts"]["document"], report["counts"]["implemented"])
+
+    def test_the_1_6_report_names_the_1_6_document(self) -> None:
+        from ocppconform import coverage16
+
+        self.assertEqual("OCPP 1.6 Test case document OCTT, 2025-09", coverage16.DOCUMENT)
+        report = coverage16.build([case.id for case in register_all()])
+        self.assertEqual(107, report["counts"]["document"])
+        self.assertEqual(107, report["counts"]["implemented"])

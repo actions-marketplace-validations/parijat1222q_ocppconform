@@ -18,6 +18,17 @@ def write_json(result: SuiteResult, path: Path) -> Path:
     return path
 
 
+def _render_coverage(result: SuiteResult) -> str:
+    """Render the coverage block with the renderer of the document the run used."""
+    from . import coverage16, coverage21
+
+    if result.ocpp_version == "1.6":
+        return coverage16.render_markdown(result.coverage)
+    if result.ocpp_version == "2.1":
+        return coverage21.render_markdown(result.coverage)
+    return render_coverage_markdown(result.coverage)
+
+
 # ----------------------------------------------------------------- Markdown
 def _md_escape(text: str) -> str:
     return text.replace("|", "\\|")
@@ -28,8 +39,8 @@ def render_markdown(result: SuiteResult) -> str:
     lines: list[str] = []
     lines.append("# ocppconform report")
     lines.append("")
-    lines.append(f"- Suite: ocppconform {__version__} (OCPP {OCPP_VERSION}, charge-point side)")
-    lines.append(f"- Reference document: {PART6_DOCUMENT}")
+    lines.append(f"- Suite: ocppconform {__version__} (OCPP {result.ocpp_version}, charge-point side)")
+    lines.append(f"- Reference document: {result.part6_document}")
     lines.append(f"- Started: {result.started_at} · finished: {result.finished_at} · {result.duration_s:.1f}s")
     lines.append(f"- Target: {result.target}")
     lines.append(f"- Mode: {result.mode}" + (" (charge point dialled in from outside; cases needing a physical action are skipped)" if result.mode == "external" else " (in-process reference charge point)"))
@@ -50,7 +61,7 @@ def render_markdown(result: SuiteResult) -> str:
         )
     lines.append("")
     if result.coverage:
-        lines.append(render_coverage_markdown(result.coverage))
+        lines.append(_render_coverage(result))
         lines.append("")
 
     for case in result.cases:
@@ -184,9 +195,9 @@ def render_html(result: SuiteResult) -> str:
     out.append(f"<title>ocppconform report - {esc(result.started_at)}</title>")
     out.append(f"<style>{CSS}</style></head><body>")
     out.append('<header><div class="wrap">')
-    out.append(f'<p class="eyebrow">ocppconform {__version__} &middot; OCPP {OCPP_VERSION} &middot; charge-point side</p>')
+    out.append(f'<p class="eyebrow">ocppconform {__version__} &middot; OCPP {esc(result.ocpp_version)} &middot; charge-point side</p>')
     out.append("<h1>Charge-point conformance report</h1>")
-    out.append(f'<p class="lede">{esc(PART6_DOCUMENT)}</p>')
+    out.append(f'<p class="lede">{esc(result.part6_document)}</p>')
     out.append(f'<div class="verdict {verdict}">{esc(verdict_text)}</div>')
     out.append('<div class="cards">')
     out.append(f'<div class="card pass"><span class="num">{summary["passed"]}</span><span class="label">passed</span></div>')

@@ -25,6 +25,10 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+#: The document this reconciliation is against, and where it comes from.
+DOCUMENT = "OCPP 2.0.1 Part 6 - Test Cases, Core & Advanced Security, FINAL, 2023-06-30"
+SOURCE = "https://openchargealliance.org/downloads/"
+
 INVENTORY_PATH = Path(__file__).parent / "part6_inventory.json"
 PORTABILITY_PATH = Path(__file__).parent / "portability201.json"
 
@@ -159,7 +163,22 @@ def build(cases) -> dict:
         "not_implemented": sum(1 for row in rows if row.status == "not_implemented"),
         "extra_cases_not_in_document": extra,
     }
-    return {"summary": summary, "blocks": blocks, "cases": [row.to_dict() for row in rows]}
+    return {
+        # The same three keys the 1.6 and 2.1 reconciliations carry, so a pipeline reads
+        # one shape whichever document it ran.
+        "document": DOCUMENT,
+        "source": SOURCE,
+        "counts": {
+            "document": len(rows),
+            "implemented": summary["implemented"],
+            "excluded": summary["excluded"],
+            "not_implemented": summary["not_implemented"],
+            "accounted": summary["implemented"] + summary["excluded"],
+        },
+        "summary": summary,
+        "blocks": blocks,
+        "cases": [row.to_dict() for row in rows],
+    }
 
 
 def load_portability() -> dict | None:

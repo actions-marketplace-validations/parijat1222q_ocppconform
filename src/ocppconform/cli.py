@@ -55,6 +55,8 @@ async def _run16_cases(cases, case_timeout: float, on_case=None, faults=None):
         case_timeout_s=case_timeout,
         mode="simulated",
         coverage=coverage16.build(implemented),
+        ocpp_version="1.6",
+        part6_document=coverage16.DOCUMENT,
     )
 
 
