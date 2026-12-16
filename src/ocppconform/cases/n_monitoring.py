@@ -12,6 +12,8 @@ The monitors themselves, and the events they raise, are the rest of the block.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..case import CaseContext, case
 from ..device_model import Component
 from ..faults import FaultSpec
@@ -24,7 +26,7 @@ DOC = "OCPP 2.0.1 Part 6, Edition 4 (2025-12-03)"
 AVAILABILITY = "AvailabilityState"
 
 
-def _n(case_id, title, purpose, requirements, assertions, fault, *, preconditions="", notes=""):
+def _n(case_id, title, purpose, requirements, assertions, fault, *, preconditions="", notes="", configure=None):
     return case(
         id=case_id,
         block=BLOCK,
@@ -35,6 +37,7 @@ def _n(case_id, title, purpose, requirements, assertions, fault, *, precondition
         preconditions=preconditions,
         assertions=assertions,
         fault=fault,
+        configure=configure,
         notes=notes,
     )
 
@@ -1184,3 +1187,176 @@ async def run_n_52_cs(ctx: CaseContext) -> None:
         not any(event.get("variableMonitoringId") == monitor_id for event in _alert_events(ctx, seen)),
         f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in _alert_events(ctx, seen)]}",
     )
+
+
+@_n(
+    "TC_N_21_CS",
+    "Alert Event - Caused by hardwired trigger",
+    "The notification the station raises for its own availability carries the type the message set gives it, "
+    "and a hard-wired monitor's alert carries the hard-wired monitor type.",
+    "N07.FR.05",
+    (
+        "the NotifyEventRequest matches the schema",
+        "the station's own availability notification is a HardWiredNotification",
+        "an alert from a hard-wired monitor is a HardWiredMonitor",
+    ),
+    FaultSpec(
+        name="event_notification_type_missing",
+        description="Sends a NotifyEventRequest without the eventNotificationType the message requires.",
+        expected_case="TC_N_21_CS",
+        expected_check="N21: the NotifyEventRequest matches the schema",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_21_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.settle(0.3)
+    frames = ctx.cp_calls("NotifyEvent")[seen:]
+    ctx.check(
+        "N21: the NotifyEventRequest matches the schema",
+        bool(frames) and all(ctx.check_schema("NotifyEventRequest", f.payload or {}) for f in frames),
+        f"payloads={[f.payload for f in frames]}",
+    )
+    own = [
+        event
+        for frame in frames
+        for event in (frame.payload or {}).get("eventData") or []
+        if event.get("variable", {}).get("name") == AVAILABILITY and event.get("trigger") == "Delta"
+    ]
+    ctx.check(
+        "N21: the station's own availability notification is a HardWiredNotification",
+        any(event.get("eventNotificationType") == "HardWiredNotification" for event in own),
+        f"types={[e.get('eventNotificationType') for e in own]}",
+    )
+    component = _evse_component(ctx)
+    hard = _monitor(ctx, Component("EVSE", ctx.cp.cfg.evse_id), "Power", "UpperThreshold", 21000, severity=3, config=HARD_WIRED)
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    await ctx.cp.set_evse_power(ctx.cp.cfg.evse_id, 23000.0)
+    await ctx.settle(0.3)
+    alerts = [e for e in _alert_events(ctx, seen) if e.get("variableMonitoringId") == hard.id]
+    ctx.check(
+        "N21: an alert from a hard-wired monitor is a HardWiredMonitor",
+        any(event.get("eventNotificationType") == "HardWiredMonitor" for event in alerts),
+        f"types={[e.get('eventNotificationType') for e in alerts]}",
+    )
+
+
+@_n(
+    "TC_N_22_CS",
+    "Offline Notification - OfflineMonitoringEventQueuingSeverity set equal or lower",
+    "An availability event raised while the station is offline, with a severity the queueing setting keeps, "
+    "reaches the CSMS after the reconnect.",
+    "N07.FR.04",
+    (
+        "the station is offline",
+        "an EVSE availability event arrives after the reconnect",
+    ),
+    FaultSpec(
+        name="offline_event_lost",
+        description="Loses the availability event it saw while offline and never reports it.",
+        expected_case="TC_N_22_CS",
+        expected_check="N22: an EVSE availability event arrives after the reconnect",
+    ),
+    configure=lambda config: replace(
+        config, variables={**dict(config.variables), ("MonitoringCtrlr", "OfflineQueuingSeverity"): "5"}
+    ),
+    preconditions="MonitoringCtrlr.OfflineQueuingSeverity is at or above the monitor's severity",
+)
+async def run_n_22_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    evse = Component("EVSE", ctx.cp.cfg.evse_id)
+    _clear_monitors(ctx, evse, AVAILABILITY)
+    _monitor(ctx, evse, AVAILABILITY, "Delta", 1, severity=5)
+    listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
+    await ctx.csms.go_away(listener)
+    await ctx.settle(0.2)
+    ctx.check("N22: the station is offline", not ctx.cp.online, f"online={ctx.cp.online}")
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.settle(0.2)
+    await ctx.csms.come_back(listener)
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
+    except Exception:  # noqa: BLE001
+        pass
+    waited = 0.0
+    while waited < 6.0 and not any(
+        (e.get("component") or {}).get("name") == "EVSE" and e.get("actualValue") == "Occupied"
+        for e in [
+            event
+            for frame in ctx.cp_calls("NotifyEvent")
+            for event in (frame.payload or {}).get("eventData") or []
+        ]
+    ):
+        await ctx.settle(0.1)
+        waited += 0.1
+    events = [
+        event
+        for frame in ctx.cp_calls("NotifyEvent")
+        for event in (frame.payload or {}).get("eventData") or []
+        if (event.get("component") or {}).get("name") == "EVSE"
+        and (event.get("variable") or {}).get("name") == AVAILABILITY
+        and event.get("actualValue") == "Occupied"
+    ]
+    ctx.check(
+        "N22: an EVSE availability event arrives after the reconnect",
+        bool(events),
+        f"events={[(e.get('actualValue'), e.get('trigger')) for e in events]}",
+    )
+
+
+@_n(
+    "TC_N_24_CS",
+    "Set Variable Monitoring - Periodic event",
+    "A Periodic monitor reports the value it watches every interval.",
+    "N04.FR.01, N04.FR.08, N08.FR.05, N08.FR.06",
+    (
+        "the periodic monitor is accepted",
+        "a NotifyEvent with trigger Periodic follows",
+        "the event names the monitor that raised it",
+    ),
+    FaultSpec(
+        name="periodic_monitor_never_fires",
+        description="Installs a periodic monitor and never sends the periodic event.",
+        expected_case="TC_N_24_CS",
+        expected_check="N24: a NotifyEvent with trigger Periodic follows",
+    ),
+    preconditions="the station implements device model monitoring",
+    notes="The document's lab uses the clock-aligned meter values interval, which is minutes; the case sets "
+    "a one-second interval so the suite stays quick, which tests the same rule.",
+)
+async def run_n_24_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.send("SetMonitoringLevel", {"severity": 8})
+    component = _evse_component(ctx)
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    installed = await _set_monitors(ctx, _monitoring_data(component, "Power", "Periodic", 1, 5))
+    ctx.check_equal("N24: the periodic monitor is accepted", (installed[0] if installed else {}).get("status"), "Accepted")
+    waited = 0.0
+    while waited < 4.0 and not _periodic_events(ctx, seen):
+        await ctx.settle(0.1)
+        waited += 0.1
+    periodic = _periodic_events(ctx, seen)
+    ctx.check(
+        "N24: a NotifyEvent with trigger Periodic follows",
+        bool(periodic),
+        f"events={[(e.get('trigger'), e.get('actualValue')) for e in periodic]}",
+    )
+    ctx.check(
+        "N24: the event names the monitor that raised it",
+        any(event.get("variableMonitoringId") == (installed[0] if installed else {}).get("id") for event in periodic),
+        f"ids={[e.get('variableMonitoringId') for e in periodic]}",
+    )
+
+
+def _periodic_events(ctx: CaseContext, since: int = 0) -> list[dict]:
+    return [
+        event
+        for frame in ctx.cp_calls("NotifyEvent")[since:]
+        for event in (frame.payload or {}).get("eventData") or []
+        if event.get("trigger") == "Periodic"
+    ]

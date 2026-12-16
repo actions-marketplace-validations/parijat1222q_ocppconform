@@ -857,7 +857,7 @@ class ReferenceChargePoint:
             status = self.connector_status.get((evse_id, connector_id), "Available")
             if self.faults.on("reset_forgets_unavailable"):
                 status = "Available"
-            await self.status_notification(evse_id, connector_id, status, notify=True)
+            await self.status_notification(evse_id, connector_id, status, notify=True, force_notify=True)
 
     # --------------------------------------------------------------- security
     async def security_event(self, event_type: str, tech_info: str = "") -> dict:
@@ -871,7 +871,9 @@ class ReferenceChargePoint:
         return await self._send("SecurityEventNotification", payload)
 
     # ------------------------------------------------------------ status/event
-    async def status_notification(self, evse_id: int, connector_id: int, status: str, *, notify: bool = True) -> dict:
+    async def status_notification(
+        self, evse_id: int, connector_id: int, status: str, *, notify: bool = True, force_notify: bool = False
+    ) -> dict:
         payload = {
             "timestamp": utc_now(),
             "connectorStatus": status,
@@ -887,7 +889,7 @@ class ReferenceChargePoint:
         if state is not None:
             state.availability = status
         response = await self._send("StatusNotification", payload)
-        if previous_connector != status:
+        if previous_connector != status or force_notify:
             await self.check_monitors(
                 Component("Connector", evse_id, connector_id), "AvailabilityState", status, previous_connector
             )
@@ -896,6 +898,13 @@ class ReferenceChargePoint:
             )
         if notify and status in ("Occupied", "Available", "Unavailable", "Reserved", "Faulted"):
             await self.notify_event(evse_id, connector_id, "Connector", "AvailabilityState", status)
+            evse_status = self._variable_value(Component("EVSE", evse_id), "AvailabilityState")
+            if (
+                (previous_evse != evse_status or force_notify)
+                and evse_status is not None
+                and not self.faults.on("offline_event_lost")
+            ):
+                await self.notify_event(evse_id, None, "EVSE", "AvailabilityState", evse_status)
         return response
 
     def _monitoring_suppresses(self, component: str, evse_id, connector_id, variable: str) -> bool:
@@ -922,13 +931,13 @@ class ReferenceChargePoint:
         monitoring_id: int | None = None,
         severity: int | None = None,
     ) -> dict:
+        # The 2.0.1 EventDataType has no severity and its cause is an event id, not a
+        # word; a severity here was the 2.1 shape leaking into a 2.0.1 message.
         event: dict = {
             "eventId": self._next_event_id(),
             "timestamp": utc_now(),
             "trigger": trigger,
             "actualValue": value,
-            "cause": "Remote",
-            "severity": 1,
             "component": {"name": component},
             "variable": {"name": variable},
         }
@@ -937,17 +946,34 @@ class ReferenceChargePoint:
             if connector_id is not None:
                 comp_evse["connectorId"] = connector_id
             event["component"]["evse"] = comp_evse
+        if connector_id is not None:
             event["variable"]["instance"] = f"{evse_id}:{connector_id}"
         if monitoring_id is not None:
             event["variableMonitoringId"] = monitoring_id
-        if severity is not None:
-            event["severity"] = severity
+            monitor = self.monitors.monitors.get(monitoring_id)
+            config = monitor.config if monitor is not None else "Custom"
+            event["eventNotificationType"] = {
+                "HardWired": "HardWiredMonitor",
+                "Preconfigured": "PreconfiguredMonitor",
+            }.get(config, "CustomMonitor")
+        elif not self.faults.on("event_notification_type_missing"):
+            # The station's own notifications, not a monitor's.
+            event["eventNotificationType"] = "HardWiredNotification"
         monitors = self.monitors.for_variable(Component(component, evse_id, connector_id), variable)
-        if monitors and severity is None:
-            # An event carries the severity of the monitor that raised it.
-            event["severity"] = min(monitor.severity for monitor in monitors)
+        event_severity = severity if severity is not None else (
+            min(monitor.severity for monitor in monitors) if monitors else 1
+        )
         if self._monitoring_suppresses(component, evse_id, connector_id, variable):
             return {}
+        if not self.online:
+            queueing_severity = self.device_model.get_int("MonitoringCtrlr", "OfflineQueuingSeverity", 1)
+            if int(event_severity or 1) > queueing_severity and not self.faults.on(
+                "offline_event_queued_above_severity"
+            ):
+                # While offline the station keeps only the events the CSMS asked for.
+                return {}
+            if self.faults.on("offline_event_lost"):
+                return {}
         payload = {"generatedAt": utc_now(), "seqNo": 0, "tbc": False, "eventData": [event]}
         if self.faults.on("notify_event_missing"):
             return {}
@@ -2714,6 +2740,8 @@ class ReferenceChargePoint:
             ):
                 return refuse("Duplicate", "InvalidValue")
         monitor = self.monitors.add(component, variable, type_, value, severity=severity)
+        if type_ == "Periodic":
+            self._spawn(self._periodic_monitor(monitor), name="cp-periodic-monitor")
         if self.faults.on("set_monitor_not_installed"):
             self.monitors.remove(monitor.id)
         result["id"] = monitor.id
@@ -2848,6 +2876,29 @@ class ReferenceChargePoint:
         for monitor in self.monitors.for_variable(component, variable):
             if self._monitor_fires(monitor, new_value, previous_value):
                 await self._raise_monitor_event(monitor, new_value)
+
+    async def _periodic_monitor(self, monitor) -> None:
+        """A Periodic monitor reports the value it watches every interval (N08.FR.05)."""
+        interval = float(monitor.value or 1)
+        if self.faults.on("periodic_monitor_never_fires"):
+            return
+        while self.monitors.monitors.get(monitor.id) is monitor:
+            await asyncio.sleep(min(max(interval, 0.2), 3600))
+            if self.monitors.monitors.get(monitor.id) is not monitor:
+                return
+            value = self._variable_value(monitor.component, monitor.variable)
+            if value is None:
+                continue
+            await self.notify_event(
+                monitor.component.evse_id,
+                monitor.component.connector_id,
+                monitor.component.name,
+                monitor.variable,
+                str(value),
+                trigger="Periodic",
+                monitoring_id=monitor.id,
+                severity=monitor.severity,
+            )
 
     async def _check_monitor_now(self, monitor) -> None:
         """A monitor that was just changed is checked against the value the variable has now (N07.FR.11)."""
