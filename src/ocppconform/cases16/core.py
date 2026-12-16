@@ -1059,8 +1059,8 @@ async def tc_021_cs(ctx: Case16Context) -> None:
 
 
 @case16(
-    id="TC_023_CS",
-    title="Start Charging Session - Authorize invalid",
+    id="TC_023_4_CS",
+    title="Start local Charging Session - Authorize invalid",
     section="2.10.1",
     purpose="A refused tag never starts a transaction, and the connector goes back to Available.",
     requirements="1.6 §4.2.2 Authorize",
@@ -1074,7 +1074,7 @@ async def tc_021_cs(ctx: Case16Context) -> None:
     fault=FaultSpec(
         name="start_with_invalid_tag",
         description="Starts a transaction although the CSMS refused the tag.",
-        expected_case="TC_023_CS",
+        expected_case="TC_023_4_CS",
         expected_check="the station does not start a transaction",
     ),
     csms_config=lambda cfg: setattr(cfg, "id_tag_status", "Invalid"),

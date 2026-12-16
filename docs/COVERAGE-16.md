@@ -32,7 +32,7 @@ Source: https://openchargealliance.org/wp-content/uploads/2025/08/CompliancyTest
 | TC_018_2_CS | Unlock Connector - With Charging Session (Fixed cable) | implemented |  |
 | TC_019_CS | Retrieve configuration | implemented |  |
 | TC_021_CS | Change/set Configuration | implemented |  |
-| TC_023_CS | Start Charging Session – Authorize invalid | implemented |  |
+| TC_023_4_CS | Start local Charging Session – Authorize invalid | implemented |  |
 | TC_024_CS | Start Charging Session - Lock Failure | implemented |  |
 | TC_026_CS | Remote Start Charging Session – Rejected | implemented |  |
 | TC_027_CS | Remote start transaction - connector id shall not be 0 | implemented |  |
