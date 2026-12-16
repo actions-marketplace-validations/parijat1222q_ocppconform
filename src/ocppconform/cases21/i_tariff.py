@@ -1710,3 +1710,227 @@ async def tc_i_119_cs_21(ctx: CaseContext) -> None:
         and periods[0].get("startPeriod") == ((started[-1].get("timestamp")) if started else None),
         f"period volumes={volumes} starts={[period.get('startPeriod') for period in periods]}",
     )
+
+
+@case21(
+    id="TC_I_120_CS",
+    block=BLOCK,
+    title="Local Cost Calculation - Cost Details of Transaction - reservation",
+    purpose=(
+        "A reserved session is priced with the fixed cost of the session, the fixed cost of the reservation and "
+        "the time the EVSE was held, each with its own tax."
+    ),
+    requirements="I12.FR.06, I12.FR.07, I12.FR.08",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] and ConditionsSupported[Tariff] are true, Interval[Cost] is 15",
+    assertions=(
+        "the default tariff is accepted",
+        "the reservation is accepted",
+        "the running report carries the fixed cost of the session",
+        "the running report carries the fixed cost of the reservation",
+        "the running report carries the time the EVSE was held",
+        "the running report carries the usage of the session",
+        "the final report carries the reservation costs too",
+    ),
+    fault=FaultSpec(
+        name="reservation_cost_ignored_21",
+        description="Prices a reserved session without the reservation costs.",
+        expected_case="TC_I_120_CS",
+        expected_check="TC_I_120: the running report carries the fixed cost of the reservation",
+        station_switch="reservation_cost_ignored",
+    ),
+    configure=_conditions_config(),
+    timeout=180.0,
+    notes=(
+        "The document waits 30 seconds between the reservation and the session, so the time cost is about 3.00; "
+        "the case allows the second either side that the machine's clock needs."
+    ),
+)
+async def tc_i_120_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Enabled", "true", instance="RunningCost")
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Interval", "15", instance="Cost")
+    ctx.cp.device_model.set_value("SampledDataCtrlr", "TxUpdatedInterval", "0")
+    ctx.cp.device_model.set_value("AlignedDataCtrlr", "Interval", "0")
+    ctx.cp.device_model.set_value("ReservationCtrlr", "Enabled", "true")
+    ctx.cp.device_model.set_value("ReservationCtrlr", "NonEvseSpecific", "true")
+    tariff = {
+        "tariffId": "Test System1",
+        "currency": "EUR",
+        "fixedFee": {"prices": [{"priceFixed": 10.0}], "taxRates": _tax_rates(("t5_0", 5.0))},
+        "reservationFixed": {"prices": [{"priceFixed": 20.0}], "taxRates": _tax_rates(("t5_0", 5.0))},
+        "reservationTime": {"prices": [{"priceMinute": 6.0}], "taxRates": _tax_rates(("t20_0", 20.0))},
+    }
+    answer = await ctx.csms.call("SetDefaultTariff", {"evseId": 0, "tariff": tariff})
+    ctx.check_equal("TC_I_120: the default tariff is accepted", answer.get("status"), "Accepted")
+    expiry = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat().replace("+00:00", "Z")
+    reserved = await ctx.csms.call(
+        "ReserveNow",
+        {
+            "id": 7,
+            "expiryDateTime": expiry,
+            "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": ctx.cp.cfg.id_token_type},
+        },
+    )
+    ctx.check_equal("TC_I_120: the reservation is accepted", reserved.get("status"), "Accepted")
+    await ctx.settle(30.0)
+    await common.energy_transfer_started(ctx)
+    started = [event for event in common.tx_events(ctx) if event.get("eventType") == "Started"]
+    await ctx.collect(["TransactionEvent"], 20.0)
+    reports = [
+        payload.get("costDetails") or {}
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "RunningCost"
+    ]
+    total = (reports[0].get("totalCost") or {}) if reports else {}
+
+    def priced(group: str, expected_excl: float, rate: float, tax: str) -> bool:
+        entry = total.get(group) or {}
+        excl, incl = entry.get("exclTax"), entry.get("inclTax")
+        rates = entry.get("taxRates") or []
+        if excl is None or incl is None:
+            return False
+        return (
+            abs(float(excl) - expected_excl) <= 0.35
+            and abs(float(incl) - float(excl) * rate) <= 0.01
+            and [item.get("type") for item in rates] == [tax]
+        )
+
+    ctx.check(
+        "TC_I_120: the running report carries the fixed cost of the session",
+        priced("fixed", 10.0, 1.05, "t5_0"),
+        f"fixed={total.get('fixed')}",
+    )
+    ctx.check(
+        "TC_I_120: the running report carries the fixed cost of the reservation",
+        priced("reservationFixed", 20.0, 1.05, "t5_0"),
+        f"reservationFixed={total.get('reservationFixed')}",
+    )
+    ctx.check(
+        "TC_I_120: the running report carries the time the EVSE was held",
+        priced("reservationTime", 3.0, 1.2, "t20_0"),
+        f"reservationTime={total.get('reservationTime')}",
+    )
+    usage = (reports[0].get("totalUsage") or {}) if reports else {}
+    ctx.check(
+        "TC_I_120: the running report carries the usage of the session",
+        all(key in usage for key in ("energy", "chargingTime", "idleTime"))
+        and abs(float(usage.get("reservationTime") or 0.0) - 0.5) <= 0.1
+        and "chargingPeriods" not in reports[0],
+        f"totalUsage={usage}",
+    )
+    await common.stop_authorized(ctx)
+    await common.ev_disconnected(ctx)
+    await ctx.settle(0.4)
+    ended = [event for event in common.tx_events(ctx) if event.get("eventType") == "Ended"]
+    final = (ended[-1].get("costDetails") or {}) if ended else {}
+    final_total = final.get("totalCost") or {}
+    periods = final.get("chargingPeriods") or []
+    ctx.check(
+        "TC_I_120: the final report carries the reservation costs too",
+        abs(float((final_total.get("reservationFixed") or {}).get("exclTax") or 0) - 20.0) <= 0.01
+        and abs(float((final_total.get("reservationTime") or {}).get("exclTax") or 0) - 3.0) <= 0.35
+        and bool(periods)
+        and periods[0].get("tariffId") == "Test System1"
+        and periods[0].get("startPeriod") == ((started[-1].get("timestamp")) if started else None)
+        and str(((periods[0].get("dimensions") or [{}])[0]).get("type")) == "ChargingTime",
+        f"final total={final_total} periods={periods}",
+    )
+
+
+@case21(
+    id="TC_I_121_CS",
+    block=BLOCK,
+    title="Local Cost Calculation - Cost Details of Transaction - minCost/maxCost",
+    purpose=(
+        "A tariff with a floor and a ceiling on the cost of a session: a short session is charged the floor, a "
+        "long one the ceiling, and one in between its own cost."
+    ),
+    requirements="I12.FR.17, I12.FR.38, I12.FR.39, I12.FR.40",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] and ConditionsSupported[Tariff] are true, Interval[Cost] is 15",
+    assertions=(
+        "the default tariff is accepted",
+        "a session below the floor is charged the floor",
+        "a session between floor and ceiling is charged its own cost",
+        "a session above the ceiling is charged the ceiling",
+    ),
+    fault=FaultSpec(
+        name="min_max_cost_ignored_21",
+        description="Charges a session its own cost although the tariff sets a floor and a ceiling.",
+        expected_case="TC_I_121_CS",
+        expected_check="TC_I_121: a session below the floor is charged the floor",
+        station_switch="min_max_cost_ignored",
+    ),
+    configure=_conditions_config(),
+    timeout=240.0,
+    notes=(
+        "The document runs four sessions of 15, 30, 15 and 30 seconds and validates the cost of each. Its two "
+        "15-second sessions are validated differently: the first as the floor of 16.00 with cost type MinCost, "
+        "the second as its own 15.00 with cost type NormalCost, which cannot both be true of the same session "
+        "length under one tariff. This case keeps the three situations the tariff defines, one session each: "
+        "below the floor, between the floor and the ceiling, and above the ceiling. The document's own reading "
+        "of a clamped cost is followed for the shape of the report: the clamped amount is reported in the fixed "
+        "cost and in total, with the cost type saying which bound applied."
+    ),
+)
+async def tc_i_121_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Enabled", "true", instance="RunningCost")
+    ctx.cp.device_model.set_value("TariffCostCtrlr", "Interval", "15", instance="Cost")
+    ctx.cp.device_model.set_value("SampledDataCtrlr", "TxUpdatedInterval", "0")
+    ctx.cp.device_model.set_value("AlignedDataCtrlr", "Interval", "0")
+    tariff = {
+        "tariffId": "Test System1",
+        "currency": "EUR",
+        "minCost": {"exclTax": 16.0, "inclTax": 17.6, "taxRates": _tax_rates(("t10_0", 10.0))},
+        "maxCost": {"exclTax": 35.0, "inclTax": 38.5, "taxRates": _tax_rates(("t10_0", 10.0))},
+        "chargingTime": {"prices": [{"priceMinute": 60.0}], "taxRates": _tax_rates(("t20_0", 20.0))},
+    }
+    answer = await ctx.csms.call("SetDefaultTariff", {"evseId": 0, "tariff": tariff})
+    ctx.check_equal("TC_I_121: the default tariff is accepted", answer.get("status"), "Accepted")
+
+    async def session(seconds: float) -> dict:
+        await common.energy_transfer_started(ctx)
+        await ctx.settle(seconds)
+        await common.stop_authorized(ctx)
+        await common.ev_disconnected(ctx)
+        await ctx.settle(0.4)
+        ended = [event for event in common.tx_events(ctx) if event.get("eventType") == "Ended"]
+        return ((ended[-1].get("costDetails") or {}) if ended else {})
+
+    def clamp_shape(details: dict, kind: str, amount: float, incl: float) -> bool:
+        total = details.get("totalCost") or {}
+        fixed = total.get("fixed") or {}
+        whole = total.get("total") or {}
+        rates = fixed.get("taxRates") or []
+        return (
+            total.get("typeOfCost") == kind
+            and total.get("currency") == "EUR"
+            and abs(float(fixed.get("exclTax") or 0) - amount) <= 0.01
+            and abs(float(fixed.get("inclTax") or 0) - incl) <= 0.01
+            and abs(float(whole.get("exclTax") or 0) - amount) <= 0.01
+            and [rate.get("type") for rate in rates] == ["t10_0"]
+            and not any(key in total for key in ("energy", "chargingTime", "idleTime", "reservationFixed", "reservationTime"))
+        )
+
+    short = await session(15.0)
+    ctx.check(
+        "TC_I_121: a session below the floor is charged the floor",
+        clamp_shape(short, "MinCost", 16.0, 17.6),
+        f"totalCost={short.get('totalCost')}",
+    )
+    middle = await session(30.0)
+    middle_total = middle.get("totalCost") or {}
+    middle_charging = middle_total.get("chargingTime") or {}
+    ctx.check(
+        "TC_I_121: a session between floor and ceiling is charged its own cost",
+        middle_total.get("typeOfCost") == "NormalCost"
+        and abs(float(middle_charging.get("exclTax") or 0) - 30.0) <= 1.5
+        and abs(float(middle_charging.get("inclTax") or 0) - float(middle_charging.get("exclTax") or 0) * 1.2) <= 0.01,
+        f"totalCost={middle_total}",
+    )
+    long = await session(45.0)
+    ctx.check(
+        "TC_I_121: a session above the ceiling is charged the ceiling",
+        clamp_shape(long, "MaxCost", 35.0, 38.5),
+        f"totalCost={long.get('totalCost')}",
+    )

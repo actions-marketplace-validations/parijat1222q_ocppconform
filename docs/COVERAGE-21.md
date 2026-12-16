@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, O, P, Q, S are in progress. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B, D, H, I, J, L, R are complete; blocks C, E, F, G, K, M, N, O, P, Q, S are in progress. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 511 implemented, 0 excluded, 67 not implemented.
+578 charge-point cases in the document: 513 implemented, 0 excluded, 65 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -323,8 +323,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_I_117_CS | Local Cost Calculation - Change transaction tariff - validations | implemented |  |
 | TC_I_118_CS | Cost Details of Transaction - no tariff conditions | implemented |  |
 | TC_I_119_CS | Local Cost Calculation - Cost Details of Transaction - with tariff | implemented |  |
-| TC_I_120_CS | Local Cost Calculation - Cost Details of Transaction - reservation | not_implemented |  |
-| TC_I_121_CS | Local Cost Calculation - Cost Details of Transaction - | not_implemented |  |
+| TC_I_120_CS | Local Cost Calculation - Cost Details of Transaction - reservation | implemented |  |
+| TC_I_121_CS | Local Cost Calculation - Cost Details of Transaction - | implemented |  |
 | TC_J_01_CS | Clock-aligned Meter Values - No transaction ongoing | implemented |  |
 | TC_J_02_CS | Clock-aligned Meter Values - Transaction ongoing | implemented |  |
 | TC_J_03_CS | Clock-aligned Meter Values - EventType Ended | implemented |  |

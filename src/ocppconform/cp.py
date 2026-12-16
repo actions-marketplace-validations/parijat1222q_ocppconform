@@ -400,6 +400,10 @@ class ReferenceChargePoint:
         self.transactions: dict[tuple[int, int], Transaction] = {}
         #: Reservations by id; a reserved connector stays reserved across a reboot.
         self.reservations: dict[int, Reservation] = {}
+        #: When each reservation was placed: monotonic for the wait, ISO for the report (I12.FR.07).
+        self.reserved_at: dict[int, tuple[float, str]] = {}
+        #: The reservation a session was started from, by connector.
+        self.last_reserved_at: dict[tuple[int, int], tuple[float, str]] = {}
         #: Which reservation holds a connector, so a connector's status can be explained.
         self.reserved: dict[tuple[int, int], int] = {}
         self.auth_state: dict[tuple[int, int], tuple[str | None, str | None]] = {}
@@ -1761,6 +1765,16 @@ class ReferenceChargePoint:
         if fixed is not None and not state["fixed_applied"]:
             state["cost"]["fixed"] = float(fixed.get("priceFixed") or fixed.get("priceFlat") or 0.0)
             state["fixed_applied"] = True
+        if not state["reservation_applied"] and not self.faults.on("reservation_cost_ignored"):
+            reserved_fixed = self._applicable_price(tariff, "reservationFixed", at, used, transaction.evse_id)
+            if reserved_fixed is not None and state.get("reserved_at"):
+                state["cost"]["reservationFixed"] = float(reserved_fixed.get("priceFixed") or 0.0)
+            reserved_time = self._applicable_price(tariff, "reservationTime", at, used, transaction.evse_id)
+            if reserved_time is not None and state.get("reserved_at"):
+                state["cost"]["reservationTime"] = (
+                    float(reserved_time.get("priceMinute") or 0.0) * state["reservation_minutes"]
+                )
+            state["reservation_applied"] = True
 
     def _cost_details(self, transaction: Transaction, *, final: bool = False) -> dict | None:
         """The cost of a session so far, with the tax of every group and the usage behind it (I12)."""
@@ -1779,6 +1793,8 @@ class ReferenceChargePoint:
             ("chargingTime", "chargingTime"),
             ("idleTime", "idleTime"),
             ("fixedFee", "fixed"),
+            ("reservationFixed", "reservationFixed"),
+            ("reservationTime", "reservationTime"),
         ):
             if not (tariff.get(group) or {}).get("prices"):
                 continue
@@ -1795,6 +1811,36 @@ class ReferenceChargePoint:
             total[name] = entry
         if len(total) == 2:
             return None
+        # A tariff can put a floor and a ceiling on what a session costs (I12.FR.38, I12.FR.39, I12.FR.40).
+        subtotal = sum(state["cost"][name] for name in ("energy", "chargingTime", "idleTime", "fixed", "reservationFixed", "reservationTime"))
+        clamp: tuple[str, dict] | None = None
+        if not self.faults.on("min_max_cost_ignored"):
+            min_cost = tariff.get("minCost") or {}
+            max_cost = tariff.get("maxCost") or {}
+            if min_cost.get("exclTax") is not None and subtotal < float(min_cost["exclTax"]):
+                clamp = ("MinCost", min_cost)
+            elif max_cost.get("exclTax") is not None and subtotal > float(max_cost["exclTax"]):
+                clamp = ("MaxCost", max_cost)
+        if clamp is not None:
+            kind, price = clamp
+            amount = round(float(price.get("exclTax") or 0.0), 2)
+            entry: dict = {
+                "exclTax": amount,
+                "inclTax": round(float(price.get("inclTax") or amount), 2),
+            }
+            rates = price.get("taxRates") or []
+            if rates:
+                entry["taxRates"] = [
+                    {"type": rate.get("type"), "tax": rate.get("tax")} for rate in rates if rate.get("type")
+                ]
+            total = {
+                "currency": total["currency"],
+                "typeOfCost": kind,
+                "fixed": entry,
+                "total": entry,
+            }
+        if (tariff.get("reservationTime") or {}).get("prices"):
+            total.setdefault("reservationTime", {"exclTax": 0.0, "inclTax": 0.0})
         details: dict = {
             "totalCost": total,
             "totalUsage": {
@@ -1803,6 +1849,8 @@ class ReferenceChargePoint:
                 "idleTime": round(state["idle"]),
             },
         }
+        if (tariff.get("reservationTime") or {}).get("prices"):
+            details["totalUsage"]["reservationTime"] = round(state.get("reservation_minutes", 0.0), 2)
         if final:
             periods = []
             for period in state.get("periods") or []:
@@ -1829,16 +1877,33 @@ class ReferenceChargePoint:
             return
         if any(not task.done() and task.get_name() == f"cp-cost-{key[0]}-{key[1]}" for task in self._tasks):
             return
+        reservation = self.reserved.get(key)
+        reserved = self.reserved_at.get(reservation) if reservation is not None else None
+        if reserved is None:
+            reserved = self.last_reserved_at.pop(key, None)
+        minutes = 0.0
+        if reserved is not None:
+            minutes = max(0.0, (time.monotonic() - reserved[0]) / 60.0)
         self.cost_state[key] = {
+            "reservation_minutes": minutes,
+            "reserved_at": reserved[1] if reserved is not None else None,
             "last": time.monotonic(),
             "charging": 0.0,
             "idle": 0.0,
             "energy": 0.0,
             "energy_wh": 0.0,
             "fixed_applied": False,
+            "reservation_applied": False,
             "started": utc_now(),
             "periods": [],
-            "cost": {"energy": 0.0, "chargingTime": 0.0, "idleTime": 0.0, "fixed": 0.0},
+            "cost": {
+                "energy": 0.0,
+                "chargingTime": 0.0,
+                "idleTime": 0.0,
+                "fixed": 0.0,
+                "reservationFixed": 0.0,
+                "reservationTime": 0.0,
+            },
         }
         self._spawn(self._cost_loop(key, interval), name=f"cp-cost-{key[0]}-{key[1]}")
 
@@ -4065,6 +4130,11 @@ class ReferenceChargePoint:
 
     async def _release_reservation(self, reservation: Reservation, *, fault: str | None = None) -> None:
         """The reserved driver arrived: the connectors are free again, silently."""
+        placed = self.reserved_at.get(reservation.id)
+        if placed is not None:
+            # The wait that is priced at the start of the session (I12.FR.07).
+            for key in self._evse_keys(reservation.evse_id):
+                self.last_reserved_at[key] = placed
         self._forget_reservation(reservation)
         if fault is not None and self.faults.on(fault):
             return
@@ -4141,6 +4211,7 @@ class ReferenceChargePoint:
             connector_type=connector_type,
         )
         self.reservations[reservation.id] = reservation
+        self.reserved_at[reservation.id] = (time.monotonic(), utc_now())
         covered = self._matching_keys(evse_id, connector_type)
         for key in covered:
             self.reserved[key] = reservation.id
