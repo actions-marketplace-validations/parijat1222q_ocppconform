@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 438 implemented, 0 excluded, 140 not implemented.
+578 charge-point cases in the document: 441 implemented, 0 excluded, 137 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -506,9 +506,9 @@ Source: https://openchargealliance.org/downloads/
 | TC_N_53_CS | Alert Event - Persistant over reboot | implemented |  |
 | TC_N_56_CS | Alert Event - Delta value NOT numeric exceeded | implemented |  |
 | TC_N_100_CS | Retrieve Log Information - DataCollectorLog - Success | implemented |  |
-| TC_N_101_CS | Retrieve Log Information - validations | not_implemented |  |
-| TC_N_102_CS | Retrieve Log Information - Authentication - HTTP | not_implemented |  |
-| TC_N_103_CS | Retrieve Log Information - Authentication - HTTPS | not_implemented |  |
+| TC_N_101_CS | Retrieve Log Information - validations | implemented |  |
+| TC_N_102_CS | Retrieve Log Information - Authentication - HTTP | implemented |  |
+| TC_N_103_CS | Retrieve Log Information - Authentication - HTTPS | implemented |  |
 | TC_N_104_CS | Get Monitoring report - TargetDeltaMonitoring | not_implemented |  |
 | TC_N_105_CS | Set Variable Monitoring - Set Frequent Periodic Variable Monitoring | not_implemented |  |
 | TC_N_106_CS | Set Variable Monitoring - Set Frequent Periodic Variable Monitoring | not_implemented |  |

@@ -4998,9 +4998,19 @@ class ReferenceChargePoint:
                 name="cp-log-canceled",
             )
         self._log_request_id = request_id
+        self._log_location = ((call.payload.get("log") or {}).get("remoteLocation") or "")
         self.log_status = "Uploading"
         self._log_task = self._spawn(self._upload_log(log_type), name="cp-log-upload")
         return {"status": "AcceptedCanceled" if running_upload else "Accepted", "filename": filename}
+
+    @staticmethod
+    def _log_location_is_usable(location: str) -> bool:
+        """Whether a log destination is a URL the station could upload to."""
+        if not location or "://" not in location:
+            return False
+        rest = location.split("://", 1)[1]
+        host = rest.split("/", 1)[0].rsplit("@", 1)[-1].split(":", 1)[0]
+        return bool(host)
 
     async def _upload_log(self, log_type: str) -> None:
         request_id = getattr(self, "_log_request_id", 1)
@@ -5008,6 +5018,12 @@ class ReferenceChargePoint:
         if not (self.faults.on("log_upload_never_reports") or self.faults.on("security_log_upload_never_reports")):
             await self._send("LogStatusNotification", {"status": "Uploading", "requestId": request_id})
         await asyncio.sleep(0.6 if self.faults.on("log_upload_slow") else 0.05)
+        location = getattr(self, "_log_location", "")
+        if not self._log_location_is_usable(location) and not self.faults.on("log_upload_failure_hidden"):
+            # A location the station cannot upload to is reported as a failed upload.
+            self.log_status = "UploadFailure"
+            await self._send("LogStatusNotification", {"status": "UploadFailure", "requestId": request_id})
+            return
         if self.faults.on("log_upload_failure_hidden"):
             self.log_status = "Uploaded"
             await self._send("LogStatusNotification", {"status": "Uploaded", "requestId": request_id})
