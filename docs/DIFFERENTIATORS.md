@@ -78,8 +78,11 @@ the three numbers side by side, so a reader can tell a scoping difference from a
 missing case. The edition churn above is why this matters. Every run report
 carries the same block in the same shape whichever document it ran
 (`document`, `source`, `counts`, and the case rows), so a pipeline can gate on
-the reconciliation rather than on a test count: a run of a document that is not
-fully implemented reports the missing ids by name.
+the reconciliation rather than on a test count: `ci --require-coverage` exits 3
+and names the missing ids, and a scoped run cannot turn the gate off. The same
+report carries the Part 5 view per certification profile: for each profile, the
+mandatory and conditional cases, how many the suite implements, and how many this
+run passed.
 
 **5. It states what it does not claim.** The suite never says a product conforms.
 Certification is a laboratory process run by the
