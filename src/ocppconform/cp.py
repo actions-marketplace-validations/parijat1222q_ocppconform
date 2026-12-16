@@ -150,7 +150,7 @@ class ChargePointConfig:
     #: ConnectorType of each connector, in the order of ``connectors``. A station
     #: offers what it offers; a case that reserves by connector type says which.
     connector_types: tuple[str, ...] = ()
-    display_priorities: tuple[str, ...] = ("Normal", "InFront")
+    display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "Normal")
     display_formats: tuple[str, ...] = ("ASCII", "UTF8", "URI")
     heartbeat_interval: int = 300
     auto_heartbeat: bool = False
@@ -4408,9 +4408,37 @@ class ReferenceChargePoint:
             return {"status": "Rejected"}
         priority = message.get("priority")
         if (
+            self.faults.on("display_second_alwaysfront_rejected")
+            and priority == "AlwaysFront"
+            and any(stored.get("priority") == "AlwaysFront" for stored in self.display_messages.values())
+        ):
+            return {"status": "Rejected"}
+        if (
             self.faults.on("display_multiple_infront_rejected")
             and priority == "InFront"
             and any(stored.get("priority") == "InFront" for stored in self.display_messages.values())
+        ):
+            return {"status": "Rejected"}
+        if (
+            self.faults.on("display_transaction_multiple_infront_rejected")
+            and priority == "InFront"
+            and message.get("transactionId") is not None
+            and any(
+                stored.get("priority") == "InFront"
+                and stored.get("transactionId") == message.get("transactionId")
+                for stored in self.display_messages.values()
+            )
+        ):
+            return {"status": "Rejected"}
+        if (
+            self.faults.on("display_transaction_second_alwaysfront_rejected")
+            and priority == "AlwaysFront"
+            and message.get("transactionId") is not None
+            and any(
+                stored.get("priority") == "AlwaysFront"
+                and stored.get("transactionId") == message.get("transactionId")
+                for stored in self.display_messages.values()
+            )
         ):
             return {"status": "Rejected"}
         if (
@@ -4457,6 +4485,8 @@ class ReferenceChargePoint:
         end = _parse_ocpp_time(message.get("endDateTime"))
         if self.faults.on("display_message_ignores_start_time"):
             start = None
+        if message.get("transactionId") is not None and self.faults.on("display_transaction_start_time_ignored"):
+            start = None
         if start is not None and start > now:
             return False
         if end is not None and end <= now:
@@ -4468,6 +4498,9 @@ class ReferenceChargePoint:
         if self.faults.on("display_expired_message_kept"):
             return 0
         now = self._display_now()
+        if self.faults.on("display_transaction_end_time_kept"):
+            # A message bound to a transaction outlives its end time.
+            return 0
         expired = [
             message_id
             for message_id, message in self.display_messages.items()
@@ -4520,6 +4553,8 @@ class ReferenceChargePoint:
             and (not states or message.get("state") in states)
         ]
         if not found and wanted and self.faults.on("get_unknown_display_message_accepted"):
+            return {"status": "Accepted"}
+        if not found and not self.display_messages and self.faults.on("get_display_messages_empty_accepted"):
             return {"status": "Accepted"}
         if not found:
             if self.faults.on("get_display_messages_always_accepted"):

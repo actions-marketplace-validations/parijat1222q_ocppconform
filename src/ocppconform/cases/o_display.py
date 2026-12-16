@@ -639,3 +639,239 @@ async def run_o_22_cs(ctx: CaseContext) -> None:
     ids = sorted(message.get("id") for message in messages)
     ctx.check("O22: both are reported back", ids == [21, 22], f"ids={ids}")
     ctx.check_equal("O22: the display shows the newer one", ctx.cp.driver_display.get("message"), "second in front")
+
+
+def _transaction_message(ctx: CaseContext, message_id: int, priority: str, content: str) -> dict:
+    message = _message(message_id, priority, content)
+    message["transactionId"] = ctx.cp.transaction.transaction_id
+    return message
+
+
+@case(
+    id="TC_O_24_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Second Alwaysfront priority",
+    part6=f"{DOC} Table 231, TC_O_24_CS",
+    purpose="Two AlwaysFront messages are both kept, and the display shows the newer one.",
+    requirements="O01.FR.16",
+    assertions=(
+        "both AlwaysFront messages are accepted",
+        "both are reported back",
+        "the display shows the newer one",
+    ),
+    fault=FaultSpec(
+        name="display_second_alwaysfront_rejected",
+        description="Refuses a second message with AlwaysFront priority.",
+        expected_case="TC_O_24_CS",
+        expected_check="O24: both AlwaysFront messages are accepted",
+    ),
+)
+async def run_o_24_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    first = await ctx.send("SetDisplayMessage", {"message": _message(31, "AlwaysFront", "first always front")})
+    second = await ctx.send("SetDisplayMessage", {"message": _message(32, "AlwaysFront", "second always front")})
+    ctx.check(
+        "O24: both AlwaysFront messages are accepted",
+        first.get("status") == "Accepted" and second.get("status") == "Accepted",
+        f"statuses={first.get('status')}, {second.get('status')}",
+    )
+    response = await ctx.send("GetDisplayMessages", {"requestId": 124, "priority": ["AlwaysFront"]})
+    ctx.check_equal("O24: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    messages = [message for report in _notified(ctx, 124) for message in report.get("messageInfo") or []]
+    ids = sorted(message.get("id") for message in messages)
+    ctx.check("O24: both are reported back", ids == [31, 32], f"ids={ids}")
+    ctx.check_equal("O24: the display shows the newer one", ctx.cp.driver_display.get("message"), "second always front")
+
+
+@case(
+    id="TC_O_27_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Specific transaction - Display message at StartTime",
+    part6=f"{DOC} Table 231, TC_O_27_CS",
+    purpose="A transaction-bound message with a future start time reaches the display when that time comes.",
+    requirements="O02.FR.06",
+    preconditions="a transaction is in energy transfer",
+    assertions=(
+        "SetDisplayMessageResponse status is Accepted",
+        "the message is not on the display before its start time",
+        "the message reaches the display once its start time has passed",
+    ),
+    fault=FaultSpec(
+        name="display_transaction_start_time_ignored",
+        description="Shows a transaction-bound message before its start time.",
+        expected_case="TC_O_27_CS",
+        expected_check="O27: the message is not on the display before its start time",
+    ),
+)
+async def run_o_27_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    message = _transaction_message(ctx, 27, "Normal", "transaction starts later")
+    message["startDateTime"] = _ocpp_time(2)
+    response = await ctx.send("SetDisplayMessage", {"message": message})
+    ctx.check_equal("O27: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
+    ctx.check(
+        "O27: the message is not on the display before its start time",
+        ctx.cp.driver_display.get("message") != "transaction starts later",
+        f"display={ctx.cp.driver_display}",
+    )
+    waited = 0.0
+    while waited < 6.0 and ctx.cp.driver_display.get("message") != "transaction starts later":
+        await ctx.settle(0.2)
+        waited += 0.2
+    ctx.check(
+        "O27: the message reaches the display once its start time has passed",
+        ctx.cp.driver_display.get("message") == "transaction starts later",
+        f"display={ctx.cp.driver_display} waited={waited:.1f}s",
+    )
+
+
+@case(
+    id="TC_O_28_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Specific transaction - Remove message after EndTime",
+    part6=f"{DOC} Table 231, TC_O_28_CS",
+    purpose="A transaction-bound message whose end time has passed is gone from the store and the display.",
+    requirements="O02.FR.07",
+    preconditions="a transaction is in energy transfer",
+    assertions=(
+        "SetDisplayMessageResponse status is Accepted",
+        "the message is gone after its end time",
+    ),
+    fault=FaultSpec(
+        name="display_transaction_end_time_kept",
+        description="Keeps a transaction-bound message after its end time.",
+        expected_case="TC_O_28_CS",
+        expected_check="O28: the message is gone after its end time",
+    ),
+)
+async def run_o_28_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    message = _transaction_message(ctx, 28, "Normal", "transaction ends soon")
+    message["endDateTime"] = _ocpp_time(1)
+    response = await ctx.send("SetDisplayMessage", {"message": message})
+    ctx.check_equal("O28: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
+    waited = 0.0
+    while waited < 6.0 and 28 in ctx.cp.display_messages:
+        await ctx.settle(0.2)
+        waited += 0.2
+    report = await ctx.send("GetDisplayMessages", {"requestId": 128, "id": [28]})
+    ctx.check_equal("O28: the message is gone after its end time", report.get("status"), "Unknown")
+    ctx.check(
+        "O28: the display no longer shows it",
+        ctx.cp.driver_display.get("message") != "transaction ends soon",
+        f"display={ctx.cp.driver_display}",
+    )
+
+
+@case(
+    id="TC_O_30_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Specific transaction - Multiple In front priority",
+    part6=f"{DOC} Table 231, TC_O_30_CS",
+    purpose="Two InFront messages for one transaction are both kept, and the display shows the newer one.",
+    requirements="O02.FR.16",
+    preconditions="a transaction is in energy transfer",
+    assertions=(
+        "both transaction InFront messages are accepted",
+        "both are reported back",
+        "the display shows the newer one",
+    ),
+    fault=FaultSpec(
+        name="display_transaction_multiple_infront_rejected",
+        description="Refuses a second InFront message for the same transaction.",
+        expected_case="TC_O_30_CS",
+        expected_check="O30: both transaction InFront messages are accepted",
+    ),
+)
+async def run_o_30_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    first = await ctx.send("SetDisplayMessage", {"message": _transaction_message(ctx, 33, "InFront", "first for the tx")})
+    second = await ctx.send("SetDisplayMessage", {"message": _transaction_message(ctx, 34, "InFront", "second for the tx")})
+    ctx.check(
+        "O30: both transaction InFront messages are accepted",
+        first.get("status") == "Accepted" and second.get("status") == "Accepted",
+        f"statuses={first.get('status')}, {second.get('status')}",
+    )
+    response = await ctx.send("GetDisplayMessages", {"requestId": 130, "priority": ["InFront"]})
+    ctx.check_equal("O30: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    messages = [message for report in _notified(ctx, 130) for message in report.get("messageInfo") or []]
+    ids = sorted(message.get("id") for message in messages)
+    ctx.check("O30: both are reported back", ids == [33, 34], f"ids={ids}")
+    ctx.check_equal("O30: the display shows the newer one", ctx.cp.driver_display.get("message"), "second for the tx")
+
+
+@case(
+    id="TC_O_32_CS",
+    block=BLOCK,
+    table="Table 231",
+    title="Set Display Message - Specific transaction - Second Alwaysfront priority",
+    part6=f"{DOC} Table 231, TC_O_32_CS",
+    purpose="Two AlwaysFront messages for one transaction are both kept, and the display shows the newer one.",
+    requirements="O02.FR.18",
+    preconditions="a transaction is in energy transfer",
+    assertions=(
+        "both transaction AlwaysFront messages are accepted",
+        "both are reported back",
+        "the display shows the newer one",
+    ),
+    fault=FaultSpec(
+        name="display_transaction_second_alwaysfront_rejected",
+        description="Refuses a second AlwaysFront message for the same transaction.",
+        expected_case="TC_O_32_CS",
+        expected_check="O32: both transaction AlwaysFront messages are accepted",
+    ),
+)
+async def run_o_32_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    first = await ctx.send(
+        "SetDisplayMessage", {"message": _transaction_message(ctx, 35, "AlwaysFront", "first front for the tx")}
+    )
+    second = await ctx.send(
+        "SetDisplayMessage", {"message": _transaction_message(ctx, 36, "AlwaysFront", "second front for the tx")}
+    )
+    ctx.check(
+        "O32: both transaction AlwaysFront messages are accepted",
+        first.get("status") == "Accepted" and second.get("status") == "Accepted",
+        f"statuses={first.get('status')}, {second.get('status')}",
+    )
+    response = await ctx.send("GetDisplayMessages", {"requestId": 132, "priority": ["AlwaysFront"]})
+    ctx.check_equal("O32: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    messages = [message for report in _notified(ctx, 132) for message in report.get("messageInfo") or []]
+    ids = sorted(message.get("id") for message in messages)
+    ctx.check("O32: both are reported back", ids == [35, 36], f"ids={ids}")
+    ctx.check_equal("O32: the display shows the newer one", ctx.cp.driver_display.get("message"), "second front for the tx")
+
+
+@case(
+    id="TC_O_33_CS",
+    block=BLOCK,
+    table="Table 233",
+    title="Get a Specific Display Message - No DisplayMessages configured",
+    part6=f"{DOC} Table 233, TC_O_33_CS",
+    purpose="A request for one id when the station holds no message at all answers Unknown.",
+    requirements="O04.FR.07",
+    assertions=("GetDisplayMessagesResponse status is Unknown", "no message is reported"),
+    fault=FaultSpec(
+        name="get_display_messages_empty_accepted",
+        description="Answers Accepted when it holds no display message at all.",
+        expected_case="TC_O_33_CS",
+        expected_check="O33: GetDisplayMessagesResponse status is Unknown",
+    ),
+)
+async def run_o_33_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("GetDisplayMessages", {"requestId": 133, "id": [7]})
+    ctx.check_equal("O33: GetDisplayMessagesResponse status is Unknown", response.get("status"), "Unknown")
+    await ctx.settle(0.2)
+    ctx.check("O33: no message is reported", not _notified(ctx, 133), f"reports={_notified(ctx, 133)}")

@@ -87,7 +87,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting(
         "station",
         "display_priorities",
-        ["Normal", "InFront"],
+        ["AlwaysFront", "InFront", "Normal"],
         "DisplayMessage priorities the display supports. Anything else is answered NotSupportedPriority.",
         "list",
     ),
