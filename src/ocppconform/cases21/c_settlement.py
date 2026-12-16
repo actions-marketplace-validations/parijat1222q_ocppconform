@@ -445,3 +445,94 @@ async def tc_c_121_cs_21(ctx: CaseContext) -> None:
         any(abs(value - 20.0) <= 0.01 for value in raised),
         f"raised limits={raised}",
     )
+
+
+@case21(
+    id="TC_C_122_CS",
+    block=BLOCK,
+    title="Incremental authorization - increasing disabled",
+    purpose=(
+        "Without incremental authorization the station does not ask for more: when the session reaches what "
+        "the terminal authorized, it suspends the EVSE and says why."
+    ),
+    requirements="C21.FR.12",
+    preconditions="PaymentCtrlr.IncrementalAuthorizationAmount is 0, authorized 10.00",
+    assertions=(
+        "the default tariff is accepted",
+        "the session starts with the authorized limit",
+        "the session stops at the authorized amount",
+        "the station does not raise the limit",
+    ),
+    fault=FaultSpec(
+        name="cost_limit_not_enforced_21",
+        description="Keeps charging past the amount the terminal authorized when it cannot ask for more.",
+        expected_case="TC_C_122_CS",
+        expected_check="TC_C_122: the session stops at the authorized amount",
+        station_switch="cost_limit_not_enforced",
+    ),
+    timeout=200.0,
+    notes=(
+        "At 8.00 per minute plus 25% tax the session reaches the authorized 10.00 after about a minute, which is "
+        "the moment the document expects the station to suspend."
+    ),
+)
+async def tc_c_122_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _set_payment("false", "false")(ctx)
+    model = ctx.cp.device_model
+    model.set_value("PaymentCtrlr", "AuthorizationAmount", "10.00")
+    model.set_value("PaymentCtrlr", "IncrementalAuthorizationAmount", "0")
+    model.set_value("PaymentCtrlr", "IncrementalAuthorizationThreshold", "2.00")
+    answer = await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1",
+                "currency": "EUR",
+                "chargingTime": {
+                    "prices": [{"priceMinute": 8.0}],
+                    "taxRates": [{"type": "MyTax", "tax": 25.0}],
+                },
+            },
+        },
+    )
+    ctx.check_equal("TC_C_122: the default tariff is accepted", answer.get("status"), "Accepted")
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    await ctx.cp.present_payment_token("4242", amount=10.0)
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    limits = [
+        float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxCost") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+        if (payload.get("idToken") or {}).get("type") == "DirectPayment"
+    ]
+    ctx.check(
+        "TC_C_122: the session starts with the authorized limit",
+        bool(limits) and abs(limits[0] - 10.0) <= 0.01,
+        f"limits={limits}",
+    )
+    await ctx.settle(70.0)
+    stopped = [
+        payload
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("triggerReason") == "CostLimitReached"
+    ]
+    ctx.check(
+        "TC_C_122: the session stops at the authorized amount",
+        bool(stopped)
+        and (stopped[-1].get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
+        and "transactionLimit" not in (stopped[-1].get("transactionInfo") or {}),
+        f"cost-limit events={stopped}",
+    )
+    raised = [
+        payload
+        for payload in ctx.payloads("TransactionEvent")
+        if payload.get("eventType") == "Updated"
+        and float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxCost") or 0) > 10.0
+    ]
+    ctx.check(
+        "TC_C_122: the station does not raise the limit",
+        not raised,
+        f"events with a raised limit={raised}",
+    )

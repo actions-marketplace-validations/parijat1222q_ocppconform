@@ -1370,7 +1370,9 @@ class ReferenceChargePoint:
             tariff_id = self.tariff_id_for(transaction.evse_id)
             if tariff_id:
                 transaction_info["tariffId"] = tariff_id
-        if getattr(transaction, "transaction_limit", None) and not self.faults.on(
+        if getattr(transaction, "omit_limit_once", False):
+            transaction.omit_limit_once = False
+        elif getattr(transaction, "transaction_limit", None) and not self.faults.on(
             "transaction_limit_missing_from_tx"
         ):
             transaction_info["transactionLimit"] = transaction.transaction_limit
@@ -1767,6 +1769,24 @@ class ReferenceChargePoint:
         self._apply_once_costs(transaction, state, tariff, at, used)
         self._maybe_raise_authorization(transaction, state, tariff)
 
+    @staticmethod
+    def _authorized_spend(state: dict, tariff: dict) -> float:
+        """What the session has cost so far, with tax, against what the terminal authorized."""
+        spent = 0.0
+        for name, group in (
+            ("fixed", "fixedFee"),
+            ("energy", "energy"),
+            ("chargingTime", "chargingTime"),
+            ("idleTime", "idleTime"),
+            ("reservationFixed", "reservationFixed"),
+            ("reservationTime", "reservationTime"),
+        ):
+            if not (tariff.get(group) or {}).get("prices"):
+                continue
+            rates = (tariff.get(group) or {}).get("taxRates") or []
+            spent += state["cost"][name] * (1 + sum(float(rate.get("tax") or 0.0) for rate in rates) / 100.0)
+        return spent
+
     def _maybe_raise_authorization(self, transaction: Transaction, state: dict, tariff: dict) -> None:
         """Ask the terminal for more money when the session nears what it authorized (C21.FR.10)."""
         token = transaction.id_token or ""
@@ -1776,15 +1796,19 @@ class ReferenceChargePoint:
         authorized = float(limit.get("maxCost") or 0.0)
         incremental = float(self.device_model.get_value("PaymentCtrlr", "IncrementalAuthorizationAmount", "0") or 0)
         threshold = float(self.device_model.get_value("PaymentCtrlr", "IncrementalAuthorizationThreshold", "0") or 0)
-        if not authorized or incremental <= 0:
+        if not authorized:
             return
-        spent = 0.0
-        for name in ("fixed", "energy", "chargingTime", "idleTime", "reservationFixed", "reservationTime"):
-            if not (tariff.get("fixedFee") if name == "fixed" else tariff.get(name)):
-                continue
-            spent += state["cost"][name] * (
-                1 + sum(float(rate.get("tax") or 0.0) for rate in ((tariff.get("fixedFee") if name == "fixed" else tariff.get(name)) or {}).get("taxRates") or []) / 100.0
-            )
+        if incremental <= 0:
+            # No incremental authorization: the session stops at what the terminal authorized (C21.FR.12).
+            if spent_now := self._authorized_spend(state, tariff):
+                if spent_now >= authorized and not state.get("cost_limit_reached"):
+                    if self.faults.on("cost_limit_not_enforced"):
+                        return
+                    self.evs[(transaction.evse_id, transaction.connector_id)].suspended_evse = True
+                    transaction.omit_limit_once = True
+                    state["cost_limit_reached"] = True
+            return
+        spent = self._authorized_spend(state, tariff)
         if spent <= authorized - threshold:
             return
         raised = round(authorized + incremental, 2)
@@ -1968,6 +1992,8 @@ class ReferenceChargePoint:
             self._accrue_cost(transaction, state, time.monotonic())
             if state.pop("raise_limit", None) is not None:
                 await self._tx_update(key, "LimitSet", self._charging_state_now(key))
+            if state.pop("cost_limit_reached", None) is not None:
+                await self._tx_update(key, "CostLimitReached", "SuspendedEVSE")
             if next_send is None or time.monotonic() < next_send:
                 continue
             next_send = time.monotonic() + interval
