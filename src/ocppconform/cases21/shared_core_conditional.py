@@ -3751,3 +3751,42 @@ async def run_n_33_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_34_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.tc_n_34_cs(ctx)
+
+@case21(
+    id='TC_N_04_CS',
+    title='Get Monitoring Report - for unknown component criteria',
+    block='N',
+    purpose='A report request whose monitoring criteria name something the station does not know is answered NotSupported.',
+    requirements='N02.FR.02',
+    assertions=('GetMonitoringReportResponse status is NotSupported',),
+    fault=FaultSpec(
+        name='monitoring_report_unknown_criteria_accepted_21',
+        description='Answers a report request that names an unknown criterion.',
+        expected_case='TC_N_04_CS',
+        expected_check='N04: GetMonitoringReportResponse status is NotSupported',
+        station_switch='monitoring_report_unknown_criteria_accepted',
+    ),
+)
+async def run_n_04_cs_21(ctx: CaseContext) -> None:
+    await n_monitoring.run_n_04_cs(ctx)
+
+@case21(
+    id='TC_N_07_CS',
+    title='Set Monitoring Base - for unknown base type',
+    block='N',
+    purpose='A base type the station does not know is answered NotSupported, with a reason code the CSMS can act on.',
+    requirements='N03.FR.02',
+    assertions=(
+        'SetMonitoringBaseResponse status is NotSupported',
+        'the reason code names the invalid value',
+    ),
+    fault=FaultSpec(
+        name='monitoring_base_unknown_accepted_21',
+        description='Accepts a monitoring base type that does not exist.',
+        expected_case='TC_N_07_CS',
+        expected_check='N07: SetMonitoringBaseResponse status is NotSupported',
+        station_switch='monitoring_base_unknown_accepted',
+    ),
+)
+async def run_n_07_cs_21(ctx: CaseContext) -> None:
+    await n_monitoring.run_n_07_cs(ctx)

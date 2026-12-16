@@ -289,6 +289,13 @@ class ChargePointConfig:
     base_reports: tuple[str, ...] = ("ConfigurationInventory", "FullInventory")
     #: Component criteria this station can filter a custom report by.
     component_criteria_supported: tuple[str, ...] = ("Enabled", "Available", "Problem")
+    #: The monitoring criteria the station understands (N02.FR.02).
+    monitoring_criteria_supported: tuple[str, ...] = (
+        "ThresholdMonitoring",
+        "DeltaMonitoring",
+        "PeriodicMonitoring",
+        "TargetDeltaMonitoring",
+    )
     #: Whether a security profile may be lowered at all. Downgrading to profile 1 is
     #: refused whatever this says; the 2.1 document has a case for each answer.
     allow_security_profile_downgrade: bool = True
@@ -4000,6 +4007,12 @@ class ReferenceChargePoint:
         self._guard(call.action)
         payload = call.payload or {}
         request_id = payload.get("requestId")
+        criteria = list(payload.get("monitoringCriteria") or [])
+        if criteria and not self.faults.on("monitoring_report_unknown_criteria_accepted"):
+            supported = set(self.cfg.monitoring_criteria_supported)
+            if any(value not in supported for value in criteria):
+                # A criterion the station does not know is answered NotSupported (N02.FR.02).
+                return {"status": "NotSupported", "statusInfo": {"reasonCode": "InvalidValue"}}
         component_variables = payload.get("componentVariable")
         if component_variables and self.faults.on("monitoring_report_ignores_component_filter"):
             component_variables = None
@@ -4229,8 +4242,11 @@ class ReferenceChargePoint:
         """Select a monitoring base; the monitors outside it are removed (N03.FR.05)."""
         self._guard(call.action)
         base = (call.payload or {}).get("monitoringBase")
-        if base not in ("All", "FactoryDefault", "HardWiredOnly"):
-            return {"status": "Rejected", "statusInfo": {"reasonCode": "FormatViolation"}}
+        if base not in ("All", "FactoryDefault", "HardWiredOnly") and not self.faults.on(
+            "monitoring_base_unknown_accepted"
+        ):
+            # An unknown base type is a parameter the station cannot support (N03.FR.02).
+            return {"status": "NotSupported", "statusInfo": {"reasonCode": "InvalidValue"}}
         if base == "All" and self.faults.on("monitoring_base_all_rejected"):
             return {"status": "Rejected", "statusInfo": {"reasonCode": "NotSupported"}}
         if self.faults.on("monitoring_base_keeps_custom"):

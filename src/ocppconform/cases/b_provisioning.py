@@ -1921,3 +1921,37 @@ async def tc_b_57_cs(ctx: CaseContext) -> None:
         session is not None and ctx.cp.registration_status == "Accepted",
         f"session={session is not None}, registration={ctx.cp.registration_status}",
     )
+
+
+@case(
+    id="TC_B_19_CS",
+    block=BLOCK,
+    table="Table 36",
+    title="Get Custom Report - for unknown component criteria",
+    part6=f"{DOC} Table 36, TC_B_19_CS",
+    purpose="A report request whose component criteria name something the station does not know is answered "
+            "NotSupported rather than with a report the station invented.",
+    requirements="B08.FR.02",
+    preconditions="n/a",
+    assertions=(
+        "GetReportResponse status is NotSupported",
+        "the reason code, when present, names an unsupported or invalid parameter",
+    ),
+    fault=FaultSpec(
+        name="custom_report_unknown_criteria_accepted_19",
+        description="Answers a report request that names an unknown component criterion.",
+        expected_case="TC_B_19_CS",
+        expected_check="B19: GetReportResponse status is NotSupported",
+        station_switch="custom_report_unknown_criteria_accepted",
+    ),
+)
+async def tc_b_19_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("GetReport", {"requestId": 191, "componentCriteria": ["NotACriterion"]})
+    ctx.check_equal("B19: GetReportResponse status is NotSupported", response.get("status"), "NotSupported")
+    info = response.get("statusInfo") or {}
+    ctx.check(
+        "B19: the reason code, when present, names an unsupported or invalid parameter",
+        not info or info.get("reasonCode") in ("UnsupportedParam", "InvalidValue"),
+        f"statusInfo={info}",
+    )

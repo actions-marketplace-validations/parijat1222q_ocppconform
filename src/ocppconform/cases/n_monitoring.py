@@ -1608,3 +1608,55 @@ async def run_n_23_cs(ctx: CaseContext) -> None:
         bool(statuses),
         f"statuses={[s.get('connectorStatus') for s in statuses]}",
     )
+
+
+@_n(
+    "TC_N_04_CS",
+    "Get Monitoring Report - for unknown component criteria",
+    "A report request whose monitoring criteria name something the station does not know is answered "
+    "NotSupported rather than with a report the station invented.",
+    "N02.FR.02",
+    ("GetMonitoringReportResponse status is NotSupported",),
+    FaultSpec(
+        name="monitoring_report_unknown_criteria_accepted",
+        description="Answers a report request that names an unknown criterion.",
+        expected_case="TC_N_04_CS",
+        expected_check="N04: GetMonitoringReportResponse status is NotSupported",
+    ),
+)
+async def run_n_04_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "GetMonitoringReport", {"requestId": 41, "monitoringCriteria": ["NotACriterion"]}
+    )
+    ctx.check_equal(
+        "N04: GetMonitoringReportResponse status is NotSupported", response.get("status"), "NotSupported"
+    )
+
+
+@_n(
+    "TC_N_07_CS",
+    "Set Monitoring Base - for unknown base type",
+    "A base type the station does not know is answered NotSupported, with a reason code the CSMS can act on.",
+    "N03.FR.02",
+    (
+        "SetMonitoringBaseResponse status is NotSupported",
+        "the reason code names the invalid value",
+    ),
+    FaultSpec(
+        name="monitoring_base_unknown_accepted",
+        description="Accepts a monitoring base type that does not exist.",
+        expected_case="TC_N_07_CS",
+        expected_check="N07: SetMonitoringBaseResponse status is NotSupported",
+    ),
+)
+async def run_n_07_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("SetMonitoringBase", {"monitoringBase": "NotABase"})
+    ctx.check_equal("N07: SetMonitoringBaseResponse status is NotSupported", response.get("status"), "NotSupported")
+    info = response.get("statusInfo") or {}
+    ctx.check(
+        "N07: the reason code names the invalid value",
+        not info or info.get("reasonCode") in ("UnsupportedParam", "InvalidValue"),
+        f"statusInfo={info}",
+    )
