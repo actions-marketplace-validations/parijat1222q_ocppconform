@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 456 implemented, 0 excluded, 122 not implemented.
+578 charge-point cases in the document: 458 implemented, 0 excluded, 120 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -401,8 +401,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_121_CS | Dynamic charging profiles from CSMS - Pull | implemented |  |
 | TC_K_122_CS | Dynamic charging profiles from CSMS - Push | implemented |  |
 | TC_K_123_CS | Dynamic charging profiles from CSMS - validations | implemented |  |
-| TC_K_124_CS | Dynamic charging profiles by external system - No Dynamic | not_implemented |  |
-| TC_K_125_CS | Dynamic charging profiles by external system - Dynamic charging | not_implemented |  |
+| TC_K_124_CS | Dynamic charging profiles by external system - No Dynamic | implemented |  |
+| TC_K_125_CS | Dynamic charging profiles by external system - Dynamic charging | implemented |  |
 | TC_K_129_CS | Set Charging Profile - PriorityCharging persistent over reboot | not_implemented |  |
 | TC_K_130_CS | Set Charging Profile - PriorityCharging unsupported | not_implemented |  |
 | TC_K_131_CS | Set Charging Profile - LocalGeneration unsupported | not_implemented |  |

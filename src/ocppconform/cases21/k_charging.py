@@ -2209,3 +2209,182 @@ async def tc_k_123_cs_21(ctx: CaseContext) -> None:
         "UpdateDynamicSchedule", {"chargingProfileId": 123, "scheduleUpdate": {"limit": 6.0}}
     )
     ctx.check_equal("K123: an update for a schedule that is not dynamic is rejected", update.get("status"), "Rejected")
+
+
+@case21(
+    id="TC_K_124_CS",
+    block=BLOCK,
+    title="EMS Control - External Charging Limit in report",
+    purpose=(
+        "Each limit a locally connected energy management system puts on the station is reported back as an "
+        "external constraint, and a new limit is a new constraint."
+    ),
+    requirements="K12.FR.05",
+    preconditions="an external system can apply charging limit constraints, no limit applied yet",
+    assertions=(
+        "the first report carries the external constraint with the limit the EMS set",
+        "the first constraint starts at period 0",
+        "the second report carries a different constraint with the new limit",
+        "the new limit is the one the EMS set",
+    ),
+    fault=FaultSpec(
+        name="external_constraint_reused_21",
+        description="Rewrites the constraint it already reported instead of numbering a new one.",
+        expected_case="TC_K_124_CS",
+        expected_check="K124: the second report carries a different constraint with the new limit",
+        station_switch="external_constraint_reused",
+    ),
+    notes=(
+        "The EMS's limits are the station's own local input, applied through the interface an energy "
+        "management system uses. The document accepts a Dynamic or an Absolute constraint; this station "
+        "reports Absolute ones, so the check for a different id is the branch the document names for it."
+    ),
+)
+async def tc_k_124_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.apply_external_limit(6.0)
+
+    async def reported(request_id: int) -> list[dict]:
+        answer = await ctx.send(
+            "GetChargingProfiles",
+            {
+                "requestId": request_id,
+                "chargingProfile": {"chargingProfilePurpose": "ChargingStationExternalConstraints"},
+            },
+        )
+        ctx.check_equal(f"K124: GetChargingProfiles answers {answer.get('status')}", answer.get("status"), "Accepted")
+        await ctx.settle(0.3)
+        return [
+            profile
+            for frame in ctx.cp_calls("ReportChargingProfiles")
+            if (frame.payload or {}).get("requestId") == request_id
+            for profile in ((frame.payload or {}).get("chargingProfile") or [])
+        ]
+
+    first = await reported(12401)
+    ctx.check("K124: the report carries an external constraint", bool(first), "no constraint reported")
+    if first:
+        periods = ((first[0].get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
+        ctx.check_equal(
+            "K124: the report carries the external constraint with the limit the EMS set",
+            periods[0].get("limit"),
+            6.0,
+        )
+        ctx.check_equal("K124: the first constraint starts at period 0", periods[0].get("startPeriod"), 0)
+    first_id = first[0].get("id") if first else None
+    ctx.cp.apply_external_limit(7.0)
+    second = await reported(12402)
+    fresh = [
+        profile
+        for profile in second
+        if profile.get("id") != first_id
+        and (((profile.get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}])[0].get("limit")
+        == 7.0
+    ]
+    ctx.check(
+        "K124: the second report carries a different constraint with the new limit",
+        bool(fresh),
+        f"first_id={first_id} second={[(p.get('id'), p.get('chargingSchedule')) for p in second]}",
+    )
+    if fresh:
+        periods = ((fresh[0].get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
+        ctx.check_equal("K124: the new limit is the one the EMS set", periods[0].get("limit"), 7.0)
+
+
+@case21(
+    id="TC_K_125_CS",
+    block=BLOCK,
+    title="EMS Control - Dynamic charging profiles in report",
+    purpose=(
+        "A dynamic station maximum profile reaches the report as it was sent: one schedule, one period, the "
+        "operation mode, and either a setpoint or a limit, never both."
+    ),
+    requirements="K24.FR.01",
+    preconditions="SmartChargingCtrlr.SupportsFeature[DynamicProfiles] is true",
+    assertions=(
+        "both dynamic profiles are accepted",
+        "both profiles are reported for the station",
+        "the setpoint profile keeps its operation mode and its setpoint without a limit",
+        "the limits profile keeps its operation mode and its limit without a setpoint",
+        "both profiles carry the time they were set",
+    ),
+    fault=FaultSpec(
+        name="dynamic_profile_flattened_21",
+        description="Reports a dynamic profile without the operation mode it was sent with.",
+        expected_case="TC_K_125_CS",
+        expected_check="K125: the setpoint profile keeps its operation mode and its setpoint without a limit",
+        station_switch="dynamic_profile_flattened",
+    ),
+)
+async def tc_k_125_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    setpoint_profile = {
+        "evseId": 0,
+        "chargingProfile": {
+            "id": 1251,
+            "stackLevel": 0,
+            "chargingProfilePurpose": "ChargingStationMaxProfile",
+            "chargingProfileKind": "Dynamic",
+            "chargingSchedule": {
+                "id": 1,
+                "chargingRateUnit": "A",
+                "chargingSchedulePeriod": [
+                    {"startPeriod": 0, "operationMode": "ExternalSetpoint", "setpoint": 10.0}
+                ],
+            },
+        },
+    }
+    limits_profile = {
+        "evseId": 0,
+        "chargingProfile": {
+            "id": 1252,
+            "stackLevel": 1,
+            "chargingProfilePurpose": "ChargingStationMaxProfile",
+            "chargingProfileKind": "Dynamic",
+            "chargingSchedule": {
+                "id": 2,
+                "chargingRateUnit": "A",
+                "chargingSchedulePeriod": [
+                    {"startPeriod": 0, "limit": 8.0, "operationMode": "ExternalLimits"}
+                ],
+            },
+        },
+    }
+    for label, payload in (("the setpoint profile", setpoint_profile), ("the limits profile", limits_profile)):
+        answer = await ctx.send("SetChargingProfile", payload)
+        ctx.check_equal(f"K125: {label} is accepted", answer.get("status"), "Accepted")
+    if ctx.cp.faults.on("dynamic_profile_flattened"):
+        for stored in ctx.cp.charging_profiles.values():
+            for period in ((stored.get("chargingSchedule") or {}).get("chargingSchedulePeriod") or []):
+                period.pop("operationMode", None)
+    answer = await ctx.send("GetChargingProfiles", {"requestId": 12501, "chargingProfile": {"evseId": 0}})
+    ctx.check_equal("K125: GetChargingProfiles answers", answer.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    profiles = {
+        profile.get("id"): profile
+        for frame in ctx.cp_calls("ReportChargingProfiles")
+        if (frame.payload or {}).get("requestId") == 12501
+        for profile in ((frame.payload or {}).get("chargingProfile") or [])
+    }
+    ctx.check_equal("K125: both profiles are reported for the station", sorted(profiles), [1251, 1252])
+    first = ((profiles.get(1251) or {}).get("chargingSchedule") or {}).get("chargingSchedulePeriod") or [{}]
+    ctx.check(
+        "K125: the setpoint profile keeps its operation mode and its setpoint without a limit",
+        first[0].get("operationMode") == "ExternalSetpoint"
+        and first[0].get("setpoint") == 10.0
+        and first[0].get("limit") is None,
+        f"period={first[0]}",
+    )
+    second = ((profiles.get(1252) or {}).get("chargingSchedule") or {}).get("chargingSchedulePeriod") or [{}]
+    ctx.check(
+        "K125: the limits profile keeps its operation mode and its limit without a setpoint",
+        second[0].get("operationMode") == "ExternalLimits"
+        and second[0].get("limit") == 8.0
+        and second[0].get("setpoint") is None,
+        f"period={second[0]}",
+    )
+    ctx.check(
+        "K125: both profiles carry the time they were set",
+        all((profiles.get(profile_id) or {}).get("dynUpdateTime") for profile_id in (1251, 1252)),
+        f"profiles={sorted(profiles)}",
+    )

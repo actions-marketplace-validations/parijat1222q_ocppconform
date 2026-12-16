@@ -4048,9 +4048,19 @@ class ReferenceChargePoint:
                     return candidate
         return max(self.external_constraints, default=0) + 1
 
+    def apply_external_limit(self, limit: float) -> int:
+        """An external system replaces the limit it imposed (K12, K24).
+
+        A new limit is a new constraint: the station keeps its own profile numbered
+        above the old one rather than rewriting the profile the CSMS already saw.
+        """
+        return self.generate_external_constraint(limit)
+
     def generate_external_constraint(self, limit: float | None = None) -> int:
         """Install the station's own external-constraint profile, as it does when an EMS limits it."""
         profile_id = self._next_external_constraint_id()
+        if self.faults.on("external_constraint_reused") and self.external_constraints:
+            profile_id = min(self.external_constraints)
         if self.faults.on("station_constraint_id_outside_band"):
             profile_id = self._external_constraint_band() + 1
         self.install_external_constraint(
@@ -4207,14 +4217,15 @@ class ReferenceChargePoint:
                 )
         self._apply_local_time(profile)
         self.invalid_profiles.discard(profile_id)
-        if any(period.get("operationMode") for period in periods) or profile.get(
-            "chargingProfileKind"
-        ) == "Dynamic":
-            # A dynamic schedule records when its limits were last updated (2.1), and the
-            # station asks for the current setpoint rather than waiting to be told (K24).
+        has_mode = any(period.get("operationMode") for period in periods)
+        if has_mode or profile.get("chargingProfileKind") == "Dynamic":
+            # A dynamic schedule records when its limits were last updated (2.1).
             profile["dynUpdateTime"] = utc_now()
-            if not self.faults.on("dynamic_pull_skipped"):
-                self._spawn(self.pull_dynamic_schedule_update(profile_id), name="cp-dynamic-pull")
+        if has_mode and not self.faults.on("dynamic_pull_skipped"):
+            # Where the CSMS drives the setpoint, the station asks for the current one rather
+            # than waiting to be told (K24). A setpoint or limit the CSMS pushed itself is
+            # what the profile says, and is left alone.
+            self._spawn(self.pull_dynamic_schedule_update(profile_id), name="cp-dynamic-pull")
         # A profile with the same id replaces the old one.
         if self.faults.on("charging_profile_replace_appends"):
             profile_id = max(self.charging_profiles, default=0) + 1
@@ -4236,7 +4247,8 @@ class ReferenceChargePoint:
         if isinstance(schedule, list):
             schedule = schedule[0] if schedule else {}
         periods = schedule.get("chargingSchedulePeriod") or []
-        if periods and update.get("limit") is not None:
+        mode = periods[0].get("operationMode") if periods else None
+        if periods and update.get("limit") is not None and mode in (None, "CentralSetpoint"):
             periods[0]["limit"] = update["limit"]
         if not self.faults.on("dyn_update_time_not_reported"):
             profile["dynUpdateTime"] = utc_now()
@@ -4265,7 +4277,8 @@ class ReferenceChargePoint:
         if isinstance(schedule, list):
             schedule = schedule[0] if schedule else {}
         periods = schedule.get("chargingSchedulePeriod") or []
-        if periods and update.get("limit") is not None:
+        mode = periods[0].get("operationMode") if periods else None
+        if periods and update.get("limit") is not None and mode in (None, "CentralSetpoint"):
             periods[0]["limit"] = update["limit"]
         if not self.faults.on("dyn_update_time_not_reported"):
             profile["dynUpdateTime"] = utc_now()
