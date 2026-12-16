@@ -2512,12 +2512,81 @@ def _unsupported_feature_case(case_id: str, feature: str, label: str, schedule_e
 _unsupported_feature_case("TC_K_132_CS", "UseLocalTime", "local times", {"useLocalTime": True})
 _unsupported_feature_case("TC_K_133_CS", "RandomizedDelay", "a randomized delay", {"randomizedDelay": 600})
 _unsupported_feature_case("TC_K_134_CS", "LimitAtSoC", "a state-of-charge limit", {"limitAtSoc": {"soc": 60, "limit": 6.0}})
-_unsupported_feature_case(
-    "TC_K_135_CS",
-    "EvseSleep",
-    "an EVSE sleep period",
-    {"chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3, "evseSleep": True}]},
+@case21(
+    id="TC_K_135_CS",
+    block=BLOCK,
+    title="Set Charging Profile - Unsupported feature - EvseSleep",
+    purpose=(
+        "A station that cannot put its power electronics to sleep ignores the request in the schedule and "
+        "never reports the EVSE as sleeping."
+    ),
+    requirements="K01.FR.21, Q10.FR.05",
+    preconditions="SmartChargingCtrlr.SupportsFeature[EvseSleep] is false or absent",
+    assertions=(
+        "the schedule asking for an EVSE sleep period is accepted",
+        "the station does not go to sleep",
+        "the transaction event does not claim the EVSE is sleeping",
+    ),
+    fault=FaultSpec(
+        name="evse_sleep_claimed_when_unsupported_21",
+        description="Reports the EVSE as sleeping although it cannot put it to sleep.",
+        expected_case="TC_K_135_CS",
+        expected_check="K135: the transaction event does not claim the EVSE is sleeping",
+        station_switch="evse_sleep_claimed_when_unsupported",
+    ),
+    notes=(
+        "The document expects this request to be rejected as an invalid schedule. Q10.FR.05 of the "
+        "specification says the opposite for the same request: when the station does not support evseSleep it "
+        "ignores it, and it reports evseSleep as false. TC_Q_126_CS of the same document expects the profile to "
+        "be accepted for exactly that reason, so the document contradicts itself here and the suite follows "
+        "the specification. The case still catches a station that claims to sleep when it cannot. The "
+        "document's request also carries a limit in an Idle period, which the specification's Idle rules "
+        "forbid, so the period asks only for the sleep."
+    ),
 )
+async def tc_k_135_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    profile = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": ctx.cp.cfg.evse_id,
+            "chargingProfile": {
+                "id": 1351,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxProfile",
+                "chargingProfileKind": "Relative",
+                "transactionId": ctx.cp.transaction.transaction_id,
+                "chargingSchedule": {
+                    "id": 1351,
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [
+                        {"startPeriod": 0, "operationMode": "Idle", "evseSleep": True}
+                    ],
+                },
+            },
+        },
+    )
+    ctx.check_equal(
+        "K135: the schedule asking for an EVSE sleep period is accepted", profile.get("status"), "Accepted"
+    )
+    await ctx.settle(0.2)
+    ctx.check(
+        "K135: the station does not go to sleep", ctx.cp.evse_sleep is False, f"evse_sleep={ctx.cp.evse_sleep}"
+    )
+    await ctx.cp._tx_update((ctx.cp.cfg.evse_id, 1), "ChargingStateChanged")
+    await ctx.settle(0.2)
+    events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+    claims = [
+        ((event.get("transactionInfo") or {}).get("evseSleep"))
+        for event in events
+        if event.get("eventType") == "Updated"
+    ]
+    ctx.check(
+        "K135: the transaction event does not claim the EVSE is sleeping",
+        all(value in (None, False) for value in claims) and bool(claims),
+        f"evseSleep values={claims}",
+    )
 
 
 @case21(

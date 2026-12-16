@@ -187,8 +187,9 @@ class ChargePointConfig:
         "UseLocalTime",
         "RandomizedDelay",
         "LimitAtSoC",
-        "EvseSleep",
     )
+    #: Whether the station can put its power electronics to sleep on request (Q10).
+    evse_sleep_supported: bool = False
     #: The limit, in amps, the station's own external-constraint profile carries when an
     #: external system has handed it one. A station that generates that profile says so
     #: here; a station that does not is a station that never generates one.
@@ -463,6 +464,8 @@ class ReferenceChargePoint:
         self.charging_profiles: dict[int, dict] = {}
         #: Profiles that an offline period longer than their maxOfflineDuration invalidated.
         self.invalid_profiles: set = set()
+        #: Whether the station is sleeping the EVSE for the running transaction (Q10).
+        self.evse_sleep: bool = False
         #: Transactions running with priority charging on (K21).
         self.priority_charging: set = set()
         #: The state of charge the EV last reported, when it reports one (K01.FR.100).
@@ -1284,6 +1287,10 @@ class ReferenceChargePoint:
             transaction_info["stoppedReason"] = stopped_reason
         if remote_start_id is not None:
             transaction_info["remoteStartId"] = remote_start_id
+        if self.faults.on("evse_sleep_claimed_when_unsupported"):
+            transaction_info["evseSleep"] = True
+        elif self.cfg.evse_sleep_supported:
+            transaction_info["evseSleep"] = self.evse_sleep
         if self.operation_mode != "ChargingOnly" and not self.faults.on("operation_mode_missing_from_tx"):
             transaction_info["operationMode"] = self.operation_mode
         if getattr(transaction, "transaction_limit", None) and not self.faults.on(
@@ -3991,10 +3998,6 @@ class ReferenceChargePoint:
                 "UseLocalTime": bool(schedule.get("useLocalTime")),
                 "RandomizedDelay": bool(schedule.get("randomizedDelay")),
                 "LimitAtSoC": bool(schedule.get("limitAtSoc")),
-                "EvseSleep": bool(
-                    schedule.get("evseSleep")
-                    or any(period.get("evseSleep") for period in schedule.get("chargingSchedulePeriod") or [])
-                ),
             }
             for feature, present in wanted.items():
                 if present and feature not in self.cfg.smart_charging_features:
@@ -4283,6 +4286,11 @@ class ReferenceChargePoint:
                     self._tx_update(key, "OperationModeChanged"), name="cp-operation-mode"
                 )
         self._apply_local_time(profile)
+        wants_sleep = any(
+            period.get("evseSleep") and (period.get("operationMode") or "") == "Idle" for period in periods
+        )
+        if wants_sleep and self.cfg.evse_sleep_supported:
+            self.evse_sleep = True
         self.invalid_profiles.discard(profile_id)
         has_mode = any(period.get("operationMode") for period in periods)
         if has_mode or profile.get("chargingProfileKind") == "Dynamic":
