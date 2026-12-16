@@ -1057,6 +1057,7 @@ async def tc_018_1_cs(ctx: Case16Context) -> None:
         "a request for all keys returns the keys the supported profiles require",
         "a request for a named key returns that key with its value",
         "a request for a key the station does not have returns it in unknownKey",
+        "a request for a list of keys returns every one of them and no unknown keys",
     ),
     fault=FaultSpec(
         name="config_missing_required_key",
@@ -1083,6 +1084,17 @@ async def tc_019_cs(ctx: Case16Context) -> None:
     missing = await ctx.send("GetConfiguration", {"key": ["NotAKeyThisStationHas"]})
     ctx.check("a request for a key the station does not have returns it in unknownKey",
               "NotAKeyThisStationHas" in missing.get("unknownKey", []), f"answer {missing}")
+
+    # The document's last validation step: a request for a list of keys must come back with every
+    # one of them and nothing in unknownKey (OCPP 1.6 test case document 2026-02, TC_019_CS step 8).
+    wanted = ["HeartbeatInterval", "MeterValueSampleInterval", "ConnectionTimeOut"]
+    listed = await ctx.send("GetConfiguration", {"key": wanted})
+    returned_keys = {entry.get("key") for entry in listed.get("configurationKey", [])}
+    ctx.check(
+        "a request for a list of keys returns every one of them and no unknown keys",
+        not listed.get("unknownKey") and all(name in returned_keys for name in wanted),
+        f"asked {wanted} got {sorted(k for k in returned_keys if k)} unknown {listed.get('unknownKey')}",
+    )
 
 
 @case16(
