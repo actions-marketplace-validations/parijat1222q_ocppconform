@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, I, J, L, R are complete; blocks C, E, F, G, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 522 implemented, 0 excluded, 56 not implemented.
+578 charge-point cases in the document: 523 implemented, 0 excluded, 55 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -147,7 +147,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_C_108_CS | Integrated Payment Terminal - VAT number validation | implemented |  |
 | TC_C_109_CS | Integrated Payment Terminal - Cancelation prior to transaction - | implemented |  |
 | TC_C_110_CS | Integrated Payment Terminal - Cancelation prior to transaction - | implemented |  |
-| TC_C_111_CS | Integrated Payment Terminal - Cancelation prior to transaction - | not_implemented |  |
+| TC_C_111_CS | Integrated Payment Terminal - Cancelation prior to transaction - | implemented |  |
 | TC_C_112_CS | Integrated Payment Terminal- Cancelation prior to transaction - | implemented |  |
 | TC_C_113_CS | Integrated Payment Terminal - Cancelation after start of transaction | implemented |  |
 | TC_C_114_CS | Settlement at end of transaction - settled by CS, receipt by CS | implemented |  |

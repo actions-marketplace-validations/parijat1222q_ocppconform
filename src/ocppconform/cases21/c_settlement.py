@@ -717,3 +717,69 @@ async def tc_c_124_cs_21(ctx: CaseContext) -> None:
         not with_cost,
         f"events with cost details={with_cost}",
     )
+
+
+@case21(
+    id="TC_C_111_CS",
+    block=BLOCK,
+    title="Integrated Payment Terminal - Cancelation prior to transaction - stopped by EV driver",
+    purpose=(
+        "A card is authorized at the terminal before any session starts, and the driver stops at the station: the "
+        "station gives the authorization back and cancels the payment without settling anything."
+    ),
+    requirements="C18.FR.01, C18.FR.02, C18.FR.03, C19.FR.01",
+    preconditions="an integrated payment terminal, the transaction starts on the EV connecting",
+    assertions=(
+        "the terminal authorizes the card for the configured amount",
+        "the station gives the authorization back",
+        "the station reports no settlement of a payment no session used",
+    ),
+    fault=FaultSpec(
+        name="canceled_payment_not_released_21",
+        description="Keeps the driver's authorization when they stop before a session starts.",
+        expected_case="TC_C_111_CS",
+        expected_check="TC_C_111: the station gives the authorization back",
+        station_switch="payment_not_released",
+    ),
+    notes=(
+        "This is the case that separates the two cancelation paths: a payment the CSMS authorized is reported with "
+        "NotifySettlement when it is cancelled, while a payment the terminal authorized on its own is released and "
+        "cancelled without a settlement, which is what this document expects here."
+    ),
+)
+async def tc_c_111_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    _set_payment("false", "false")(ctx)
+    ctx.cp.device_model.set_value("PaymentCtrlr", "AuthorizationAmount", "25.00")
+    await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1",
+                "currency": "EUR",
+                "fixedFee": {"prices": [{"priceFixed": 12.45}]},
+            },
+        },
+    )
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    status = await ctx.cp.present_payment_token("4242", amount=25.0)
+    record = ctx.cp.payments.get("PAY-4242") or {}
+    ctx.check(
+        "TC_C_111: the terminal authorizes the card for the configured amount",
+        status == "Accepted" and abs(float(record.get("amount") or 0) - 25.0) <= 0.01,
+        f"status={status} record={record}",
+    )
+    await ctx.cp.cancel_payment(notify=False)
+    await ctx.settle(0.3)
+    record = ctx.cp.payments.get("PAY-4242") or {}
+    ctx.check(
+        "TC_C_111: the station gives the authorization back",
+        bool(record.get("released")) and bool(record.get("cancelled")),
+        f"record={record}",
+    )
+    ctx.check(
+        "TC_C_111: the station reports no settlement of a payment no session used",
+        not _settlements(ctx),
+        f"settlements={_settlements(ctx)}",
+    )

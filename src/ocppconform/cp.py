@@ -2500,11 +2500,12 @@ class ReferenceChargePoint:
             self.vat_results[number] = "Accepted"
         return status
 
-    async def cancel_payment(self) -> dict:
-        """The driver stops before the EV is connected: the terminal cancels the payment (C06).
+    async def cancel_payment(self, *, notify: bool = True) -> dict:
+        """The driver stops before the EV is connected: the terminal cancels the payment (C06, C19).
 
-        The station tells the CSMS with NotifySettlement, naming the payment the terminal
-        opened and leaving the transaction out, because no transaction was started.
+        When the CSMS authorized the payment it hears about the cancelation with NotifySettlement,
+        naming the payment the terminal opened and leaving the transaction out. A payment the
+        terminal authorized on its own is the terminal's business alone, so it is not reported.
         """
         open_payments = [
             (token, record) for token, record in self.payments.items() if not record.get("cancelled")
@@ -2512,9 +2513,13 @@ class ReferenceChargePoint:
         if not open_payments:
             return {}
         token, record = open_payments[-1]
+        if self.faults.on("payment_not_released"):
+            return {}
         record["released"] = True
         record["cancelled"] = True
-        if self.faults.on("payment_settlement_not_sent"):
+        if not notify or self.faults.on("payment_settlement_not_sent") or self.faults.on(
+            "cancelation_reported_as_settlement"
+        ):
             return {}
         return await self._send(
             "NotifySettlement",
