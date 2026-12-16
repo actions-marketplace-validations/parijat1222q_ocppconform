@@ -3952,3 +3952,25 @@ async def run_n_61_cs_21(ctx: CaseContext) -> None:
 )
 async def run_o_39_cs_21(ctx: CaseContext) -> None:
     await o_display.tc_o_39_cs(ctx)
+
+@case21(
+    id='TC_N_38_CS',
+    title='Set Variable Monitoring - Not supported MonitorType',
+    block='N',
+    purpose='A threshold monitor on a variable the station cannot compare numbers with is refused with UnsupportedMonitorType.',
+    requirements='N04.FR.02',
+    preconditions='the station implements device model monitoring',
+    assertions=(
+        'the monitor is not installed',
+        'the answer names the monitor type and the variable that was refused',
+    ),
+    fault=FaultSpec(
+        name='threshold_on_non_numeric_accepted_21',
+        description='Installs a threshold monitor on a value that is not a number.',
+        expected_case='TC_N_38_CS',
+        expected_check='N38: the monitor is not installed',
+        station_switch='threshold_on_non_numeric_accepted',
+    ),
+)
+async def run_n_38_cs_21(ctx: CaseContext) -> None:
+    await n_monitoring.run_n_38_cs(ctx)

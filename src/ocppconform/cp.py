@@ -4194,6 +4194,25 @@ class ReferenceChargePoint:
             return result
         if not entry.supports_monitoring:
             return refuse("Rejected", "NotSupported")
+        # A delta monitor works on any value: it reports that the value changed. Only the
+        # comparison types need a number (N04).
+        threshold_types = (
+            "UpperThreshold",
+            "LowerThreshold",
+            "TargetDeltaAbsolute",
+            "TargetDeltaRelative",
+        )
+        if type_ in threshold_types and entry.actual():
+            try:
+                float(entry.actual())
+            except (TypeError, ValueError):
+                if self.faults.on("threshold_on_non_numeric_accepted"):
+                    monitor = self.monitors.add(component, variable, type_, value, severity=severity)
+                    result["id"] = monitor.id
+                    result["status"] = "Accepted"
+                    return result
+                # The monitor type asks for a comparison the variable cannot take part in (N04).
+                return refuse("UnsupportedMonitorType", "InvalidValue")
         if type_ == "Delta" and isinstance(value, (int, float)) and value <= 0 and not self.faults.on(
             "negative_delta_accepted"
         ) and not self.faults.on("mixed_elements_all_accepted"):

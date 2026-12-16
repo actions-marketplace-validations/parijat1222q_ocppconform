@@ -1731,3 +1731,50 @@ async def run_n_61_cs(ctx: CaseContext) -> None:
         any(str(event.get("actualValue")) == str(current + 2) for event in alerts),
         f"alerts={[(e.get('actualValue'), e.get('trigger')) for e in alerts]} wanted={current + 2}",
     )
+
+
+@_n(
+    "TC_N_38_CS",
+    "Set Variable Monitoring - Not supported MonitorType",
+    "A threshold monitor on a variable the station cannot compare numbers with is refused with "
+    "UnsupportedMonitorType, before any judgement about the value it carries.",
+    "N04.FR.02",
+    (
+        "the monitor is not installed",
+        "the answer names the monitor type and the variable that was refused",
+    ),
+    FaultSpec(
+        name="threshold_on_non_numeric_accepted",
+        description="Installs a threshold monitor on a value that is not a number.",
+        expected_case="TC_N_38_CS",
+        expected_check="N38: the monitor is not installed",
+    ),
+)
+async def run_n_38_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "SetVariableMonitoring",
+        {
+            "setMonitoringData": [
+                {
+                    "id": 381,
+                    "transaction": False,
+                    "value": 1,
+                    "type": "UpperThreshold",
+                    "severity": 5,
+                    "component": {"name": "OCPPCommCtrlr"},
+                    "variable": {"name": "FileTransferProtocols"},
+                }
+            ]
+        },
+    )
+    results = response.get("setMonitoringResult") or []
+    first = results[0] if results else {}
+    ctx.check_equal("N38: the monitor is not installed", first.get("status"), "UnsupportedMonitorType")
+    ctx.check(
+        "N38: the answer names the monitor type and the variable that was refused",
+        first.get("type") == "UpperThreshold"
+        and (first.get("variable") or {}).get("name") == "FileTransferProtocols"
+        and ((first.get("component") or {}).get("name") == "OCPPCommCtrlr"),
+        f"result={first}",
+    )

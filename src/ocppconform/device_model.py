@@ -244,6 +244,7 @@ DEFAULTS: tuple[tuple, ...] = (
         "ReadOnly",
         "HTTPS",
         values="FTP,FTPS,HTTP,HTTPS,SFTP",
+        monitoring=True,
     ),
     V("OCPPCommCtrlr", "ResetRetryInterval", "integer", "ReadWrite", "30", unit="s"),
     V("OCPPCommCtrlr", "ResetRetries", "integer", "ReadWrite", "3"),
