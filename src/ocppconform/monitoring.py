@@ -17,7 +17,7 @@ drops everything the station was not born with.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .device_model import Component
 
@@ -80,6 +80,8 @@ class MonitorStore:
     """Every monitor the station holds, plus the level and base that apply to them."""
 
     monitors: dict[int, VariableMonitor] = field(default_factory=dict)
+    #: The monitors the station was born with, so FactoryDefault can restore them.
+    factory: dict[int, VariableMonitor] = field(default_factory=dict)
     next_id: int = 1
     #: MonitoringCtrlr.ActiveMonitoringLevel: an event whose severity is above this
     #: level is reported, and one at or below it is not.
@@ -109,14 +111,30 @@ class MonitorStore:
     def remove(self, monitor_id: int) -> VariableMonitor | None:
         return self.monitors.pop(monitor_id, None)
 
-    def apply_base(self, base: str) -> None:
-        """Select a monitoring base: the monitors outside it are removed (N03.FR.05)."""
+    def snapshot_factory(self) -> None:
+        """Remember the monitors the station was born with (N04.FR.15)."""
+        self.factory = {
+            monitor_id: replace(monitor) for monitor_id, monitor in self.monitors.items() if monitor.config != CUSTOM
+        }
+
+    def apply_base(self, base: str, on=None) -> None:
+        """Select a monitoring base: the monitors outside it are removed (N03.FR.05).
+
+        FactoryDefault also puts back the monitors it keeps as they were configured,
+        so a monitor the CSMS changed comes back with its original value and severity.
+        """
+        switch = on or (lambda name: False)
         self.base = base
         if base == "All":
             return
         keep = {HARD_WIRED} if base == "HardWiredOnly" else {HARD_WIRED, PRECONFIGURED}
         for monitor_id in [key for key, monitor in self.monitors.items() if monitor.config not in keep]:
             del self.monitors[monitor_id]
+        if switch("factory_default_keeps_modified"):
+            return
+        for monitor_id, original in self.factory.items():
+            if original.config in keep:
+                self.monitors[monitor_id] = replace(original)
 
     def for_variable(self, component: Component, variable: str) -> list[VariableMonitor]:
         return [
@@ -172,4 +190,5 @@ def default_monitors(connectors: tuple[tuple[int, int], ...]) -> MonitorStore:
     store.add(Component("ChargingStation"), "AvailabilityState", "Delta", 1, severity=5, config=PRECONFIGURED)
     for evse_id in sorted({evse for evse, _connector in connectors}):
         store.add(Component("EVSE", evse_id), "AvailabilityState", "Delta", 1, severity=5, config=PRECONFIGURED)
+    store.snapshot_factory()
     return store

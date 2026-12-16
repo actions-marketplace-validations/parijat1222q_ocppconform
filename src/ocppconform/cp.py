@@ -341,6 +341,8 @@ class ReferenceChargePoint:
         self.driver_display: dict[str, Any] = {}
         #: The variable monitors the station holds, and the level and base that apply.
         self.monitors = default_monitors(self.cfg.connectors)
+        #: The power each EVSE is delivering, which is what a Power monitor watches.
+        self.evse_power: dict[int, float] = {}
         self._firmware_task: asyncio.Task | None = None
         self._log_task: asyncio.Task | None = None
         self.outbox = Outbox()
@@ -878,11 +880,20 @@ class ReferenceChargePoint:
         }
         if self.faults.on("status_bad_connector_status"):
             payload["connectorStatus"] = "Charging"
+        previous_connector = self.connector_status.get((evse_id, connector_id))
+        previous_evse = self._variable_value(Component("EVSE", evse_id), "AvailabilityState")
         self.connector_status[(evse_id, connector_id)] = status
         state = self.evs.get((evse_id, connector_id))
         if state is not None:
             state.availability = status
         response = await self._send("StatusNotification", payload)
+        if previous_connector != status:
+            await self.check_monitors(
+                Component("Connector", evse_id, connector_id), "AvailabilityState", status, previous_connector
+            )
+            await self.check_monitors(
+                Component("EVSE", evse_id), "AvailabilityState", self._variable_value(Component("EVSE", evse_id), "AvailabilityState"), previous_evse
+            )
         if notify and status in ("Occupied", "Available", "Unavailable", "Reserved", "Faulted"):
             await self.notify_event(evse_id, connector_id, "Connector", "AvailabilityState", status)
         return response
@@ -908,6 +919,8 @@ class ReferenceChargePoint:
         value: str,
         *,
         trigger: str = "Delta",
+        monitoring_id: int | None = None,
+        severity: int | None = None,
     ) -> dict:
         event: dict = {
             "eventId": self._next_event_id(),
@@ -925,8 +938,12 @@ class ReferenceChargePoint:
                 comp_evse["connectorId"] = connector_id
             event["component"]["evse"] = comp_evse
             event["variable"]["instance"] = f"{evse_id}:{connector_id}"
+        if monitoring_id is not None:
+            event["variableMonitoringId"] = monitoring_id
+        if severity is not None:
+            event["severity"] = severity
         monitors = self.monitors.for_variable(Component(component, evse_id, connector_id), variable)
-        if monitors:
+        if monitors and severity is None:
             # An event carries the severity of the monitor that raised it.
             event["severity"] = min(monitor.severity for monitor in monitors)
         if self._monitoring_suppresses(component, evse_id, connector_id, variable):
@@ -1461,6 +1478,7 @@ class ReferenceChargePoint:
 
     async def start_energy_transfer(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         key = self._key(evse_id, connector_id)
+        await self._set_evse_power(key[0], float(self.device_model.get_int("EVSE", "Power", 22000) or 22000))
         self.evs[key].energy_transfer = True
         self.evs[key].power_path_closed = True
         if self.transactions.get(key) is None:
@@ -2645,12 +2663,17 @@ class ReferenceChargePoint:
             return result
         entry = self.device_model.find(component, variable)
         if entry is None:
-            return refuse("UnknownComponent", "NotFound")
+            if not self.faults.on("unknown_variable_accepted"):
+                return refuse("UnknownVariable", "NotFound")
+            monitor = self.monitors.add(component, variable, type_, value, severity=severity)
+            result["id"] = monitor.id
+            result["status"] = "Accepted"
+            return result
         if not entry.supports_monitoring:
             return refuse("Rejected", "NotSupported")
         if type_ == "Delta" and isinstance(value, (int, float)) and value <= 0 and not self.faults.on(
             "negative_delta_accepted"
-        ):
+        ) and not self.faults.on("mixed_elements_all_accepted"):
             return refuse("Rejected", "ValuePositiveOnly")
         if (
             type_ in ("UpperThreshold", "LowerThreshold")
@@ -2665,13 +2688,21 @@ class ReferenceChargePoint:
             existing = self.monitors.monitors.get(monitor_id)
             if existing is None:
                 return refuse("Rejected", "NotFound")
+            if (existing.component != component or existing.variable != variable) and not self.faults.on(
+                "monitor_moved_to_other_variable"
+            ):
+                # An id names one monitor on one variable; it cannot be moved (N39).
+                return refuse("Rejected", "InvalidValue")
             existing.component = component
             existing.variable = variable
             existing.type = type_
-            existing.severity = severity
+            if not self.faults.on("monitor_replace_ignored"):
+                existing.severity = severity
             existing.value = value
             result["id"] = monitor_id
             result["status"] = "Accepted"
+            if not self.faults.on("modified_threshold_not_checked"):
+                self._spawn(self._check_monitor_now(existing), name="cp-monitor-check")
             return result
         for monitor in self.monitors.monitors.values():
             if (
@@ -2707,6 +2738,8 @@ class ReferenceChargePoint:
                 self.monitors.monitors[monitor.id] = monitor
                 results.append({"status": "Rejected", "id": monitor_id, "statusInfo": {"reasonCode": "NotSupported"}})
                 continue
+            if self.faults.on("cleared_monitor_still_alerts"):
+                self.monitors.monitors[monitor.id] = monitor
             results.append({"status": "Accepted", "id": monitor_id})
         return {"clearMonitoringResult": results}
 
@@ -2721,7 +2754,7 @@ class ReferenceChargePoint:
         if self.faults.on("monitoring_base_keeps_custom"):
             self.monitors.base = base
         else:
-            self.monitors.apply_base(base)
+            self.monitors.apply_base(base, self.faults.on)
         self.device_model.set_value("MonitoringCtrlr", "ActiveMonitoringBase", base)
         return {"status": "Accepted"}
 
@@ -2740,6 +2773,92 @@ class ReferenceChargePoint:
             return {"status": "Rejected", "statusInfo": {"reasonCode": "ValueTooLow"}}
         self.monitors.level = severity
         return {"status": "Accepted"}
+
+    async def set_evse_power(self, evse_id: int, power: float) -> None:
+        """The EVSE starts or stops delivering power; a Power monitor watches this."""
+        await self._set_evse_power(evse_id, power)
+
+    async def _set_evse_power(self, evse_id: int, power: float) -> None:
+        """The EVSE delivers power or it does not; a Power monitor watches that."""
+        previous = self.evse_power.get(evse_id, 0.0)
+        if previous == power:
+            return
+        self.evse_power[evse_id] = power
+        await self.check_monitors(Component("EVSE", evse_id), "Power", power, previous)
+
+    # -------------------------------------------------------------- monitor events
+    def _variable_value(self, component: Component, variable: str):
+        """The value a monitored variable has right now, as the station holds it."""
+        if variable == "AvailabilityState":
+            if component.name == "Connector":
+                return self.connector_status.get((component.evse_id, component.connector_id))
+            if component.name == "EVSE":
+                keys = self._evse_keys(component.evse_id) if component.evse_id is not None else []
+                statuses = {self.connector_status.get(key) for key in keys}
+                if statuses & {"Unavailable", "Faulted"}:
+                    return "Unavailable"
+                if statuses & {"Occupied", "Charging", "SuspendedEV", "SuspendedEVSE"}:
+                    return "Occupied"
+                if statuses & {"Reserved"}:
+                    return "Reserved"
+                return "Available"
+            if component.name == "ChargingStation":
+                return self.device_model.get_value("ChargingStation", "AvailabilityState", "Available")
+        if variable == "Power" and component.name == "EVSE" and component.evse_id is not None:
+            return self.evse_power.get(component.evse_id, 0.0)
+        return None
+
+    @staticmethod
+    def _as_float(value) -> float | None:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    def _monitor_fires(self, monitor, new_value, previous_value) -> bool:
+        """Whether this monitor is triggered by the change it just saw (N07.FR.01 to N07.FR.06)."""
+        new_number = self._as_float(new_value)
+        if monitor.type == "UpperThreshold":
+            return new_number is not None and new_number > float(monitor.value)
+        if monitor.type == "LowerThreshold":
+            return new_number is not None and new_number < float(monitor.value)
+        if monitor.type == "Delta":
+            old_number = self._as_float(previous_value)
+            if new_number is not None and old_number is not None:
+                return abs(new_number - old_number) >= float(monitor.value)
+            return new_value != previous_value
+        return False
+
+    async def _raise_monitor_event(self, monitor, value) -> None:
+        await self.notify_event(
+            monitor.component.evse_id,
+            monitor.component.connector_id,
+            monitor.component.name,
+            monitor.variable,
+            str(value),
+            trigger="Alerting",
+            monitoring_id=monitor.id,
+            severity=monitor.severity,
+        )
+
+    async def check_monitors(self, component: Component, variable: str, new_value, previous_value) -> None:
+        """Evaluate the monitors on a variable that just changed."""
+        if self.faults.on("threshold_event_not_raised"):
+            return
+        for monitor in self.monitors.for_variable(component, variable):
+            if self._monitor_fires(monitor, new_value, previous_value):
+                await self._raise_monitor_event(monitor, new_value)
+
+    async def _check_monitor_now(self, monitor) -> None:
+        """A monitor that was just changed is checked against the value the variable has now (N07.FR.11)."""
+        value = self._variable_value(monitor.component, monitor.variable)
+        if value is None:
+            return
+        number = self._as_float(value)
+        if monitor.type == "UpperThreshold" and number is not None and number > float(monitor.value):
+            await self._raise_monitor_event(monitor, value)
+        elif monitor.type == "LowerThreshold" and number is not None and number < float(monitor.value):
+            await self._raise_monitor_event(monitor, value)
 
     # ------------------------------------------------------------- driver display
     def _show_message(self, message: dict | None, source: str, fault: str) -> None:

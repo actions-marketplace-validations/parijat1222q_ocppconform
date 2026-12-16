@@ -834,3 +834,353 @@ async def run_n_44_cs(ctx: CaseContext) -> None:
         monitor in ctx.cp.monitors.for_variable(component, "Power"),
         f"monitors={[m.id for m in ctx.cp.monitors.for_variable(component, 'Power')]}",
     )
+
+
+@_n(
+    "TC_N_37_CS",
+    "Set Variable Monitoring - Unknown Variable",
+    "A monitor on a variable the component does not have is answered UnknownVariable.",
+    "N04.FR.04",
+    (
+        "the monitor is answered UnknownVariable",
+        "the answer echoes the monitor that was asked for",
+    ),
+    FaultSpec(
+        name="unknown_variable_accepted",
+        description="Installs a monitor on a variable the component does not have.",
+        expected_case="TC_N_37_CS",
+        expected_check="N37: the monitor is answered UnknownVariable",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_37_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set_monitors(
+        ctx, _monitoring_data({"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}}, "unknownVariable", "Delta", 1, 5)
+    )
+    first = results[0] if results else {}
+    ctx.check_equal("N37: the monitor is answered UnknownVariable", first.get("status"), "UnknownVariable")
+    ctx.check(
+        "N37: the answer echoes the monitor that was asked for",
+        first.get("type") == "Delta"
+        and (first.get("variable") or {}).get("name") == "unknownVariable"
+        and (first.get("component") or {}).get("name") == "EVSE",
+        f"result={first}",
+    )
+
+
+@_n(
+    "TC_N_39_CS",
+    "Set Variable Monitoring - Component/Variable combination does NOT correspond",
+    "A monitor is installed on a non-numeric variable, and a request that names that id with another "
+    "variable is refused: an id names one monitor on one variable.",
+    "N04.FR.16",
+    (
+        "the monitor on the non-numeric variable is accepted",
+        "moving that monitor to another variable by id is refused",
+        "the report still carries the monitor where it was installed",
+    ),
+    FaultSpec(
+        name="monitor_moved_to_other_variable",
+        description="Moves a monitor to another variable because the request carried its id.",
+        expected_case="TC_N_39_CS",
+        expected_check="N39: moving that monitor to another variable by id is refused",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_39_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    non_numeric = _evse_component(ctx)
+    _clear_monitors(ctx, Component("EVSE", ctx.cp.cfg.evse_id), AVAILABILITY)
+    installed = await _set_monitors(ctx, _monitoring_data(non_numeric, AVAILABILITY, "Delta", 1, 5))
+    monitor_id = (installed[0] if installed else {}).get("id")
+    ctx.check(
+        "N39: the monitor on the non-numeric variable is accepted",
+        (installed[0] if installed else {}).get("status") == "Accepted" and isinstance(monitor_id, int),
+        f"result={installed[0] if installed else None}",
+    )
+    moved = await _set_monitors(
+        ctx, _monitoring_data(non_numeric, "Power", "Delta", 1, 5, id=monitor_id)
+    )
+    ctx.check_equal(
+        "N39: moving that monitor to another variable by id is refused",
+        (moved[0] if moved else {}).get("status"),
+        "Rejected",
+    )
+    await _report(ctx, 3901, component_variables=[{"component": non_numeric, "variable": {"name": AVAILABILITY}}])
+    reported = _monitor_report(ctx, 3901, non_numeric, AVAILABILITY)
+    ctx.check(
+        "N39: the report still carries the monitor where it was installed",
+        any((m.get("variableMonitoring") or [{}])[0].get("id") == monitor_id for m in reported),
+        f"reported={reported}",
+    )
+
+
+@_n(
+    "TC_N_40_CS",
+    "Set Variable Monitoring - Replace Variable Monitor",
+    "A request that names a monitor's id replaces that monitor, and the report shows the new severity.",
+    "N04.FR.12",
+    (
+        "the replacement is accepted",
+        "the report shows the monitor with its new severity",
+    ),
+    FaultSpec(
+        name="monitor_replace_ignored",
+        description="Answers Accepted for a replacement and keeps the old severity.",
+        expected_case="TC_N_40_CS",
+        expected_check="N40: the report shows the monitor with its new severity",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_40_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    _clear_monitors(ctx, Component("EVSE", ctx.cp.cfg.evse_id), AVAILABILITY)
+    installed = await _set_monitors(ctx, _monitoring_data(component, AVAILABILITY, "Delta", 1, 5))
+    monitor_id = (installed[0] if installed else {}).get("id")
+    replaced = await _set_monitors(ctx, _monitoring_data(component, AVAILABILITY, "Delta", 1, 4, id=monitor_id))
+    ctx.check_equal("N40: the replacement is accepted", (replaced[0] if replaced else {}).get("status"), "Accepted")
+    await _report(ctx, 4001, criteria=["DeltaMonitoring"], component_variables=[{"component": component, "variable": {"name": AVAILABILITY}}])
+    reported = _monitor_report(ctx, 4001, component, AVAILABILITY)
+    severities = [(m.get("variableMonitoring") or [{}])[0].get("severity") for m in reported]
+    ctx.check("N40: the report shows the monitor with its new severity", severities == [4], f"severities={severities}")
+
+
+@_n(
+    "TC_N_41_CS",
+    "Set Variable Monitoring - Return to FactoryDefault",
+    "A preconfigured monitor that the CSMS changed comes back as it was when the base is set to "
+    "FactoryDefault.",
+    "N03.FR.04, N04.FR.15",
+    (
+        "the station holds a preconfigured monitor",
+        "the change to that monitor is accepted",
+        "FactoryDefault brings the monitor back as it was configured",
+    ),
+    FaultSpec(
+        name="factory_default_keeps_modified",
+        description="Keeps the CSMS's change to a preconfigured monitor when the base returns to FactoryDefault.",
+        expected_case="TC_N_41_CS",
+        expected_check="N41: FactoryDefault brings the monitor back as it was configured",
+    ),
+    preconditions="a preconfigured monitor exists",
+)
+async def run_n_41_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = Component("EVSE", ctx.cp.cfg.evse_id)
+    original = next(
+        (m for m in ctx.cp.monitors.for_variable(component, AVAILABILITY) if m.config != "Custom"),
+        None,
+    )
+    ctx.check(
+        "N41: the station holds a preconfigured monitor",
+        original is not None,
+        f"monitors={[(m.id, m.config) for m in ctx.cp.monitors.for_variable(component, AVAILABILITY)]}",
+    )
+    if original is None:
+        return
+    original_severity = original.severity
+    changed_severity = original_severity + 1 if original_severity < 9 else 5
+    changed = await _set_monitors(
+        ctx, _monitoring_data({"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}}, AVAILABILITY, original.type, original.value, changed_severity, id=original.id)
+    )
+    ctx.check_equal("N41: the change to that monitor is accepted", (changed[0] if changed else {}).get("status"), "Accepted")
+    response = await ctx.send("SetMonitoringBase", {"monitoringBase": "FactoryDefault"})
+    ctx.check_equal("N41: SetMonitoringBaseResponse.status is Accepted", response.get("status"), "Accepted")
+    restored = next(
+        (m for m in ctx.cp.monitors.for_variable(component, AVAILABILITY) if m.id == original.id),
+        None,
+    )
+    ctx.check(
+        "N41: FactoryDefault brings the monitor back as it was configured",
+        restored is not None and restored.severity == original_severity,
+        f"restored={None if restored is None else (restored.id, restored.severity)} original={original_severity}",
+    )
+
+
+@_n(
+    "TC_N_43_CS",
+    "Set Variable Monitoring - First and third element valid, the second out of range",
+    "In one request the out-of-range element is refused and the two valid ones are installed.",
+    "N04.FR.01, N04.FR.14",
+    (
+        "the first element is accepted",
+        "the out-of-range element is refused",
+        "the third element is accepted",
+    ),
+    FaultSpec(
+        name="mixed_elements_all_accepted",
+        description="Installs every element of a request although one is out of range.",
+        expected_case="TC_N_43_CS",
+        expected_check="N43: the out-of-range element is refused",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_43_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    results = await _set_monitors(
+        ctx,
+        _monitoring_data(component, "Power", "UpperThreshold", 20000, 5),
+        _monitoring_data(component, "Power", "Delta", -1.0, 5),
+        _monitoring_data(component, "Power", "LowerThreshold", 100, 5),
+    )
+    statuses = [result.get("status") for result in results]
+    ctx.check_equal("N43: the first element is accepted", statuses[:1], ["Accepted"])
+    ctx.check_equal("N43: the out-of-range element is refused", statuses[1:2], ["Rejected"])
+    ctx.check_equal("N43: the third element is accepted", statuses[2:3], ["Accepted"])
+
+
+def _as_number(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _alert_events(ctx: CaseContext, since: int = 0) -> list[dict]:
+    return [
+        event
+        for frame in ctx.cp_calls("NotifyEvent")[since:]
+        for event in (frame.payload or {}).get("eventData") or []
+        if event.get("trigger") == "Alerting"
+    ]
+
+
+@_n(
+    "TC_N_20_CS",
+    "Alert Event - Threshold value exceeded",
+    "A Power monitor with an upper threshold raises an Alerting event when the station starts delivering "
+    "power above it.",
+    "N07.FR.01, N07.FR.02, N07.FR.07",
+    (
+        "the monitor is installed with its severity",
+        "an Alerting event reports the value above the threshold",
+        "the event names the monitor that raised it",
+    ),
+    FaultSpec(
+        name="threshold_event_not_raised",
+        description="Never raises an Alerting event for a monitor whose threshold is exceeded.",
+        expected_case="TC_N_20_CS",
+        expected_check="N20: an Alerting event reports the value above the threshold",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_20_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    installed = await _set_monitors(ctx, _monitoring_data(component, "Power", "UpperThreshold", 21000, 3))
+    ctx.check_equal(
+        "N20: the monitor is installed with its severity",
+        (installed[0] if installed else {}).get("status"),
+        "Accepted",
+    )
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.3)
+    alerts = _alert_events(ctx, seen)
+    ctx.check(
+        "N20: an Alerting event reports the value above the threshold",
+        any(_as_number(event.get("actualValue")) is not None and _as_number(event.get("actualValue")) > 21000 for event in alerts),
+        f"alerts={[(e.get('actualValue'), e.get('trigger')) for e in alerts]}",
+    )
+    ctx.check(
+        "N20: the event names the monitor that raised it",
+        any(event.get("variableMonitoringId") == (installed[0] if installed else {}).get("id") for event in alerts),
+        f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in alerts]}",
+    )
+
+
+@_n(
+    "TC_N_51_CS",
+    "Set Variable Monitoring - Modifying a VariableMonitor and trigger",
+    "Changing a monitor's threshold to a value the variable already exceeds raises the event at once.",
+    "N07.FR.11",
+    (
+        "the monitor is installed with a value the variable does not exceed",
+        "the changed threshold is accepted",
+        "an Alerting event follows the change",
+    ),
+    FaultSpec(
+        name="modified_threshold_not_checked",
+        description="Changes a monitor's threshold without checking the value the variable has now.",
+        expected_case="TC_N_51_CS",
+        expected_check="N51: an Alerting event follows the change",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_51_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    power = float(ctx.cp.device_model.get_int("EVSE", "Power", 22000) or 22000)
+    # The station delivers its rated power while charging, so the value that does not
+    # trigger is that rated power and the one that does is anything below it.
+    installed = await _set_monitors(ctx, _monitoring_data(component, "Power", "UpperThreshold", power, 5))
+    ctx.check_equal(
+        "N51: the monitor is installed with a value the variable does not exceed",
+        (installed[0] if installed else {}).get("status"),
+        "Accepted",
+    )
+    await ctx.send("SetMonitoringLevel", {"severity": 8})
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.3)
+    monitor_id = (installed[0] if installed else {}).get("id")
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    changed = await _set_monitors(ctx, _monitoring_data(component, "Power", "UpperThreshold", 0.0, 5, id=monitor_id))
+    ctx.check_equal("N51: the changed threshold is accepted", (changed[0] if changed else {}).get("status"), "Accepted")
+    await ctx.settle(0.4)
+    alerts = _alert_events(ctx, seen)
+    ctx.check(
+        "N51: an Alerting event follows the change",
+        any(event.get("variableMonitoringId") == monitor_id for event in alerts),
+        f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in alerts]}",
+    )
+
+
+@_n(
+    "TC_N_52_CS",
+    "Set Variable Monitoring - Removing a VariableMonitor",
+    "A monitor that raised an event can be cleared, and after that it raises nothing.",
+    "N07.FR.12",
+    (
+        "the monitor raises an Alerting event before it is cleared",
+        "ClearMonitoring accepts the monitor",
+        "the cleared monitor raises nothing afterwards",
+    ),
+    FaultSpec(
+        name="cleared_monitor_still_alerts",
+        description="Keeps alerting for a monitor the CSMS cleared.",
+        expected_case="TC_N_52_CS",
+        expected_check="N52: the cleared monitor raises nothing afterwards",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_52_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    installed = await _set_monitors(ctx, _monitoring_data(component, "Power", "UpperThreshold", 0.0, 5))
+    monitor_id = (installed[0] if installed else {}).get("id")
+    await ctx.send("SetMonitoringLevel", {"severity": 8})
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    await common.energy_transfer_started(ctx)
+    await ctx.settle(0.3)
+    ctx.check(
+        "N52: the monitor raises an Alerting event before it is cleared",
+        any(event.get("variableMonitoringId") == monitor_id for event in _alert_events(ctx, seen)),
+        f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in _alert_events(ctx, seen)]}",
+    )
+    cleared = await ctx.send("ClearMonitoring", {"id": [monitor_id]})
+    results = cleared.get("clearMonitoringResult") or []
+    ctx.check_equal("N52: ClearMonitoring accepts the monitor", (results[0] if results else {}).get("status"), "Accepted")
+    seen = len(ctx.cp_calls("NotifyEvent"))
+    # The station stops and starts delivering power again: a monitor that is really
+    # gone says nothing about it, and one that is still there fires again.
+    await ctx.cp.set_evse_power(ctx.cp.cfg.evse_id, 0.0)
+    await ctx.cp.set_evse_power(ctx.cp.cfg.evse_id, 25000.0)
+    await ctx.settle(0.4)
+    ctx.check(
+        "N52: the cleared monitor raises nothing afterwards",
+        not any(event.get("variableMonitoringId") == monitor_id for event in _alert_events(ctx, seen)),
+        f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in _alert_events(ctx, seen)]}",
+    )
