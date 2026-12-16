@@ -2518,3 +2518,57 @@ _unsupported_feature_case(
     "an EVSE sleep period",
     {"chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3, "evseSleep": True}]},
 )
+
+
+@case21(
+    id="TC_K_129_CS",
+    block=BLOCK,
+    title="Set Charging Profile - PriorityCharging - persistent over reboot",
+    purpose="A priority profile survives a reboot of the station and is reported back as it was set.",
+    requirements="K01.FR.27",
+    preconditions="SmartChargingCtrlr.SupportedAdditionalPurposes contains PriorityCharging",
+    assertions=(
+        "the priority profile is accepted",
+        "the profile is still there after the reboot",
+        "the station reports the profile as it was set",
+    ),
+    fault=FaultSpec(
+        name="priority_profile_lost_on_reboot_21",
+        description="Keeps priority profiles in volatile memory and loses them on a reboot.",
+        expected_case="TC_K_129_CS",
+        expected_check="K129: the profile is still there after the reboot",
+        station_switch="priority_profile_lost_on_reboot",
+    ),
+    notes=(
+        "The document's request for this case carries a chargingSchedule duration, which K01.FR.70 of the "
+        "specification forbids on a priority profile and requires the station to refuse. The profile is "
+        "therefore sent without a duration: the case is about persistence over a reboot, which K01.FR.27 "
+        "requires, and the document's own validation for a duration belongs to TC_K_104_CS, where it is "
+        "refused. The deviation is recorded here rather than silently following a request the station must "
+        "reject."
+    ),
+)
+async def tc_k_129_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    sent = _profile_with(1291, "PriorityCharging")
+    answer = await ctx.send("SetChargingProfile", sent)
+    ctx.check_equal("K129: the priority profile is accepted", answer.get("status"), "Accepted")
+    await common.booted(ctx)
+    response = await ctx.send(
+        "GetChargingProfiles", {"requestId": 12901, "chargingProfile": {"chargingProfileId": 1291}}
+    )
+    ctx.check_equal("K129: the profile is still there after the reboot", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    reported = _reported_profile(ctx, 12901)
+    expected = sent["chargingProfile"]
+    ctx.check_equal("K129: the station reports the profile as it was set", reported.get("id"), expected.get("id"))
+    ctx.check_equal(
+        "K129: the reported purpose is the one that was set",
+        reported.get("chargingProfilePurpose"),
+        expected.get("chargingProfilePurpose"),
+    )
+    ctx.check_equal(
+        "K129: the reported schedule is the one that was set",
+        reported.get("chargingSchedule"),
+        expected.get("chargingSchedule"),
+    )

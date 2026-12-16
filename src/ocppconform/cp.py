@@ -874,6 +874,13 @@ class ReferenceChargePoint:
             self.auth.cache.clear()
         if self.faults.on("profiles_lost_on_reboot"):
             self.charging_profiles.clear()
+        if self.faults.on("priority_profile_lost_on_reboot"):
+            # The station keeps the others but forgets the priority profile.
+            self.charging_profiles = {
+                profile_id: profile
+                for profile_id, profile in self.charging_profiles.items()
+                if profile.get("chargingProfilePurpose") != "PriorityCharging"
+            }
         if self.faults.on("charging_profile_max_lost_on_reboot"):
             # The station keeps the others but forgets the station-wide maximum.
             self.charging_profiles = {
