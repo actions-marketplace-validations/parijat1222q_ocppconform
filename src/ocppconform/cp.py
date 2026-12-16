@@ -190,6 +190,8 @@ class ChargePointConfig:
         "RandomizedDelay",
         "LimitAtSoC",
     )
+    #: Whether a VAT validation request names the EVSE it was typed at (C07).
+    vat_number_evse: bool = True
     #: What a payment terminal authorizes for one transaction (C05).
     payment_max_cost: float = 25.0
     payment_currency: str = "EUR"
@@ -477,6 +479,8 @@ class ReferenceChargePoint:
         self.randomized_delays: dict = {}
         #: Whether the station is sleeping the EVSE for the running transaction (Q10).
         self.evse_sleep: bool = False
+        #: The VAT numbers the driver typed and what the CSMS said about them (C07).
+        self.vat_results: dict[str, str | None] = {}
         #: Payment authorizations the terminal opened, by token (C05).
         self.payments: dict[str, dict] = {}
         #: The control mode the EV last asked for, when it asked for one (K16).
@@ -1761,6 +1765,18 @@ class ReferenceChargePoint:
             await self._tx_update(key, "EVConnectTimeout", "Idle")
 
     # -------------------------------------------------------------- authorize
+    async def validate_vat_number(self, number: str, *, evse_id: int | None = None) -> str | None:
+        """The driver types a VAT number at the payment terminal; the CSMS validates it (C07)."""
+        payload: dict = {"vatNumber": number}
+        if evse_id is not None or self.cfg.vat_number_evse:
+            payload["evseId"] = evse_id if evse_id is not None else self.cfg.evse_id
+        response = await self._send("VatNumberValidation", payload)
+        status = (response or {}).get("status")
+        self.vat_results[number] = status
+        if self.faults.on("vat_result_ignored") and status is not None:
+            self.vat_results[number] = "Accepted"
+        return status
+
     async def cancel_payment(self) -> dict:
         """The driver stops before the EV is connected: the terminal cancels the payment (C06).
 

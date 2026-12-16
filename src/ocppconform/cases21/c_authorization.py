@@ -1549,3 +1549,66 @@ async def tc_c_110_cs_21(ctx: CaseContext) -> None:
         bool(records) and all(record.get("released") for record in records),
         f"payments={records}",
     )
+
+
+@case21(
+    id="TC_C_108_CS",
+    block=BLOCK,
+    title="Payment terminal - VAT number validation",
+    purpose=(
+        "A VAT number the driver types at the terminal is sent to the CSMS for validation, and the station "
+        "keeps the answer it gets for each number."
+    ),
+    requirements="C07.FR.01, C07.FR.02",
+    preconditions="the station supports VAT number validation and has an integrated payment terminal",
+    assertions=(
+        "the station asks the CSMS about the first VAT number",
+        "the request names the EVSE it was typed at",
+        "the station keeps the refusal for the first number",
+        "the station keeps the acceptance for the second number",
+    ),
+    fault=FaultSpec(
+        name="vat_result_ignored_21",
+        description="Takes every VAT number as accepted, whatever the CSMS answered.",
+        expected_case="TC_C_108_CS",
+        expected_check="TC_C_108: the station keeps the refusal for the first number",
+        station_switch="vat_result_ignored",
+    ),
+)
+async def tc_c_108_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    invalid_number = "NL000000000B00"
+    valid_number = "NL123456789B01"
+    ctx.csms.override_next(
+        "VatNumberValidation",
+        {"vatNumber": invalid_number, "evseId": ctx.cp.cfg.evse_id, "status": "Rejected"},
+    )
+    await ctx.cp.validate_vat_number(invalid_number)
+    await ctx.settle(0.2)
+    requests = [frame.payload or {} for frame in ctx.cp_calls("VatNumberValidation")]
+    ctx.check(
+        "TC_C_108: the station asks the CSMS about the first VAT number",
+        any(item.get("vatNumber") == invalid_number for item in requests),
+        f"requests={requests}",
+    )
+    ctx.check(
+        "TC_C_108: the request names the EVSE it was typed at",
+        bool(requests) and requests[0].get("evseId") == ctx.cp.cfg.evse_id,
+        f"requests={requests}",
+    )
+    ctx.check_equal(
+        "TC_C_108: the station keeps the refusal for the first number",
+        ctx.cp.vat_results.get(invalid_number),
+        "Rejected",
+    )
+    ctx.csms.override_next(
+        "VatNumberValidation",
+        {"vatNumber": valid_number, "evseId": ctx.cp.cfg.evse_id, "status": "Accepted"},
+    )
+    await ctx.cp.validate_vat_number(valid_number)
+    await ctx.settle(0.2)
+    ctx.check_equal(
+        "TC_C_108: the station keeps the acceptance for the second number",
+        ctx.cp.vat_results.get(valid_number),
+        "Accepted",
+    )
