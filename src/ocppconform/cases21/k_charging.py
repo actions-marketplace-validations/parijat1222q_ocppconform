@@ -1101,3 +1101,214 @@ async def tc_k_100_cs_21(ctx: CaseContext) -> None:
     )
     await set_profile(profile(2, 1, 4.0, max_offline=2), "the refreshed profile with maxOfflineDuration")
     ctx.check_equal("K100: a profile set again after the reconnect applies", await limit_now(), 4.0)
+
+
+@case21(
+    id="TC_K_52_CS",
+    block=BLOCK,
+    title="EMS Control - Set / Update External Charging Limit - ChargingStationExternalConstraints in report",
+    purpose=(
+        "A charging limit that an external energy management system put on the station is reported "
+        "back as a profile with purpose ChargingStationExternalConstraints."
+    ),
+    requirements="K12.FR.05",
+    preconditions="an external charging limit has been submitted to the station",
+    assertions=(
+        "GetChargingProfilesResponse status is Accepted",
+        "the report carries the request id of the request",
+        "at least one ChargingStationExternalConstraints profile is reported",
+    ),
+    fault=FaultSpec(
+        name="external_constraints_not_reported_21",
+        description="Holds an external charging limit but leaves it out of the profile report.",
+        expected_case="TC_K_52_CS",
+        expected_check="K52: at least one ChargingStationExternalConstraints profile is reported",
+        station_switch="external_constraints_not_reported",
+    ),
+    notes=(
+        "The case's memory state is a limit an external system submitted. It is prepared through the "
+        "station's own interface for an external constraint, which is the same door an energy management "
+        "system uses; the report itself is the station's, not the case's."
+    ),
+)
+async def tc_k_52_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.install_external_constraint(52, 10.0, evse_id=ctx.cp.cfg.evse_id)
+    response = await ctx.send(
+        "GetChargingProfiles",
+        {
+            "requestId": 5201,
+            "chargingProfile": {"chargingProfilePurpose": "ChargingStationExternalConstraints"},
+        },
+    )
+    ctx.check_equal("K52: GetChargingProfilesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    reports = [frame.payload or {} for frame in ctx.cp_calls("ReportChargingProfiles")]
+    ctx.check("K52: a ReportChargingProfilesRequest was sent", bool(reports), "no report was sent")
+    if reports:
+        ctx.check_equal(
+            "K52: the report carries the request id of the request", reports[0].get("requestId"), 5201
+        )
+    purposes = [
+        profile.get("chargingProfilePurpose")
+        for report in reports
+        for profile in (report.get("chargingProfile") or [])
+    ]
+    ctx.check(
+        "K52: at least one ChargingStationExternalConstraints profile is reported",
+        "ChargingStationExternalConstraints" in purposes,
+        f"purposes={purposes}",
+    )
+
+
+def _priority_profile(profile_id: int, evse_id: int, **extra) -> dict:
+    period = {"startPeriod": 0, "limit": 6.0, "numberPhases": 3}
+    period.update(extra.pop("period", {}))
+    schedule = {
+        "id": profile_id,
+        "chargingRateUnit": "A",
+        "chargingSchedulePeriod": [period],
+    }
+    schedule.update(extra.pop("schedule", {}))
+    profile = {
+        "id": profile_id,
+        "stackLevel": 0,
+        "chargingProfilePurpose": "PriorityCharging",
+        "chargingProfileKind": "Absolute",
+        "chargingSchedule": schedule,
+    }
+    profile.update(extra)
+    return {"evseId": evse_id, "csChargingProfiles": profile}
+
+
+@case21(
+    id="TC_K_104_CS",
+    block=BLOCK,
+    title="Set Charging Profile - PriorityCharging",
+    purpose=(
+        "A priority profile that carries a duration, or that asks for anything other than charging, "
+        "is refused as an invalid schedule."
+    ),
+    requirements="K01.FR.70, K01.FR.71",
+    preconditions="SmartChargingCtrlr.SupportedAdditionalPurposes contains PriorityCharging",
+    assertions=(
+        "a station-wide priority profile with a duration is rejected",
+        "the rejection names an invalid schedule",
+        "a priority profile whose period leaves charging-only is rejected",
+        "that rejection names an invalid schedule too",
+    ),
+    fault=FaultSpec(
+        name="priority_profile_accepted_21",
+        description="Takes any priority profile, including one with a duration or with a discharging period.",
+        expected_case="TC_K_104_CS",
+        expected_check="K104: a station-wide priority profile with a duration is rejected",
+        station_switch="priority_profile_accepted",
+    ),
+    notes=(
+        "The document requires Rejected/InvalidSchedule for both requests without stating the rule that "
+        "makes them invalid. The station refuses exactly the two things that separate these profiles from "
+        "the priority profiles the document accepts elsewhere: a duration, and a period that is not "
+        "ChargingOnly. Both refusals are the station's, so the case would see a station that accepts them."
+    ),
+)
+async def tc_k_104_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    with_duration = await ctx.send(
+        "SetChargingProfile",
+        _priority_profile(1041, 0, schedule={"duration": 3600}),
+    )
+    ctx.check_equal(
+        "K104: a station-wide priority profile with a duration is rejected",
+        with_duration.get("status"),
+        "Rejected",
+    )
+    ctx.check_equal(
+        "K104: the rejection names an invalid schedule",
+        (with_duration.get("statusInfo") or {}).get("reasonCode"),
+        "InvalidSchedule",
+    )
+    discharging = await ctx.send(
+        "SetChargingProfile",
+        _priority_profile(1042, ctx.cp.cfg.evse_id, period={"operationMode": "Discharging"}),
+    )
+    ctx.check_equal(
+        "K104: a priority profile whose period leaves charging-only is rejected",
+        discharging.get("status"),
+        "Rejected",
+    )
+    ctx.check_equal(
+        "K104: that rejection names an invalid schedule too",
+        (discharging.get("statusInfo") or {}).get("reasonCode"),
+        "InvalidSchedule",
+    )
+
+
+def _delay_profile(profile_id: int, purpose: str, delay: int) -> dict:
+    return {
+        "evseId": 0,
+        "csChargingProfiles": {
+            "id": profile_id,
+            "stackLevel": 0,
+            "chargingProfilePurpose": purpose,
+            "chargingProfileKind": "Absolute",
+            "chargingSchedule": {
+                "id": profile_id,
+                "chargingRateUnit": "A",
+                "randomizedDelay": delay,
+                "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
+            },
+        },
+    }
+
+
+@case21(
+    id="TC_K_107_CS",
+    block=BLOCK,
+    title="Set Charging Profile - randomizedDelay - validations",
+    purpose=(
+        "A randomized delay is accepted where a transaction follows the schedule and refused on the "
+        "purposes no transaction follows."
+    ),
+    requirements="K01.FR.95",
+    preconditions="SmartChargingCtrlr.SupportsFeature[RandomizedDelay] is true",
+    assertions=(
+        "a station maximum profile with a randomized delay is rejected",
+        "the same profile without a delay is accepted",
+        "a priority profile with a randomized delay is rejected",
+        "the same priority profile without a delay is accepted",
+        "a local generation profile with a randomized delay is rejected",
+        "the same local generation profile without a delay is accepted",
+    ),
+    fault=FaultSpec(
+        name="randomized_delay_any_purpose_21",
+        description="Accepts a randomized delay on every purpose, including the ones no transaction follows.",
+        expected_case="TC_K_107_CS",
+        expected_check="K107: a station maximum profile with a randomized delay is rejected",
+        station_switch="randomized_delay_any_purpose",
+    ),
+)
+async def tc_k_107_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    pairs = (
+        ("ChargingStationMaxProfile", 1071, 1072, "station maximum"),
+        ("PriorityCharging", 1073, 1074, "priority"),
+        ("LocalGeneration", 1075, 1076, "local generation"),
+    )
+    for purpose, delayed_id, plain_id, label in pairs:
+        delayed = await ctx.send("SetChargingProfile", _delay_profile(delayed_id, purpose, 900))
+        ctx.check_equal(
+            f"K107: a {label} profile with a randomized delay is rejected",
+            delayed.get("status"),
+            "Rejected",
+        )
+        ctx.check_equal(
+            f"K107: the {label} rejection names an invalid schedule",
+            (delayed.get("statusInfo") or {}).get("reasonCode"),
+            "InvalidSchedule",
+        )
+        plain = await ctx.send("SetChargingProfile", _delay_profile(plain_id, purpose, 0))
+        ctx.check_equal(
+            f"K107: the same {label} profile without a delay is accepted",
+            plain.get("status"),
+            "Accepted",
+        )

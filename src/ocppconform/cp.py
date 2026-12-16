@@ -439,6 +439,8 @@ class ReferenceChargePoint:
         self.charging_profiles: dict[int, dict] = {}
         #: Profiles that an offline period longer than their maxOfflineDuration invalidated.
         self.invalid_profiles: set = set()
+        #: Charging limits an external system put on the station, by profile id (K12).
+        self.external_constraints: dict[int, dict] = {}
         #: DER controls the CSMS installed, by controlId (R01, R04).
         self.der_controls: dict[str, dict] = {}
         #: The operation mode the station is running in (2.1, K01.FR.110).
@@ -3925,8 +3927,16 @@ class ReferenceChargePoint:
         declared = self.device_model.get_value("SmartChargingCtrlr", "RateUnit") or "A"
         return {part.strip() for part in str(declared).split(",") if part.strip()}
 
-    def _charging_profile_error(self, evse_id, profile: dict) -> str | None:
-        """Why a profile is rejected, or None when it is acceptable."""
+    def _charging_profile_error(self, evse_id, profile: dict) -> str | dict | None:
+        """Why a profile is rejected, or None when it is acceptable.
+
+        A string answer is a bare Rejected/NotSupported; a dict is the whole response
+        body, for the rules that name a reason code.
+        """
+
+        def invalid_schedule() -> dict:
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidSchedule"}}
+
         if not self.device_model.get_bool("SmartChargingCtrlr", "Enabled"):
             return "NotSupported"
         purpose = profile.get("chargingProfilePurpose")
@@ -3965,7 +3975,41 @@ class ReferenceChargePoint:
             return "Rejected"
         if profile.get("chargingProfileKind") == "Recurring" and self.faults.on("recurring_profile_rejected"):
             return "Rejected"
+        # A randomized delay spreads the start of a transaction schedule over time. It means
+        # nothing on a station-wide or a local-generation profile, which no transaction follows.
+        delay = schedule.get("randomizedDelay")
+        if (
+            delay
+            and purpose not in ("TxProfile", "TxDefaultProfile")
+            and not self.faults.on("randomized_delay_any_purpose")
+        ):
+            return invalid_schedule()
+        if purpose == "PriorityCharging" and not self.faults.on("priority_profile_accepted"):
+            # A priority profile overrides the running charge for as long as it is set; it
+            # carries no duration of its own and it only ever asks for charging.
+            periods = schedule.get("chargingSchedulePeriod") or []
+            if schedule.get("duration") is not None:
+                return invalid_schedule()
+            if any(
+                (period.get("operationMode") or "ChargingOnly") != "ChargingOnly" for period in periods
+            ):
+                return invalid_schedule()
         return None
+
+    def install_external_constraint(self, profile_id: int, limit: float, *, evse_id: int = 0) -> None:
+        """Record a charging limit an external system imposed on the station (K12)."""
+        self.external_constraints[profile_id] = {
+            "id": profile_id,
+            "stackLevel": 0,
+            "chargingProfilePurpose": "ChargingStationExternalConstraints",
+            "chargingProfileKind": "Absolute",
+            "evseId": evse_id,
+            "chargingSchedule": {
+                "id": profile_id,
+                "chargingRateUnit": "A",
+                "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
+            },
+        }
 
     async def _on_set_charging_profile(self, call: rpc.Call) -> dict:
         self._guard(call.action)
@@ -3975,7 +4019,7 @@ class ReferenceChargePoint:
         profile = payload.get("csChargingProfiles") or payload.get("chargingProfile") or {}
         error = self._charging_profile_error(evse_id, profile)
         if error:
-            return {"status": error}
+            return error if isinstance(error, dict) else {"status": error}
         profile_id = profile.get("id")
         if profile_id is None:
             return {"status": "Rejected"}
@@ -4083,7 +4127,10 @@ class ReferenceChargePoint:
         payload = call.payload or {}
         criteria = payload.get("chargingProfile") or {}
         found = []
-        for profile in self.charging_profiles.values():
+        held = list(self.charging_profiles.values())
+        if not self.faults.on("external_constraints_not_reported"):
+            held.extend(self.external_constraints.values())
+        for profile in held:
             if (
                 criteria.get("chargingProfileId") is not None
                 and profile.get("id") != criteria["chargingProfileId"]
