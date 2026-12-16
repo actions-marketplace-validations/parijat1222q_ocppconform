@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .device_model import VARIABLES_21
 from .cp import CSMS_ACTIONS, ChargePointConfig, ReferenceChargePoint
 from .faults import Faults
 
@@ -58,6 +59,7 @@ class ReferenceChargePoint21(ReferenceChargePoint):
     csms_actions = ACTIONS_21
     reserve_now_evse_field = "evse"
     der_variables = True
+    extra_variables = VARIABLES_21
 
     def __init__(self, config: ChargePoint21Config | None = None, faults: Faults | None = None) -> None:
         super().__init__(config or ChargePoint21Config(), faults)

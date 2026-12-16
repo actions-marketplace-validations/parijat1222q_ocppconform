@@ -172,6 +172,10 @@ class ChargePointConfig:
     display_languages: tuple[str, ...] = ("en", "de")
     der_control_types: tuple[str, ...] = ("FixedVar", "LimitMaxDischarge")
     v2x_session: bool = False
+    #: The limit, in amps, the station's own external-constraint profile carries when an
+    #: external system has handed it one. A station that generates that profile says so
+    #: here; a station that does not is a station that never generates one.
+    external_constraint_limit: float = 16.0
     v2x_measurands_started: tuple[str, ...] = ("Power.Active.Export", "Current.Export")
     v2x_measurands_updated: tuple[str, ...] = ("Power.Active.Export", "Current.Export", "Voltage")
     v2x_measurands_ended: tuple[str, ...] = ("Power.Active.Export",)
@@ -339,6 +343,8 @@ class ReferenceChargePoint:
     csms_actions: tuple[str, ...] = CSMS_ACTIONS
     #: Whether the station reports the DER controller component (2.1 only).
     der_variables: bool = False
+    #: Device-model variables only this protocol version declares.
+    extra_variables: tuple = ()
     #: How ReserveNowRequest names the EVSE. 2.0.1 has a flat ``evseId``; 2.1
     #: replaced it with an ``evse`` object, so the field follows the protocol.
     reserve_now_evse_field: str = "evseId"
@@ -366,6 +372,7 @@ class ReferenceChargePoint:
             network_slots=self.cfg.network_profile_slots,
             connector_types=self.cfg.connector_types,
             der_variables=self.der_variables,
+            extra_variables=self.extra_variables,
         )
         if self.cfg.identity_writable:
             identity = self.device_model.find(Component("SecurityCtrlr"), "Identity")
@@ -441,6 +448,8 @@ class ReferenceChargePoint:
         self.invalid_profiles: set = set()
         #: Charging limits an external system put on the station, by profile id (K12).
         self.external_constraints: dict[int, dict] = {}
+        if self._external_constraint_band():
+            self.generate_external_constraint()
         #: DER controls the CSMS installed, by controlId (R01, R04).
         self.der_controls: dict[str, dict] = {}
         #: The operation mode the station is running in (2.1, K01.FR.110).
@@ -3971,6 +3980,15 @@ class ReferenceChargePoint:
                 and not lenient
             ):
                 return "Rejected"
+        band = self._external_constraint_band()
+        if (
+            band
+            and profile.get("id") is not None
+            and 0 < int(profile["id"]) <= band
+            and not self.faults.on("external_constraint_id_band_ignored")
+        ):
+            # Those ids belong to the profiles the station generates itself (K01.FR.81).
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidProfileId"}}
         if purpose == "ChargingStationMaxProfile" and evse_id != 0:
             return "Rejected"
         if profile.get("chargingProfileKind") == "Recurring" and self.faults.on("recurring_profile_rejected"):
@@ -3995,6 +4013,28 @@ class ReferenceChargePoint:
             ):
                 return invalid_schedule()
         return None
+
+    def _external_constraint_band(self) -> int:
+        """How many profile ids the station keeps for its own external constraints (0 = none)."""
+        return self.device_model.get_int("SmartChargingCtrlr", "MaxExternalConstraintsId", 0)
+
+    def _next_external_constraint_id(self) -> int:
+        band = self._external_constraint_band()
+        if band:
+            for candidate in range(1, band + 1):
+                if candidate not in self.external_constraints:
+                    return candidate
+        return max(self.external_constraints, default=0) + 1
+
+    def generate_external_constraint(self, limit: float | None = None) -> int:
+        """Install the station's own external-constraint profile, as it does when an EMS limits it."""
+        profile_id = self._next_external_constraint_id()
+        if self.faults.on("station_constraint_id_outside_band"):
+            profile_id = self._external_constraint_band() + 1
+        self.install_external_constraint(
+            profile_id, self.cfg.external_constraint_limit if limit is None else limit
+        )
+        return profile_id
 
     def install_external_constraint(self, profile_id: int, limit: float, *, evse_id: int = 0) -> None:
         """Record a charging limit an external system imposed on the station (K12)."""

@@ -1312,3 +1312,137 @@ async def tc_k_107_cs_21(ctx: CaseContext) -> None:
             plain.get("status"),
             "Accepted",
         )
+
+
+def _constraint_band(band: str):
+    return lambda config: replace(
+        config, variables={("SmartChargingCtrlr", "MaxExternalConstraintsId"): band}
+    )
+
+
+@case21(
+    id="TC_K_109_CS",
+    block=BLOCK,
+    title="EMS Control - Set Charging Profile - MaxExternalConstraintsId",
+    purpose=(
+        "With an id band reserved for its own external constraints, the station reports the constraint it "
+        "generated inside that band."
+    ),
+    requirements="K01.FR.81",
+    preconditions="SmartChargingCtrlr.MaxExternalConstraintsId is 10",
+    assertions=(
+        "GetChargingProfilesResponse status is Accepted",
+        "the report carries the request id of the request",
+        "every reported profile is an external constraint",
+        "every reported constraint id is inside the reserved band",
+    ),
+    fault=FaultSpec(
+        name="station_constraint_id_outside_band_21",
+        description="Numbers its own external constraint above the band it reserved for them.",
+        expected_case="TC_K_109_CS",
+        expected_check="K109: every reported constraint id is inside the reserved band",
+        station_switch="station_constraint_id_outside_band",
+    ),
+    configure=_constraint_band("10"),
+    notes=(
+        "The station generates one external-constraint profile at start-up when a band is configured, which "
+        "is the prerequisite the document states. The band comes from the device model, so a station that "
+        "reserves no ids generates nothing."
+    ),
+)
+async def tc_k_109_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "GetChargingProfiles",
+        {
+            "requestId": 10901,
+            "chargingProfile": {"chargingProfilePurpose": "ChargingStationExternalConstraints"},
+        },
+    )
+    ctx.check_equal("K109: GetChargingProfilesResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    reports = [frame.payload or {} for frame in ctx.cp_calls("ReportChargingProfiles")]
+    ctx.check("K109: a ReportChargingProfilesRequest was sent", bool(reports), "no report was sent")
+    if reports:
+        ctx.check_equal(
+            "K109: the report carries the request id of the request", reports[0].get("requestId"), 10901
+        )
+    profiles = [profile for report in reports for profile in (report.get("chargingProfile") or [])]
+    ctx.check("K109: at least one constraint is reported", bool(profiles), "the report carried no profile")
+    purposes = {profile.get("chargingProfilePurpose") for profile in profiles}
+    ctx.check_equal(
+        "K109: every reported profile is an external constraint",
+        purposes,
+        {"ChargingStationExternalConstraints"},
+    )
+    ids = [profile.get("id") for profile in profiles]
+    ctx.check(
+        "K109: every reported constraint id is inside the reserved band",
+        all(isinstance(profile_id, int) and 0 < profile_id <= 10 for profile_id in ids),
+        f"ids={ids}",
+    )
+
+
+@case21(
+    id="TC_K_110_CS",
+    block=BLOCK,
+    title="EMS Control - Set Charging Profile - MaxExternalConstraintsId - validations",
+    purpose=(
+        "A profile id inside the band the station reserved for its own external constraints is refused as an "
+        "invalid profile id, and one above the band is accepted."
+    ),
+    requirements="K01.FR.81",
+    preconditions="SmartChargingCtrlr.MaxExternalConstraintsId is 99",
+    assertions=(
+        "a profile at the top of the reserved band is rejected",
+        "the rejection names an invalid profile id",
+        "a profile inside the reserved band is rejected too",
+        "that rejection names an invalid profile id as well",
+        "a profile id above the band is accepted",
+    ),
+    fault=FaultSpec(
+        name="external_constraint_id_band_ignored_21",
+        description="Takes a charging profile numbered inside the band it reserved for its own constraints.",
+        expected_case="TC_K_110_CS",
+        expected_check="K110: a profile at the top of the reserved band is rejected",
+        station_switch="external_constraint_id_band_ignored",
+    ),
+    configure=_constraint_band("99"),
+)
+async def tc_k_110_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+
+    def profile(profile_id: int) -> dict:
+        return {
+            "evseId": 0,
+            "csChargingProfiles": {
+                "id": profile_id,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxDefaultProfile",
+                "chargingProfileKind": "Absolute",
+                "chargingSchedule": {
+                    "id": 1,
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
+                },
+            },
+        }
+
+    at_top = await ctx.send("SetChargingProfile", profile(99))
+    ctx.check_equal(
+        "K110: a profile at the top of the reserved band is rejected", at_top.get("status"), "Rejected"
+    )
+    ctx.check_equal(
+        "K110: the rejection names an invalid profile id",
+        (at_top.get("statusInfo") or {}).get("reasonCode"),
+        "InvalidProfileId",
+    )
+    inside = await ctx.send("SetChargingProfile", profile(50))
+    ctx.check_equal("K110: a profile inside the reserved band is rejected too", inside.get("status"), "Rejected")
+    ctx.check_equal(
+        "K110: that rejection names an invalid profile id as well",
+        (inside.get("statusInfo") or {}).get("reasonCode"),
+        "InvalidProfileId",
+    )
+    above = await ctx.send("SetChargingProfile", profile(100))
+    ctx.check_equal("K110: a profile id above the band is accepted", above.get("status"), "Accepted")

@@ -458,6 +458,14 @@ MANDATORY_VARIABLES: tuple[tuple[str, str, str | None], ...] = (
 )
 
 
+#: Variables that only the 2.1 station declares. Kept out of DEFAULTS so a 2.0.1
+#: station reports exactly the components and variables 2.0.1 defines.
+VARIABLES_21 = (
+    # The id band the station keeps for its own external-constraint profiles (K01).
+    V("SmartChargingCtrlr", "MaxExternalConstraintsId", "integer", "ReadWrite", "0"),
+)
+
+
 class DeviceModel:
     """Component/variable storage plus the Get/Set operations on it."""
 
@@ -468,6 +476,7 @@ class DeviceModel:
         network_slots: tuple[int, ...] = (),
         connector_types: tuple[str, ...] = (),
         der_variables: bool = False,
+        extra_variables: tuple = (),
     ) -> None:
         self.connectors = connectors
         self._entries: dict[VariableKey, VariableEntry] = {}
@@ -496,6 +505,18 @@ class DeviceModel:
                     values_list=values,
                     supports_monitoring=monitoring,
                 )
+        for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in extra_variables:
+            key = VariableKey(component, variable, instance)
+            self._entries[key] = VariableEntry(
+                key=key,
+                data_type=data_type,
+                mutability=mutability,
+                values={"Actual": value},
+                unit=unit,
+                max_limit=maximum,
+                values_list=values,
+                supports_monitoring=monitoring,
+            )
         evse_ids = sorted({evse for evse, _connector in connectors})
         for evse_id in evse_ids:
             for component, variable, instance, data_type, mutability, value, unit, maximum, values, monitoring in EVSE_VARIABLES:
