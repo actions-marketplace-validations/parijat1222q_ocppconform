@@ -133,8 +133,23 @@ def _write_reports(result: SuiteResult, out_dir: Path, formats: list[str], stem:
 
 
 # --------------------------------------------------------------------- run
+def _cases_for(protocol: str, wanted: list[str] | None) -> list:
+    """The cases of one protocol, optionally narrowed by id or id prefix."""
+    if protocol == "2.1":
+        from . import runner21
+
+        registry = runner21.register_all()
+    else:
+        registry = all_cases()
+    if not wanted:
+        return registry
+    chosen = [case for case in registry if case.id in wanted or any(case.id.startswith(w) for w in wanted)]
+    return chosen
+
+
 async def _cmd_run(args: argparse.Namespace) -> int:
-    cases = find(args.case) if args.case else all_cases()
+    protocol = getattr(args, "protocol", "2.0.1")
+    cases = _cases_for(protocol, args.case)
     faults = build(args.fault)
     cfg = config_mod.set_active(
         config_mod.load(
@@ -154,15 +169,24 @@ async def _cmd_run(args: argparse.Namespace) -> int:
     cases, not_run, declaration = _apply_pics(
         cases, getattr(args, "pics", None) or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")
     )
-    runner = SuiteRunner(
-        csms_config=cfg.csms_config(),
-        cp_config=cfg.cp_config(),
-        faults=faults,
-        case_timeout=cfg.get("run", "case_timeout"),
-        verbose=args.verbose,
-        on_case=None if args.quiet else _print_case,
-    )
-    protocol = getattr(args, "protocol", "2.0.1")
+    if protocol == "2.1":
+        from . import runner21
+
+        runner = runner21.SuiteRunner21(
+            faults=faults,
+            case_timeout=cfg.get("run", "case_timeout"),
+            verbose=args.verbose,
+            on_case=None if args.quiet else _print_case,
+        )
+    else:
+        runner = SuiteRunner(
+            csms_config=cfg.csms_config(),
+            cp_config=cfg.cp_config(),
+            faults=faults,
+            case_timeout=cfg.get("run", "case_timeout"),
+            verbose=args.verbose,
+            on_case=None if args.quiet else _print_case,
+        )
     if protocol == "1.6":
         cases16 = runner16.find16(args.case or None) if hasattr(runner16, "find16") else runner16.register_all()
         result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
@@ -422,7 +446,15 @@ async def _run_fault16(name: str, spec: "object", args: argparse.Namespace):
 
 def _faults_for(protocol: str) -> list[str]:
     """The faults that belong to one protocol, so a matrix never mixes the two."""
-    ids = {case.id for case in (runner16.register_all() if protocol == "1.6" else all_cases())}
+    if protocol == "1.6":
+        registry = runner16.register_all()
+    elif protocol == "2.1":
+        from . import runner21
+
+        registry = runner21.register_all()
+    else:
+        registry = all_cases()
+    ids = {case.id for case in registry}
     return [name for name in fault_names() if CATALOGUE[name].expected_case in ids]
 
 
@@ -554,12 +586,17 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--wait", type=float, default=None, help="seconds to wait for the external charge point to connect")
     run.add_argument("--config", default=None, metavar="PATH", help="configuration file (default: ./ocppconform.toml)")
     run.add_argument("--pics", default=None, metavar="PATH", help="capability declaration; cases it leaves untestable are reported by id")
-    run.add_argument("--protocol", default="2.0.1", choices=("2.0.1", "1.6"), help="which case registry to run (default 2.0.1)")
+    run.add_argument(
+        "--protocol",
+        default="2.0.1",
+        choices=("2.0.1", "2.1", "1.6"),
+        help="which case registry to run (default 2.0.1)",
+    )
 
     ci_parser = sub.add_parser("ci", help="run the suite for a pipeline: JUnit XML, JSON, exit code")
     ci_parser.add_argument("--config", default=None, metavar="PATH")
     ci_parser.add_argument("--pics", default=None, metavar="PATH")
-    ci_parser.add_argument("--protocol", default="2.0.1", choices=("2.0.1", "1.6"))
+    ci_parser.add_argument("--protocol", default="2.0.1", choices=("2.0.1", "2.1", "1.6"))
     ci_parser.add_argument("--case", action="append", default=[], metavar="ID")
     ci_parser.add_argument("--block", default="", metavar="A,B", help="only these blocks")
     ci_parser.add_argument("--fault", action="append", default=[], metavar="NAME")
