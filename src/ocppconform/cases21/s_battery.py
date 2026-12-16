@@ -151,7 +151,9 @@ async def tc_s_104_cs_21(ctx: CaseContext) -> None:
     assertions=(
         "the periodic monitor with a stream is accepted",
         "the stream is opened for the monitor",
+        "the station accepts the request that clears the monitor",
         "the stream is closed when the monitor is cleared",
+        "no stream message follows the close",
     ),
     fault=FaultSpec(
         name="periodic_event_stream_not_closed_21",
@@ -174,7 +176,9 @@ async def tc_n_108_cs_21(ctx: CaseContext) -> None:
                     "severity": 4,
                     "component": {"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}},
                     "variable": {"name": "Power"},
-                    "periodicEventStream": {"interval": 10, "values": 30},
+                    # The interval is short so the case can see a stream message arrive, and then
+                    # see none arrive after the close, inside one command's run time.
+                    "periodicEventStream": {"interval": 2, "values": 30},
                 }
             ]
         },
@@ -194,13 +198,29 @@ async def tc_n_108_cs_21(ctx: CaseContext) -> None:
         and ((opened[-1].get("constantStreamData") or {}).get("variableMonitoringId")) == monitor_id,
         f"open requests={opened}",
     )
-    await ctx.csms.call("ClearVariableMonitoring", {"id": [monitor_id]})
+    cleared = await ctx.csms.call("ClearVariableMonitoring", {"id": [monitor_id]})
+    cleared_result = (cleared.get("clearMonitoringResult") or [{}])[0]
+    ctx.check(
+        "TC_N_108: the station accepts the request that clears the monitor",
+        cleared_result.get("status") == "Accepted" and cleared_result.get("id") == monitor_id,
+        f"result={cleared_result}",
+    )
     await ctx.settle(0.4)
     closed = ctx.payloads("ClosePeriodicEventStream")
     ctx.check(
         "TC_N_108: the stream is closed when the monitor is cleared",
         bool(closed) and closed[-1].get("id") == monitor_id,
         f"close requests={closed}",
+    )
+    # The document's post-scenario validation: once the stream is closed, nothing more may
+    # arrive on it (Errata 2026-11 6.2.56, pages 755/756).
+    before = len(ctx.cp_calls("NotifyPeriodicEventStream"))
+    await ctx.settle(2.2)
+    after = ctx.cp_calls("NotifyPeriodicEventStream")[before:]
+    ctx.check(
+        "TC_N_108: no stream message follows the close",
+        not after,
+        f"stream messages after the close={len(after)}",
     )
 
 
