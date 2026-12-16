@@ -786,3 +786,105 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("TC_Q_120: a local frequency profile with a signal curve is accepted", third.get("status"), "Accepted")
     signal = await ctx.send("AFRRSignal", {"activationTime": "2026-01-01T00:00:00Z", "signal": 0.0})
     ctx.check_equal("TC_Q_120: a signal is accepted once the profile carries the signal curve", signal.get("status"), "Accepted")
+
+
+@case21(
+    id="TC_Q_122_CS",
+    block="Q",
+    title="Local V2X control for load balancing - threshold validations",
+    purpose=(
+        "A profile that asks for local load balancing is refused while any of the four thresholds the "
+        "station balances against is empty, and accepted once all four are configured."
+    ),
+    requirements="Q09.FR.02",
+    preconditions="the station supports LocalLoadBalancing, a V2X transaction is running",
+    assertions=(
+        "an empty upper threshold refuses the profile",
+        "an empty lower threshold refuses the profile",
+        "an empty upper offset refuses the profile",
+        "an empty lower offset refuses the profile",
+        "a fully configured station accepts the profile",
+    ),
+    fault=FaultSpec(
+        name="local_load_balancing_profile_accepted_21",
+        description="Installs a local load balancing profile although a threshold it needs is empty.",
+        expected_case="TC_Q_122_CS",
+        expected_check="TC_Q_122: an empty upper threshold refuses the profile",
+        station_switch="local_load_balancing_profile_accepted",
+    ),
+    notes=(
+        "Each threshold is emptied on its own, the way the document walks through them, and the profile "
+        "is sent after every change."
+    ),
+)
+async def tc_q_122_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("SmartChargingCtrlr", "RateUnit", "A,W")
+    await common.energy_transfer_started(ctx)
+    transaction_id = ctx.cp.transaction.transaction_id
+    evse_id = ctx.cp.cfg.evse_id
+    defaults = {"UpperThreshold": "2000", "LowerThreshold": "1000", "UpperOffset": "200", "LowerOffset": "300"}
+
+    async def set_thresholds(values: dict) -> dict:
+        return await ctx.send(
+            "SetVariables",
+            {
+                "setVariableData": [
+                    {
+                        "attributeValue": value,
+                        "component": {"name": "V2XChargingCtrlr"},
+                        "variable": {"name": "V2XLocalLoadBalancing", "instance": instance},
+                    }
+                    for instance, value in values.items()
+                ]
+            },
+        )
+
+    async def send_profile(profile_id: int) -> dict:
+        return await ctx.send(
+            "SetChargingProfile",
+            {
+                "evseId": evse_id,
+                "chargingProfile": {
+                    "id": profile_id,
+                    "stackLevel": 0,
+                    "chargingProfilePurpose": "TxProfile",
+                    "chargingProfileKind": "Relative",
+                    "transactionId": transaction_id,
+                    "chargingSchedule": {
+                        "id": profile_id,
+                        "chargingRateUnit": "W",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "LocalLoadBalancing"}],
+                    },
+                },
+            },
+        )
+
+    labels = {
+        "UpperThreshold": "upper threshold",
+        "LowerThreshold": "lower threshold",
+        "UpperOffset": "upper offset",
+        "LowerOffset": "lower offset",
+    }
+    for index, instance in enumerate(("UpperThreshold", "LowerThreshold", "UpperOffset", "LowerOffset"), start=1):
+        values = dict(defaults)
+        values[instance] = ""
+        response = await set_thresholds(values)
+        statuses = [item.get("attributeStatus") for item in response.get("setVariableResult") or []]
+        ctx.check(
+            f"TC_Q_122: the station takes the emptied {labels[instance]}",
+            statuses == ["Accepted"] * len(values),
+            f"statuses={statuses}",
+        )
+        profile_response = await send_profile(900 + index)
+        ctx.check(
+            f"TC_Q_122: an empty {labels[instance]} refuses the profile",
+            profile_response.get("status") == "Rejected"
+            and (profile_response.get("statusInfo") or {}).get("reasonCode") == "MissingDevModelInfo",
+            f"response={profile_response}",
+        )
+    restored = await set_thresholds(defaults)
+    statuses = [item.get("attributeStatus") for item in restored.get("setVariableResult") or []]
+    ctx.check("TC_Q_122: the station takes the four configured thresholds", statuses == ["Accepted"] * 4, f"statuses={statuses}")
+    accepted = await send_profile(910)
+    ctx.check_equal("TC_Q_122: a fully configured station accepts the profile", accepted.get("status"), "Accepted")

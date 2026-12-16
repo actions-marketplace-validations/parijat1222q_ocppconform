@@ -6099,6 +6099,10 @@ class ReferenceChargePoint:
             frequency_error = self._local_frequency_error(profile)
             if frequency_error is not None:
                 return frequency_error
+        if not self.faults.on("local_load_balancing_profile_accepted"):
+            balancing_error = self._local_load_balancing_error(profile)
+            if balancing_error is not None:
+                return balancing_error
         profile_id = profile.get("id")
         if profile_id is None:
             return {"status": "Rejected"}
@@ -6172,6 +6176,23 @@ class ReferenceChargePoint:
                 return {"status": "Rejected", "statusInfo": {"reasonCode": "NoFreqWattCurve"}}
             if any(period.get(field) is not None for field in forbidden):
                 return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidSchedule"}}
+        return None
+
+    def _local_load_balancing_error(self, profile: dict) -> dict | None:
+        """A LocalLoadBalancing period needs every threshold the station balances against (Q09).
+
+        The station cannot balance against a threshold it does not have, so a profile that asks
+        for local load balancing while one of the four configured values is empty is refused
+        as MissingDevModelInfo rather than silently ignored.
+        """
+        periods = (self._profile_schedule(profile) or {}).get("chargingSchedulePeriod") or []
+        for period in periods:
+            if (period.get("operationMode") or "") != "LocalLoadBalancing":
+                continue
+            for instance in ("UpperThreshold", "LowerThreshold", "UpperOffset", "LowerOffset"):
+                value = self.device_model.get_value("V2XChargingCtrlr", "V2XLocalLoadBalancing", instance=instance)
+                if value in (None, ""):
+                    return {"status": "Rejected", "statusInfo": {"reasonCode": "MissingDevModelInfo"}}
         return None
 
     def _fill_external_periods(self, profile: dict) -> None:

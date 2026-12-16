@@ -237,6 +237,11 @@ DEFAULTS: tuple[tuple, ...] = (
     V("OCPPCommCtrlr", "ActiveNetworkProfile", "integer", "ReadOnly", "1"),
     V("OCPPCommCtrlr", "MessageTimeout", "integer", "ReadOnly", "30", instance="Default", unit="s"),
     V("OCPPCommCtrlr", "WebSocketPingInterval", "integer", "ReadWrite", "30", unit="s"),
+    # The thresholds a local load balancing profile is checked against (Q09).
+    V("V2XChargingCtrlr", "V2XLocalLoadBalancing", "integer", "ReadWrite", "2000", instance="UpperThreshold"),
+    V("V2XChargingCtrlr", "V2XLocalLoadBalancing", "integer", "ReadWrite", "1000", instance="LowerThreshold"),
+    V("V2XChargingCtrlr", "V2XLocalLoadBalancing", "integer", "ReadWrite", "200", instance="UpperOffset"),
+    V("V2XChargingCtrlr", "V2XLocalLoadBalancing", "integer", "ReadWrite", "300", instance="LowerOffset"),
     V(
         "OCPPCommCtrlr",
         "FileTransferProtocols",
@@ -730,6 +735,11 @@ class DeviceModel:
                 result["attributeStatusInfo"] = {"reasonCode": "ReadOnly"}
             elif attribute_type not in entry.values:
                 result["attributeStatus"] = "NotSupportedAttributeType"
+            elif value == "":
+                # An empty attributeValue means the variable has no value: the CSMS uses it to
+                # blank a setting it can no longer supply (Q09).
+                entry.values[attribute_type] = ""
+                result["attributeStatus"] = "Accepted"
             elif not value_matches(entry.data_type, value):
                 result["attributeStatus"] = "Rejected"
                 result["attributeStatusInfo"] = {"reasonCode": "InvalidValue"}
