@@ -2094,3 +2094,118 @@ async def tc_k_112_cs_21(ctx: CaseContext) -> None:
         third is not None and abs(third - 7200) <= 2,
         f"periods={periods}",
     )
+
+
+@case21(
+    id="TC_K_123_CS",
+    block=BLOCK,
+    title="Charging Profile - Dynamic - Validations",
+    purpose=(
+        "A dynamic profile is one schedule with one period that starts at 0, an update interval belongs to a "
+        "dynamic profile only, and a schedule that is not dynamic has no update to take."
+    ),
+    requirements="K24.FR.02, K24.FR.03",
+    preconditions="SmartChargingCtrlr.SupportsFeature[DynamicProfiles] is true",
+    assertions=(
+        "a dynamic profile with two periods is rejected",
+        "a dynamic profile with two schedules is rejected",
+        "a dynamic profile whose period does not start at 0 is rejected",
+        "an update interval on a relative profile is rejected",
+        "a relative profile without an update interval is accepted",
+        "an update for a schedule that is not dynamic is rejected",
+    ),
+    fault=FaultSpec(
+        name="dynamic_profile_shape_accepted_21",
+        description="Takes a dynamic profile with two periods instead of the one period it may carry.",
+        expected_case="TC_K_123_CS",
+        expected_check="K123: a dynamic profile with two periods is rejected",
+        station_switch="dynamic_profile_shape_accepted",
+    ),
+)
+async def tc_k_123_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+
+    def payload(profile_id: int, **schedule_extra) -> dict:
+        schedule = {
+            "id": profile_id,
+            "chargingRateUnit": "A",
+            "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 8.0, "numberPhases": 3}],
+        }
+        schedule.update(schedule_extra.pop("schedule", {}))
+        profile = {
+            "id": profile_id,
+            "stackLevel": 0,
+            "chargingProfilePurpose": "ChargingStationMaxProfile",
+            "chargingProfileKind": "Dynamic",
+            "chargingSchedule": schedule,
+        }
+        profile.update(schedule_extra)
+        return {"evseId": 0, "chargingProfile": profile}
+
+    two_periods = await ctx.send(
+        "SetChargingProfile",
+        payload(
+            1231,
+            schedule={
+                "chargingSchedulePeriod": [
+                    {"startPeriod": 0, "limit": 8.0, "numberPhases": 3},
+                    {"startPeriod": 900, "limit": 4.0, "numberPhases": 3},
+                ]
+            },
+        ),
+    )
+    ctx.check_equal("K123: a dynamic profile with two periods is rejected", two_periods.get("status"), "Rejected")
+    two_schedules = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": 0,
+            "chargingProfile": {
+                "id": 1232,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "ChargingStationMaxProfile",
+                "chargingProfileKind": "Dynamic",
+                "chargingSchedule": [
+                    {
+                        "id": 1,
+                        "chargingRateUnit": "A",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 8.0, "numberPhases": 3}],
+                    },
+                    {
+                        "id": 2,
+                        "chargingRateUnit": "A",
+                        "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 16.0, "numberPhases": 3}],
+                    },
+                ],
+            },
+        },
+    )
+    ctx.check_equal("K123: a dynamic profile with two schedules is rejected", two_schedules.get("status"), "Rejected")
+    late_start = await ctx.send(
+        "SetChargingProfile",
+        payload(
+            1233,
+            schedule={
+                "chargingSchedulePeriod": [{"startPeriod": 1, "limit": 8.0, "numberPhases": 3}]
+            },
+        ),
+    )
+    ctx.check_equal(
+        "K123: a dynamic profile whose period does not start at 0 is rejected",
+        late_start.get("status"),
+        "Rejected",
+    )
+    relative_interval = await ctx.send(
+        "SetChargingProfile",
+        payload(1234, chargingProfileKind="Relative", dynUpdateInterval=10),
+    )
+    ctx.check_equal(
+        "K123: an update interval on a relative profile is rejected",
+        relative_interval.get("status"),
+        "Rejected",
+    )
+    relative = await ctx.send("SetChargingProfile", payload(123, chargingProfileKind="Relative"))
+    ctx.check_equal("K123: a relative profile without an update interval is accepted", relative.get("status"), "Accepted")
+    update = await ctx.send(
+        "UpdateDynamicSchedule", {"chargingProfileId": 123, "scheduleUpdate": {"limit": 6.0}}
+    )
+    ctx.check_equal("K123: an update for a schedule that is not dynamic is rejected", update.get("status"), "Rejected")

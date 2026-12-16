@@ -3997,6 +3997,24 @@ class ReferenceChargePoint:
             return "Rejected"
         if profile.get("chargingProfileKind") == "Recurring" and self.faults.on("recurring_profile_rejected"):
             return "Rejected"
+        kind = profile.get("chargingProfileKind")
+        if kind == "Dynamic" and not self.faults.on("dynamic_profile_shape_accepted"):
+            # A dynamic profile is one schedule with one period, and that period starts at 0:
+            # the CSMS moves its limits with UpdateDynamicSchedule, not with more periods.
+            if isinstance(profile.get("chargingSchedule"), list) and len(profile["chargingSchedule"]) != 1:
+                return "Rejected"
+            periods = schedule.get("chargingSchedulePeriod") or []
+            if len(periods) != 1:
+                return "Rejected"
+            if periods and periods[0].get("startPeriod") != 0:
+                return "Rejected"
+        if (
+            profile.get("dynUpdateInterval") is not None
+            and kind != "Dynamic"
+            and not self.faults.on("dynamic_update_interval_any_kind")
+        ):
+            # An update interval is a property of a dynamic schedule.
+            return "Rejected"
         # A randomized delay spreads the start of a transaction schedule over time. It means
         # nothing on a station-wide or a local-generation profile, which no transaction follows.
         delay = schedule.get("randomizedDelay")
@@ -4230,6 +4248,15 @@ class ReferenceChargePoint:
         profile_id = payload.get("chargingProfileId")
         profile = self.charging_profiles.get(profile_id)
         if profile is None:
+            return {"status": "Rejected"}
+        schedule = profile.get("chargingSchedule") or {}
+        if isinstance(schedule, list):
+            schedule = schedule[0] if schedule else {}
+        dynamic = profile.get("chargingProfileKind") == "Dynamic" or any(
+            period.get("operationMode") for period in (schedule.get("chargingSchedulePeriod") or [])
+        )
+        if not dynamic:
+            # There is no dynamic schedule here for the CSMS to update.
             return {"status": "Rejected"}
         if self.faults.on("dynamic_schedule_update_ignored"):
             return {"status": "Accepted"}
