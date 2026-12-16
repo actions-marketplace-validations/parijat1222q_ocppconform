@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, F, G, J, K, L, M, N, O, P, R are 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 263 implemented, 0 excluded, 315 not implemented.
+578 charge-point cases in the document: 265 implemented, 0 excluded, 313 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -580,8 +580,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_R_102_CS | Configure DER control - Clearing controlTypes | not_implemented |  |
 | TC_R_103_CS | Configure DER control - Validations | implemented |  |
 | TC_R_104_CS | Configure DER control - Superseding future DER control | implemented |  |
-| TC_R_105_CS | Configure DER control - Superseding active DER control | not_implemented |  |
-| TC_R_106_CS | Configure DER control - Active DER control supersedes new DER | not_implemented |  |
+| TC_R_105_CS | Configure DER control - Superseding active DER control | implemented |  |
+| TC_R_106_CS | Configure DER control - Active DER control supersedes new DER | implemented |  |
 | TC_R_108_CS | Charging station reporting a DER event | not_implemented |  |
 | TC_S_102_CS | Battery Swap - Remote Start - not enough batteries | not_implemented |  |
 | TC_S_104_CS | Battery Swap - Charging - Variables validation | not_implemented |  |

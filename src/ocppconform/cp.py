@@ -4708,6 +4708,19 @@ class ReferenceChargePoint:
             superseded.append(control_id)
         return superseded
 
+    def _der_is_due(self, control: dict) -> bool:
+        """Whether a control applies now: no start time, or one that has passed."""
+        start = _parse_ocpp_time(control.get("startTime"))
+        return start is None or start <= self._display_now()
+
+    async def _notify_der_start_stop(self, control_id: str, started: bool, superseded: list[str]) -> None:
+        if self.faults.on("der_start_not_notified"):
+            return
+        payload: dict = {"controlId": control_id, "started": started, "timestamp": utc_now()}
+        if superseded:
+            payload["supersededIds"] = superseded
+        await self._send("NotifyDERStartStop", payload)
+
     async def _on_set_der_control(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         payload = call.payload or {}
@@ -4720,13 +4733,45 @@ class ReferenceChargePoint:
         superseded = self._der_superseded(control)
         if self.faults.on("der_supersede_not_reported"):
             superseded = []
-        for control_id in superseded:
-            self.der_controls[control_id]["isSuperseded"] = True
+        # A control that is running with a higher priority number supersedes the new one
+        # instead of being replaced by it (R04.FR.20).
+        active = [
+            control_id
+            for control_id, existing in self.der_controls.items()
+            if existing["controlType"] == control["controlType"]
+            and not existing["isDefault"]
+            and not existing.get("isSuperseded")
+            and existing.get("started")
+            and (existing.get("priority") or 0) > (control.get("priority") or 0)
+        ]
+        if active and not self.faults.on("der_active_superseded_by_new"):
+            new_is_superseded = True
+        else:
+            new_is_superseded = False
+            for control_id in superseded:
+                self.der_controls[control_id]["isSuperseded"] = True
+                if self.der_controls[control_id].get("started"):
+                    self.der_controls[control_id]["started"] = False
+        stored = dict(control, isSuperseded=new_is_superseded)
         if not self.faults.on("der_control_not_stored"):
-            self.der_controls[control["controlId"]] = dict(control, isSuperseded=False)
+            self.der_controls[control["controlId"]] = stored
         response: dict = {"status": "Accepted"}
-        if superseded:
+        if new_is_superseded:
+            response["supersededIds"] = [control["controlId"]]
+        elif superseded:
             response["supersededIds"] = superseded
+        if not control["isDefault"] and self._der_is_due(control):
+            if new_is_superseded:
+                self._spawn(
+                    self._notify_der_start_stop(control["controlId"], False, active),
+                    name="cp-der-startstop",
+                )
+            else:
+                stored["started"] = True
+                self._spawn(
+                    self._notify_der_start_stop(control["controlId"], True, superseded),
+                    name="cp-der-startstop",
+                )
         return response
 
     async def _on_clear_der_control(self, call: rpc.Call) -> dict:

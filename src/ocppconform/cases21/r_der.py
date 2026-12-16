@@ -251,3 +251,110 @@ async def tc_r_101_cs_21(ctx: CaseContext) -> None:
         not missing,
         f"missing={missing}",
     )
+
+
+def _start_stop(ctx: CaseContext) -> list[dict]:
+    return [frame.payload or {} for frame in ctx.cp_calls("NotifyDERStartStop")]
+
+
+@case21(
+    id="TC_R_105_CS",
+    block=BLOCK,
+    title="Configure DER control - Superseding active DER control",
+    purpose="A running control is superseded by a higher-priority one, and the station reports both start and stop.",
+    requirements="R04.FR.06, R04.FR.21, R04.FR.22",
+    assertions=(
+        "the first control starts and is reported as started",
+        "the second control starts and names the control it superseded",
+        "the superseded control is reported stopped",
+    ),
+    fault=FaultSpec(
+        name="der_start_not_notified_21",
+        description="Applies a DER control without telling the CSMS it started.",
+        expected_case="TC_R_105_CS",
+        expected_check="R105: the first control starts and is reported as started",
+        station_switch="der_start_not_notified",
+    ),
+)
+async def tc_r_105_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _clear_all(ctx)
+    first = await ctx.send("SetDERControl", _control("control1", is_default=False, priority=6))
+    ctx.check_equal("R105: the first control is accepted", first.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    started = _start_stop(ctx)
+    ctx.check(
+        "R105: the first control starts and is reported as started",
+        any(p.get("controlId") == "control1" and p.get("started") is True for p in started),
+        f"notifications={started}",
+    )
+    second = await ctx.send("SetDERControl", _control("control2", is_default=False, priority=9))
+    ctx.check_equal("R105: the second control is accepted", second.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    notifications = _start_stop(ctx)
+    ctx.check(
+        "R105: the second control starts and names the control it superseded",
+        any(
+            p.get("controlId") == "control2" and p.get("started") is True and p.get("supersededIds") == ["control1"]
+            for p in notifications
+        ),
+        f"notifications={notifications}",
+    )
+    ctx.check(
+        "R105: the superseded control is reported stopped",
+        any(p.get("controlId") == "control1" and p.get("started") is False for p in notifications)
+        or ctx.cp.der_controls.get("control1", {}).get("started") is False,
+        f"notifications={notifications} control1={ctx.cp.der_controls.get('control1')}",
+    )
+
+
+@case21(
+    id="TC_R_106_CS",
+    block=BLOCK,
+    title="Configure DER control - Active DER control supersedes new DER control",
+    purpose="A running control with a higher priority number supersedes a new one instead of being replaced by it.",
+    requirements="R04.FR.06, R04.FR.20",
+    assertions=(
+        "the running control starts",
+        "the new control is the one reported as superseded",
+        "the report shows the running control active and the new one superseded",
+    ),
+    fault=FaultSpec(
+        name="der_active_superseded_by_new_21",
+        description="Lets a lower-priority control replace the one that is running.",
+        expected_case="TC_R_106_CS",
+        expected_check="R106: the new control is the one reported as superseded",
+        station_switch="der_active_superseded_by_new",
+    ),
+)
+async def tc_r_106_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await _clear_all(ctx)
+    first = await ctx.send("SetDERControl", _control("control1", is_default=False, priority=9))
+    ctx.check_equal("R106: the first control is accepted", first.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    ctx.check(
+        "R106: the running control starts",
+        any(p.get("controlId") == "control1" and p.get("started") is True for p in _start_stop(ctx)),
+        f"notifications={_start_stop(ctx)}",
+    )
+    second = await ctx.send("SetDERControl", _control("control2", is_default=False, priority=3))
+    ctx.check_equal("R106: the new control is accepted", second.get("status"), "Accepted")
+    ctx.check_equal(
+        "R106: the new control is the one reported as superseded", second.get("supersededIds"), ["control2"]
+    )
+    await ctx.settle(0.3)
+    response = await ctx.send("GetDERControl", {"requestId": 10601, "isDefault": False})
+    ctx.check_equal("R106: GetDERControlResponse status is Accepted", response.get("status"), "Accepted")
+    await ctx.settle(0.4)
+    entries = {
+        entry.get("id"): entry
+        for frame in ctx.cp_calls("ReportDERControl")
+        for entry in (frame.payload or {}).get("fixedVar") or []
+    }
+    ctx.check(
+        "R106: the report shows the running control active and the new one superseded",
+        entries.get("control1", {}).get("isSuperseded") is False
+        and entries.get("control2", {}).get("isSuperseded") is True,
+        f"entries={entries}",
+    )
