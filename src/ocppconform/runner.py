@@ -90,6 +90,8 @@ class SuiteResult:
     faults: list[str]
     case_timeout_s: float
     mode: str = "simulated"
+    #: How many cases ran at once, so a slow report can be read against it.
+    concurrency: int = 1
     coverage: dict | None = None
     #: Which document this run's cases come from, so a report cannot claim the wrong one.
     ocpp_version: str = OCPP_VERSION
@@ -167,6 +169,7 @@ class SuiteResult:
                 "mode": self.mode,
                 "faults": self.faults,
                 "case_timeout_s": self.case_timeout_s,
+                "concurrency": self.concurrency,
                 "python": sys.version.split()[0],
                 "platform": platform.platform(),
             },
@@ -229,6 +232,7 @@ class SuiteRunner:
             faults=self.faults.enabled(),
             case_timeout_s=self.case_timeout,
             mode="simulated",
+            concurrency=1,
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
@@ -262,6 +266,7 @@ class SuiteRunner:
             faults=self.faults.enabled(),
             case_timeout_s=self.case_timeout,
             mode="simulated",
+            concurrency=max(1, concurrency),
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,

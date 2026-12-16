@@ -122,6 +122,38 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ReportHeaderTest(unittest.TestCase):
+    """A report read weeks later has to say how long a case was allowed to take."""
+
+    def test_the_markdown_header_names_the_timeout_and_the_concurrency(self) -> None:
+        out = Path(tempfile.mkdtemp())
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+        done = subprocess.run(
+            [sys.executable, "-m", "ocppconform", "run", "--case", "TC_A_01_CS",
+             "--concurrency", "1", "--case-timeout", "45", "--format", "md",
+             "--out", str(out), "--quiet"],
+            cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=300,
+        )
+        self.assertEqual(0, done.returncode, done.stderr)
+        text = (out / "suite.md").read_text(encoding="utf-8")
+        self.assertIn("- Case timeout: 45s per case", text)
+        self.assertIn("concurrency 1", text)
+
+    def test_the_json_records_the_same_numbers(self) -> None:
+        out = Path(tempfile.mkdtemp())
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+        done = subprocess.run(
+            [sys.executable, "-m", "ocppconform", "run", "--case", "TC_A_01_CS",
+             "--concurrency", "1", "--case-timeout", "45", "--format", "json",
+             "--out", str(out), "--quiet"],
+            cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=300,
+        )
+        self.assertEqual(0, done.returncode, done.stderr)
+        run = json.loads((out / "suite.json").read_text(encoding="utf-8"))["run"]
+        self.assertEqual(run["case_timeout_s"], 45)
+        self.assertEqual(run["concurrency"], 1)
+
+
 class SlowestCasesTest(unittest.TestCase):
     """A station that stalls on one message should be visible without reading 400 rows."""
 
