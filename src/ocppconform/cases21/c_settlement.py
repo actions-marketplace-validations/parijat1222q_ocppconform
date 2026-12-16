@@ -1190,3 +1190,74 @@ async def tc_e_105_cs_21(ctx: CaseContext) -> None:
         bool(reached),
         f"triggerReasons={[payload.get('triggerReason') for payload in ctx.payloads('TransactionEvent')]}",
     )
+
+
+@case21(
+    id="TC_E_106_CS",
+    block="E",
+    title="Transactions with fixed cost, energy or time - CS specifies energy limit",
+    purpose=(
+        "The station reports the energy limit the CSMS puts on a session, and when the session reaches it the "
+        "station reports the limit being reached and stops the energy flow."
+    ),
+    requirements="E11.FR.01, E11.FR.02, E11.FR.03",
+    preconditions="State is EnergyTransferStarted",
+    assertions=(
+        "the energy limit the CSMS set is reported on the transaction",
+        "the shortened energy limit is reported",
+        "the session reports the energy limit being reached",
+    ),
+    fault=FaultSpec(
+        name="energy_limit_not_enforced_21",
+        description="Ignores an energy limit the CSMS put on the transaction.",
+        expected_case="TC_E_106_CS",
+        expected_check="TC_E_106: the session reports the energy limit being reached",
+        station_switch="transaction_limit_not_enforced",
+    ),
+    timeout=180.0,
+    notes=(
+        "The document sets 20 kWh and then 2 kWh, which at the station's power would take minutes of real time; "
+        "the case keeps the first limit as the document has it and shortens the second to a few watt hours, so the "
+        "rule under test is the same and the case finishes in seconds."
+    ),
+)
+async def tc_e_106_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.cp.device_model.set_value("SampledDataCtrlr", "TxUpdatedInterval", "1")
+    await common.ev_connected_pre_session(ctx)
+    await common.energy_transfer_started(ctx)
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxEnergy": 20000, "currency": "EUR"}})
+    await ctx.cp.suspend_evse()
+    await ctx.settle(0.8)
+    limits = [
+        float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxEnergy") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+    ]
+    ctx.check(
+        "TC_E_106: the energy limit the CSMS set is reported on the transaction",
+        any(abs(value - 20000) <= 0.01 for value in limits),
+        f"limits={limits}",
+    )
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxEnergy": 30, "currency": "EUR"}})
+    await ctx.cp.resume_evse()
+    await ctx.settle(0.8)
+    limits = [
+        float(((payload.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxEnergy") or 0)
+        for payload in ctx.payloads("TransactionEvent")
+    ]
+    ctx.check(
+        "TC_E_106: the shortened energy limit is reported",
+        any(abs(value - 30) <= 0.01 for value in limits),
+        f"limits={limits}",
+    )
+    await ctx.settle(8.0)
+    reached = [
+        payload for payload in ctx.payloads("TransactionEvent") if payload.get("triggerReason") == "EnergyLimitReached"
+    ]
+    ctx.check(
+        "TC_E_106: the session reports the energy limit being reached",
+        bool(reached)
+        and abs(float(((reached[-1].get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxEnergy") or 0) - 30)
+        <= 0.01,
+        f"reached={reached}",
+    )
