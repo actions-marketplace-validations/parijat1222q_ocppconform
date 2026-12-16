@@ -2825,6 +2825,11 @@ class ReferenceChargePoint:
             result["id"] = monitor.id
             result["status"] = "Accepted"
             return result
+        if self.faults.on("periodic_monitor_rejected") and (data or {}).get("type") in (
+            "Periodic",
+            "PeriodicClockAligned",
+        ):
+            return refuse("Rejected", "NotSupported")
         entry = self.device_model.find(component, variable)
         if entry is None:
             if not self.faults.on("unknown_variable_accepted"):

@@ -179,3 +179,80 @@ tc_n_103_cs_21 = case21(
         station_switch="log_upload_never_reports",
     ),
 )(_auth_log_case("N103", "Retrieve Log Information - Authentication - HTTPS", 10301, "https"))
+
+
+def _periodic_monitor_case(case_id: str, title: str, monitor_type: str, value: int, severity: int):
+    async def body(ctx: CaseContext) -> None:
+        await common.booted(ctx)
+        response = await ctx.send(
+            "SetVariableMonitoring",
+            {
+                "setMonitoringData": [
+                    {
+                        "transaction": False,
+                        "value": value,
+                        "type": monitor_type,
+                        "severity": severity,
+                        "component": {"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}},
+                        "variable": {"name": "Power"},
+                    }
+                ]
+            },
+        )
+        result = (response.get("setMonitoringResult") or [{}])[0]
+        ctx.check(f"{case_id}: the monitor is given an id", result.get("id") is not None, f"result={result}")
+        ctx.check_equal(f"{case_id}: the monitor is accepted", result.get("status"), "Accepted")
+        ctx.check_equal(f"{case_id}: the monitor type is echoed", result.get("type"), monitor_type)
+        ctx.check_equal(f"{case_id}: the severity is echoed", result.get("severity"), severity)
+        ctx.check_equal(
+            f"{case_id}: the component is echoed",
+            (result.get("component") or {}).get("name"),
+            "EVSE",
+        )
+
+    return body
+
+
+tc_n_105_cs_21 = case21(
+    id="TC_N_105_CS",
+    block=BLOCK,
+    title="Set Variable Monitoring - Set Frequent Periodic Variable Monitoring",
+    purpose="A one-second periodic monitor is accepted and the station echoes what it was asked for.",
+    requirements="N05 (periodic monitoring)",
+    assertions=(
+        "the monitor is given an id",
+        "the monitor is accepted",
+        "the monitor type is echoed",
+        "the severity is echoed",
+        "the component is echoed",
+    ),
+    fault=FaultSpec(
+        name="periodic_monitor_rejected_21",
+        description="Refuses a periodic monitor.",
+        expected_case="TC_N_105_CS",
+        expected_check="N105: the monitor is accepted",
+        station_switch="periodic_monitor_rejected",
+    ),
+)(_periodic_monitor_case("N105", "frequent periodic", "Periodic", 1, 5))
+
+tc_n_106_cs_21 = case21(
+    id="TC_N_106_CS",
+    block=BLOCK,
+    title="Set Variable Monitoring - Set Frequent Periodic Variable Monitoring (clock aligned)",
+    purpose="A clock-aligned periodic monitor is accepted and the station echoes what it was asked for.",
+    requirements="N05 (periodic monitoring)",
+    assertions=(
+        "the monitor is given an id",
+        "the monitor is accepted",
+        "the monitor type is echoed",
+        "the severity is echoed",
+        "the component is echoed",
+    ),
+    fault=FaultSpec(
+        name="clock_aligned_monitor_rejected_21",
+        description="Refuses a clock-aligned periodic monitor.",
+        expected_case="TC_N_106_CS",
+        expected_check="N106: the monitor is accepted",
+        station_switch="periodic_monitor_rejected",
+    ),
+)(_periodic_monitor_case("N106", "clock aligned periodic", "PeriodicClockAligned", 900, 5))
