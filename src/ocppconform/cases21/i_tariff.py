@@ -643,7 +643,14 @@ def _running_cost_details(ctx: CaseContext) -> list[dict]:
     notes=(
         "The document runs the zero-price window for one minute and reports the running cost every 15 seconds. "
         "The window here is 20 seconds with the same interval, so the case reaches both phases quickly; the two "
-        "phases and every assertion are the document's."
+        "phases and every assertion are the document's.",
+        "The 45 seconds this case takes are two deliberate collection windows, 20 and 25 seconds, sized around "
+        "that 15-second reporting interval: one report falls inside the window and one after it. Measured on "
+        "this tree, the case takes 45.0 seconds and is the slowest single case in a 2.1 run. Trimming the "
+        "windows to 16 and 18 seconds would give the same assertions in about 34 seconds and was considered and "
+        "rejected: the margin shrinks under concurrency, where a late message lands near the edge of the "
+        "window, and 11 seconds off an 89-second suite is not worth a case that fails on a busy machine. Do "
+        "not trim it without re-measuring both windows under load.",
     ),
 )
 async def tc_i_101_cs_21(ctx: CaseContext) -> None:
