@@ -241,6 +241,8 @@ class ChargePointConfig:
     v2x_available_modes: tuple[str, ...] = ("DC", "DC_BPT", "DC_ACDP", "DC_ACDP_BPT")
     #: Whether a V2X transfer needs the CSMS to name the allowed energy transfer modes first (Q02).
     v2x_requires_allowed_modes: bool = False
+    #: Operation modes the station accepts in a charging profile period (Q08).
+    v2x_operation_modes: tuple[str, ...] = ("ChargingOnly", "CentralSetpoint", "LocalFrequency")
     #: Whether the station always starts a session in charging only, even when the EV asks for V2X (Q02).
     v2x_starts_charging_only: bool = False
     #: Whether NotifyChargingLimit carries the schedule behind the limit (K12).
@@ -6070,6 +6072,10 @@ class ReferenceChargePoint:
             raise rpc.CallErrorResponse("NotSupported", "Smart charging is not supported by this station")
         if error:
             return error if isinstance(error, dict) else {"status": error}
+        if not self.faults.on("local_frequency_profile_accepted"):
+            frequency_error = self._local_frequency_error(profile)
+            if frequency_error is not None:
+                return frequency_error
         profile_id = profile.get("id")
         if profile_id is None:
             return {"status": "Rejected"}
@@ -6110,6 +6116,40 @@ class ReferenceChargePoint:
         if profile.get("chargingProfilePurpose") == "TxProfile" and not self.faults.on("no_schedule_after_tx_profile"):
             self._spawn(self._after_tx_profile(profile, evse_id), name="cp-ev-schedule")
         return {"status": "Accepted"}
+
+    def _local_frequency_error(self, profile: dict) -> dict | None:
+        """A LocalFrequency period carries a frequency curve and no power limit (Q08).
+
+        The curve is what the EV follows, so a period without a baseline or without two
+        curve points is refused as NoFreqWattCurve. A period that also carries a limit,
+        a discharge limit or a setpoint is refused as InvalidSchedule: two ways of saying
+        how much power to take cannot both be in force.
+        """
+        periods = (self._profile_schedule(profile) or {}).get("chargingSchedulePeriod") or []
+        forbidden = (
+            "limit",
+            "limit_L2",
+            "limit_L3",
+            "dischargeLimit",
+            "dischargeLimit_L2",
+            "dischargeLimit_L3",
+            "setpoint",
+            "setpoint_L2",
+            "setpoint_L3",
+            "setpointReactive",
+            "setpointReactive_L2",
+            "setpointReactive_L3",
+        )
+        for period in periods:
+            if (period.get("operationMode") or "") != "LocalFrequency":
+                continue
+            v2x = period.get("v2x") or {}
+            curve = v2x.get("v2xFreqWattCurve") or []
+            if not v2x.get("v2xBaseline") or len(curve) < 2:
+                return {"status": "Rejected", "statusInfo": {"reasonCode": "NoFreqWattCurve"}}
+            if any(period.get(field) is not None for field in forbidden):
+                return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidSchedule"}}
+        return None
 
     def _fill_external_periods(self, profile: dict) -> None:
         """Fill the periods an external system drives with the values it currently imposes (Q05)."""

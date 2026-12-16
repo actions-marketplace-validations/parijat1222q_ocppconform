@@ -591,3 +591,116 @@ async def tc_q_125_cs_21(ctx: CaseContext) -> None:
         any(value is True for value in values),
         f"evseSleep values={values}",
     )
+
+
+def _local_frequency_profile(
+    *,
+    profile_id: int,
+    transaction_id: str,
+    evse_id: int,
+    baseline: bool = True,
+    curve_points: int = 2,
+    extra: dict | None = None,
+) -> dict:
+    """A LocalFrequency TxProfile: a frequency curve, optionally with a field that conflicts."""
+    v2x: dict = {}
+    if baseline:
+        v2x["v2xBaseline"] = 5000.0
+    if curve_points:
+        v2x["v2xFreqWattCurve"] = [
+            {"frequency": 49.0 + index, "power": 5000.0 - index * 1000.0} for index in range(curve_points)
+        ]
+    period = {"startPeriod": 0, "operationMode": "LocalFrequency", "v2x": v2x}
+    period.update(extra or {})
+    return {
+        "id": profile_id,
+        "stackLevel": 0,
+        "chargingProfilePurpose": "TxProfile",
+        "chargingProfileKind": "Relative",
+        "transactionId": transaction_id,
+        "chargingSchedule": {"id": profile_id, "chargingRateUnit": "W", "chargingSchedulePeriod": [period]},
+    }
+
+
+@case21(
+    id="TC_Q_119_CS",
+    block="Q",
+    title="Frequency Support - Local V2X control - Charging profile validations",
+    purpose=(
+        "A LocalFrequency profile is checked before it is installed: the frequency curve has to be there, "
+        "and a period that also carries a power limit, a discharge limit or a setpoint is refused."
+    ),
+    requirements="Q08.FR.01, Q08.FR.03, Q08.FR.04, Q08.FR.05",
+    preconditions="the station supports LocalFrequency, a V2X transaction is running",
+    assertions=(
+        "a profile without a baseline is refused as NoFreqWattCurve",
+        "a profile without a curve is refused as NoFreqWattCurve",
+        "a profile with one curve point is refused as NoFreqWattCurve",
+        "a profile that also carries limit fields is refused as InvalidSchedule",
+        "a profile that also carries discharge limit fields is refused as InvalidSchedule",
+        "a profile that also carries setpoint fields is refused as InvalidSchedule",
+        "a profile that also carries a reactive setpoint is refused as InvalidSchedule",
+        "a complete profile is accepted",
+    ),
+    fault=FaultSpec(
+        name="local_frequency_profile_accepted_21",
+        description="Installs a LocalFrequency profile without checking its frequency curve.",
+        expected_case="TC_Q_119_CS",
+        expected_check="TC_Q_119: a profile without a baseline is refused as NoFreqWattCurve",
+        station_switch="local_frequency_profile_accepted",
+    ),
+    notes=(
+        "The case sends each profile the document describes and reads the status and reason code back, "
+        "which is what its tool validations name."
+    ),
+)
+async def tc_q_119_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    # The profiles in this case are in watts, which the station has to declare it takes.
+    ctx.cp.device_model.set_value("SmartChargingCtrlr", "RateUnit", "A,W")
+    await common.energy_transfer_started(ctx)
+    transaction_id = ctx.cp.transaction.transaction_id
+    evse_id = ctx.cp.cfg.evse_id
+
+    async def answer(**kwargs) -> dict:
+        return await ctx.send(
+            "SetChargingProfile",
+            {
+                "evseId": evse_id,
+                "chargingProfile": _local_frequency_profile(
+                    transaction_id=transaction_id, evse_id=evse_id, **kwargs
+                ),
+            },
+        )
+
+    cases = (
+        ("a profile without a baseline", "NoFreqWattCurve", {"baseline": False}),
+        ("a profile without a curve", "NoFreqWattCurve", {"curve_points": 0}),
+        ("a profile with one curve point", "NoFreqWattCurve", {"curve_points": 1}),
+        ("a profile that also carries limit fields", "InvalidSchedule", {"extra": {"limit": 6.0, "limit_L2": 6.0, "limit_L3": 6.0}}),
+        (
+            "a profile that also carries discharge limit fields",
+            "InvalidSchedule",
+            {"extra": {"dischargeLimit": 4.0, "dischargeLimit_L2": 4.0, "dischargeLimit_L3": 4.0}},
+        ),
+        (
+            "a profile that also carries setpoint fields",
+            "InvalidSchedule",
+            {"extra": {"setpoint": 5.0, "setpoint_L2": 5.0, "setpoint_L3": 5.0}},
+        ),
+        (
+            "a profile that also carries a reactive setpoint",
+            "InvalidSchedule",
+            {"extra": {"setpointReactive": 1.0, "setpointReactive_L2": 1.0, "setpointReactive_L3": 1.0}},
+        ),
+    )
+    for index, (label, reason, kwargs) in enumerate(cases, start=1):
+        response = await answer(profile_id=700 + index, **kwargs)
+        ctx.check(
+            f"TC_Q_119: {label} is refused as {reason}",
+            response.get("status") == "Rejected"
+            and (response.get("statusInfo") or {}).get("reasonCode") == reason,
+            f"response={response}",
+        )
+    accepted = await answer(profile_id=799)
+    ctx.check_equal("TC_Q_119: a complete profile is accepted", accepted.get("status"), "Accepted")
