@@ -2652,9 +2652,9 @@ async def tc_k_129_cs_21(ctx: CaseContext) -> None:
         "the clock's time zone when no offset is set."
     ),
     requirements="K01.FR.90",
-    preconditions="SmartChargingCtrlr.SupportsFeature[UseLocalTime] is true, ClockCtrlr.TimeZone is present",
+    preconditions="SmartChargingCtrlr.SupportsFeature[UseLocalTime] is true, ClockCtrlr.TimeOffset is writable",
     assertions=(
-        "SetVariables accepts the time zone and names the component and variable it set",
+        "SetVariables accepts the time offset and names the component and variable it set",
         "the local-time profile is accepted",
         "the profile the station reports carries the Zulu instant the local start named",
         "the composite schedule answers",
@@ -2667,8 +2667,9 @@ async def tc_k_129_cs_21(ctx: CaseContext) -> None:
         station_switch="time_zone_ignored",
     ),
     notes=(
-        "The document sets the zone with a string of the form UTC+2:00 rather than a zone name, so the "
-        "station reads both that form and a zone name. The composite schedule always starts at the current "
+        "Errata 2026-11 6.2.49 and 6.2.51 (page 596) corrected this case: a two-hour offset goes in "
+        "ClockCtrlr.TimeOffset as +02:00, and ClockCtrlr.TimeZone stays empty, where the case used to set "
+        "TimeZone to UTC+2:00. The composite schedule always starts at the current "
         "time, which is why the converted start is read from the profile the station reports back; the "
         "document's own note to TC_K_103_CS says the same about its scheduleStart validation."
     ),
@@ -2686,10 +2687,12 @@ async def tc_k_136_cs_21(ctx: CaseContext) -> None:
                     "variable": {"name": "TimeOffset"},
                 },
                 {
+                    # The document's correction: a two-hour offset belongs in TimeOffset as +02:00,
+                    # and the zone itself is left empty (Errata 2026-11 6.2.49 and 6.2.51, page 596).
                     "attributeType": "Actual",
-                    "attributeValue": "UTC+2:00",
+                    "attributeValue": "+02:00",
                     "component": {"name": "ClockCtrlr"},
-                    "variable": {"name": "TimeZone"},
+                    "variable": {"name": "TimeOffset"},
                 },
             ]
         },
@@ -2697,12 +2700,12 @@ async def tc_k_136_cs_21(ctx: CaseContext) -> None:
     results = variables.get("setVariableResult") or [{}, {}]
     zone = results[1] if len(results) > 1 else {}
     ctx.check_equal(
-        "K136: SetVariables accepts the time zone and names the component and variable it set",
+        "K136: SetVariables accepts the time offset and names the component and variable it set",
         zone.get("attributeStatus"),
         "Accepted",
     )
-    ctx.check_equal("K136: the variable set is the clock's time zone", (zone.get("component") or {}).get("name"), "ClockCtrlr")
-    ctx.check_equal("K136: the variable set is TimeZone", (zone.get("variable") or {}).get("name"), "TimeZone")
+    ctx.check_equal("K136: the variable set is the clock's offset", (zone.get("component") or {}).get("name"), "ClockCtrlr")
+    ctx.check_equal("K136: the variable set is TimeOffset", (zone.get("variable") or {}).get("name"), "TimeOffset")
     local_start = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=2, minutes=10)
     profile = await ctx.send(
         "SetChargingProfile",
