@@ -1198,6 +1198,13 @@ async def tc_023_cs(ctx: Case16Context) -> None:
     cp_config=lambda cfg: cfg.configuration.update(
         {"LocalPreAuthorize": "true", "AuthorizeRemoteTxRequests": "true", "MinimumStatusDuration": "10"}
     ),
+    notes=(
+        "The 2026-02 edition of the 1.6 test case document flips this case's post-scenario "
+        "validation from the configured valid idTag to the configured invalid idTag (page 33). "
+        "Checked against that edition: the case already authorizes the invalid tag and requires "
+        "the CSMS to answer Invalid, so it implements the current text and needed no change when "
+        "the edition moved. Recorded here so nobody reopens it from a diff alone.",
+    ),
 )
 async def tc_023_5_cs(ctx: Case16Context) -> None:
     await ctx.cp.boot()
