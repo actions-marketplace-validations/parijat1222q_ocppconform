@@ -1264,8 +1264,9 @@ class ReferenceChargePoint:
         )
         if token and token.startswith("PAY-") and not self.faults.on("payment_limit_missing"):
             # The terminal's authorization caps what this transaction may cost (C05).
+            authorized = (self.payments.get(token) or {}).get("amount")
             transaction.transaction_limit = {
-                "maxCost": self.cfg.payment_max_cost,
+                "maxCost": authorized if authorized is not None else self.cfg.payment_max_cost,
                 "currency": self.cfg.payment_currency,
             }
         self.transactions[key] = transaction
@@ -1772,7 +1773,25 @@ class ReferenceChargePoint:
                 )
             ):
                 return
+            transaction = self.transactions.get(key)
+            token = transaction.id_token if transaction is not None else None
+            transaction_id = transaction.transaction_id if transaction is not None else None
             await self._tx_stop(key, "EVConnectTimeout", "Timeout", charging_state="Idle")
+            if token and token.startswith("PAY-") and not self.faults.on("payment_settlement_not_sent"):
+                # A paid session that never got an EV is cancelled against its transaction (C06).
+                record = self.payments.get(token)
+                if record is not None:
+                    record["released"] = True
+                    record["cancelled"] = True
+                await self._send(
+                    "NotifySettlement",
+                    {
+                        "pspRef": token,
+                        "status": "Canceled",
+                        "settlementTime": utc_now(),
+                        "transactionId": transaction_id,
+                    },
+                )
         else:
             await self._tx_update(key, "EVConnectTimeout", "Idle")
 

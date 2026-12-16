@@ -1432,7 +1432,7 @@ def _payment_case(case_id: str, number: int, cost_label: str) -> None:
         ctx.csms.override_next("Authorize", {"idTokenInfo": {"status": "Accepted"}})
         await ctx.cp.plug_in()
         await ctx.settle(0.2)
-        await ctx.cp.present_payment_token("4242")
+        await ctx.cp.present_payment_token("4242", amount=25.0)
         await ctx.settle(0.3)
         event = _payment_started_event(ctx)
         ctx.check(f"C{number}: a transaction starts after the payment authorization", bool(event), "no Started event with a token")
@@ -1700,7 +1700,12 @@ async def tc_c_109_cs_21(ctx: CaseContext) -> None:
         station_switch="payment_settlement_not_sent",
     ),
     configure=lambda config: replace(
-        config, variables={("TxCtrlr", "EVConnectionTimeOut"): "1"}
+        config,
+        variables={
+            # The document's precondition: no transaction starts on the authorization alone.
+            ("TxCtrlr", "TxStartPoint"): "EVConnected",
+            ("TxCtrlr", "EVConnectionTimeOut"): "1",
+        },
     ),
 )
 async def tc_c_112_cs_21(ctx: CaseContext) -> None:
@@ -1734,6 +1739,85 @@ async def tc_c_112_cs_21(ctx: CaseContext) -> None:
     records = list(ctx.cp.payments.values())
     ctx.check(
         "TC_C_112: the authorization amount is released",
+        bool(records) and all(record.get("released") for record in records),
+        f"payments={records}",
+    )
+
+
+@case21(
+    id="TC_C_113_CS",
+    block=BLOCK,
+    title="Payment terminal - authorization cancelled after the transaction started",
+    purpose=(
+        "A paid session that never gets an EV ends on the connection timeout, and the station settles the "
+        "cancellation against that transaction."
+    ),
+    requirements="C06.FR.02",
+    preconditions="the station has an integrated payment terminal, TxStartPoint contains Authorized",
+    assertions=(
+        "the paid transaction starts with the amount the terminal authorized",
+        "the session ends on the connection timeout",
+        "the station settles the cancellation against the transaction",
+        "the settlement names the payment and the transaction",
+        "the authorization amount is released",
+    ),
+    fault=FaultSpec(
+        name="started_payment_not_settled_21",
+        description="Ends the paid session on the timeout without settling the payment.",
+        expected_case="TC_C_113_CS",
+        expected_check="TC_C_113: the station settles the cancellation against the transaction",
+        station_switch="payment_settlement_not_sent",
+    ),
+    configure=lambda config: replace(
+        config,
+        variables={
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("TxCtrlr", "EVConnectionTimeOut"): "1",
+        },
+    ),
+)
+async def tc_c_113_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.override_next("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    await ctx.cp.present_payment_token("4242", amount=50.0)
+    await ctx.settle(0.3)
+    started = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+    first = next((event for event in started if event.get("eventType") == "Started" and event.get("idToken")), {})
+    ctx.check(
+        "TC_C_113: the paid transaction starts with the amount the terminal authorized",
+        ((first.get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxCost") == 50.0,
+        f"event={first.get('transactionInfo')}",
+    )
+    transaction_id = (first.get("transactionInfo") or {}).get("transactionId")
+    await ctx.cp.ev_connect_timeout()
+    await ctx.settle(0.3)
+    events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+    ctx.check(
+        "TC_C_113: the session ends on the connection timeout",
+        any(
+            event.get("eventType") == "Ended" and event.get("triggerReason") == "EVConnectTimeout"
+            for event in events
+        ),
+        f"events={[(event.get('eventType'), event.get('triggerReason')) for event in events]}",
+    )
+    settlements = [frame.payload or {} for frame in ctx.cp_calls("NotifySettlement")]
+    ctx.check(
+        "TC_C_113: the station settles the cancellation against the transaction",
+        bool(settlements),
+        "no NotifySettlement was sent",
+    )
+    if settlements:
+        latest = settlements[-1]
+        ctx.check(
+            "TC_C_113: the settlement names the payment and the transaction",
+            bool(latest.get("pspRef"))
+            and latest.get("status") == "Canceled"
+            and latest.get("transactionId") == transaction_id,
+            f"payload={latest} transaction={transaction_id}",
+        )
+    records = list(ctx.cp.payments.values())
+    ctx.check(
+        "TC_C_113: the authorization amount is released",
         bool(records) and all(record.get("released") for record in records),
         f"payments={records}",
     )
