@@ -50,6 +50,14 @@ CHARGING_STATION_ACTIONS = (
     "NotifyEVChargingSchedule",
     "ReservationStatusUpdate",
     "PullDynamicScheduleUpdate",
+    # 2.1 additions: messages a 2.1 station sends that 2.0.1 does not have.
+    "NotifyChargingLimit",
+    "NotifyPriorityCharging",
+    "NotifySettlement",
+    "NotifyDERAlarm",
+    "NotifyDERStartStop",
+    "ReportDERControl",
+    "VatNumberValidation",
 )
 
 ResponseSpec = dict | Callable[[rpc.Call], Awaitable[dict]] | rpc.CallErrorResponse
@@ -254,6 +262,10 @@ class Session:
             return {"status": "Accepted"}
         if call.action == "ReportChargingProfiles":
             return {}
+        if call.action in ("NotifySettlement", "NotifyDERAlarm", "NotifyDERStartStop", "ReportDERControl"):
+            return {}
+        if call.action == "VatNumberValidation":
+            return {"status": "Accepted"}
         if call.action in ("NotifyEVChargingNeeds", "NotifyEVChargingSchedule"):
             return {"status": "Accepted"}
         if call.action == "PullDynamicScheduleUpdate":

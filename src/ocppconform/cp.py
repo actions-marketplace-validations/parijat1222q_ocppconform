@@ -1761,6 +1761,27 @@ class ReferenceChargePoint:
             await self._tx_update(key, "EVConnectTimeout", "Idle")
 
     # -------------------------------------------------------------- authorize
+    async def cancel_payment(self) -> dict:
+        """The driver stops before the EV is connected: the terminal cancels the payment (C06).
+
+        The station tells the CSMS with NotifySettlement, naming the payment the terminal
+        opened and leaving the transaction out, because no transaction was started.
+        """
+        open_payments = [
+            (token, record) for token, record in self.payments.items() if not record.get("cancelled")
+        ]
+        if not open_payments:
+            return {}
+        token, record = open_payments[-1]
+        record["released"] = True
+        record["cancelled"] = True
+        if self.faults.on("payment_settlement_not_sent"):
+            return {}
+        return await self._send(
+            "NotifySettlement",
+            {"pspRef": token, "status": "Canceled", "settlementTime": utc_now()},
+        )
+
     async def present_payment_token(self, card_last4: str = "4242", amount: float = 50.0) -> str | None:
         """A card is tapped on the station's payment terminal (C05).
 

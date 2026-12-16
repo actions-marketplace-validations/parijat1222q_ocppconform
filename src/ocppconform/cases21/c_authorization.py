@@ -1480,3 +1480,72 @@ def _payment_case(case_id: str, number: int, cost_label: str) -> None:
 
 _payment_case("TC_C_106_CS", 106, "25.00 EUR")
 _payment_case("TC_C_107_CS", 107, "25.00")
+
+
+@case21(
+    id="TC_C_110_CS",
+    block=BLOCK,
+    title="Payment terminal - driver stops before the EV is connected",
+    purpose=(
+        "A driver who pays and then stops before the EV is connected gets the payment cancelled, and the "
+        "station tells the CSMS with a settlement that names the payment and no transaction."
+    ),
+    requirements="C06.FR.01, C06.FR.02",
+    preconditions="the station has an integrated payment terminal, TxStartPoint has no ParkingBayOccupancy",
+    assertions=(
+        "the station settles the cancelled payment with the CSMS",
+        "the settlement names the payment the terminal opened",
+        "the settlement is a cancellation and names no transaction",
+        "the settlement carries the time it was made",
+        "the authorization amount is released",
+    ),
+    fault=FaultSpec(
+        name="payment_settlement_not_sent_21",
+        description="Cancels the payment at the terminal and never tells the CSMS.",
+        expected_case="TC_C_110_CS",
+        expected_check="TC_C_110: the station settles the cancelled payment with the CSMS",
+        station_switch="payment_settlement_not_sent",
+    ),
+    notes=(
+        "The document's preparation has the driver pay at the terminal and then stop at the station; the "
+        "payment is the terminal's own input, so the case drives it through the terminal interface."
+    ),
+)
+async def tc_c_110_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.override_next("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    await ctx.cp.plug_in()
+    await ctx.settle(0.2)
+    await ctx.cp.present_payment_token("4242")
+    await ctx.settle(0.3)
+    paid = [frame.payload or {} for frame in ctx.cp_calls("Authorize")]
+    psp_ref = ((paid[-1].get("idToken") or {}).get("idToken")) if paid else None
+    await ctx.cp.cancel_payment()
+    await ctx.settle(0.3)
+    settlements = [frame.payload or {} for frame in ctx.cp_calls("NotifySettlement")]
+    ctx.check(
+        "TC_C_110: the station settles the cancelled payment with the CSMS",
+        bool(settlements),
+        "no NotifySettlement was sent",
+    )
+    if settlements:
+        latest = settlements[-1]
+        ctx.check_equal(
+            "TC_C_110: the settlement names the payment the terminal opened", latest.get("pspRef"), psp_ref
+        )
+        ctx.check_equal(
+            "TC_C_110: the settlement is a cancellation and names no transaction",
+            (latest.get("status"), latest.get("transactionId")),
+            ("Canceled", None),
+        )
+        ctx.check(
+            "TC_C_110: the settlement carries the time it was made",
+            bool(latest.get("settlementTime")),
+            f"payload={latest}",
+        )
+    records = list(ctx.cp.payments.values())
+    ctx.check(
+        "TC_C_110: the authorization amount is released",
+        bool(records) and all(record.get("released") for record in records),
+        f"payments={records}",
+    )
