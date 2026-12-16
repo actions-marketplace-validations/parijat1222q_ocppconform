@@ -4307,6 +4307,12 @@ class ReferenceChargePoint:
             existing.value = value
             result["id"] = monitor_id
             result["status"] = "Accepted"
+            if not (data or {}).get("periodicEventStream"):
+                # The CSMS re-set the monitor without a stream, so the stream goes away and the
+                # monitor reports its values the ordinary way again (Errata 2026-11 6.2.54, p749).
+                if self.streams.get(monitor_id) is not None:
+                    self.streams[monitor_id].pop("open", None)
+                    self._spawn(self._close_stream(monitor_id), name="cp-stream-close")
             if not self.faults.on("modified_threshold_not_checked"):
                 self._spawn(self._check_monitor_now(existing), name="cp-monitor-check")
             return result
@@ -4354,6 +4360,10 @@ class ReferenceChargePoint:
             },
         )
         if (response or {}).get("status") == "Accepted" and stream.get("interval"):
+            # The values travel in the stream now, so the monitor stops reporting them as
+            # periodic events; a rejected open leaves it reporting them the ordinary way
+            # (Errata 2026-11 6.2.54-6.2.55, pages 749-754).
+            stream["open"] = True
             self._spawn(self._stream_ticker(monitor_id), name=f"cp-stream-{monitor_id}")
 
     async def _stream_ticker(self, monitor_id: int) -> None:
@@ -4593,6 +4603,9 @@ class ReferenceChargePoint:
             await asyncio.sleep(min(max(interval, 0.2), 3600))
             if self.monitors.monitors.get(monitor.id) is not monitor:
                 return
+            if (self.streams.get(monitor.id) or {}).get("open"):
+                # Its values go out in the stream; a periodic event as well would report them twice.
+                continue
             value = self._variable_value(monitor.component, monitor.variable)
             if value is None:
                 continue

@@ -213,27 +213,106 @@ def _periodic_monitor_case(case_id: str, title: str, monitor_type: str, value: i
     return body
 
 
-tc_n_105_cs_21 = case21(
+@case21(
     id="TC_N_105_CS",
     block=BLOCK,
     title="Set Variable Monitoring - Set Frequent Periodic Variable Monitoring",
-    purpose="A one-second periodic monitor is accepted and the station echoes what it was asked for.",
-    requirements="N05 (periodic monitoring)",
+    purpose=(
+        "A periodic monitor that carries its values in a stream reports them there and not as periodic "
+        "events, and goes back to periodic events when the stream is taken away."
+    ),
+    requirements="N08.FR.01, N08.FR.05, N14.FR.03",
+    preconditions="MonitoringBase is All, a Periodic monitor on EVSE/Power",
     assertions=(
-        "the monitor is given an id",
-        "the monitor is accepted",
-        "the monitor type is echoed",
-        "the severity is echoed",
-        "the component is echoed",
+        "the periodic monitor with a stream is accepted",
+        "the station opens a stream for the monitor at the interval and count it was given",
+        "the stream carries the values while it is open",
+        "no periodic event reports the monitor while its stream is open",
+        "the monitor goes back to periodic events when the stream is omitted",
     ),
     fault=FaultSpec(
         name="periodic_monitor_rejected_21",
         description="Refuses a periodic monitor.",
         expected_case="TC_N_105_CS",
-        expected_check="N105: the monitor is accepted",
+        expected_check="N105: the periodic monitor with a stream is accepted",
         station_switch="periodic_monitor_rejected",
     ),
-)(_periodic_monitor_case("N105", "frequent periodic", "Periodic", 1, 5))
+    notes=(
+        "The document waits two stream intervals before it ends the case; the case shortens that wait "
+        "because the interval it configures is the point of it, and the assertion is that the values "
+        "arrive in the stream rather than that they arrive on a particular second.",
+    ),
+)
+async def tc_n_105_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    ctx.csms.set_default("NotifyEVChargingSchedule", {"status": "Accepted"})
+    await ctx.csms.call("SetMonitoringBase", {"monitoringBase": "All"})
+    answer = await ctx.csms.call("SetVariableMonitoring", {"setMonitoringData": [_stream_monitor(ctx, 1, interval=2, values=30)]})
+    result = (answer.get("setMonitoringResult") or [{}])[0]
+    ctx.check(
+        "N105: the periodic monitor with a stream is accepted",
+        result.get("status") == "Accepted" and result.get("id") is not None and result.get("type") == "Periodic",
+        f"result={result}",
+    )
+    monitor_id = result.get("id")
+    await ctx.settle(0.5)
+    opened = ctx.payloads("OpenPeriodicEventStream")
+    stream = ((opened[-1] if opened else {}).get("constantStreamData") or {})
+    ctx.check(
+        "N105: the station opens a stream for the monitor at the interval and count it was given",
+        stream.get("variableMonitoringId") == monitor_id
+        and (stream.get("params") or {}).get("interval") == 2
+        and (stream.get("params") or {}).get("values") == 30,
+        f"open requests={opened}",
+    )
+    await ctx.settle(2.6)
+    streams = ctx.cp_calls("NotifyPeriodicEventStream")
+    ctx.check(
+        "N105: the stream carries the values while it is open",
+        bool(streams) and streams[-1].payload is not None,
+        f"NotifyPeriodicEventStreams={len(streams)}",
+    )
+    periodic = [
+        event
+        for event in ctx.payloads("NotifyEvent")
+        for data in (event.get("eventData") or [])
+        if data.get("trigger") == "Periodic" and data.get("variableMonitoringId") == monitor_id
+    ]
+    ctx.check(
+        "N105: no periodic event reports the monitor while its stream is open",
+        not periodic,
+        f"periodic events={len(periodic)}",
+    )
+    # The CSMS re-sets the monitor without a stream: the station closes it and reports the value
+    # the ordinary way again.
+    without_stream = _stream_monitor(ctx, 1, interval=2, values=30)
+    without_stream.pop("periodicEventStream")
+    without_stream["id"] = monitor_id
+    await ctx.csms.call("SetVariableMonitoring", {"setMonitoringData": [without_stream]})
+    await ctx.settle(2.6)
+    periodic_after = [
+        event
+        for event in ctx.payloads("NotifyEvent")
+        for data in (event.get("eventData") or [])
+        if data.get("trigger") == "Periodic" and data.get("variableMonitoringId") == monitor_id
+    ]
+    ctx.check(
+        "N105: the monitor goes back to periodic events when the stream is omitted",
+        bool(ctx.payloads("ClosePeriodicEventStream")) and bool(periodic_after),
+        f"close={len(ctx.payloads('ClosePeriodicEventStream'))} periodic={len(periodic_after)}",
+    )
+
+
+def _stream_monitor(ctx: CaseContext, value: float, *, interval: int, values: int) -> dict:
+    """A Periodic monitor on EVSE/Power that carries its values in a stream of its own."""
+    return {
+        "value": value,
+        "type": "Periodic",
+        "severity": 4,
+        "component": {"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}},
+        "variable": {"name": "Power"},
+        "periodicEventStream": {"interval": interval, "values": values},
+    }
 
 tc_n_106_cs_21 = case21(
     id="TC_N_106_CS",
