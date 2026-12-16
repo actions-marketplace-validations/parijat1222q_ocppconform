@@ -170,7 +170,7 @@ async def run_h_02_cs(ctx: CaseContext) -> None:
         {
             "remoteStartId": 1,
             "idToken": {"idToken": OTHER_TOKEN, "type": ctx.cp.cfg.id_token_type},
-            "evseId": ctx.cp.cfg.evse_id,
+            **common.reserve_target(ctx, ctx.cp.cfg.evse_id),
         },
     )
     ctx.check_equal("H02: RequestStartTransaction with the other idToken is Rejected", response.get("status"), "Rejected")
@@ -202,7 +202,7 @@ async def run_h_03_cs(ctx: CaseContext) -> None:
             "id": 2,
             "expiryDateTime": "2030-01-01T00:00:00Z",
             "idToken": {"idToken": OTHER_TOKEN, "type": ctx.cp.cfg.id_token_type},
-            "evseId": ctx.cp.cfg.evse_id,
+            **common.reserve_target(ctx, ctx.cp.cfg.evse_id),
         },
     )
     ctx.check("H03: the first reservation is held", bool(ctx.cp.reservations), f"reservations={list(ctx.cp.reservations)}")
@@ -236,7 +236,7 @@ async def run_h_04_cs(ctx: CaseContext) -> None:
             "id": 3,
             "expiryDateTime": "2030-01-01T00:00:00Z",
             "idToken": {"idToken": OTHER_TOKEN, "type": ctx.cp.cfg.id_token_type},
-            "evseId": ctx.cp.cfg.evse_id,
+            **common.reserve_target(ctx, ctx.cp.cfg.evse_id),
         },
     )
     ctx.check_equal("H04: the reservation of the occupied EVSE is answered Occupied", response.get("status"), "Occupied")
@@ -283,7 +283,7 @@ async def run_h_06_cs(ctx: CaseContext) -> None:
             "id": 4,
             "expiryDateTime": "2030-01-01T00:00:00Z",
             "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": ctx.cp.cfg.id_token_type},
-            "evseId": ctx.cp.cfg.evse_id,
+            **common.reserve_target(ctx, ctx.cp.cfg.evse_id),
         },
     )
     ctx.check_equal("H06: the reservation of the unavailable EVSE is answered Unavailable", reservation.get("status"), "Unavailable")
@@ -461,7 +461,7 @@ async def run_h_22_cs(ctx: CaseContext) -> None:
             "id": 6,
             "expiryDateTime": "2030-01-01T00:00:00Z",
             "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": ctx.cp.cfg.id_token_type},
-            "evseId": ctx.cp.cfg.evse_id,
+            **common.reserve_target(ctx, ctx.cp.cfg.evse_id),
         },
     )
     ctx.check_equal(
@@ -700,7 +700,7 @@ async def run_h_19_cs(ctx: CaseContext) -> None:
             "expiryDateTime": "2030-01-01T00:00:00Z",
             "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": ctx.cp.cfg.id_token_type},
             "groupIdToken": {"idToken": group, "type": ctx.cp.cfg.id_token_type},
-            "evseId": ctx.cp.cfg.evse_id,
+            **common.reserve_target(ctx, ctx.cp.cfg.evse_id),
         },
     )
     ctx.check_equal("H19: the reservation carries the group idToken", response.get("status"), "Accepted")
@@ -756,7 +756,7 @@ async def run_h_23_cs(ctx: CaseContext) -> None:
             "id": reservation_id,
             "expiryDateTime": "2030-01-01T00:00:00Z",
             "idToken": {"idToken": OTHER_TOKEN, "type": ctx.cp.cfg.id_token_type},
-            "evseId": ctx.cp.cfg.evse_id,
+            **common.reserve_target(ctx, ctx.cp.cfg.evse_id),
         },
     )
     ctx.check_equal("H23: the replacement is accepted", response.get("status"), "Accepted")

@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks A, B, D, J, L are complete; blocks C, E, F, G, H, I, K, M, N, O, P, Q, R are in progress; block S has not started. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B, D, H, J, L are complete; blocks C, E, F, G, I, K, M, N, O, P, Q, R are in progress; block S has not started. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 424 implemented, 0 excluded, 154 not implemented.
+578 charge-point cases in the document: 429 implemented, 0 excluded, 149 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -281,9 +281,9 @@ Source: https://openchargealliance.org/downloads/
 | TC_G_21_CS | Change Availability Charging Station - state persists across reboot | implemented |  |
 | TC_H_01_CS | Reserve a specific EVSE - Accepted - Valid idToken | implemented |  |
 | TC_H_02_CS | Reserve a specific EVSE - Accepted - Different idToken | implemented |  |
-| TC_H_03_CS | Reserve a specific EVSE - Occupied - EVSE Reserved | not_implemented |  |
-| TC_H_04_CS | Reserve a specific EVSE - Occupied - EVSE Occupied | not_implemented |  |
-| TC_H_06_CS | Reserve a specific EVSE - Unavailable | not_implemented |  |
+| TC_H_03_CS | Reserve a specific EVSE - Occupied - EVSE Reserved | implemented |  |
+| TC_H_04_CS | Reserve a specific EVSE - Occupied - EVSE Occupied | implemented |  |
+| TC_H_06_CS | Reserve a specific EVSE - Unavailable | implemented |  |
 | TC_H_07_CS | Reserve a specific EVSE - Reservation Ended / not used | implemented |  |
 | TC_H_08_CS | Reserve an unspecified EVSE - Accepted | implemented |  |
 | TC_H_09_CS | Reserve an unspecified EVSE - Occupied - EVSE Reserved | implemented |  |
@@ -295,10 +295,10 @@ Source: https://openchargealliance.org/downloads/
 | TC_H_16_CS | Reserve a connector with a specific type - Amount of available | implemented |  |
 | TC_H_17_CS | Cancel reservation of an EVSE - Success | implemented |  |
 | TC_H_18_CS | Cancel reservation of an EVSE - Rejected | implemented |  |
-| TC_H_19_CS | Reserve a specific EVSE - Use a reserved EVSE with GroupId | not_implemented |  |
+| TC_H_19_CS | Reserve a specific EVSE - Use a reserved EVSE with GroupId | implemented |  |
 | TC_H_21_CS | Charging Station cancels reservation when Unavailable | implemented |  |
 | TC_H_22_CS | Reserve a specific EVSE - Configured to Reject | implemented |  |
-| TC_H_23_CS | Reserve a specific EVSE - Replace reservation | not_implemented |  |
+| TC_H_23_CS | Reserve a specific EVSE - Replace reservation | implemented |  |
 | TC_H_24_CS | Reserve an unspecified EVSE - GroupIdToken | implemented |  |
 | TC_I_01_CS | Show EV Driver running total cost during charging - | implemented |  |
 | TC_I_02_CS | Show EV Driver Final Total Cost After Charging | implemented |  |

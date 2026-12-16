@@ -4,11 +4,11 @@ Each of these has the same use case id, the same requirement list and the same t
 validations in both documents, so the 2.1 case runs the 2.0.1 body. A fault name is per
 case, so each 2.1 case owns one whose station switch is the 2.0.1 switch. The four cases
 whose validations text differs between the documents are not here: they are written out
-one by one once the difference is understood. The reservation cases (TC_H_03, H_04, H_06,
-H_19, H_23) and TC_M_30 and M_31 are not here either: their text is the same in both
-documents but the messages are not, because 2.1 sends a ReserveNow for an EVSE as an
-`evse` object where 2.0.1 sends an `evseId`, so a body written for 2.0.1 cannot drive the
-2.1 station. Those need their own bodies.
+one by one once the difference is understood. The reservation cases needed a change in the 2.0.1 body
+first: 2.1 sends a ReserveNow for an EVSE as an `evse` object where 2.0.1 sends an
+`evseId`, so the body now builds that part with `common.reserve_target`, which asks the
+station which shape it speaks. TC_M_30 and M_31 are still absent: their messages differ
+in the same way and are not ported yet.
 """
 
 from __future__ import annotations
@@ -3531,3 +3531,121 @@ async def run_k_24_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_63_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.run_n_63_cs(ctx)
+
+@case21(
+    id='TC_H_03_CS',
+    title='Reserve a specific EVSE - Occupied - EVSE Reserved',
+    block='H',
+    purpose='An EVSE that is already reserved is answered Occupied.',
+    requirements='H01.FR.11',
+    preconditions='the station implements ReservationCtrlr with ReservationAvailable true',
+    assertions=(
+        'the first reservation is accepted',
+        'the second reservation of the same EVSE is answered Occupied',
+    ),
+    fault=FaultSpec(
+        name='reserved_evse_reserved_again_21',
+        description='Accepts a second reservation of an EVSE that is already reserved.',
+        expected_case='TC_H_03_CS',
+        expected_check='H03: the second reservation of the same EVSE is answered Occupied',
+        station_switch='reserved_evse_reserved_again',
+    ),
+    configure=_TWINS['TC_H_03_CS'].configure,
+)
+async def run_h_03_cs_21(ctx: CaseContext) -> None:
+    await h_reservation.run_h_03_cs(ctx)
+
+@case21(
+    id='TC_H_04_CS',
+    title='Reserve a specific EVSE - Occupied - EVSE Occupied',
+    block='H',
+    purpose='An EVSE with a transaction on it is answered Occupied.',
+    requirements='H01.FR.13',
+    preconditions='the station implements ReservationCtrlr with ReservationAvailable true',
+    assertions=(
+        'the transaction is running',
+        'the reservation of the occupied EVSE is answered Occupied',
+    ),
+    fault=FaultSpec(
+        name='occupied_evse_reserved_21',
+        description='Accepts a reservation of an EVSE that is charging.',
+        expected_case='TC_H_04_CS',
+        expected_check='H04: the reservation of the occupied EVSE is answered Occupied',
+        station_switch='occupied_evse_reserved',
+    ),
+    configure=_TWINS['TC_H_04_CS'].configure,
+)
+async def run_h_04_cs_21(ctx: CaseContext) -> None:
+    await h_reservation.run_h_04_cs(ctx)
+
+@case21(
+    id='TC_H_06_CS',
+    title='Reserve a specific EVSE - Unavailable',
+    block='H',
+    purpose='An EVSE that was set Inoperative is answered Unavailable.',
+    requirements='H01.FR.14',
+    preconditions='the station implements ReservationCtrlr with ReservationAvailable true',
+    assertions=(
+        'ChangeAvailabilityResponse.status is Accepted',
+        'every connector of the EVSE reports Unavailable',
+        'the reservation of the unavailable EVSE is answered Unavailable',
+    ),
+    fault=FaultSpec(
+        name='unavailable_evse_reserved_21',
+        description='Accepts a reservation of an EVSE that is inoperative.',
+        expected_case='TC_H_06_CS',
+        expected_check='H06: the reservation of the unavailable EVSE is answered Unavailable',
+        station_switch='unavailable_evse_reserved',
+    ),
+    configure=_TWINS['TC_H_06_CS'].configure,
+)
+async def run_h_06_cs_21(ctx: CaseContext) -> None:
+    await h_reservation.run_h_06_cs(ctx)
+
+@case21(
+    id='TC_H_19_CS',
+    title='Reserve a specific EVSE - Use a reserved EVSE with GroupId',
+    block='H',
+    purpose='An idToken that belongs to the group the EVSE was reserved for may use the reservation.',
+    requirements='H01.FR.15, H03.FR.04, H03.FR.08',
+    preconditions='the station implements ReservationCtrlr with ReservationAvailable true',
+    assertions=(
+        'the reservation carries the group idToken',
+        'the connector reports Available once a token of the reserved group authorized',
+        'the transaction reaches chargingState Charging',
+    ),
+    fault=FaultSpec(
+        name='reservation_group_token_ignored_21',
+        description='Refuses a token that belongs to the group the EVSE was reserved for.',
+        expected_case='TC_H_19_CS',
+        expected_check='H19: the transaction reaches chargingState Charging',
+        station_switch='reservation_group_token_ignored',
+    ),
+    configure=_TWINS['TC_H_19_CS'].configure,
+)
+async def run_h_19_cs_21(ctx: CaseContext) -> None:
+    await h_reservation.run_h_19_cs(ctx)
+
+@case21(
+    id='TC_H_23_CS',
+    title='Reserve a specific EVSE - Replace reservation',
+    block='H',
+    purpose='A ReserveNow that carries the id of a reservation that is already there replaces it, and the new idToken may use the EVSE.',
+    requirements='H01.FR.02',
+    preconditions='the station implements ReservationCtrlr with ReservationAvailable true',
+    assertions=(
+        'the replacement is accepted',
+        'the EVSE is still reported Reserved',
+        'the transaction reaches chargingState Charging for the new idToken',
+    ),
+    fault=FaultSpec(
+        name='reservation_replace_ignored_21',
+        description='Answers Occupied when the CSMS replaces an existing reservation with the same id.',
+        expected_case='TC_H_23_CS',
+        expected_check='H23: the replacement is accepted',
+        station_switch='reservation_replace_ignored',
+    ),
+    configure=_TWINS['TC_H_23_CS'].configure,
+)
+async def run_h_23_cs_21(ctx: CaseContext) -> None:
+    await h_reservation.run_h_23_cs(ctx)
