@@ -99,7 +99,7 @@ class EachProtocolNamesItsOwnDocumentTest(unittest.TestCase):
     def test_the_1_6_report_names_the_1_6_document(self) -> None:
         from ocppconform import coverage16
 
-        self.assertEqual("OCPP 1.6 Test case document OCTT, 2025-09", coverage16.DOCUMENT)
+        self.assertEqual("OCPP 1.6 Test case document OCTT, 2026-02", coverage16.DOCUMENT)
         report = coverage16.build([case.id for case in register_all()])
         self.assertEqual(107, report["counts"]["document"])
         self.assertEqual(107, report["counts"]["implemented"])

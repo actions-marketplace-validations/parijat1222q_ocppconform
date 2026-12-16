@@ -5,7 +5,7 @@ Every row comes from the document's case list and from the cases the suite
 registers, so the files cannot drift from the code:
 
     docs/COVERAGE.md      OCPP 2.0.1 Part 6 (FINAL, 2023-06-30), 230 cases
-    docs/COVERAGE-16.md   OCPP 1.6 OCTT test-case document, 2025-09, 107 cases
+    docs/COVERAGE-16.md   OCPP 1.6 OCTT test-case document, 2026-02, 107 cases
     docs/COVERAGE-21.md   OCPP 2.1 Part 6 (Edition 2, 2025-12-03), 578 cases
 
     scripts/coverage_docs.py            # rewrite all three
@@ -134,7 +134,7 @@ def render_201(coverage: dict) -> str:
 def render_16(coverage: dict) -> str:
     summary = coverage["counts"]
     lines = [
-        "# Coverage: charge-point cases of OCPP 1.6 Test case document OCTT, 2025-09",
+        "# Coverage: charge-point cases of OCPP 1.6 Test case document OCTT, 2026-02",
         "",
         "Source: https://openchargealliance.org/wp-content/uploads/2025/09/"
         "CompliancyTestTool-TestCaseDocument.pdf",

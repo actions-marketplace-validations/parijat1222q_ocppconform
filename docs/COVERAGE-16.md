@@ -1,4 +1,4 @@
-# Coverage: charge-point cases of OCPP 1.6 Test case document OCTT, 2025-09
+# Coverage: charge-point cases of OCPP 1.6 Test case document OCTT, 2026-02
 
 Source: https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf
 

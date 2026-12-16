@@ -1,6 +1,6 @@
 """Coverage of the OCPP 1.6 charge-point case list.
 
-The 1.6 test case document (OCPP 1.6 Test case document OCTT, 2025-09) contains
+The 1.6 test case document (OCPP 1.6 Test case document OCTT, 2026-02) contains
 107 charge-point cases: the ones whose id ends in ``_CS``. The ``_CSMS`` cases in
 the same document test the other side and are not in this list.
 
@@ -17,7 +17,7 @@ from pathlib import Path
 
 INVENTORY_PATH = Path(__file__).parent / "part16_inventory.json"
 
-DOCUMENT = "OCPP 1.6 Test case document OCTT, 2025-09"
+DOCUMENT = "OCPP 1.6 Test case document OCTT, 2026-02"
 SOURCE = "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf"
 
 

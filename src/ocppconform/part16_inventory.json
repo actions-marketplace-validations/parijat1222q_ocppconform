@@ -2,750 +2,750 @@
   {
     "id": "TC_001_CS",
     "name": "Cold Boot Charge Point",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_002_CS",
     "name": "Cold Boot Charge Point - Pending",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_003_CS",
     "name": "Regular Charging Session - Plugin First",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_004_1_CS",
     "name": "Regular Charging Session – Identification First",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_004_2_CS",
     "name": "Regular Charging Session – Identification First - ConnectionTimeOut",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_005_1_CS",
     "name": "EV Side Disconnected - StopTransactionOnEVSideDisconnect = true -",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_005_2_CS",
     "name": "EV Side Disconnected - StopTransactionOnEVSideDisconnect = true -",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_005_3_CS",
     "name": "EV Side Disconnected - StopTransactionOnEVSideDisconnect = false -",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_007_1_CS",
     "name": "Regular Start Charging Session – Cached Id",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_007_2_CS",
     "name": "Remote Start Charging Session – Cached Id",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_008_1_CS",
     "name": "Regular Start Charging Session – Id in Local Authorization List",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_008_2_CS",
     "name": "Remote Start Charging Session – Id in Local Authorization List",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_010_CS",
     "name": "Remote Start Charging Session – Cable Plugged in First",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_011_1_CS",
     "name": "Remote Start Charging Session – Remote Start First",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_011_2_CS",
     "name": "Remote Start Charging Session – Time Out",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_012_CS",
     "name": "Remote Stop Charging Session",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_013_CS",
     "name": "Hard Reset Without transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_014_CS",
     "name": "Soft Reset Without Transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_015_CS",
     "name": "Hard Reset With Transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_016_CS",
     "name": "Soft Reset With Transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_017_1_CS",
     "name": "Unlock connector - no charging session running (Not fixed cable)",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_017_2_CS",
     "name": "Unlock connector - no charging session running (Fixed cable)",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_018_1_CS",
     "name": "Unlock Connector - With Charging Session (Not fixed cable)",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_018_2_CS",
     "name": "Unlock Connector - With Charging Session (Fixed cable)",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_019_CS",
     "name": "Retrieve configuration",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_021_CS",
     "name": "Change/set Configuration",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_023_4_CS",
     "name": "Start local Charging Session – Authorize invalid",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_023_5_CS",
     "name": "Start remote Charging Session – Authorize invalid",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_024_CS",
     "name": "Start Charging Session - Lock Failure",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_026_CS",
     "name": "Remote Start Charging Session – Rejected",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_027_CS",
     "name": "Remote start transaction - connector id shall not be 0",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_028_CS",
     "name": "Remote Stop Transaction – Rejected",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_030_CS",
     "name": "Unlock Connector – Unlock Failure",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_031_CS",
     "name": "Unlock Connector – Unknown Connector",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_032_1_CS",
     "name": "Power failure boot charging point - configured to stop transaction(s) before going down",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_032_2_CS",
     "name": "Power failure boot charging point-configured to stop transaction(s)",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_034_CS",
     "name": "Power Failure with Unavailable Status",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_036_CS",
     "name": "Connection Loss During Transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_037_1_CS",
     "name": "Offline Start Transaction - Valid IdTag",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_037_2_CS",
     "name": "Offline Start Transaction - Invalid IdTag - StopTransactionOnInvalidId = false",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_037_3_CS",
     "name": "Offline Start Transaction - Invalid IdTag - StopTransactionOnInvalidId = true",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_038_CS",
     "name": "Offline Stop Transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_039_CS",
     "name": "Offline Transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_040_1_CS",
     "name": "Configuration key - NotSupported",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_040_2_CS",
     "name": "Configuratoin key - Invalid value",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_041_CS",
     "name": "Fault Behavior",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_042_1_CS",
     "name": "Get Local List Version (not supported)",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_042_2_CS",
     "name": "Get Local List Version (empty)",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_043_1_CS",
     "name": "Send Local Authorization List - NotSupported",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_043_2_CS",
     "name": "Send Local Authorization List - VersionMismatch",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_043_3_CS",
     "name": "Send Local Authorization List - Failed",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_043_CS",
     "name": "Send Local Authorization List",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_044_1_CS",
     "name": "Firmware Update - Download and Install",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_044_2_CS",
     "name": "Firmware Update - Download Failed",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_044_3_CS",
     "name": "Firmware Update - Installation Failed",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_045_1_CS",
     "name": "Get Diagnostics",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_045_2_CS",
     "name": "Get Diagnostics - Upload Failed",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_046_1_CS",
     "name": "Reservation of a Connector - Local start transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_046_2_CS",
     "name": "Reservation of a Connector - Remote start transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_047_CS",
     "name": "Reservation of a Connector - Expire",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_048_1_CS",
     "name": "Reservation of a Connector - Faulted",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_048_2_CS",
     "name": "Reservation of a Connector - Occupied",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_048_3_CS",
     "name": "Reservation of a Connector - Unavailable",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_048_4_CS",
     "name": "Reservation of a Connector - Rejected",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_049_CS",
     "name": "Reservation of a Charge Point - Transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_050_1_CS",
     "name": "Reservation of a Charge Point - Faulted",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_050_2_CS",
     "name": "Reservation of a Charge Point - Occupied",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_050_3_CS",
     "name": "Reservation of a Charge Point - Unavailable",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_050_4_CS",
     "name": "Reservation of a Charge Point - Rejected",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_051_CS",
     "name": "Cancel Reservation",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_052_CS",
     "name": "Cancel Reservation - Rejected",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_053_1_CS",
     "name": "Use a reserved Connector with parentIdTag – Local",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_053_2_CS",
     "name": "Use a reserved Connector with parentIdTag – Remote",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_054_CS",
     "name": "Trigger Message",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_055_CS",
     "name": "Trigger Message - Rejected",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_056_CS",
     "name": "Central Smart Charging - TxDefaultProfile",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_057_CS",
     "name": "Central Smart Charging - TxProfile",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_058_1_CS",
     "name": "Central Smart Charging - No ongoing transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_058_2_CS",
     "name": "Central Smart Charging - Wrong transactionId",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_059_CS",
     "name": "Remote Start Transaction with Charging Profile",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_060_CS",
     "name": "Remote Start Transaction with Charging Profile - Rejected",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_061_1_CS",
     "name": "Clear Authorization Data in Authorization Cache – Local",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_061_2_CS",
     "name": "Clear Authorization Data in Authorization Cache – Remote",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_062_CS",
     "name": "Data Transfer to a Charge Point",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_066_CS",
     "name": "Get Composite Schedule",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_067_CS",
     "name": "Clear Charging Profile",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_068_CS",
     "name": "Stop transaction - IdTag in StopTransaction matches IdTag in StartTransaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_069_CS",
     "name": "Stop transaction - ParentIdTag in StopTransaction matches ParentIdTag in StartTransaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_070_CS",
     "name": "Sampled Meter Values",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_071_CS",
     "name": "Clock-aligned Meter Values",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_072_CS",
     "name": "Stacking Charging Profiles",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_073_CS",
     "name": "Update Charge Point Password for HTTP Basic Authentication",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_074_CS",
     "name": "Update Charge Point Certificate by request of Central System",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_075_1_CS",
     "name": "Install a certificate on the Charge Point - ManufacturerRootCertificate",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_075_2_CS",
     "name": "Install a certificate on the Charge Point - CentralSystemRootCertificate",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_076_CS",
     "name": "Delete a specific certificate from the Charge Point",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_077_CS",
     "name": "Invalid ChargePointCertificate Security Event",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_078_CS",
     "name": "Invalid CentralSystemCertificate Security Event",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_079_CS",
     "name": "Get Security Log",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_080_CS",
     "name": "Secure Firmware Update",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_081_CS",
     "name": "Secure Firmware Update - Invalid Signature",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_082_CS",
     "name": "Central Smart Charging - TxDefaultProfile - with ongoing transaction",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_083_CS",
     "name": "Upgrade security profile",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_084_CS",
     "name": "Downgrade security profile - Rejected",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_085_CS",
     "name": "Basic Authentication - Valid username/password combination",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_086_CS",
     "name": "TLS - server-side certificate - Valid certificate",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   },
   {
     "id": "TC_087_CS",
     "name": "TLS - Client-side certificate - valid certificate",
-    "document": "OCPP 1.6 Test case document OCTT (2025-09)",
-    "source": "https://openchargealliance.org/wp-content/uploads/2025/09/CompliancyTestTool-TestCaseDocument.pdf",
+    "document": "OCPP 1.6 Test case document OCTT (2026-02)",
+    "source": "https://openchargealliance.org/wp-content/uploads/2026/03/CompliancyTestTool-TestCaseDocument.pdf",
     "section": ""
   }
 ]

@@ -60,7 +60,7 @@ class Cases16Test(unittest.TestCase):
     def test_coverage_counts_the_registered_cases(self) -> None:
         report = coverage16.build([case.id for case in self.cases])
         counts = report["counts"]
-        # The 2025-09 document defines 107 charge-point cases; the suite carries all of them.
+        # The 2026-02 document defines 107 charge-point cases; the suite carries all of them.
         self.assertEqual(counts["document"], 107)
         self.assertEqual(counts["implemented"], len(self.cases))
         self.assertEqual(counts["accounted"], counts["implemented"] + counts["excluded"])

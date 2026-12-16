@@ -22,7 +22,7 @@ A charge-point vendor's product is the other side of that wire. This suite cover
 it, case for case, against the editions it names: every charge-point case of OCPP
 2.0.1 Part 6 in both the FINAL 2023-06-30 list (230) and Edition 4 (424), every
 charge-point case of OCPP 2.1 Part 6 Edition 2 (577), and every charge-point case
-of the OCPP 1.6 test case document OCTT 2025-09 (107).
+of the OCPP 1.6 test case document OCTT 2026-02 (107).
 
 ## The problem is not hypothetical
 

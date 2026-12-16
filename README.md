@@ -160,7 +160,7 @@ ocppconform ci --protocol 1.6
 
 The 1.6 side runs against a second reference charge point that speaks 1.6J, with
 its own mock CSMS. Cases come from the OCPP 1.6 Test case document OCTT
-(2025-09); `docs/COVERAGE-16.md` reconciles that document's 107 charge-point
+(2026-02); `docs/COVERAGE-16.md` reconciles that document's 107 charge-point
 cases against the ones implemented, so the state of the 1.6 work is a table
 rather than a claim. Both protocols share the report, the JUnit output, the
 configuration and the fault-per-case rule.
@@ -350,7 +350,7 @@ Three documents, each counted case for case against the edition it comes from:
 
 | Document | Edition | Charge-point cases | Implemented |
 | --- | --- | --- | --- |
-| OCPP 1.6 Test case document OCTT | 2025-09 | 107 | 107 |
+| OCPP 1.6 Test case document OCTT | 2026-02 | 107 | 107 |
 | OCPP 2.0.1 Part 6 | Edition 4, 2025-12-03, with Errata 2026-11 | 423 | 423 |
 | OCPP 2.1 Part 6 | Edition 2, 2025-12-03, with Errata 2026-11 | 577 | 577 |
 
