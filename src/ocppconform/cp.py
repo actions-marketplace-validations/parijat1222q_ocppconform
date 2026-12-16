@@ -49,6 +49,8 @@ TX_POINTS = (
 CSMS_ACTIONS = (
     "CertificateSigned",
     "NotifyAllowedEnergyTransfer",
+    "NotifyWebPaymentStarted",
+    "SetDefaultTariff",
     "UpdateDynamicSchedule",
     "ChangeAvailability",
     "ClearCache",
@@ -223,6 +225,8 @@ class ChargePointConfig:
         "Unavailable",
         "Suspended",
     )
+    #: Whether the station accepts payment starts from the CSMS for a terminal session (C25).
+    web_payments_enabled: bool = False
     #: Whether the station can process customer information requests at all (N09, N10).
     customer_information_supported: bool = True
     #: Whether the station holds a log it can upload when the CSMS asks for one (N01).
@@ -570,6 +574,8 @@ class ReferenceChargePoint:
         self.ev_soc: float | None = None
         #: Charging limits an external system put on the station, by profile id (K12).
         self.external_constraints: dict[int, dict] = {}
+        #: The payment start the CSMS announced for a terminal session, when it announced one (C25).
+        self.web_payment_started: dict | None = None
         #: Whether the connector's plug retention lock has failed, which stops a charge starting (G05).
         self.lock_problem: bool = False
         #: The setpoint an external control system last asked for (Q05).
@@ -2590,6 +2596,20 @@ class ReferenceChargePoint:
                 ),
                 name="cp-battery-swap",
             )
+        return {"status": "Accepted"}
+
+    async def _on_notify_web_payment_started(self, call: rpc.Call) -> dict:
+        """The CSMS says a payment is starting at the terminal for this EVSE (C25)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        if (
+            not self.cfg.web_payments_enabled or self.faults.on("web_payment_start_rejected")
+        ) and not self.faults.on("web_payment_started_accepted_anyway"):
+            return {"status": "Rejected"}
+        self.web_payment_started = {
+            "evseId": payload.get("evseId"),
+            "timeout": payload.get("timeout"),
+        }
         return {"status": "Accepted"}
 
     async def present_qr_payment(

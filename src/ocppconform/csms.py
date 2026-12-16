@@ -28,6 +28,7 @@ from .trace import Trace
 CHARGING_STATION_ACTIONS = (
     "Authorize",
     "NotifyAllowedEnergyTransfer",
+    "NotifyWebPaymentStarted",
     "UpdateDynamicSchedule",
     "BootNotification",
     "Heartbeat",

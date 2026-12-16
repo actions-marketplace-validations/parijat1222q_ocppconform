@@ -12,8 +12,8 @@ ids are exact.
 | --- | --- | --- |
 | Part 6 charge-point cases (headings ending `_CS`) | 424 | 578 |
 | Distinct charge-point cases in the Part 5 matrix | 407 | 562 |
-| Cases this suite implements | 421 | 567 |
-| Part 6 cases not implemented | 3 | 11 |
+| Cases this suite implements | 422 | 567 |
+| Part 6 cases not implemented | 2 | 11 |
 
 ## Why 407 and 424 are both right
 
@@ -29,14 +29,13 @@ cases are outside the matrix, and 9 are inside it as conditional cases. The
 2.1 conditional figure in `COVERAGE-PART5-21.md` is therefore a real gap, not a
 scoping difference.
 
-## The 3 missing in 2.0.1 Edition 4
+## The 2 missing in 2.0.1 Edition 4
 
 None of these appears in the Part 5 matrix. All are charge-point cases, so they
 are Part 6 work rather than CSMS work:
 
 | Case | What it checks |
 | --- | --- |
-| TC_C_127 | Ad hoc payment by QR code - no URL parameters |
 | TC_N_38 | Set Variable Monitoring - unsupported monitor type |
 | TC_O_39 | Set Display Message - state Faulted |
 
