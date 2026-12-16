@@ -303,8 +303,9 @@ and in another, within those 30 seconds:
 ocppconform cp --url ws://127.0.0.1:9000/CP001 --identity CP001 --auto-heartbeat --hold 20
 ```
 
-The station connects, boots, and the case runs over that one connection in about
-a third of a second. A station that dialled in before the case started is normal
+The station connects, boots, and the case runs over that one connection in a
+moment: nothing to set up by hand on the station, and the same case the suite runs
+in simulated mode. A station that dialled in before the case started is normal
 here: the reusable Booted state reads the frames the connection produced, not
 only the ones inside the case's own window.
 
