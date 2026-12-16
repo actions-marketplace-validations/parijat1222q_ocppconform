@@ -199,7 +199,9 @@ product claims, then report by case ID exactly which cases the claim leaves
 untested, and why. A station that declares only Core runs 236 of the 424 cases and
 is told why each of the other 188 is left out: 41 need advanced security, 45 smart
 charging, 31 the display, 22 a local authorization list, 21 reservations, 16 plug
-and charge, 14 meter values, 5 data transfer and 3 tariff and cost. Nothing is silently skipped and nothing is called a failure.
+and charge, 14 meter values, 3 data transfer and 3 tariff and cost. Those categories
+add to 196 because eight of the 188 cases need more than one of them. Nothing is
+silently skipped and nothing is called a failure.
 
 The declaration travels with the result: the JSON report records its path, a
 SHA-256 of its contents and the resolved capability values, plus a `not_run` array
