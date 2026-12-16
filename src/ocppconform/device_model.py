@@ -213,6 +213,7 @@ DEFAULTS: tuple[tuple, ...] = (
         "ReadOnly",
         "Available",
         values=CONNECTOR_STATUS_VALUES,
+        monitoring=True,
     ),
     V("ChargingStation", "Available", "boolean", "ReadOnly", "true"),
     V("ChargingStation", "SupplyPhases", "integer", "ReadOnly", "3"),
@@ -374,13 +375,13 @@ DEFAULTS: tuple[tuple, ...] = (
 
 #: Per-EVSE and per-connector variables.
 EVSE_VARIABLES = (
-    V("EVSE", "AvailabilityState", "OptionList", "ReadOnly", "Available", values=CONNECTOR_STATUS_VALUES),
+    V("EVSE", "AvailabilityState", "OptionList", "ReadOnly", "Available", values=CONNECTOR_STATUS_VALUES, monitoring=True),
     V("EVSE", "Available", "boolean", "ReadOnly", "true"),
-    V("EVSE", "Power", "decimal", "ReadOnly", "22000", unit="W", maximum=22000),
+    V("EVSE", "Power", "decimal", "ReadOnly", "22000", unit="W", maximum=22000, monitoring=True),
     V("EVSE", "SupplyPhases", "integer", "ReadOnly", "3"),
 )
 CONNECTOR_VARIABLES = (
-    V("Connector", "AvailabilityState", "OptionList", "ReadOnly", "Available", values=CONNECTOR_STATUS_VALUES),
+    V("Connector", "AvailabilityState", "OptionList", "ReadOnly", "Available", values=CONNECTOR_STATUS_VALUES, monitoring=True),
     V("Connector", "Available", "boolean", "ReadOnly", "true"),
     V("Connector", "ConnectorType", "string", "ReadOnly", "cType2"),
     V("Connector", "SupplyPhases", "integer", "ReadOnly", "3"),

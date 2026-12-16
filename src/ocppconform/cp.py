@@ -29,7 +29,7 @@ from . import faults as faults_mod
 from . import pnc, rpc, tls, ws, x509
 from .authstore import AuthCache, AuthEntry, AuthStore, LocalAuthList
 from .device_model import Component, DeviceModel, normalise, now_iso
-from .monitoring import MonitorStore, default_monitors
+from .monitoring import MonitorStore, _component_from_json, default_monitors
 from .outbox import Outbox
 
 CERT_DIR = Path(__file__).parent / "certs"
@@ -78,6 +78,7 @@ CSMS_ACTIONS = (
     "SendLocalList",
     "SetChargingProfile",
     "SetDisplayMessage",
+    "ClearMonitoring",
     "SetMonitoringBase",
     "SetMonitoringLevel",
     "SetNetworkProfile",
@@ -2581,6 +2582,133 @@ class ReferenceChargePoint:
                     "monitor": [monitor.to_json() for monitor in page],
                 },
             )
+
+    async def _on_set_variable_monitoring(self, call: rpc.Call) -> dict:
+        """Install, modify or replace monitors (N04)."""
+        self._guard(call.action)
+        results = []
+        for index, data in enumerate((call.payload or {}).get("setMonitoringData") or []):
+            if index > 0 and self.faults.on("set_monitor_second_element_fails"):
+                component_json = (data or {}).get("component") or {}
+                results.append(
+                    {
+                        "component": component_json,
+                        "variable": {"name": ((data or {}).get("variable") or {}).get("name") or ""},
+                        "type": (data or {}).get("type"),
+                        "severity": (data or {}).get("severity"),
+                        "status": "Rejected",
+                        "statusInfo": {"reasonCode": "NotSupported"},
+                    }
+                )
+                continue
+            if index > 0 and self.faults.on("set_monitor_second_severity_duplicate"):
+                component_json = (data or {}).get("component") or {}
+                results.append(
+                    {
+                        "component": component_json,
+                        "variable": {"name": ((data or {}).get("variable") or {}).get("name") or ""},
+                        "type": (data or {}).get("type"),
+                        "severity": (data or {}).get("severity"),
+                        "status": "Duplicate",
+                        "statusInfo": {"reasonCode": "InvalidValue"},
+                    }
+                )
+                continue
+            results.append(self._apply_monitor(data or {}))
+        return {"setMonitoringResult": results}
+
+    def _apply_monitor(self, data: dict) -> dict:
+        """One setMonitoringData element, answered the way N04 asks for."""
+        component_json = data.get("component") or {}
+        component = _component_from_json(component_json)
+        variable = (data.get("variable") or {}).get("name") or ""
+        type_ = data.get("type")
+        severity = data.get("severity")
+        value = data.get("value")
+        result: dict = {
+            "component": component_json,
+            "variable": {"name": variable},
+            "type": type_,
+            "severity": severity,
+        }
+
+        def refuse(status: str, reason: str) -> dict:
+            result.update({"status": status, "statusInfo": {"reasonCode": reason}})
+            return result
+
+        if not self.device_model.component_known(component):
+            if not self.faults.on("unknown_component_accepted"):
+                return refuse("UnknownComponent", "UnknownEVSE" if component.evse_id is not None else "NotFound")
+            monitor = self.monitors.add(component, variable, type_, value, severity=severity)
+            result["id"] = monitor.id
+            result["status"] = "Accepted"
+            return result
+        entry = self.device_model.find(component, variable)
+        if entry is None:
+            return refuse("UnknownComponent", "NotFound")
+        if not entry.supports_monitoring:
+            return refuse("Rejected", "NotSupported")
+        if type_ == "Delta" and isinstance(value, (int, float)) and value <= 0 and not self.faults.on(
+            "negative_delta_accepted"
+        ):
+            return refuse("Rejected", "ValuePositiveOnly")
+        if (
+            type_ in ("UpperThreshold", "LowerThreshold")
+            and entry.max_limit is not None
+            and isinstance(value, (int, float))
+            and value > entry.max_limit
+            and not self.faults.on("threshold_above_max_accepted")
+        ):
+            return refuse("Rejected", "ValueOutOfRange")
+        monitor_id = data.get("id")
+        if monitor_id is not None:
+            existing = self.monitors.monitors.get(monitor_id)
+            if existing is None:
+                return refuse("Rejected", "NotFound")
+            existing.component = component
+            existing.variable = variable
+            existing.type = type_
+            existing.severity = severity
+            existing.value = value
+            result["id"] = monitor_id
+            result["status"] = "Accepted"
+            return result
+        for monitor in self.monitors.monitors.values():
+            if (
+                monitor.component == component
+                and monitor.variable == variable
+                and monitor.type == type_
+                and monitor.severity == severity
+                and not self.faults.on("duplicate_monitor_accepted")
+            ):
+                return refuse("Duplicate", "InvalidValue")
+        monitor = self.monitors.add(component, variable, type_, value, severity=severity)
+        if self.faults.on("set_monitor_not_installed"):
+            self.monitors.remove(monitor.id)
+        result["id"] = monitor.id
+        result["status"] = "Accepted"
+        return result
+
+    async def _on_clear_monitoring(self, call: rpc.Call) -> dict:
+        """Remove monitors by id (N06). A hard-wired monitor is not the CSMS's to remove."""
+        self._guard(call.action)
+        results = []
+        for monitor_id in (call.payload or {}).get("id") or []:
+            monitor = self.monitors.remove(monitor_id)
+            if monitor is None:
+                status = "Accepted" if self.faults.on("clear_unknown_monitor_accepted") else "NotFound"
+                results.append({"status": status, "id": monitor_id})
+                continue
+            if self.faults.on("clear_monitoring_ignored"):
+                self.monitors.monitors[monitor.id] = monitor
+                results.append({"status": "Accepted", "id": monitor_id})
+                continue
+            if monitor.config == "HardWired" and not self.faults.on("clear_monitoring_removes_hardwired"):
+                self.monitors.monitors[monitor.id] = monitor
+                results.append({"status": "Rejected", "id": monitor_id, "statusInfo": {"reasonCode": "NotSupported"}})
+                continue
+            results.append({"status": "Accepted", "id": monitor_id})
+        return {"clearMonitoringResult": results}
 
     async def _on_set_monitoring_base(self, call: rpc.Call) -> dict:
         """Select a monitoring base; the monitors outside it are removed (N03.FR.05)."""

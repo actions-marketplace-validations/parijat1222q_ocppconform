@@ -177,7 +177,7 @@ async def run_n_02_cs(ctx: CaseContext) -> None:
     _monitor(ctx, Component("EVSE", evse_id), "Power", "UpperThreshold", 21000, severity=3)
     # A monitor outside the selection: ChargingStation.Power is not the variable the
     # request names, so a station that ignores the filter reports it and is caught.
-    _monitor(ctx, Component("ChargingStation"), "Power", "Periodic", 60, severity=6)
+    _monitor(ctx, Component("Connector", evse_id, 1), AVAILABILITY, "Periodic", 60, severity=6)
     seen = len(ctx.cp_calls("NotifyMonitoringReport"))
     response = await _report(
         ctx,
@@ -239,7 +239,7 @@ async def run_n_02_cs(ctx: CaseContext) -> None:
 async def run_n_03_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     evse_id = ctx.cp.cfg.evse_id
-    _monitor(ctx, Component("ChargingStation"), "Power", "Periodic", 60, severity=6)
+    _monitor(ctx, Component("Connector", evse_id, 1), AVAILABILITY, "Periodic", 60, severity=6)
     selection = [
         {"component": {"name": "ChargingStation"}, "variable": {"name": AVAILABILITY}},
         {"component": {"name": "EVSE", "evse": {"id": evse_id}}, "variable": {"name": AVAILABILITY}},
@@ -448,3 +448,389 @@ async def run_n_17_cs(ctx: CaseContext) -> None:
     )
     low = await ctx.send("SetMonitoringLevel", {"severity": -1})
     ctx.check_equal("N17: severity -1 is rejected as too low", low.get("status"), "Rejected")
+
+
+# ---------------------------------------------------------------------------
+# N04 - SetVariableMonitoring, and N06 - ClearMonitoring
+# ---------------------------------------------------------------------------
+def _monitoring_data(component: dict, variable: str, type: str, value: float, severity: int = 8, **extra) -> dict:
+    data = {
+        "value": value,
+        "type": type,
+        "severity": severity,
+        "component": component,
+        "variable": {"name": variable},
+    }
+    data.update(extra)
+    return data
+
+
+def _evse_component(ctx: CaseContext) -> dict:
+    return {"name": "EVSE", "evse": {"id": ctx.cp.cfg.evse_id}}
+
+
+async def _set_monitors(ctx: CaseContext, *elements: dict) -> list[dict]:
+    response = await ctx.send("SetVariableMonitoring", {"setMonitoringData": list(elements)})
+    return response.get("setMonitoringResult") or []
+
+
+def _monitor_report(ctx: CaseContext, request_id: int, component: dict, variable: str) -> list[dict]:
+    """The monitors a report returns for one component and variable, after a request."""
+    return [
+        monitor
+        for report in _reports(ctx, request_id)
+        for monitor in report.get("monitor") or []
+        if (monitor.get("variable") or {}).get("name") == variable
+        and (monitor.get("component") or {}).get("name") == component.get("name")
+    ]
+
+
+@_n(
+    "TC_N_08_CS",
+    "Set Variable Monitoring - one setMonitoringData element",
+    "One monitor is installed, answered with its id, and the station reports it afterwards.",
+    "N04.FR.01, N04.FR.02, N04.FR.08, N04.FR.11",
+    (
+        "the monitor is accepted with an id",
+        "the answer echoes the monitor that was asked for",
+        "the station reports the monitor afterwards",
+    ),
+    FaultSpec(
+        name="set_monitor_not_installed",
+        description="Answers SetVariableMonitoring with Accepted and keeps no monitor.",
+        expected_case="TC_N_08_CS",
+        expected_check="N08: the station reports the monitor afterwards",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_08_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    _clear_monitors(ctx, Component("EVSE", ctx.cp.cfg.evse_id), AVAILABILITY)
+    results = await _set_monitors(ctx, _monitoring_data(component, AVAILABILITY, "Delta", 1, 8))
+    ctx.check(
+        "N08: the monitor is accepted with an id",
+        bool(results) and results[0].get("status") == "Accepted" and isinstance(results[0].get("id"), int),
+        f"results={results}",
+    )
+    first = results[0] if results else {}
+    ctx.check(
+        "N08: the answer echoes the monitor that was asked for",
+        first.get("type") == "Delta"
+        and first.get("severity") == 8
+        and (first.get("component") or {}).get("name") == "EVSE"
+        and (first.get("variable") or {}).get("name") == AVAILABILITY,
+        f"result={first}",
+    )
+    seen = len(ctx.cp_calls("NotifyMonitoringReport"))
+    await _report(ctx, 801, component_variables=[{"component": component, "variable": {"name": AVAILABILITY}}])
+    reported = _monitor_report(ctx, 801, component, AVAILABILITY)
+    ctx.check(
+        "N08: the station reports the monitor afterwards",
+        any((m.get("variableMonitoring") or [{}])[0].get("type") == "Delta" for m in reported),
+        f"reported={reported}",
+    )
+
+
+@_n(
+    "TC_N_09_CS",
+    "Set Variable Monitoring - Multiple elements on different components",
+    "Two monitors on different components in one request are both installed.",
+    "N04.FR.01, N04.FR.02, N04.FR.09",
+    (
+        "both monitors are accepted",
+        "each answer carries its own id",
+    ),
+    FaultSpec(
+        name="set_monitor_second_element_fails",
+        description="Installs only the first monitor of a request that carries two.",
+        expected_case="TC_N_09_CS",
+        expected_check="N09: both monitors are accepted",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_09_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set_monitors(
+        ctx,
+        _monitoring_data(_evse_component(ctx), AVAILABILITY, "Delta", 1, 8),
+        _monitoring_data({"name": "Connector", "evse": {"id": ctx.cp.cfg.evse_id, "connectorId": 1}}, AVAILABILITY, "Periodic", 60, 6),
+    )
+    statuses = [result.get("status") for result in results]
+    ctx.check_equal("N09: both monitors are accepted", statuses, ["Accepted", "Accepted"])
+    ids = [result.get("id") for result in results]
+    ctx.check(
+        "N09: each answer carries its own id",
+        all(isinstance(value, int) for value in ids) and len(set(ids)) == len(ids),
+        f"ids={ids}",
+    )
+
+
+@_n(
+    "TC_N_10_CS",
+    "Set Variable Monitoring - Multiple monitors on the same component",
+    "Two monitors on the same component and variable with different severities are both installed.",
+    "N04.FR.01, N04.FR.09",
+    (
+        "both monitors are accepted",
+        "the station holds both severities",
+    ),
+    FaultSpec(
+        name="set_monitor_second_severity_duplicate",
+        description="Treats a second monitor with a different severity as a duplicate.",
+        expected_case="TC_N_10_CS",
+        expected_check="N10: both monitors are accepted",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_10_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    _clear_monitors(ctx, Component("EVSE", ctx.cp.cfg.evse_id), AVAILABILITY)
+    results = await _set_monitors(
+        ctx,
+        _monitoring_data(component, AVAILABILITY, "Delta", 1, 5),
+        _monitoring_data(component, AVAILABILITY, "Delta", 1, 9),
+    )
+    ctx.check_equal("N10: both monitors are accepted", [result.get("status") for result in results], ["Accepted", "Accepted"])
+    severities = sorted(
+        monitor.severity
+        for monitor in ctx.cp.monitors.for_variable(Component("EVSE", ctx.cp.cfg.evse_id), AVAILABILITY)
+    )
+    ctx.check("N10: the station holds both severities", severities == [5, 9], f"severities={severities}")
+
+
+@_n(
+    "TC_N_11_CS",
+    "Set Variable Monitoring - Unknown component",
+    "A monitor on an EVSE that does not exist, or on a component that does not exist, is refused and no id "
+    "is returned for it.",
+    "N04.FR.03",
+    (
+        "a monitor on an unknown EVSE is refused",
+        "a monitor on an unknown component is refused",
+        "neither answer carries an id",
+    ),
+    FaultSpec(
+        name="unknown_component_accepted",
+        description="Installs a monitor on a component the station does not have.",
+        expected_case="TC_N_11_CS",
+        expected_check="N11: a monitor on an unknown EVSE is refused",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_11_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set_monitors(
+        ctx,
+        _monitoring_data({"name": "EVSE", "evse": {"id": 99}}, AVAILABILITY, "Delta", 1, 8),
+        _monitoring_data({"name": "NonExistent"}, "Power", "UpperThreshold", 1234.0, 8),
+    )
+    first = results[0] if results else {}
+    second = results[1] if len(results) > 1 else {}
+    ctx.check(
+        "N11: a monitor on an unknown EVSE is refused",
+        first.get("status") in ("UnknownComponent", "Rejected"),
+        f"result={first}",
+    )
+    ctx.check(
+        "N11: a monitor on an unknown component is refused",
+        second.get("status") in ("UnknownComponent", "Rejected"),
+        f"result={second}",
+    )
+    ctx.check(
+        "N11: neither answer carries an id",
+        "id" not in first and "id" not in second,
+        f"ids={first.get('id')}, {second.get('id')}",
+    )
+
+
+@_n(
+    "TC_N_12_CS",
+    "Set Variable Monitoring - Value out of range - Delta monitor",
+    "A Delta monitor with a negative value is refused.",
+    "N04.FR.14",
+    (
+        "a negative Delta value is refused as out of range",
+    ),
+    FaultSpec(
+        name="negative_delta_accepted",
+        description="Installs a Delta monitor whose value is negative.",
+        expected_case="TC_N_12_CS",
+        expected_check="N12: a negative Delta value is refused as out of range",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_12_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set_monitors(
+        ctx, _monitoring_data(_evse_component(ctx), "Power", "Delta", -1, 8)
+    )
+    first = results[0] if results else {}
+    ctx.check(
+        "N12: a negative Delta value is refused as out of range",
+        first.get("status") == "Rejected"
+        and (first.get("statusInfo") or {}).get("reasonCode") in (None, "ValueOutOfRange", "ValuePositiveOnly"),
+        f"result={first}",
+    )
+
+
+@_n(
+    "TC_N_13_CS",
+    "Set Variable Monitoring - Value out of range - Threshold monitor",
+    "An UpperThreshold above the variable's maxLimit is refused.",
+    "N04.FR.06",
+    (
+        "a threshold above the variable's maxLimit is refused as out of range",
+    ),
+    FaultSpec(
+        name="threshold_above_max_accepted",
+        description="Installs an UpperThreshold above the variable's maxLimit.",
+        expected_case="TC_N_13_CS",
+        expected_check="N13: a threshold above the variable's maxLimit is refused as out of range",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_13_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    results = await _set_monitors(
+        ctx, _monitoring_data(_evse_component(ctx), "Power", "UpperThreshold", 999999, 8)
+    )
+    first = results[0] if results else {}
+    ctx.check(
+        "N13: a threshold above the variable's maxLimit is refused as out of range",
+        first.get("status") == "Rejected"
+        and (first.get("statusInfo") or {}).get("reasonCode") in (None, "ValueOutOfRange"),
+        f"result={first}",
+    )
+
+
+@_n(
+    "TC_N_15_CS",
+    "Set Variable Monitoring - Duplicate Variable type/severity combination",
+    "The first of two identical monitors is installed and the second is answered Duplicate.",
+    "N04.FR.10",
+    (
+        "the first monitor is accepted with an id",
+        "the identical second monitor is answered Duplicate",
+    ),
+    FaultSpec(
+        name="duplicate_monitor_accepted",
+        description="Installs two monitors with the same type and severity on one variable.",
+        expected_case="TC_N_15_CS",
+        expected_check="N15: the identical second monitor is answered Duplicate",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_15_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    _clear_monitors(ctx, Component("EVSE", ctx.cp.cfg.evse_id), AVAILABILITY)
+    results = await _set_monitors(
+        ctx,
+        _monitoring_data(component, AVAILABILITY, "Delta", 1, 8),
+        _monitoring_data(component, AVAILABILITY, "Delta", 1, 8),
+    )
+    first = results[0] if results else {}
+    second = results[1] if len(results) > 1 else {}
+    ctx.check(
+        "N15: the first monitor is accepted with an id",
+        first.get("status") == "Accepted" and isinstance(first.get("id"), int),
+        f"result={first}",
+    )
+    ctx.check_equal("N15: the identical second monitor is answered Duplicate", second.get("status"), "Duplicate")
+
+
+@_n(
+    "TC_N_18_CS",
+    "Clear Monitoring - Success",
+    "A monitor that exists is removed and the station no longer reports it.",
+    "N06.FR.01",
+    (
+        "ClearMonitoring answers Accepted for the monitor",
+        "the station no longer reports the monitor",
+    ),
+    FaultSpec(
+        name="clear_monitoring_ignored",
+        description="Answers ClearMonitoring with Accepted and keeps the monitor.",
+        expected_case="TC_N_18_CS",
+        expected_check="N18: the station no longer reports the monitor",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_18_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = _evse_component(ctx)
+    _clear_monitors(ctx, Component("EVSE", ctx.cp.cfg.evse_id), AVAILABILITY)
+    installed = await _set_monitors(ctx, _monitoring_data(component, AVAILABILITY, "Delta", 1, 8))
+    monitor_id = (installed[0] if installed else {}).get("id")
+    response = await ctx.send("ClearMonitoring", {"id": [monitor_id]})
+    results = response.get("clearMonitoringResult") or []
+    ctx.check_equal("N18: ClearMonitoring answers Accepted for the monitor", (results[0] if results else {}).get("status"), "Accepted")
+    await _report(ctx, 1801, component_variables=[{"component": component, "variable": {"name": AVAILABILITY}}])
+    ctx.check(
+        "N18: the station no longer reports the monitor",
+        not _monitor_report(ctx, 1801, component, AVAILABILITY),
+        f"reported={_monitor_report(ctx, 1801, component, AVAILABILITY)}",
+    )
+
+
+@_n(
+    "TC_N_19_CS",
+    "Clear Monitoring - Not found",
+    "A monitor id the station does not hold is answered NotFound.",
+    "N06.FR.02",
+    (
+        "an unknown monitor id is answered NotFound",
+    ),
+    FaultSpec(
+        name="clear_unknown_monitor_accepted",
+        description="Answers Accepted for a monitor id the station does not hold.",
+        expected_case="TC_N_19_CS",
+        expected_check="N19: an unknown monitor id is answered NotFound",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_19_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send("ClearMonitoring", {"id": [9999]})
+    results = response.get("clearMonitoringResult") or []
+    ctx.check_equal("N19: an unknown monitor id is answered NotFound", (results[0] if results else {}).get("status"), "NotFound")
+
+
+@_n(
+    "TC_N_44_CS",
+    "Clear Monitoring - Rejected",
+    "A hard-wired monitor is not the CSMS's to remove, and ClearMonitoring says so.",
+    "N06.FR.02",
+    (
+        "the station holds the hard-wired monitor",
+        "ClearMonitoring is rejected for it",
+        "the station still holds it",
+    ),
+    FaultSpec(
+        name="clear_monitoring_removes_hardwired",
+        description="Removes a hard-wired monitor when the CSMS asks.",
+        expected_case="TC_N_44_CS",
+        expected_check="N44: ClearMonitoring is rejected for it",
+    ),
+    preconditions="the station implements device model monitoring",
+)
+async def run_n_44_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    component = Component("EVSE", ctx.cp.cfg.evse_id)
+    _clear_monitors(ctx, component, "Power")
+    monitor = _monitor(ctx, component, "Power", "UpperThreshold", 21000, severity=3, config=HARD_WIRED)
+    ctx.check(
+        "N44: the station holds the hard-wired monitor",
+        monitor in ctx.cp.monitors.for_variable(component, "Power"),
+        f"monitors={[(m.id, m.config) for m in ctx.cp.monitors.for_variable(component, 'Power')]}",
+    )
+    response = await ctx.send("ClearMonitoring", {"id": [monitor.id]})
+    results = response.get("clearMonitoringResult") or []
+    ctx.check_equal("N44: ClearMonitoring is rejected for it", (results[0] if results else {}).get("status"), "Rejected")
+    ctx.check(
+        "N44: the station still holds it",
+        monitor in ctx.cp.monitors.for_variable(component, "Power"),
+        f"monitors={[m.id for m in ctx.cp.monitors.for_variable(component, 'Power')]}",
+    )
