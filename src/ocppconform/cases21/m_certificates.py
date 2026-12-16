@@ -8,6 +8,7 @@ identity and its own fault names.
 from __future__ import annotations
 
 from ..case import CaseContext
+from ..cases.m_certificates import tc_m_23_cs as _run_m_23_cs
 from ..cases.m_edition4 import (
     _install_then_list,
     _list_after_memory_state,
@@ -286,3 +287,26 @@ async def tc_m_24_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_25_cs(ctx: CaseContext) -> None:
     await run_certificate_status_cs(ctx, label="M25", accepted=False)
+
+
+@case21(
+    id="TC_M_23_CS",
+    block=BLOCK,
+    title="Delete a certificate from a Charging Station - Unable to delete the Charging Station Certificate",
+    purpose="A certificate the station needs to stay connected is not deleted, and the station says so.",
+    requirements="M04.FR.01, M04.FR.06",
+    assertions=("DeleteCertificateResponse status is NotFound or Failed", "the CSMS root is still listed"),
+    fault=FaultSpec(
+        name="station_certificate_deleted_21",
+        description="Deletes the certificate it uses to talk to the CSMS.",
+        expected_case="TC_M_23_CS",
+        expected_check="the CSMS root is still listed",
+        station_switch="station_certificate_deleted",
+    ),
+    notes=(
+        "The 2.0.1 Edition 4 document carries the same case under requirement M03.FR.02; the requirement "
+        "ids differ between the two documents, the behaviour asked for does not."
+    ),
+)
+async def tc_m_23_cs_21(ctx: CaseContext) -> None:
+    await _run_m_23_cs(ctx)

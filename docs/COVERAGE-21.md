@@ -4,7 +4,7 @@ Status: blocks A, B are complete; blocks C, E, K, M, O are in progress; blocks D
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 192 implemented, 0 excluded, 386 not implemented.
+578 charge-point cases in the document: 193 implemented, 0 excluded, 385 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -444,7 +444,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_M_19_CS | Retrieve certificates from Charging Station - No matching certificate | not_implemented |  |
 | TC_M_20_CS | Delete a certificate from a Charging Station - Success | not_implemented |  |
 | TC_M_22_CS | Delete a certificate from a Charging Station - No matching certificate | not_implemented |  |
-| TC_M_23_CS | Delete a certificate from a Charging Station - Unable to delete the | not_implemented |  |
+| TC_M_23_CS | Delete a certificate from a Charging Station - Unable to delete the | implemented |  |
 | TC_M_24_CS | Get Charging Station Certificate status - Success | implemented |  |
 | TC_M_25_CS | Get Charging Station Certificate status - Rejected | implemented |  |
 | TC_M_26_CS | Certificate Installation EV - ISO15118-2 - Success | implemented |  |
