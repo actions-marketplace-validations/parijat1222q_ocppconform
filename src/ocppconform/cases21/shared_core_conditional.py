@@ -3488,30 +3488,6 @@ async def run_k_24_cs_21(ctx: CaseContext) -> None:
     await k_edition4.run_k_24_cs(ctx)
 
 @case21(
-    id='TC_K_24_CS',
-    title='Clear Charging Profile - With stackLevel/purpose combination for multiple profiles',
-    block='K',
-    purpose='A clear request that names only a purpose and a stack level removes every profile that matches them, on every EVSE, and the report that follows shows nothing left.',
-    requirements='K10.FR.04',
-    preconditions='the station has two EVSEs, each with a profile of the same purpose and stack level',
-    assertions=(
-        'both profiles are accepted',
-        'ClearChargingProfile is Accepted',
-        'GetChargingProfiles reports NoProfiles',
-    ),
-    fault=FaultSpec(
-        name='clear_criteria_partial_24_21',
-        description='Clears only the first profile that matches the criteria.',
-        expected_case='TC_K_24_CS',
-        expected_check='K24: GetChargingProfiles reports NoProfiles',
-        station_switch='clear_criteria_partial',
-    ),
-    configure=_TWINS['TC_K_24_CS'].configure,
-)
-async def run_k_24_cs_21(ctx: CaseContext) -> None:
-    await k_edition4.run_k_24_cs(ctx)
-
-@case21(
     id='TC_N_63_CS',
     title='Clear Customer Information - Clear and report - customerCertificate',
     block='N',
