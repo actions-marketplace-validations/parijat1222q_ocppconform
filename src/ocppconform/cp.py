@@ -446,6 +446,8 @@ class ReferenceChargePoint:
         self.charging_profiles: dict[int, dict] = {}
         #: Profiles that an offline period longer than their maxOfflineDuration invalidated.
         self.invalid_profiles: set = set()
+        #: Transactions running with priority charging on (K21).
+        self.priority_charging: set = set()
         #: The state of charge the EV last reported, when it reports one (K01.FR.100).
         self.ev_soc: float | None = None
         #: Charging limits an external system put on the station, by profile id (K12).
@@ -4097,6 +4099,37 @@ class ReferenceChargePoint:
                 "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
             },
         }
+
+    async def _on_use_priority_charging(self, call: rpc.Call) -> dict:
+        """Turn priority charging on or off for a running transaction (K21)."""
+        self._guard(call.action)
+        payload = call.payload or {}
+        transaction_id = payload.get("transactionId")
+        activate = bool(payload.get("activate"))
+        running = [key for key, tx in self.transactions.items() if tx.transaction_id == transaction_id]
+        if not running:
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "TxNotFound"}}
+        if activate and not any(
+            profile.get("chargingProfilePurpose") == "PriorityCharging"
+            for profile in self.charging_profiles.values()
+        ):
+            return {"status": "NoProfile", "statusInfo": {"reasonCode": "NotFound"}}
+        key = running[0]
+        if self.faults.on("priority_charging_not_notified"):
+            return {"status": "Accepted"}
+        if activate:
+            self.priority_charging.add(transaction_id)
+        else:
+            self.priority_charging.discard(transaction_id)
+        self._spawn(
+            self._notify_priority_charging(transaction_id, activate), name="cp-priority-charging"
+        )
+        return {"status": "Accepted"}
+
+    async def _notify_priority_charging(self, transaction_id: str, activated: bool) -> dict:
+        return await self._send(
+            "NotifyPriorityCharging", {"transactionId": transaction_id, "activated": activated}
+        )
 
     async def _on_set_charging_profile(self, call: rpc.Call) -> dict:
         self._guard(call.action)
