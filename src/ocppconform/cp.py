@@ -1891,6 +1891,10 @@ class ReferenceChargePoint:
     async def _on_clear_tariffs(self, call: rpc.Call) -> dict:
         """The CSMS removes tariffs, by id or all of them (I01)."""
         self._guard(call.action)
+        if not self.cfg.tariff_support and not self.faults.on("tariff_accepted_without_support"):
+            raise rpc.CallErrorResponse(
+                "NotSupported", "This station does not support local cost calculation"
+            )
         payload = call.payload or {}
         evse_id = int(payload.get("evseId") or 0)
         if self.faults.on("tariff_clear_silent"):

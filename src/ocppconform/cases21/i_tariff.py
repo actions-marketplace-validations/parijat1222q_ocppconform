@@ -493,3 +493,41 @@ async def tc_i_110_cs_21(ctx: CaseContext) -> None:
         bool(rest) and all(item.get("status") == "Accepted" for item in rest),
         f"results={rest}",
     )
+
+
+@case21(
+    id="TC_I_112_CS",
+    block=BLOCK,
+    title="Tariff - clearing not supported",
+    purpose=(
+        "A station that does not do local cost calculation refuses to clear tariffs with the error code that "
+        "says the message is not supported."
+    ),
+    requirements="I10.FR.01",
+    preconditions="the station does not support local cost calculation or has it disabled",
+    assertions=(
+        "the clear is refused with a call error",
+        "the error code says the message is not supported",
+    ),
+    fault=FaultSpec(
+        name="tariff_clear_without_support_21",
+        description="Answers a tariff clear although it does no local cost calculation.",
+        expected_case="TC_I_112_CS",
+        expected_check="TC_I_112: the clear is refused with a call error",
+        station_switch="tariff_accepted_without_support",
+    ),
+    configure=lambda config: replace(config, tariff_support=False),
+)
+async def tc_i_112_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    error = None
+    try:
+        await ctx.csms.call("ClearTariffs", {"evseId": 0})
+    except Exception as exc:  # noqa: BLE001 - the call error is the outcome under test
+        error = exc
+    ctx.check("TC_I_112: the clear is refused with a call error", error is not None, "no call error was raised")
+    ctx.check_equal(
+        "TC_I_112: the error code says the message is not supported",
+        getattr(error, "code", None),
+        "NotSupported",
+    )

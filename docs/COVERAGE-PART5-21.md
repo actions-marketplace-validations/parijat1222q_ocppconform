@@ -53,5 +53,5 @@ Blocks Q, R, S exist only in the 2.1 matrix. A case id that both documents carry
 
 ## Cases in Part 6 that no profile requires
 
-The 2.1 catalogue holds 578 charge-point cases. 11 of them appear in no profile at all, and this suite runs 2 of those: TC_B_19, TC_I_103.
+The 2.1 catalogue holds 578 charge-point cases. 11 of them appear in no profile at all, and this suite runs 3 of those: TC_B_19, TC_I_103, TC_I_112.
 They are worth running, and they do not move a certification profile.
