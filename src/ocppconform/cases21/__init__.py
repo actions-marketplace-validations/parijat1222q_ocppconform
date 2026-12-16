@@ -73,6 +73,6 @@ def case21(
 
 
 def all_cases21() -> list[Case]:
-    from . import a_security, b_provisioning, c_authorization, c_settlement, e_transactions, i_tariff, k_charging, m_certificates, n_diagnostics, o_display, q_external_control, q_v2x, r_der, s_battery, shared_core_conditional, shared_core_mandatory  # noqa: F401 - importing registers the cases
+    from . import a_security, b_provisioning, c_authorization, c_settlement, e_transactions, i_tariff, k_charging, m_certificates, n_diagnostics, o_display, q_bpt, q_external_control, q_v2x, r_der, s_battery, shared_core_conditional, shared_core_mandatory  # noqa: F401 - importing registers the cases
 
     return list(CASES21)

@@ -211,6 +211,8 @@ class ChargePointConfig:
     payment_currency: str = "EUR"
     #: The control mode the EV asks for in a V2X session (K16).
     v2x_control_mode: str = "DynamicControl"
+    #: Whether the station can renegotiate the ISO 15118 service when the CSMS rejects its needs (Q01).
+    iso15118_renegotiation_supported: bool = True
     #: Whether NotifyChargingLimit carries the schedule behind the limit (K12).
     notify_charging_limit_with_schedules: bool = True
     #: Whether the station can put its power electronics to sleep on request (Q10).
@@ -3094,10 +3096,16 @@ class ReferenceChargePoint:
                     "energyAmount": 40000,
                 }
             }
+        if self.faults.on("v2x_needs_parameters_missing"):
+            needs.pop("v2xChargingParameters", None)
         response = await self._send(
             "NotifyEVChargingNeeds",
             {"evseId": key[0], "chargingNeeds": needs, "maxScheduleTuples": 3},
         )
+        if response.get("status") != "Accepted" and not self.cfg.iso15118_renegotiation_supported:
+            # Without service renegotiation a rejected set of needs ends the transfer (Q01.FR.03).
+            await self._tx_stop(key, "AbnormalCondition", "ReqEnergyTransferRejected")
+            return response
         offline_fallback_off = self.faults.on("no_charging_after_rejected_needs") or (
             not self.online and self.faults.on("no_offline_schedule_after_needs")
         )
