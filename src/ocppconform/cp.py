@@ -474,6 +474,8 @@ class ReferenceChargePoint:
         self.randomized_delays: dict = {}
         #: Whether the station is sleeping the EVSE for the running transaction (Q10).
         self.evse_sleep: bool = False
+        #: Payment authorizations the terminal opened, by token (C05).
+        self.payments: dict[str, dict] = {}
         #: The control mode the EV last asked for, when it asked for one (K16).
         self.ev_control_mode: str | None = None
         #: Transactions running with priority charging on (K21).
@@ -1736,6 +1738,34 @@ class ReferenceChargePoint:
             await self._tx_update(key, "EVConnectTimeout", "Idle")
 
     # -------------------------------------------------------------- authorize
+    async def present_payment_token(self, card_last4: str = "4242", amount: float = 50.0) -> str | None:
+        """A card is tapped on the station's payment terminal (C05).
+
+        The terminal authorizes the amount with the CSMS. When the CSMS refuses, the
+        terminal releases the amount and cancels the payment.
+        """
+        key = self._key()
+        token = f"PAY-{card_last4}"
+        self.payments[token] = {"amount": amount, "released": False, "cancelled": False}
+        response = await self._send(
+            "Authorize",
+            {
+                "idToken": {
+                    "idToken": token,
+                    "type": "DirectPayment",
+                    "additionalInfo": [{"additionalIdToken": card_last4, "type": "CardLast4Digits"}],
+                }
+            },
+        )
+        status = ((response or {}).get("idTokenInfo") or {}).get("status")
+        if status != "Accepted" and not self.faults.on("payment_not_released"):
+            self.payments[token]["released"] = True
+            self.payments[token]["cancelled"] = True
+        if status == "Accepted":
+            self.auth_state[key] = ("Accepted", token)
+            await self._maybe_start(key)
+        return status
+
     async def present_token(
         self, token: str, evse_id: int | None = None, connector_id: int | None = None
     ) -> str | None:

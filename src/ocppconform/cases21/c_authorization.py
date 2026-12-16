@@ -1354,3 +1354,65 @@ async def tc_c_104_cs_21(ctx: CaseContext) -> None:
         and not ctx.cp.transactions,
         f"transactions={list(ctx.cp.transactions)}",
     )
+
+
+@case21(
+    id="TC_C_105_CS",
+    block=BLOCK,
+    title="Payment terminal - authorization rejected",
+    purpose=(
+        "A card tapped on the station's payment terminal reaches the CSMS as a direct payment with the last "
+        "four digits, and a refused authorization releases the amount and cancels the payment."
+    ),
+    requirements="C05.FR.01, C05.FR.02",
+    preconditions="the station has an integrated payment terminal",
+    assertions=(
+        "the station asks the CSMS about the payment",
+        "the token is a direct payment carrying the last four digits",
+        "the refused amount is released",
+        "the payment is cancelled",
+    ),
+    fault=FaultSpec(
+        name="payment_not_released_21",
+        description="Keeps the amount of a refused payment authorization held.",
+        expected_case="TC_C_105_CS",
+        expected_check="TC_C_105: the refused amount is released",
+        station_switch="payment_not_released",
+    ),
+    notes=(
+        "The release and the cancellation are the terminal's own actions, so the case reads them from the "
+        "station's record of the payment it opened; the message it checks is the one the CSMS sees."
+    ),
+)
+async def tc_c_105_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    await ctx.cp.plug_in()
+    await ctx.settle(0.2)
+    ctx.csms.override_next(
+        "Authorize",
+        {"idTokenInfo": {"status": "Invalid", "cacheExpiryDateTime": common.now()}},
+    )
+    await ctx.cp.present_payment_token("4242")
+    await ctx.settle(0.3)
+    authorizes = [frame.payload or {} for frame in ctx.cp_calls("Authorize")]
+    tokens = [(item.get("idToken") or {}) for item in authorizes]
+    payment = [token for token in tokens if token.get("type") == "DirectPayment"]
+    ctx.check("TC_C_105: the station asks the CSMS about the payment", bool(payment), f"tokens={tokens}")
+    if payment:
+        details = payment[0].get("additionalInfo") or [{}]
+        ctx.check(
+            "TC_C_105: the token is a direct payment carrying the last four digits",
+            details[0].get("type") == "CardLast4Digits" and bool(details[0].get("additionalIdToken")),
+            f"additionalInfo={details}",
+        )
+    records = list(ctx.cp.payments.values())
+    ctx.check(
+        "TC_C_105: the refused amount is released",
+        bool(records) and all(record.get("released") for record in records),
+        f"payments={records}",
+    )
+    ctx.check(
+        "TC_C_105: the payment is cancelled",
+        bool(records) and all(record.get("cancelled") for record in records),
+        f"payments={records}",
+    )
