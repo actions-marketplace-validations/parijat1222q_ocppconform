@@ -272,3 +272,61 @@ async def tc_i_102_cs_21(ctx: CaseContext) -> None:
         duplicate.get("status"),
         "DuplicateTariffId",
     )
+
+
+@case21(
+    id="TC_I_105_CS",
+    block=BLOCK,
+    title="Tariff - conditions not supported",
+    purpose=(
+        "A station that prices without conditions refuses a tariff whose prices carry them, with the status "
+        "that names the reason."
+    ),
+    requirements="I01.FR.05",
+    preconditions="TariffCostCtrlr.Enabled[Tariff] is true, tariff conditions are not supported",
+    assertions=("the tariff with conditions is refused", "the refusal names the unsupported condition"),
+    fault=FaultSpec(
+        name="tariff_conditions_accepted_21",
+        description="Takes a tariff whose prices carry conditions it cannot honour.",
+        expected_case="TC_I_105_CS",
+        expected_check="TC_I_105: the tariff with conditions is refused",
+        station_switch="tariff_conditions_accepted",
+    ),
+    notes=(
+        "Whether the station can honour price conditions is configuration; the document's precondition is that "
+        "it cannot, so the case leaves the station as it ships."
+    ),
+)
+async def tc_i_105_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    conditions = {
+        "startTimeOfDay": "00:00",
+        "endTimeOfDay": "00:00",
+        "validFromDate": "2012-01-01",
+        "validToDate": "2027-12-31",
+        "minEnergy": 10,
+        "maxEnergy": 10000,
+        "minCurrent": 1,
+        "maxCurrent": 10,
+        "minPower": 1000,
+        "maxPower": 10000,
+        "minTime": 0,
+        "maxTime": 3600,
+        "minChargingTime": 0,
+        "maxChargingTime": 3600,
+        "minIdleTime": 0,
+        "maxIdleTime": 3600,
+        "dayOfWeek": ["Monday", "Tuesday"],
+    }
+    answer = await ctx.csms.call(
+        "SetDefaultTariff",
+        {
+            "evseId": 0,
+            "tariff": {
+                "tariffId": "Test System1",
+                "currency": "EUR",
+                "energy": {"prices": [{"priceKwh": 1.0, "conditions": conditions}]},
+            },
+        },
+    )
+    ctx.check_equal("TC_I_105: the tariff with conditions is refused", answer.get("status"), "ConditionNotSupported")

@@ -470,6 +470,8 @@ VARIABLES_21 = (
     V("TariffCostCtrlr", "Enabled", "boolean", "ReadOnly", "true", instance="Cost"),
     # How many prices one group of a tariff may carry.
     V("TariffCostCtrlr", "MaxElements", "integer", "ReadOnly", "3", instance="Tariff"),
+    # Whether a tariff may carry conditions on its prices.
+    V("TariffCostCtrlr", "ConditionsSupported", "boolean", "ReadOnly", "false", instance="Tariff"),
 )
 
 

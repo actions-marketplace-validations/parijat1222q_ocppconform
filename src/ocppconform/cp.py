@@ -192,6 +192,8 @@ class ChargePointConfig:
     )
     #: Whether this station does local cost calculation with tariffs (I01).
     tariff_support: bool = True
+    #: Whether a tariff may carry conditions on its prices (I01).
+    tariff_conditions_supported: bool = False
     #: Whether this station swaps batteries, and how many charged ones it holds (S01).
     battery_swapping: bool = False
     batteries_available: int = 0
@@ -1840,6 +1842,14 @@ class ReferenceChargePoint:
                 prices = (tariff.get(group) or {}).get("prices") or []
                 if len(prices) > limit:
                     return {"status": "TooManyElements"}
+            if not self.cfg.tariff_conditions_supported and not self.faults.on(
+                "tariff_conditions_accepted"
+            ):
+                for group in ("energy", "chargingTime", "idleTime", "fixedFee"):
+                    prices = (tariff.get(group) or {}).get("prices") or []
+                    if any(price.get("conditions") for price in prices):
+                        # This station prices without conditions; it cannot honour them.
+                        return {"status": "ConditionNotSupported"}
             if not tariff.get("validFrom") and tariff_id in self.tariffs.get(evse_id, {}):
                 # Two tariffs with the same id and no validFrom cannot both apply.
                 return {"status": "DuplicateTariffId"}
