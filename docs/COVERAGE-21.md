@@ -1,10 +1,10 @@
 # Coverage: charge-point cases of OCPP 2.1 Part 6 (Edition 2, 2025-12-03)
 
-Status: blocks B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S are complete; block A is in progress. A row marked `not_implemented` is the honest state of that case.
+Status: blocks A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S are complete. A row marked `not_implemented` is the honest state of that case.
 
 Source: https://openchargealliance.org/downloads/
 
-577 charge-point cases in the document: 576 implemented, 0 excluded, 1 not implemented.
+577 charge-point cases in the document: 577 implemented, 0 excluded, 0 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -584,4 +584,4 @@ Source: https://openchargealliance.org/downloads/
 | TC_S_102_CS | Battery Swap - Remote Start - not enough batteries | implemented |  |
 | TC_S_104_CS | Battery Swap - Charging - Variables validation | implemented |  |
 | TC_S_105_CS | Battery Swap - Charging - Battery Swap Charging | implemented |  |
-| TC_A_112_CS | Certificate renewal - V2G certificate | not_implemented |  |
+| TC_A_112_CS | Certificate renewal - V2G certificate | implemented |  |

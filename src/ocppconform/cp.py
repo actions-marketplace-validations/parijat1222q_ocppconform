@@ -3655,6 +3655,8 @@ class ReferenceChargePoint:
             "FirmwareStatusNotification",
             "SignChargingStationCertificate",
             "SignV2GCertificate",
+            # ISO 15118-20 renews a separate V2G certificate (OCPP 2.1, errata 2026-11).
+            "SignV2G20Certificate",
         }
         if requested == "CustomTrigger":
             # A custom trigger the station reported is served; one it never reported is not (F03).
@@ -6676,7 +6678,12 @@ class ReferenceChargePoint:
 
     # -------------------------------------------------------- certificates (A)
     async def _request_certificate(self, requested: str) -> None:
-        certificate_type = "V2GCertificate" if requested == "SignV2GCertificate" else "ChargingStationCertificate"
+        if requested == "SignV2G20Certificate":
+            certificate_type = "V2G20Certificate"
+        elif requested == "SignV2GCertificate":
+            certificate_type = "V2GCertificate"
+        else:
+            certificate_type = "ChargingStationCertificate"
         self._sign_wait_minimum = self.device_model.get_int("SecurityCtrlr", "CertSigningWaitMinimum", 5)
         self._sign_repeat_times = self.device_model.get_int("SecurityCtrlr", "CertSigningRepeatTimes", 1)
         self._sign_pending = certificate_type
@@ -6689,14 +6696,22 @@ class ReferenceChargePoint:
 
     async def _send_sign_certificate(self, certificate_type: str) -> dict:
         csr_name = "cp-renewal-csr.pem"
-        if certificate_type == "V2GCertificate" and not self.faults.on("v2g_csr_without_secc_id"):
+        if certificate_type == "V2G20Certificate":
+            # ISO 15118-20: an elliptic curve key, and the request identifies itself so the
+            # CSMS can answer the renewal it was asked for.
+            csr_name = "cp-v2g-csr.pem"
+        elif certificate_type == "V2GCertificate" and not self.faults.on("v2g_csr_without_secc_id"):
             # ISO 15118 wants an elliptic curve key, and the SECC id in the common
             # name when the station has one; the fixture is generated that way.
             csr_name = "cp-v2g-csr.pem"
         csr = (CERT_DIR / csr_name).read_text(encoding="utf-8")
         self.last_csr_name = csr_name
         self.sign_certificate_requests.append(time.monotonic())
-        response = await self._send("SignCertificate", {"csr": csr, "certificateType": certificate_type})
+        payload: dict = {"csr": csr, "certificateType": certificate_type}
+        if certificate_type == "V2G20Certificate" and not self.faults.on("v2g20_sign_certificate_without_request_id"):
+            self._certificate_request_id = getattr(self, "_certificate_request_id", 0) + 1
+            payload["requestId"] = self._certificate_request_id
+        response = await self._send("SignCertificate", payload)
         if response.get("status") == "Rejected" and not self.faults.on("retry_after_rejected_sign_certificate"):
             self._sign_pending = None
         return response
@@ -6728,8 +6743,8 @@ class ReferenceChargePoint:
         if not check.ok and not self.faults.on("accept_invalid_certificate_signed"):
             await self.security_event("InvalidChargingStationCertificate", check.reason)
             return {"status": "Rejected"}
-        if certificate_type == "V2GCertificate":
-            self.installed.setdefault("V2GCertificate", []).append(chain[0])
+        if certificate_type in ("V2GCertificate", "V2G20Certificate"):
+            self.installed.setdefault(certificate_type, []).append(chain[0])
             # The chain is what ISO 15118 installed: the leaf and everything under it.
             self.installed_chains.setdefault("V2GCertificateChain", []).append(chain)
         else:

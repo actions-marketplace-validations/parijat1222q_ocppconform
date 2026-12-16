@@ -881,6 +881,79 @@ async def tc_a_23_cs(ctx: CaseContext) -> None:
     )
 
 
+@case21(
+    id="TC_A_112_CS",
+    block=BLOCK,
+    title="Update Charging Station Certificate by request of CSMS - Success - V2G Certificate -20",
+    purpose=(
+        "The station renews its ISO 15118-20 V2G certificate: it asks for one when the CSMS says "
+        "SignV2G20Certificate, names the request, and keeps the certificate it is given."
+    ),
+    requirements="A02.FR.02, A02.FR.03, A02.FR.06, A02.FR.13, A02.FR.15, F06.FR.04, F06.FR.05, F06.FR.10",
+    preconditions="the station supports ISO 15118-20",
+    assertions=(
+        "TriggerMessageResponse.status is Accepted",
+        "a SignCertificateRequest follows with certificateType V2G20Certificate",
+        "the request carries a requestId",
+        "the csr field holds a PEM certificate signing request",
+        "CertificateSignedResponse.status is Accepted",
+        "the station keeps the renewed certificate as a V2G20Certificate",
+    ),
+    fault=FaultSpec(
+        name="v2g20_sign_certificate_without_request_id_21",
+        description="Asks for the ISO 15118-20 certificate without the requestId the document requires.",
+        expected_case="TC_A_112_CS",
+        expected_check="A112: the request carries a requestId",
+        station_switch="v2g20_sign_certificate_without_request_id",
+    ),
+    notes=(
+        "The document (OCPP 2.1 Part 6, TC_A_112_CS, errata 2026-11 page 28) has the station send "
+        "certificateType V2G20Certificate and a requestId. The published OCPP 2.1 JSON schemas still "
+        "define CertificateSigningUseEnumType as ChargingStationCertificate or V2GCertificate and have "
+        "no requestId, so this case does not put that message through the schema check: it asserts what "
+        "the document says and records the contradiction here rather than hiding it."
+    ),
+)
+async def tc_a_112_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    trigger = await ctx.send("TriggerMessage", {"requestedMessage": "SignV2G20Certificate"})
+    ctx.check_equal("A112: TriggerMessageResponse.status is Accepted", trigger.get("status"), "Accepted")
+    await ctx.settle(0.4)
+
+    requests = ctx.cp_calls("SignCertificate")
+    ctx.check(
+        "A112: a SignCertificateRequest follows with certificateType V2G20Certificate",
+        bool(requests) and (requests[-1].payload or {}).get("certificateType") == "V2G20Certificate",
+        f"certificateTypes={[(f.payload or {}).get('certificateType') for f in requests]}",
+    )
+    if not requests:
+        return
+    payload = requests[-1].payload or {}
+    ctx.check(
+        "A112: the request carries a requestId",
+        payload.get("requestId") not in (None, "", 0),
+        f"requestId={payload.get('requestId')!r}",
+    )
+    try:
+        x509.csr_in(payload.get("csr") or "")
+    except x509.X509Error as exc:
+        ctx.fail("A112: the csr field holds a PEM certificate signing request", str(exc))
+        return
+    ctx.check("A112: the csr field holds a PEM certificate signing request", True)
+
+    chain = (tls.CERT_DIR / "chain-valid.pem").read_text(encoding="utf-8")
+    signed = await ctx.send(
+        "CertificateSigned", {"certificateChain": chain, "certificateType": "V2G20Certificate"}
+    )
+    ctx.check_equal("A112: CertificateSignedResponse.status is Accepted", signed.get("status"), "Accepted")
+    installed = ctx.cp.installed.get("V2G20Certificate") or []
+    ctx.check(
+        "A112: the station keeps the renewed certificate as a V2G20Certificate",
+        bool(installed),
+        f"V2G20Certificate={[cert.common_name for cert in installed]}",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Security profile upgrade (A19 to A22)
 # ---------------------------------------------------------------------------
