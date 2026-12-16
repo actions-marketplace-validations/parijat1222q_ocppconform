@@ -103,6 +103,13 @@ def _apply_pics(cases, path: str | None, policy: str):
     return selection.selected, not_run, described
 
 
+def _coverage_gap(result) -> list[str]:
+    """Charge-point cases of the document this run used that the suite does not implement."""
+    coverage = result.coverage or {}
+    rows = coverage.get("cases") or []
+    return [row.get("id", "") for row in rows if row.get("status") == "not_implemented"]
+
+
 def _parse_formats(value: str) -> list[str]:
     formats = [part.strip().lower() for part in value.split(",") if part.strip()]
     unknown = [f for f in formats if f not in ("json", "md", "markdown", "html")]
@@ -261,7 +268,14 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
             },
         )
     )
-    selected = find(args.case) if args.case else all_cases()
+    protocol = getattr(args, "protocol", "2.0.1")
+    if protocol == "2.1":
+        from . import runner21
+
+        registry = runner21.register_all()
+        selected = [case for case in registry if not args.case or case.id in set(args.case)]
+    else:
+        selected = find(args.case) if args.case else all_cases()
     if args.block:
         wanted = {b.strip().upper() for b in args.block.split(",") if b.strip()}
         selected = [c for c in selected if (c.block or "").upper() in wanted]
@@ -290,6 +304,11 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         print(f"junit: {junit16}")
         print(f"json:  {json_path16}")
         print("")
+        gap = _coverage_gap(result) if args.require_coverage else []
+        if gap:
+            print(f"coverage: {len(gap)} charge-point case(s) of the document are not implemented: "
+                  f"{', '.join(gap)}")
+            return 3
         print("result: " + ("green" if red16 == 0 else "red"))
         return 0 if red16 == 0 else 1
 
@@ -297,14 +316,24 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         selected, args.pics or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")
     )
     faults = build(args.fault)
-    runner = SuiteRunner(
-        csms_config=cfg.csms_config(),
-        cp_config=cfg.cp_config(),
-        faults=faults,
-        case_timeout=cfg.get("run", "case_timeout"),
-        verbose=args.verbose,
-        on_case=None if args.quiet else _print_case,
-    )
+    if protocol == "2.1":
+        from . import runner21
+
+        runner = runner21.SuiteRunner21(
+            faults=faults,
+            case_timeout=cfg.get("run", "case_timeout"),
+            verbose=args.verbose,
+            on_case=None if args.quiet else _print_case,
+        )
+    else:
+        runner = SuiteRunner(
+            csms_config=cfg.csms_config(),
+            cp_config=cfg.cp_config(),
+            faults=faults,
+            case_timeout=cfg.get("run", "case_timeout"),
+            verbose=args.verbose,
+            on_case=None if args.quiet else _print_case,
+        )
     concurrency = cfg.get("run", "concurrency")
     if concurrency > 1:
         result = await runner.run_parallel(selected, concurrency)
@@ -332,6 +361,11 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
     print(f"json:  {json_path}")
 
     exit_code = 0 if red == 0 else 1
+    gap = _coverage_gap(result) if args.require_coverage else []
+    if gap:
+        print(f"coverage: {len(gap)} charge-point case(s) of the document are not implemented: "
+              f"{', '.join(gap)}")
+        exit_code = 3
     if args.baseline:
         comparison = ci_mod.compare_documents(ci_mod.load_document(args.baseline), result.to_dict())
         print("")
@@ -504,7 +538,11 @@ async def _cmd_fault_matrix(args: argparse.Namespace) -> int:
 
     caught_count = sum(1 for row in rows if row["caught"])
     matrix = {
-        "suite": {"name": "ocppconform", "version": __version__, "ocpp_version": OCPP_VERSION},
+        "suite": {
+            "name": "ocppconform",
+            "version": __version__,
+            "ocpp_version": getattr(args, "protocol", "2.0.1"),
+        },
         "summary": {"total": len(rows), "caught": caught_count, "missed": len(rows) - caught_count},
         "faults": rows,
     }
@@ -615,6 +653,8 @@ def build_parser() -> argparse.ArgumentParser:
     ci_parser.add_argument("--baseline", default=None, metavar="PATH", help="compare against an earlier suite.json")
     ci_parser.add_argument("--fail-on-regression", action="store_true",
                            help="exit 2 when the baseline comparison finds a regression")
+    ci_parser.add_argument("--require-coverage", action="store_true",
+                           help="exit 3 when the document has charge-point cases this suite does not implement")
     ci_parser.add_argument("--fail-on", default="red", choices=("red", "none"),
                            help="red: exit 1 on any failed or errored case (default). none: always exit 0")
     ci_parser.add_argument("--verbose", action="store_true")

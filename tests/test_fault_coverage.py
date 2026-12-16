@@ -96,3 +96,50 @@ class EachProtocolNamesItsOwnDocumentTest(unittest.TestCase):
         report = coverage16.build([case.id for case in register_all()])
         self.assertEqual(107, report["counts"]["document"])
         self.assertEqual(107, report["counts"]["implemented"])
+
+
+class CoverageGateTest(unittest.TestCase):
+    """The pipeline gate names the charge-point cases the document defines but the suite lacks."""
+
+    def test_the_gap_lists_the_missing_ids(self) -> None:
+        import types
+
+        from ocppconform.cli import _coverage_gap
+
+        result = types.SimpleNamespace(
+            coverage={
+                "cases": [
+                    {"id": "TC_X_1_CS", "status": "implemented"},
+                    {"id": "TC_X_2_CS", "status": "not_implemented"},
+                    {"id": "TC_X_3_CS", "status": "excluded"},
+                ]
+            }
+        )
+        self.assertEqual(["TC_X_2_CS"], _coverage_gap(result))
+
+    def test_a_full_document_has_no_gap(self) -> None:
+        from ocppconform import coverage16
+        from ocppconform.cli import _coverage_gap
+        from ocppconform.runner import SuiteResult
+
+        report = coverage16.build([case.id for case in register_all()])
+        result = SuiteResult(
+            cases=[],
+            started_at="",
+            finished_at="",
+            duration_s=0.0,
+            target="",
+            faults=[],
+            case_timeout_s=0.0,
+            coverage=report,
+            ocpp_version="1.6",
+            part6_document=coverage16.DOCUMENT,
+        )
+        self.assertEqual([], _coverage_gap(result))
+
+    def test_the_ci_command_offers_the_gate(self) -> None:
+        from ocppconform.cli import build_parser
+
+        args = build_parser().parse_args(["ci", "--require-coverage"])
+        self.assertTrue(args.require_coverage)
+        self.assertFalse(build_parser().parse_args(["ci"]).require_coverage)
