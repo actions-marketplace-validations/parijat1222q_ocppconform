@@ -395,7 +395,10 @@ async def tc_m_31_cs_21(ctx: CaseContext) -> None:
         "The ISO 15118-20 exchange itself is EXI encoded and out of reach for this suite, so the case drives "
         "the OCPP half: the requests the station sends and what it does with the answers. maximumContractCertificateChains "
         "is defined by the 2.1 message set and not by the 2.0.1 schema the suite validates against, so it is "
-        "asserted directly rather than through the schema."
+        "asserted directly rather than through the schema.",
+        "Errata 2026-11 6.2.52 (pages 664/665) reduces this case to two installations and then an "
+        "update; the case already sends exactly that - two Install requests and one Update, with "
+        "maximumContractCertificateChains on each - so the reduction needed no change here.",
     ),
 )
 async def tc_m_100_cs_21(ctx: CaseContext) -> None:
@@ -455,7 +458,11 @@ async def tc_m_100_cs_21(ctx: CaseContext) -> None:
     ),
     notes=(
         "SecurityCtrlr.AdditionalRootCertificateCheck is false in the default configuration, so a CA root "
-        "stands in for a vendor specific OEM root; with the check enabled a custom OEM root would be needed."
+        "stands in for a vendor specific OEM root; with the check enabled a custom OEM root would be needed.",
+        "Errata 2026-11 6.2.53 (page 666) removed the document's own note about "
+        "AdditionalRootCertificateCheck. The condition still holds for this station - the setting decides "
+        "whether an OEM root has to be custom - so the case keeps saying so, and this note records that the "
+        "document no longer does.",
     ),
 )
 async def tc_m_101_cs_21(ctx: CaseContext) -> None:
