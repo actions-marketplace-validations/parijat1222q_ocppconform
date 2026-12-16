@@ -19,6 +19,40 @@ def write_json(result: SuiteResult, path: Path) -> Path:
     return path
 
 
+def run_case_account(result: SuiteResult) -> str | None:
+    """Say how the cases this run executed relate to the document lists it reports on.
+
+    A 2.0.1 run executes the union of the 2023-06-30 list and the Edition 4 list, which is
+    one case larger than either: the 2023 list has a case Edition 4 does not. A report that
+    prints both coverage lines and a run count without saying so reads like a contradiction.
+    """
+    coverage = result.coverage or {}
+    counts = coverage.get("counts") or {}
+    document_cases = counts.get("document")
+    if not document_cases:
+        return None
+    from .coverage import edition4_totals
+
+    edition4 = edition4_totals(coverage)
+    if not edition4:
+        return None
+    from . import coverage as coverage201
+
+    inventory = {row["id"] for row in coverage201.load_inventory()}
+    from .coverage import load_portability
+
+    edition4_ids = set((load_portability() or {}).get("edition4_ids") or [])
+    overlap = len(inventory & edition4_ids)
+    added = edition4["document_cases"] - overlap
+    return (
+        f"This run executed {len(result.cases)} cases. The document lists behind it are {document_cases} "
+        f"charge-point cases in the 2023-06-30 list and {edition4['document_cases']} in Edition 4, and they "
+        f"share {overlap} ids: {document_cases} + {added} = {document_cases + added}. The run count is one "
+        "more than the Edition 4 list because the 2023 list has a case Edition 4 does not (TC_B_08_CS, "
+        "table 25)."
+    )
+
+
 def slowest_cases(result: SuiteResult, limit: int = 5) -> list[tuple[CaseResult, float, float]]:
     """The cases that held the most time, longest first, with their share.
 
@@ -124,6 +158,10 @@ def render_markdown(result: SuiteResult) -> str:
         lines.append("")
     if result.coverage:
         lines.append(_render_coverage(result))
+        account = run_case_account(result)
+        if account:
+            lines.append("")
+            lines.append(account)
         lines.append("")
     profile_report = result.profiles()
     if profile_report:
@@ -327,6 +365,9 @@ def render_html(result: SuiteResult) -> str:
                 f'<p>{esc(edition4["document"])} lists {edition4["document_cases"]} charge-point '
                 f'cases; {edition4["implemented"]} of them are implemented.</p>'
             )
+            account = run_case_account(result)
+            if account:
+                out.append(f"<p>{esc(account)}</p>")
     profile_report = result.profiles()
     if profile_report:
         out.append("<h2>Certification profiles</h2>")
