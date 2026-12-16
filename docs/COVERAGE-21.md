@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 468 implemented, 0 excluded, 110 not implemented.
+578 charge-point cases in the document: 469 implemented, 0 excluded, 109 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -410,7 +410,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_K_133_CS | Set Charging Profile - RandomizedDelay unsupported | implemented |  |
 | TC_K_134_CS | Set Charging Profile - LimitAtSoC unsupported | implemented |  |
 | TC_K_135_CS | Idle operationMode - Set Charging Profile - EvseSleep unsupported | implemented |  |
-| TC_K_136_CS | Set Charging Profile - Local time - TimeZone | not_implemented |  |
+| TC_K_136_CS | Set Charging Profile - Local time - TimeZone | implemented |  |
 | TC_L_01_CS | Secure Firmware Update - Installation successful | implemented |  |
 | TC_L_02_CS | Secure Firmware Update - InstallScheduled | implemented |  |
 | TC_L_03_CS | Secure Firmware Update - DownloadScheduled | implemented |  |

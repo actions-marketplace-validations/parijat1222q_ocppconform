@@ -2641,3 +2641,109 @@ async def tc_k_129_cs_21(ctx: CaseContext) -> None:
         reported.get("chargingSchedule"),
         expected.get("chargingSchedule"),
     )
+
+
+@case21(
+    id="TC_K_136_CS",
+    block=BLOCK,
+    title="Set Charging Profile - Local time - TimeZone",
+    purpose=(
+        "A schedule whose start is a local time is turned into the Zulu instant that local time names, using "
+        "the clock's time zone when no offset is set."
+    ),
+    requirements="K01.FR.90",
+    preconditions="SmartChargingCtrlr.SupportsFeature[UseLocalTime] is true, ClockCtrlr.TimeZone is present",
+    assertions=(
+        "SetVariables accepts the time zone and names the component and variable it set",
+        "the local-time profile is accepted",
+        "the profile the station reports carries the Zulu instant the local start named",
+        "the composite schedule answers",
+    ),
+    fault=FaultSpec(
+        name="time_zone_ignored_21",
+        description="Reads a local-time schedule start in UTC, ignoring the zone the clock is set to.",
+        expected_case="TC_K_136_CS",
+        expected_check="K136: the profile the station reports carries the Zulu instant the local start named",
+        station_switch="time_zone_ignored",
+    ),
+    notes=(
+        "The document sets the zone with a string of the form UTC+2:00 rather than a zone name, so the "
+        "station reads both that form and a zone name. The composite schedule always starts at the current "
+        "time, which is why the converted start is read from the profile the station reports back; the "
+        "document's own note to TC_K_103_CS says the same about its scheduleStart validation."
+    ),
+)
+async def tc_k_136_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    variables = await ctx.send(
+        "SetVariables",
+        {
+            "setVariableData": [
+                {
+                    "attributeType": "Actual",
+                    "attributeValue": "",
+                    "component": {"name": "ClockCtrlr"},
+                    "variable": {"name": "TimeOffset"},
+                },
+                {
+                    "attributeType": "Actual",
+                    "attributeValue": "UTC+2:00",
+                    "component": {"name": "ClockCtrlr"},
+                    "variable": {"name": "TimeZone"},
+                },
+            ]
+        },
+    )
+    results = variables.get("setVariableResult") or [{}, {}]
+    zone = results[1] if len(results) > 1 else {}
+    ctx.check_equal(
+        "K136: SetVariables accepts the time zone and names the component and variable it set",
+        zone.get("attributeStatus"),
+        "Accepted",
+    )
+    ctx.check_equal("K136: the variable set is the clock's time zone", (zone.get("component") or {}).get("name"), "ClockCtrlr")
+    ctx.check_equal("K136: the variable set is TimeZone", (zone.get("variable") or {}).get("name"), "TimeZone")
+    local_start = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=2, minutes=10)
+    profile = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": 0,
+            "csChargingProfiles": {
+                "id": 1361,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxDefaultProfile",
+                "chargingProfileKind": "Absolute",
+                "chargingSchedule": {
+                    "id": 1,
+                    "useLocalTime": True,
+                    "startSchedule": local_start.isoformat(timespec="seconds"),
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
+                },
+            },
+        },
+    )
+    ctx.check_equal("K136: the local-time profile is accepted", profile.get("status"), "Accepted")
+    report = await ctx.send(
+        "GetChargingProfiles", {"requestId": 13601, "chargingProfile": {"chargingProfileId": 1361}}
+    )
+    ctx.check_equal("K136: the profile can be read back", report.get("status"), "Accepted")
+    await ctx.settle(0.3)
+    reported = _reported_profile(ctx, 13601)
+    start = ((reported.get("chargingSchedule") or {}).get("startSchedule"))
+    try:
+        parsed = datetime.fromisoformat(str(start).replace("Z", "+00:00")) if start else None
+    except ValueError:
+        parsed = None
+    expected = datetime.now(timezone.utc) + timedelta(minutes=10)
+    ctx.check(
+        "K136: the profile the station reports carries the Zulu instant the local start named",
+        parsed is not None
+        and parsed.tzinfo is not None
+        and abs((parsed - expected).total_seconds()) < 60,
+        f"reported={start} expected about {expected.isoformat()}",
+    )
+    composite = await ctx.send(
+        "GetCompositeSchedule", {"evseId": 0, "duration": 900, "chargingRateUnit": "A"}
+    )
+    ctx.check_equal("K136: the composite schedule answers", composite.get("status"), "Accepted")

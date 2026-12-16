@@ -18,6 +18,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import ssl
 import time
 import uuid
@@ -4159,6 +4160,38 @@ class ReferenceChargePoint:
             return value
         return capped if self.ev_soc >= threshold else value
 
+    def clock_timezone(self):
+        """The zone the clock is set to: TimeOffset first, then TimeZone (K01.FR.90)."""
+        offset = str(self.device_model.get_value("ClockCtrlr", "TimeOffset") or "").strip()
+        if offset:
+            delta = self._offset_delta(offset)
+            if delta is not None:
+                return timezone(delta)
+        zone = str(self.device_model.get_value("ClockCtrlr", "TimeZone") or "").strip()
+        if not zone:
+            return timezone.utc
+        try:
+            from zoneinfo import ZoneInfo
+
+            return ZoneInfo(zone)
+        except Exception:  # noqa: BLE001 - a zone name this platform does not carry
+            delta = self._offset_delta(zone)
+            return timezone(delta) if delta is not None else timezone.utc
+
+    @staticmethod
+    def _offset_delta(value: str):
+        """Read +02:00, -0530, UTC+2:00 and similar clock offset strings."""
+        text = value.strip()
+        if text.upper().startswith("UTC"):
+            text = text[3:]
+        if not text or text in ("Z", "z"):
+            return timedelta(0)
+        match = re.match(r"^([+-])(\d{1,2})(?::?(\d{2}))?$", text)
+        if not match:
+            return None
+        sign = -1 if match.group(1) == "-" else 1
+        return timedelta(hours=int(match.group(2)), minutes=int(match.group(3) or 0)) * sign
+
     def _apply_local_time(self, profile: dict) -> None:
         """Turn a local-time startSchedule into the Zulu instant it names (K01.FR.90)."""
         schedule = profile.get("chargingSchedule") or {}
@@ -4166,21 +4199,17 @@ class ReferenceChargePoint:
             schedule = schedule[0] if schedule else {}
         if not schedule.get("useLocalTime") or not schedule.get("startSchedule"):
             return
-        if self.faults.on("local_time_not_converted"):
+        if self.faults.on("local_time_not_converted") or self.faults.on("time_zone_ignored"):
             return
         try:
             when = datetime.fromisoformat(str(schedule["startSchedule"]).replace("Z", "+00:00"))
         except ValueError:
             return
         if when.tzinfo is None:
-            offset = self.device_model.get_value("ClockCtrlr", "TimeOffset") or "+00:00"
-            try:
-                sign = -1 if str(offset).startswith("-") else 1
-                hours, _, minutes = str(offset).lstrip("+-").partition(":")
-                delta = timedelta(hours=int(hours or 0), minutes=int(minutes or 0)) * sign
-            except (TypeError, ValueError):
+            zone = self.clock_timezone()
+            if zone is None:
                 return
-            when = when.replace(tzinfo=timezone(delta))
+            when = when.replace(tzinfo=zone)
         schedule["startSchedule"] = when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
     def install_external_constraint(self, profile_id: int, limit: float, *, evse_id: int = 0) -> None:
@@ -4461,6 +4490,8 @@ class ReferenceChargePoint:
                 when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
             except ValueError:
                 return None
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
             return (when - start).total_seconds()
 
         schedule = profile.get("chargingSchedule") or {}
