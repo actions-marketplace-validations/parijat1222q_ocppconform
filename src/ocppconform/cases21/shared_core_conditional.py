@@ -3691,3 +3691,63 @@ async def run_n_56_cs_21(ctx: CaseContext) -> None:
 )
 async def run_i_07_cs_21(ctx: CaseContext) -> None:
     await i_tariff.run_i_07_cs(ctx)
+
+@case21(
+    id='TC_N_29_CS',
+    title='Get Customer Information - Not Accepted',
+    block='N',
+    purpose='A station that cannot process customer information requests says so instead of answering Accepted.',
+    requirements='N09.FR.03',
+    preconditions='the station is in a state where it cannot process customer information requests',
+    assertions=('CustomerInformationResponse status is Invalid',),
+    fault=FaultSpec(
+        name='customer_information_invalid_ignored_21',
+        description='Answers Accepted although it cannot process the request.',
+        expected_case='TC_N_29_CS',
+        expected_check='CustomerInformationResponse status is Invalid',
+        station_switch='customer_information_processed_anyway',
+    ),
+    configure=_TWINS['TC_N_29_CS'].configure,
+)
+async def run_n_29_cs_21(ctx: CaseContext) -> None:
+    await n_diagnostics.tc_n_29_cs(ctx)
+
+@case21(
+    id='TC_N_33_CS',
+    title='Clear Customer Information - Invalid',
+    block='N',
+    purpose='A station that cannot process customer information requests answers a clear request Invalid.',
+    requirements='N10.FR.01, N10.FR.05',
+    preconditions='the station is in a state where it cannot process customer information requests',
+    assertions=('CustomerInformationResponse status is Invalid',),
+    fault=FaultSpec(
+        name='clear_customer_information_invalid_ignored_21',
+        description='Answers Accepted to a clear request it cannot process.',
+        expected_case='TC_N_33_CS',
+        expected_check='CustomerInformationResponse status is Invalid',
+        station_switch='customer_information_processed_anyway',
+    ),
+    configure=_TWINS['TC_N_33_CS'].configure,
+)
+async def run_n_33_cs_21(ctx: CaseContext) -> None:
+    await n_diagnostics.tc_n_33_cs(ctx)
+
+@case21(
+    id='TC_N_34_CS',
+    title='Retrieve Log Information - Rejected',
+    block='N',
+    purpose='With no log to upload the station rejects the request rather than accepting one it cannot serve.',
+    requirements='N01.FR.05',
+    preconditions='no log information is available',
+    assertions=('GetLogResponse status is Rejected',),
+    fault=FaultSpec(
+        name='log_request_accepted_without_data_21',
+        description='Accepts a log request although it has no log to upload.',
+        expected_case='TC_N_34_CS',
+        expected_check='GetLogResponse status is Rejected',
+        station_switch='log_request_accepted_without_data',
+    ),
+    configure=_TWINS['TC_N_34_CS'].configure,
+)
+async def run_n_34_cs_21(ctx: CaseContext) -> None:
+    await n_diagnostics.tc_n_34_cs(ctx)

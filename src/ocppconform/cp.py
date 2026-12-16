@@ -215,6 +215,10 @@ class ChargePointConfig:
     v2x_control_mode: str = "DynamicControl"
     #: Whether the station can renegotiate the ISO 15118 service when the CSMS rejects its needs (Q01).
     iso15118_renegotiation_supported: bool = True
+    #: Whether the station can process customer information requests at all (N09, N10).
+    customer_information_supported: bool = True
+    #: Whether the station holds a log it can upload when the CSMS asks for one (N01).
+    log_upload_available: bool = True
     #: The transfer mode a V2X station asks for, and the mode it asks for when the CSMS named no
     #: allowed modes at all (Q02).
     v2x_requested_mode: str = "DC_BPT"
@@ -6584,6 +6588,11 @@ class ReferenceChargePoint:
 
     async def _on_get_customer_information(self, call: rpc.Call) -> dict:
         self._guard(call.action)
+        if not self.cfg.customer_information_supported and not self.faults.on(
+            "customer_information_processed_anyway"
+        ):
+            # The station cannot process the request, and says so rather than pretending (N09.FR.03).
+            return {"status": "Invalid"}
         request_id = call.payload.get("requestId")
         token = (call.payload.get("idToken") or {}).get("idToken")
         data = "" if self.faults.on("customer_information_empty") else self._customer_record(token)
@@ -6616,6 +6625,11 @@ class ReferenceChargePoint:
 
     async def _on_clear_customer_information(self, call: rpc.Call) -> dict:
         self._guard(call.action)
+        if not self.cfg.customer_information_supported and not self.faults.on(
+            "customer_information_processed_anyway"
+        ):
+            # A request the station cannot process is answered Invalid (N10.FR.05).
+            return {"status": "Invalid"}
         report = bool(call.payload.get("report"))
         request_id = call.payload.get("requestId")
         token = (call.payload.get("idToken") or {}).get("idToken")
@@ -7074,6 +7088,9 @@ class ReferenceChargePoint:
         self._guard(call.action)
         request_id = call.payload.get("requestId", 1)
         log_type = call.payload.get("logType", "DiagnosticsLog")
+        if not self.cfg.log_upload_available and not self.faults.on("log_request_accepted_without_data"):
+            # With no log to upload the request is rejected rather than left hanging (N01.FR.05).
+            return {"status": "Rejected"}
         if self.faults.on("get_log_rejected"):
             return {"status": "Rejected"}
         filename = f"cp-{log_type.lower()}-{request_id}.log"

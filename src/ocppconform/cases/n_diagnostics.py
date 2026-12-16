@@ -368,3 +368,76 @@ async def run_n_63_cs(ctx: CaseContext) -> None:
         bool(second_reports) and all(not payload.get("data") for payload in second_reports),
         f"reports={second_reports}",
     )
+
+
+@_n(
+    "TC_N_29_CS", "Table 223", "Get Customer Information - Not Accepted",
+    "A station that cannot process customer information requests says so instead of answering Accepted.",
+    "N09.FR.03",
+    ("CustomerInformationResponse status is Invalid",),
+    FaultSpec(
+        name="customer_information_invalid_ignored",
+        description="Answers Accepted although it cannot process the request.",
+        expected_case="TC_N_29_CS",
+        expected_check="CustomerInformationResponse status is Invalid",
+        station_switch="customer_information_processed_anyway",
+    ),
+    configure=lambda config: replace(config, customer_information_supported=False),
+    preconditions="the station is in a state where it cannot process customer information requests",
+)
+async def tc_n_29_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "GetCustomerInformation",
+        {"requestId": 29, "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}},
+    )
+    ctx.check_equal("CustomerInformationResponse status is Invalid", response.get("status"), "Invalid")
+
+
+@_n(
+    "TC_N_33_CS", "Table 227", "Clear Customer Information - Invalid",
+    "A station that cannot process customer information requests answers a clear request Invalid.",
+    "N10.FR.01, N10.FR.05",
+    ("CustomerInformationResponse status is Invalid",),
+    FaultSpec(
+        name="clear_customer_information_invalid_ignored",
+        description="Answers Accepted to a clear request it cannot process.",
+        expected_case="TC_N_33_CS",
+        expected_check="CustomerInformationResponse status is Invalid",
+        station_switch="customer_information_processed_anyway",
+    ),
+    configure=lambda config: replace(config, customer_information_supported=False),
+    preconditions="the station is in a state where it cannot process customer information requests",
+)
+async def tc_n_33_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "ClearCustomerInformation",
+        {
+            "requestId": 33,
+            "report": True,
+            "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"},
+        },
+    )
+    ctx.check_equal("CustomerInformationResponse status is Invalid", response.get("status"), "Invalid")
+
+
+@_n(
+    "TC_N_34_CS", "Table 228", "Retrieve Log Information - Rejected",
+    "With no log to upload the station rejects the request rather than accepting one it cannot serve.",
+    "N01.FR.05",
+    ("GetLogResponse status is Rejected",),
+    FaultSpec(
+        name="log_request_accepted_without_data",
+        description="Accepts a log request although it has no log to upload.",
+        expected_case="TC_N_34_CS",
+        expected_check="GetLogResponse status is Rejected",
+        station_switch="log_request_accepted_without_data",
+    ),
+    configure=lambda config: replace(config, log_upload_available=False),
+    preconditions="no log information is available",
+)
+async def tc_n_34_cs(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await _get_log(ctx, "DiagnosticsLog", request_id=34)
+    ctx.check_equal("GetLogResponse status is Rejected", response.get("status"), "Rejected")
