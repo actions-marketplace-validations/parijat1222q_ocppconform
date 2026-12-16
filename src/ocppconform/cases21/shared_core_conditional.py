@@ -3,8 +3,10 @@
 Each of these has the same use case id, the same requirement list and the same tool
 validations in both documents, so the 2.1 case runs the 2.0.1 body. A fault name is per
 case, so each 2.1 case owns one whose station switch is the 2.0.1 switch. The four cases
-whose validations text differs between the documents are not here: they are written out
-one by one once the difference is understood. The reservation cases needed a change in the 2.0.1 body
+whose validations text differed between the documents were compared line by line: three of
+them (TC_F_27, TC_N_56, TC_I_07) differ only in a page header the extraction carried into
+the text, so they are here. TC_N_01 differs in substance - the 2.1 validations are longer -
+and is not here until that is understood. The reservation cases needed a change in the 2.0.1 body
 first: 2.1 sends a ReserveNow for an EVSE as an `evse` object where 2.0.1 sends an
 `evseId`, so the body now builds that part with `common.reserve_target`, which asks the
 station which shape it speaks. TC_M_30 and M_31 are still absent: their messages differ
@@ -3649,3 +3651,67 @@ async def run_h_19_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_23_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_23_cs(ctx)
+
+@case21(
+    id='TC_F_27_CS',
+    title='Trigger message - NotImplemented',
+    block='F',
+    purpose='A message the station does not implement is answered NotImplemented.',
+    requirements='F04.FR.01',
+    assertions=(
+        'TriggerMessageResponse status is NotImplemented',
+    ),
+    fault=FaultSpec(
+        name='trigger_not_implemented_accepted_21',
+        description='Accepts a trigger for a message it cannot send.',
+        expected_case='TC_F_27_CS',
+        expected_check='TriggerMessageResponse status is NotImplemented',
+        station_switch='trigger_not_implemented_accepted',
+    ),
+)
+async def tc_f_27_cs_21(ctx: CaseContext) -> None:
+    await f_remote_control.tc_f_27_cs(ctx)
+
+@case21(
+    id='TC_N_56_CS',
+    title='Alert Event - Delta value NOT numeric exceeded',
+    block='N',
+    purpose='A delta monitor on a non-numeric variable reports any change of it.',
+    requirements='N07.FR.06, N07.FR.07, N07.FR.18, N07.FR.19',
+    preconditions='the station implements device model monitoring',
+    assertions=(
+        'the monitor on the non-numeric variable is accepted',
+        'a NotifyEvent reports the change of a non-numeric variable',
+    ),
+    fault=FaultSpec(
+        name='non_numeric_delta_ignored_21',
+        description='Ignores a change of a non-numeric variable that a delta monitor watches.',
+        expected_case='TC_N_56_CS',
+        expected_check='N56: a NotifyEvent reports the change of a non-numeric variable',
+        station_switch='non_numeric_delta_ignored',
+    ),
+)
+async def run_n_56_cs_21(ctx: CaseContext) -> None:
+    await n_monitoring.run_n_56_cs(ctx)
+
+@case21(
+    id='TC_I_07_CS',
+    title='Show EV Driver running total cost during charging - transactionEventResponse',
+    block='I',
+    purpose='The station shows the running total that comes with a transaction event answer, and the updated personal message that comes with it.',
+    requirements='I02.FR.02',
+    preconditions='the station supports Tariff Information',
+    assertions=(
+        'the station shows the updated personal message from the TransactionEventResponse',
+        'the station shows the running total from the TransactionEventResponse',
+    ),
+    fault=FaultSpec(
+        name='transaction_cost_not_displayed_21',
+        description='Accepts the total cost in a TransactionEventResponse and shows the driver nothing.',
+        expected_case='TC_I_07_CS',
+        expected_check='I07: the station shows the running total from the TransactionEventResponse',
+        station_switch='transaction_cost_not_displayed',
+    ),
+)
+async def run_i_07_cs_21(ctx: CaseContext) -> None:
+    await i_tariff.run_i_07_cs(ctx)

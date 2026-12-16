@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 433 implemented, 0 excluded, 145 not implemented.
+578 charge-point cases in the document: 436 implemented, 0 excluded, 142 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -256,7 +256,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_F_23_CS | Trigger message - StatusNotification - Specific EVSE - Available | implemented |  |
 | TC_F_24_CS | Trigger message - StatusNotification - Specific EVSE - Occupied | implemented |  |
 | TC_F_26_CS | Trigger message - BootNotification - Rejected | implemented |  |
-| TC_F_27_CS | Trigger message - NotImplemented | not_implemented |  |
+| TC_F_27_CS | Trigger message - NotImplemented | implemented |  |
 | TC_F_100_CS | Trigger message - CustomTrigger | not_implemented |  |
 | TC_G_01_CS | Connector status Notification - Available to Occupied | implemented |  |
 | TC_G_02_CS | Connector status Notification - Occupied to Available | implemented |  |
@@ -302,7 +302,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_H_24_CS | Reserve an unspecified EVSE - GroupIdToken | implemented |  |
 | TC_I_01_CS | Show EV Driver running total cost during charging - | implemented |  |
 | TC_I_02_CS | Show EV Driver Final Total Cost After Charging | implemented |  |
-| TC_I_07_CS | Show EV Driver running total cost during charging - | not_implemented |  |
+| TC_I_07_CS | Show EV Driver running total cost during charging - | implemented |  |
 | TC_I_100_CS | Set Default Tariff - validFrom | not_implemented |  |
 | TC_I_101_CS | Set Default Tariff - startTimeOfDay, endTimeOfDay | not_implemented |  |
 | TC_I_102_CS | Set Default Tariff - TariffMaxElements | not_implemented |  |
@@ -504,7 +504,7 @@ Source: https://openchargealliance.org/downloads/
 | TC_N_51_CS | Set Variable Monitoring - Modifying a VariableMonitor and trigger | implemented |  |
 | TC_N_52_CS | Set Variable Monitoring - Removing a VariableMonitor | implemented |  |
 | TC_N_53_CS | Alert Event - Persistant over reboot | implemented |  |
-| TC_N_56_CS | Alert Event - Delta value NOT numeric exceeded | not_implemented |  |
+| TC_N_56_CS | Alert Event - Delta value NOT numeric exceeded | implemented |  |
 | TC_N_100_CS | Retrieve Log Information - DataCollectorLog - Success | implemented |  |
 | TC_N_101_CS | Retrieve Log Information - validations | not_implemented |  |
 | TC_N_102_CS | Retrieve Log Information - Authentication - HTTP | not_implemented |  |
