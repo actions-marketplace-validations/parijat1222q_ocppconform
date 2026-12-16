@@ -9,6 +9,7 @@ without them.
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 
 from ocppconform.cases import all_cases
 from ocppconform.cases21 import all_cases21
@@ -45,7 +46,10 @@ class EveryCaseOwnsAFaultTest(unittest.TestCase):
                     continue
                 with self.subTest(protocol=protocol, case=case.id):
                     self.assertIn(fault.name, CATALOGUE)
-                    self.assertEqual(fault, CATALOGUE[fault.name])
+                    # The registry stamps the protocol the fault was registered for.
+                    self.assertEqual(
+                        replace(fault, protocol=None), replace(CATALOGUE[fault.name], protocol=None)
+                    )
 
     def test_each_fault_belongs_to_one_case_within_a_protocol(self) -> None:
         # A 2.0.1 case and its 2.1 twin carry the same id and may carry the same fault, so
@@ -244,3 +248,29 @@ class ComparisonCoverageTest(unittest.TestCase):
         self.assertIn("different documents", text)
         same = compare_documents(baseline, self._doc(not_implemented=False, passed=2))
         self.assertFalse(same.documents_differ)
+
+
+class FaultMatrixScopeTest(unittest.TestCase):
+    """A matrix for one document never runs another document's fault."""
+
+    def test_each_protocol_gets_one_fault_per_case(self) -> None:
+        from ocppconform.cli import _faults_for
+
+        for protocol, cases in (("2.0.1", all_cases()), ("2.1", all_cases21()), ("1.6", register_all())):
+            with self.subTest(protocol=protocol):
+                self.assertEqual(len(cases), len(_faults_for(protocol)))
+
+    def test_a_twin_fault_stays_with_its_own_protocol(self) -> None:
+        from ocppconform.cli import _faults_for
+        from ocppconform.faults import CATALOGUE, PROTOCOLS
+
+        for name in _faults_for("2.0.1"):
+            self.assertIn("2.0.1", PROTOCOLS.get(name, set()), name)
+        for name in _faults_for("2.1"):
+            self.assertIn("2.1", PROTOCOLS.get(name, set()), name)
+        # A fault that exists only for 2.1 must not appear in the 2.0.1 matrix.
+        only21 = {name for name, protos in PROTOCOLS.items() if protos == {"2.1"}}
+        self.assertTrue(only21)
+        self.assertFalse(only21 & set(_faults_for("2.0.1")))
+        for name in only21:
+            self.assertIn(name, CATALOGUE)

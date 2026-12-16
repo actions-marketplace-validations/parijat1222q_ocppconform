@@ -268,6 +268,13 @@ ocppconform faults                             # the fault catalogue
 `--scope expected` is the important one: a fault that is *not* caught means the
 case's assertion is not actually load-bearing, and the matrix says so by name.
 
+The matrix belongs to one document. A 2.0.1 case and its 2.1 twin share a case id,
+so a fault carries the protocol it was registered for and a matrix for one document
+never runs another document's fault against the case that happens to share its id.
+`--only-case PREFIX` and `--skip-fault NAME` exist so a large document can be
+verified in chunks, and so a fault whose case takes minutes of real charging can be
+left out by name rather than silently.
+
 ## Coverage
 
 Three documents, each counted case for case against the edition it comes from:

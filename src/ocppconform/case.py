@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Awaitable, Callable
 
 from . import rpc
@@ -96,7 +96,7 @@ def case(
 ):
     def decorator(fn: Callable[[CaseContext], Awaitable[None]]):
         if fault is not None:
-            register(fault)
+            register(replace(fault, protocol=fault.protocol or "2.0.1"))
         CASES.append(
             Case(
                 id=id,

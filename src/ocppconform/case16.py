@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable
 
 from .case import Case, Check
@@ -111,7 +111,7 @@ def case16(
     entry.csms16_config = csms_config
     entry.csms16_tls = csms_tls
     if fault is not None:
-        register(fault)
+        register(replace(fault, protocol=fault.protocol or "1.6"))
     CASES16.append(entry)
     if run is not None:
         return entry

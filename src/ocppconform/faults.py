@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 
 
 @dataclass(frozen=True)
@@ -37,16 +37,27 @@ class FaultSpec:
     #: name. Two protocols can then each own a fault for the same station defect
     #: without one of them having to answer to the other's name.
     station_switch: str | None = None
+    #: Which protocol's registry the fault belongs to. Stamped by the case decorator
+    #: of that protocol, so a fault matrix for one document never runs another
+    #: document's fault against a case that happens to share its id.
+    protocol: str | None = None
 
 
 #: Populated as the case modules are imported; ``build`` and the CLI read it.
 CATALOGUE: dict[str, FaultSpec] = {}
 
+#: Which protocols registered each fault. A 2.0.1 case and its 2.1 twin legitimately
+#: share one fault definition, so a name can belong to more than one protocol; the
+#: fault matrix for one document must not run another document's fault.
+PROTOCOLS: dict[str, set[str]] = {}
+
 
 def register(spec: FaultSpec) -> FaultSpec:
-    if spec.name in CATALOGUE and CATALOGUE[spec.name] != spec:
+    known = CATALOGUE.get(spec.name)
+    if known is not None and replace(known, protocol=None) != replace(spec, protocol=None):
         raise ValueError(f"fault {spec.name!r} is already registered with a different definition")
-    CATALOGUE[spec.name] = spec
+    CATALOGUE.setdefault(spec.name, spec)
+    PROTOCOLS.setdefault(spec.name, set()).add(spec.protocol or "*")
     return spec
 
 

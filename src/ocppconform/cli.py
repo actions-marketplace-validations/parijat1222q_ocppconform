@@ -21,7 +21,7 @@ from .case import Case
 from .cases import all_cases, find
 from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
-from .faults import CATALOGUE, build, names as fault_names
+from .faults import CATALOGUE, PROTOCOLS, build, names as fault_names
 from .report import (
     render_fault_matrix_html,
     render_fault_matrix_markdown,
@@ -462,6 +462,17 @@ async def _run_fault(name: str, args: argparse.Namespace):
     spec = CATALOGUE[name]
     if getattr(args, "protocol", "2.0.1") == "1.6":
         return await _run_fault16(name, spec, args)
+    if getattr(args, "protocol", "2.0.1") == "2.1":
+        from . import runner21
+
+        cases = (
+            [case for case in runner21.register_all() if case.id == spec.expected_case]
+            if args.scope == "expected"
+            else runner21.register_all()
+        )
+        runner = runner21.SuiteRunner21(faults=build([name]), case_timeout=args.case_timeout)
+        result = await runner.run(cases)
+        return name, spec, result
     cases = find([spec.expected_case]) if args.scope == "expected" else all_cases()
     runner = SuiteRunner(faults=build([name]), case_timeout=args.case_timeout)
     if getattr(args, "external", None):
@@ -503,13 +514,23 @@ def _faults_for(protocol: str) -> list[str]:
     else:
         registry = all_cases()
     ids = {case.id for case in registry}
-    return [name for name in fault_names() if CATALOGUE[name].expected_case in ids]
+    return [
+        name
+        for name in fault_names()
+        if CATALOGUE[name].expected_case in ids
+        # A 2.0.1 case and its 2.1 twin share an id, so the id alone does not say which
+        # document a fault belongs to; the registration records the protocols it serves.
+        and (protocol in PROTOCOLS.get(name, {"*"}) or "*" in PROTOCOLS.get(name, {"*"}))
+    ]
 
 
 async def _cmd_fault_matrix(args: argparse.Namespace) -> int:
     rows = []
     semaphore = asyncio.Semaphore(max(1, args.concurrency))
-    names = _faults_for(getattr(args, "protocol", "2.0.1"))
+    names = [name for name in _faults_for(getattr(args, "protocol", "2.0.1")) if name not in set(args.skip_fault)]
+    if args.only_case:
+        prefixes = tuple(args.only_case)
+        names = [name for name in names if CATALOGUE[name].expected_case.startswith(prefixes)]
 
     async def guarded(name: str):
         async with semaphore:
@@ -694,8 +715,13 @@ def build_parser() -> argparse.ArgumentParser:
     faults = sub.add_parser("faults", help="list the injected faults")
 
     matrix = sub.add_parser("fault-matrix", help="run the suite once per injected fault and verify each is caught")
-    matrix.add_argument("--protocol", default="2.0.1", choices=["2.0.1", "1.6"],
+    matrix.add_argument("--protocol", default="2.0.1", choices=["2.0.1", "2.1", "1.6"],
                         help="which case list to run the faults against")
+    matrix.add_argument("--skip-fault", action="append", default=[], metavar="NAME",
+                        help="leave a fault out of the matrix (for a fault whose case is too slow for one run)")
+    matrix.add_argument("--only-case", action="append", default=[], metavar="PREFIX",
+                        help="only faults whose expected case id starts with this prefix; repeatable, "
+                             "so a large document can be verified in chunks")
     matrix.add_argument("--out", default="reports")
     matrix.add_argument("--case-timeout", type=float, default=60.0)
     matrix.add_argument("--scope", default="suite", choices=["suite", "expected"],

@@ -8,6 +8,8 @@ its coverage count.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from typing import Awaitable, Callable
 
 from ..case import Case, CaseContext
@@ -43,7 +45,7 @@ def case21(
 
     def decorator(fn: Callable[[CaseContext], Awaitable[None]]) -> Case:
         if fault is not None:
-            register(fault)
+            register(replace(fault, protocol=fault.protocol or "2.1"))
         entry = Case(
             id=id,
             title=title,
