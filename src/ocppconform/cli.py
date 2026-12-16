@@ -274,6 +274,9 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
 
         registry = runner21.register_all()
         selected = [case for case in registry if not args.case or case.id in set(args.case)]
+    elif protocol == "1.6":
+        registry = runner16.register_all()
+        selected = [case for case in registry if not args.case or case.id in set(args.case)]
     else:
         selected = find(args.case) if args.case else all_cases()
     if args.block:
@@ -283,13 +286,10 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
             print(f"no cases in block(s) {', '.join(sorted(wanted))}")
             return 2
     print(config_mod.header(cfg))
-    if getattr(args, "protocol", "2.0.1") == "1.6":
-        cases16 = runner16.register_all()
-        if args.case:
-            wanted = set(args.case)
-            cases16 = [case for case in cases16 if case.id in wanted]
+    if protocol == "1.6":
+        cases16 = selected
         result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
-                                    on_case=None if args.quiet else _print_case)
+                                    on_case=None if args.quiet else _print_case, faults=build(args.fault))
         out_dir16 = Path(cfg.get("run", "out"))
         out_dir16.mkdir(parents=True, exist_ok=True)
         json_path16 = write_json(result, out_dir16 / f"{cfg.get('run', 'name')}.json")
@@ -359,6 +359,12 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
     )
     print(f"junit: {junit_path}")
     print(f"json:  {json_path}")
+    profile_report = result.profiles() if not (args.case or args.block) else {}
+    if profile_report:
+        print(
+            f"profiles: {profile_report['mandatory_passed']}/{profile_report['mandatory_distinct']} "
+            f"mandatory cases passed"
+        )
 
     exit_code = 0 if red == 0 else 1
     gap = _coverage_gap(result) if args.require_coverage else []
