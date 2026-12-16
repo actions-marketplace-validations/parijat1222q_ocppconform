@@ -2009,3 +2009,88 @@ async def tc_k_122_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("K122: the composite schedule still answers", composite.get("status"), "Accepted")
     ctx.check_equal("K122: the composite schedule keeps the charging rate unit", schedule.get("chargingRateUnit"), "A")
     ctx.check_equal("K122: the composite schedule starts at period 0", (periods[0] if periods else {}).get("startPeriod"), 0)
+
+
+@case21(
+    id="TC_K_112_CS",
+    block=BLOCK,
+    title="Set Charging Profile - randomizedDelay - no transaction",
+    purpose=(
+        "While no transaction runs, the randomized delay plays no part in the composite schedule: the periods "
+        "sit at the offsets the profile names."
+    ),
+    requirements="K01.FR.92, K01.FR.93",
+    preconditions="SmartChargingCtrlr.SupportsFeature[RandomizedDelay] is true",
+    assertions=(
+        "the profile with a randomized delay is accepted",
+        "the composite schedule lasts as long as the profile asks",
+        "the first period starts at 0",
+        "the second period sits at the offset the profile names",
+        "the third period sits at the offset the profile names",
+    ),
+    fault=FaultSpec(
+        name="randomized_delay_applied_without_transaction_21",
+        description="Shifts the schedule by the randomized delay even though no transaction runs.",
+        expected_case="TC_K_112_CS",
+        expected_check="K112: the second period sits at the offset the profile names",
+        station_switch="randomized_delay_applied_without_transaction",
+    ),
+    notes=(
+        "The document states the offsets as 3600 - x, where x is the time between the request and the "
+        "composite schedule. The check allows two seconds either side, so it holds whether the station "
+        "measures the elapsed time or answers immediately."
+    ),
+)
+async def tc_k_112_cs_21(ctx: CaseContext) -> None:
+    await common.booted(ctx)
+    response = await ctx.send(
+        "SetChargingProfile",
+        {
+            "evseId": 0,
+            "csChargingProfiles": {
+                "id": 1121,
+                "stackLevel": 0,
+                "chargingProfilePurpose": "TxDefaultProfile",
+                "chargingProfileKind": "Absolute",
+                "chargingSchedule": {
+                    "id": 1,
+                    "chargingRateUnit": "A",
+                    "randomizedDelay": 600,
+                    "startSchedule": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "duration": 8000,
+                    "chargingSchedulePeriod": [
+                        {"startPeriod": 0, "limit": 6.0, "numberPhases": 3},
+                        {"startPeriod": 3600, "limit": 7.0, "numberPhases": 3},
+                        {"startPeriod": 7200, "limit": 8.0, "numberPhases": 3},
+                    ],
+                },
+            },
+        },
+    )
+    ctx.check_equal("K112: the profile with a randomized delay is accepted", response.get("status"), "Accepted")
+    answer = await ctx.send(
+        "GetCompositeSchedule",
+        {"evseId": ctx.cp.cfg.evse_id, "duration": 8000, "chargingRateUnit": "A"},
+    )
+    ctx.check_equal("K112: the composite schedule is accepted", answer.get("status"), "Accepted")
+    schedule = answer.get("schedule") or {}
+    periods = schedule.get("chargingSchedulePeriod") or []
+    ctx.check_equal("K112: the composite schedule lasts as long as the profile asks", schedule.get("duration"), 8000)
+    ctx.check_equal("K112: the first period starts at 0", (periods[0] if periods else {}).get("startPeriod"), 0)
+    ctx.check_equal("K112: the first period keeps the first limit", (periods[0] if periods else {}).get("limit"), 6.0)
+
+    def offset(index: int) -> float | None:
+        return periods[index].get("startPeriod") if len(periods) > index else None
+
+    second = offset(1)
+    ctx.check(
+        "K112: the second period sits at the offset the profile names",
+        second is not None and abs(second - 3600) <= 2,
+        f"periods={periods}",
+    )
+    third = offset(2)
+    ctx.check(
+        "K112: the third period sits at the offset the profile names",
+        third is not None and abs(third - 7200) <= 2,
+        f"periods={periods}",
+    )

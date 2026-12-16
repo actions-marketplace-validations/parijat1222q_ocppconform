@@ -4381,9 +4381,17 @@ class ReferenceChargePoint:
                 when = datetime.fromisoformat(str(schedule["startSchedule"]).replace("Z", "+00:00"))
                 if when.tzinfo is None:
                     when = when.replace(tzinfo=timezone.utc)
-                base = max(0.0, (when - start).total_seconds())
+                # A schedule that began in the past keeps its remaining periods: they move
+                # forward by the elapsed time rather than staying at their own offsets.
+                base = (when - start).total_seconds()
             except ValueError:
                 base = 0.0
+        if (
+            schedule.get("randomizedDelay")
+            and self.faults.on("randomized_delay_applied_without_transaction")
+            and not self.transactions
+        ):
+            base += float(schedule["randomizedDelay"])
         periods = []
         for period in schedule.get("chargingSchedulePeriod") or []:
             offset = base + float(period.get("startPeriod") or 0)
