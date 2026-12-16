@@ -270,6 +270,25 @@ another terminal:
 ocppconform run --external ws://0.0.0.0:9000/CP001 --wait 120
 ```
 
+To see the mode work before pointing it at hardware, use the suite's own reference
+station as the thing that dials in. In one terminal:
+
+```bash
+ocppconform run --external ws://0.0.0.0:9000/CP001 --wait 30 --case TC_B_09_CS
+```
+
+and in another, within those 30 seconds:
+
+```bash
+ocppconform cp --url ws://127.0.0.1:9000/CP001 --identity CP001 --auto-heartbeat --hold 20
+```
+
+The station connects, boots, and the case runs over that one connection in about
+a third of a second. A station that dialled in before the case started is normal
+here: the reusable Booted state reads the frames the connection produced, not
+only the ones inside the case's own window. Cases that need a cable, a card or a
+power cycle are skipped and named, because no CSMS can do those.
+
 In external mode the suite waits for the station to dial in and then drives it.
 Cases that need a physical action (plugging a cable, presenting a card, driving
 into a bay) are reported as skipped with the action named, because the suite
