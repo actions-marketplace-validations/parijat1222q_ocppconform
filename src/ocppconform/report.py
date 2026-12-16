@@ -18,6 +18,22 @@ def write_json(result: SuiteResult, path: Path) -> Path:
     return path
 
 
+def slowest_cases(result: SuiteResult, limit: int = 5) -> list[tuple[CaseResult, float, float]]:
+    """The cases that held the most time, longest first, with their share.
+
+    A station that stalls on one message shows up as a single case holding most of
+    the case time, which a 400-row table does not make obvious. The share is of the
+    time the cases spent, not of the run's wall clock, because cases run
+    concurrently: the shares add up to 1 even when the run took a fraction of that.
+    """
+    timed = [case for case in result.cases if case.duration_s > 0]
+    if len(timed) < 2:
+        return []
+    total = sum(case.duration_s for case in timed)
+    timed.sort(key=lambda case: case.duration_s, reverse=True)
+    return [(case, case.duration_s, case.duration_s / total) for case in timed[:limit]]
+
+
 def _render_coverage(result: SuiteResult) -> str:
     """Render the coverage block with the renderer of the document the run used."""
     from . import coverage16, coverage21
@@ -65,6 +81,16 @@ def render_markdown(result: SuiteResult) -> str:
             f"| {case.case.id} | {STATUS_LABEL[case.status]} | {checks} | {case.duration_s * 1000:.0f} ms | {_md_escape(case.case.part6)} |"
         )
     lines.append("")
+    slowest = slowest_cases(result)
+    if slowest:
+        lines.append("Slowest cases, as a share of the time the cases spent (cases run concurrently, "
+                     "so these shares can add up to more wall clock than the run took):")
+        lines.append("")
+        lines.append("| Case | Duration | Share |")
+        lines.append("| --- | --- | --- |")
+        for case, duration, share in slowest:
+            lines.append(f"| {case.case.id} | {duration:.2f}s | {share * 100:.0f}% |")
+        lines.append("")
     if result.coverage:
         lines.append(_render_coverage(result))
         lines.append("")
@@ -293,6 +319,21 @@ def render_html(result: SuiteResult) -> str:
             "</tr>"
         )
     out.append("</tbody></table>")
+
+    slowest = slowest_cases(result)
+    if slowest:
+        out.append("<h2>Slowest cases</h2>")
+        out.append(
+            "<p>Share of the time the cases spent, not of the run's wall clock: cases run "
+            "concurrently, so these shares can add up to more time than the run took.</p>"
+        )
+        out.append("<table><thead><tr><th>Case</th><th>Duration</th><th>Share</th></tr></thead><tbody>")
+        for case, duration, share in slowest:
+            out.append(
+                f'<tr><td class="id">{esc(case.case.id)}</td><td>{duration:.2f}s</td>'
+                f"<td>{share * 100:.0f}%</td></tr>"
+            )
+        out.append("</tbody></table>")
 
     out.append("<h2>Case detail</h2>")
     for case in result.cases:

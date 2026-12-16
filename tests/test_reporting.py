@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import types
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from ocppconform import config
+from ocppconform import config, report
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -119,3 +120,27 @@ class DeclarationReportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SlowestCasesTest(unittest.TestCase):
+    """A station that stalls on one message should be visible without reading 400 rows."""
+
+    @staticmethod
+    def _case(case_id: str, seconds: float) -> types.SimpleNamespace:
+        return types.SimpleNamespace(duration_s=seconds, case=types.SimpleNamespace(id=case_id))
+
+    def test_the_cases_that_held_the_time_come_first(self) -> None:
+        result = types.SimpleNamespace(
+            cases=[self._case("A", 0.0), self._case("B", 1.0), self._case("C", 3.0), self._case("D", 0.5)]
+        )
+        rows = report.slowest_cases(result, limit=2)
+        self.assertEqual([row[0].case.id for row in rows], ["C", "B"])
+        self.assertAlmostEqual(rows[0][2], 3.0 / 4.5)
+
+    def test_an_untimed_case_is_not_a_slow_case(self) -> None:
+        result = types.SimpleNamespace(cases=[self._case("A", 0.0), self._case("B", 0.0)])
+        self.assertEqual(report.slowest_cases(result), [])
+
+    def test_a_single_timed_case_is_not_ranked(self) -> None:
+        result = types.SimpleNamespace(cases=[self._case("A", 2.0), self._case("B", 0.0)])
+        self.assertEqual(report.slowest_cases(result), [])
