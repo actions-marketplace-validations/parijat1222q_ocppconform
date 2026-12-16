@@ -4,7 +4,7 @@ Status: blocks A, B, D, H, J, L, R are complete; blocks C, E, F, G, I, K, M, N, 
 
 Source: https://openchargealliance.org/downloads/
 
-578 charge-point cases in the document: 436 implemented, 0 excluded, 142 not implemented.
+578 charge-point cases in the document: 438 implemented, 0 excluded, 140 not implemented.
 
 | Case | Title | Status | Reason |
 | --- | --- | --- | --- |
@@ -432,8 +432,8 @@ Source: https://openchargealliance.org/downloads/
 | TC_M_04_CS | Install CA certificate - MORootCertificate | implemented |  |
 | TC_M_07_CS | Install CA certificate - Rejected - Certificate invalid | implemented |  |
 | TC_M_09_CS | Install CA certificate - AdditionalRootCertificateCheck - Rejected | implemented |  |
-| TC_M_30_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | not_implemented |  |
-| TC_M_31_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | not_implemented |  |
+| TC_M_30_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | implemented |  |
+| TC_M_31_CS | Install CA certificate - AdditionalRootCertificateCheck - Reconnect | implemented |  |
 | TC_M_12_CS | Retrieve certificates from Charging Station - CSMSRootCertificate | implemented |  |
 | TC_M_13_CS | Retrieve certificates from Charging Station - | implemented |  |
 | TC_M_14_CS | Retrieve certificates from Charging Station - V2GRootCertificate | implemented |  |

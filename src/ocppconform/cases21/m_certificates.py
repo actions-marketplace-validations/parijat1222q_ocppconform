@@ -8,7 +8,10 @@ identity and its own fault names.
 from __future__ import annotations
 
 from ..case import CaseContext
+from ..case import CASES as _CASES
 from ..cases.m_certificates import tc_m_23_cs as _run_m_23_cs
+from ..cases.m_certificates import tc_m_30_cs as _run_m_30_cs
+from ..cases.m_certificates import tc_m_31_cs as _run_m_31_cs
 from ..cases.m_edition4 import (
     _install_then_list,
     _list_after_memory_state,
@@ -310,3 +313,55 @@ async def tc_m_25_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_23_cs_21(ctx: CaseContext) -> None:
     await _run_m_23_cs(ctx)
+
+
+#: The TLS handshake these two cases turn on is the same in both documents, so the
+#: 2.1 registrations reuse the 2.0.1 case's configure and server options.
+_M_30_TWIN = {case.id: case for case in _CASES}["TC_M_30_CS"]
+_M_31_TWIN = {case.id: case for case in _CASES}["TC_M_31_CS"]
+
+
+@case21(
+    id="TC_M_30_CS",
+    block=BLOCK,
+    title="Install CA certificate - AdditionalRootCertificateCheck - Reconnect using new CSMS Root - Success",
+    purpose="After a reset the station reconnects with the new CSMS root and drops the old one.",
+    requirements="M01.FR.04",
+    assertions=(
+        "the station is registered again after the migration",
+        "the old CSMS root is no longer listed",
+        "the new CSMS root is listed",
+    ),
+    fault=FaultSpec(
+        name="old_root_kept_after_migration_21",
+        description="Keeps trusting the old CSMS root after a successful migration.",
+        expected_case="TC_M_30_CS",
+        expected_check="the old CSMS root is no longer listed",
+        station_switch="old_root_kept_after_migration",
+    ),
+    configure=_M_30_TWIN.configure,
+    csms_tls=_M_30_TWIN.csms_tls,
+)
+async def tc_m_30_cs_21(ctx: CaseContext) -> None:
+    await _run_m_30_cs(ctx)
+
+
+@case21(
+    id="TC_M_31_CS",
+    block=BLOCK,
+    title="Install CA certificate - AdditionalRootCertificateCheck - Reconnect using new CSMS Root - Fallback mechanism",
+    purpose="When the new root does not work the station falls back and keeps the old root installed.",
+    requirements="M01.FR.04",
+    assertions=("the station falls back to the previous profile", "the old CSMS root is still listed"),
+    fault=FaultSpec(
+        name="old_root_dropped_on_failed_migration_21",
+        description="Drops the old CSMS root although the new one never worked.",
+        expected_case="TC_M_31_CS",
+        expected_check="the old CSMS root is still listed",
+        station_switch="old_root_dropped_on_failed_migration",
+    ),
+    configure=_M_31_TWIN.configure,
+    csms_tls=_M_31_TWIN.csms_tls,
+)
+async def tc_m_31_cs_21(ctx: CaseContext) -> None:
+    await _run_m_31_cs(ctx)
