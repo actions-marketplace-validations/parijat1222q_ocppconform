@@ -14,6 +14,8 @@ import asyncio
 from . import rpc
 from .cp import ChargePointConfig
 from .csms import MockCSMS
+from .device_model import DeviceModel
+from .trace import FrameRecord
 
 
 class ActionUnavailable(RuntimeError):
@@ -29,6 +31,15 @@ class ExternalChargePoint:
         self.registration_status: str | None = None
         self.errors: list[str] = []
         self.external = True
+        #: The station's device model is not visible from a CSMS, so the cases read the one
+        #: the configuration declares. Anything the configuration does not say is the
+        #: default the suite documents, not a guess about this station.
+        self.device_model = DeviceModel(
+            config.connectors,
+            config.variables,
+            network_slots=config.network_profile_slots,
+            connector_types=config.connector_types,
+        )
 
     # ------------------------------------------------------------- lifecycle
     async def connect(self, url: str | None = None) -> None:
@@ -36,6 +47,33 @@ class ExternalChargePoint:
 
     async def close(self) -> None:
         return None
+
+    def connection_calls(self, action: str | None = None) -> list[FrameRecord]:
+        """Every request the station sent on this connection, including before the case.
+
+        The per-case trace window starts when the case does, and a station that dialled in
+        sent its boot, its connector status and its startup events before that. The session
+        keeps the calls it answered, which is the record a case against a real station needs.
+        """
+        session = self.csms.session
+        calls = list(getattr(session, "calls", []) or [])
+        frames: list[FrameRecord] = []
+        for position, call in enumerate(calls):
+            if action and call.action != action:
+                continue
+            frames.append(
+                FrameRecord(
+                    index=position,
+                    t=0.0,
+                    at="",
+                    direction="cp->csms",
+                    kind="CALL",
+                    action=call.action,
+                    unique_id=call.unique_id,
+                    payload=call.payload,
+                )
+            )
+        return frames
 
     # ------------------------------------------------------------------- boot
     async def boot(self, reason: str = "PowerUp") -> dict:

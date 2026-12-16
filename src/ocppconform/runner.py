@@ -15,7 +15,7 @@ from . import OCPP_VERSION, __version__, tls
 from .case import Case, CaseAborted, CaseContext, Check
 from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
-from .external import ExternalChargePoint
+from .external import ActionUnavailable, ExternalChargePoint
 from .faults import Faults
 from .schema import SchemaStore
 from .trace import FrameRecord
@@ -315,7 +315,16 @@ class SuiteRunner:
                         error="needs a cold boot (power cycle) of the charge point; not run in external mode",
                     )
                 else:
-                    result = await self._run_case_on_session(case, csms, cp)
+                    try:
+                        result = await self._run_case_on_session(case, csms, cp)
+                    except ActionUnavailable as exc:
+                        result = CaseResult(
+                            case=case,
+                            status="skip",
+                            duration_s=0.0,
+                            checks=[],
+                            error=str(exc),
+                        )
                 results.append(result)
                 if on_case:
                     on_case(result)

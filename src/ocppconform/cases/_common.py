@@ -67,10 +67,12 @@ def _calls(ctx: CaseContext, action: str) -> list:
     case started, so its frames sit outside the case's window. They are still what the
     station sent on this connection, which is what the reusable Booted state is about.
     """
-    calls = ctx.cp_calls(action)
-    if not calls and getattr(ctx.cp, "external", False):
-        return ctx.all_cp_calls(action)
-    return calls
+    if getattr(ctx.cp, "external", False):
+        # The Booted state is about the connection: a station that dialled in booted and
+        # reported its connectors before the case started, and later triggers can report a
+        # different connector status that has nothing to do with the boot.
+        return ctx.cp.connection_calls(action)
+    return ctx.cp_calls(action)
 
 
 async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Accepted") -> dict:
@@ -88,11 +90,24 @@ async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Acce
     if expect != "Accepted" or ctx.cp.registration_status != "Accepted":
         return {"status": ctx.cp.registration_status}
     status_calls = _calls(ctx, "StatusNotification")
+    # The state is about the boot: each connector is reported Available then. Against a
+    # station that dialled in, the connection also carries the status reports of every case
+    # since, so this reads the first report per connector rather than every report.
+    first_status: dict[tuple, str | None] = {}
+    for frame in status_calls:
+        payload = frame.payload or {}
+        evse = payload.get("evse") or {}
+        key = (
+            evse.get("id", payload.get("evseId")),
+            evse.get("connectorId", payload.get("connectorId")),
+        )
+        first_status.setdefault(key, payload.get("connectorStatus"))
     ctx.check(
         "Booted: every connector is reported Available",
-        len(status_calls) >= len(ctx.cp.cfg.connectors)
-        and all((f.payload or {}).get("connectorStatus") == "Available" for f in status_calls),
-        f"{len(status_calls)} StatusNotificationRequest(s) for {len(ctx.cp.cfg.connectors)} connector(s)",
+        len(first_status) >= len(ctx.cp.cfg.connectors)
+        and all(status == "Available" for status in first_status.values()),
+        f"{len(status_calls)} StatusNotificationRequest(s) for {len(ctx.cp.cfg.connectors)} connector(s); "
+        f"first status per connector: {sorted(str(s) for s in first_status.values())}",
     )
     events = [f.payload or {} for f in _calls(ctx, "NotifyEvent")]
     availability = [
