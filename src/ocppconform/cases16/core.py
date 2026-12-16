@@ -3616,8 +3616,16 @@ async def tc_079_cs(ctx: Case16Context) -> None:
     cp_config=lambda cfg: (
         setattr(cfg, "security_profile", 2),
         setattr(cfg, "csms_root", "root-ca-1.pem"),
+        # The Before state of this case, with the key name the 2026-02 edition uses: a station
+        # that implements wildcard matching has it off for this case (page 90).
+        cfg.configuration.update({"AllowCentralSystemTLSWildcards": "false"}),
     ),
     csms_tls="untrusted",
+    notes=(
+        "The 2026-02 edition renamed the Before-state key from AllowCSMSTLSWildcards to "
+        "AllowCentralSystemTLSWildcards; the case sets the current name, and a station that only "
+        "knows the old spelling is a station implementing a key the document no longer names.",
+    ),
 )
 async def tc_078_cs(ctx: Case16Context) -> None:
     connected = getattr(ctx.cp, "connect_error", None) is None and ctx.cp.socket is not None
