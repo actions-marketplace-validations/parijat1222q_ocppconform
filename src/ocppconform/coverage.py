@@ -285,14 +285,14 @@ def render_markdown(coverage: dict) -> str:
     summary = coverage["summary"]
     lines = ["## Coverage of the Part 6 charge-point case list", ""]
     lines.append(
-        f"- Charge-point cases in the document: **{summary['document_cases']}**"
+        f"- Charge-point cases in the 2023-06-30 list: **{summary['document_cases']}**"
     )
-    lines.append(f"- Implemented by this suite: **{summary['implemented']}**")
+    lines.append(f"- Implemented by this suite from that list: **{summary['implemented']}**")
     lines.append(f"- Excluded with a reason: **{summary['excluded']}**")
     lines.append(f"- Not implemented (gaps): **{summary['not_implemented']}**")
     if summary["extra_cases_not_in_document"]:
         lines.append(
-            "- Extension cases that are not in the document: "
+            "- Cases Edition 4 added that the 2023-06-30 list does not contain: "
             + ", ".join(summary["extra_cases_not_in_document"])
         )
     lines.append("")

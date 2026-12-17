@@ -190,5 +190,34 @@ class ScriptDocstringTest(unittest.TestCase):
                 self.assertIn(f"{count} cases", line)
 
 
+class ReportCoverageBlockTest(unittest.TestCase):
+    """The report's coverage block names the list each count belongs to.
+
+    It said "Charge-point cases in the document: 230" and, below it, "Extension
+    cases that are not in the document: TC_A_12_CS, ..." while the same report cited
+    "OCPP 2.0.1 Part 6, Edition 4 (2025-12-03), TC_A_12_CS" for that case. The 194 are
+    in the document the report names; what they are not in is the 2023-06-30 list.
+    """
+
+    def report(self) -> str:
+        from ocppconform import coverage as coverage201
+
+        return coverage201.render_markdown(coverage201.build(all_cases()))
+
+    def test_the_block_does_not_call_edition_4_cases_absent_from_the_document(self) -> None:
+        text = self.report()
+        self.assertIn("2023-06-30 list", text)
+        self.assertNotIn("not in the document", text)
+
+    def test_every_extension_case_is_one_edition_4_lists(self) -> None:
+        from ocppconform import coverage as coverage201
+
+        summary = coverage201.build(all_cases())["summary"]
+        extras = set(summary["extra_cases_not_in_document"])
+        self.assertTrue(extras)
+        edition4 = set(coverage201.load_portability()["edition4_ids"])
+        self.assertEqual(sorted(extras - edition4), [])
+
+
 if __name__ == "__main__":
     unittest.main()
