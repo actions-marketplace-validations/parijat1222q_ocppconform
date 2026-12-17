@@ -219,5 +219,28 @@ class ReportCoverageBlockTest(unittest.TestCase):
         self.assertEqual(sorted(extras - edition4), [])
 
 
+class ProjectDocTest(unittest.TestCase):
+    """The project definition quotes the registries the suite actually carries.
+
+    It was written on 2026-12-15 as the definition of the 2.0.1 work and still said
+    "all 230 charge-point cases", "twenty-five injected faults", "Python 3.11", and
+    put OCPP 2.1 and 1.6 out of scope, months after both were implemented.
+    """
+
+    def test_the_project_document_quotes_the_current_registries(self) -> None:
+        from ocppconform import coverage16, coverage21
+
+        text = (ROOT / "docs" / "PROJECT.md").read_text(encoding="utf-8")
+        self.assertIn("Superseded by the current tree", text)
+        counts = (len(all_cases()), len(coverage21.inventory()), len(coverage16.inventory()))
+        for count in counts:
+            with self.subTest(count=count):
+                self.assertIn(f"{count} cases", text)
+        for protocol in ("2.0.1", "2.1", "1.6"):
+            with self.subTest(protocol=protocol):
+                self.assertIn(protocol, text)
+        self.assertNotIn("twenty-five injected faults, each", text)
+
+
 if __name__ == "__main__":
     unittest.main()
