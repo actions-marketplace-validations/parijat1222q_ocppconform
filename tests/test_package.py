@@ -58,6 +58,14 @@ class DescriptionTest(unittest.TestCase):
             with self.subTest(protocol=protocol):
                 self.assertIn(protocol, description)
 
+    def test_the_readme_opening_names_every_protocol(self) -> None:
+        """The first paragraph is what a package page shows, so it cannot be one document."""
+        text = (PACKAGE.parent.parent / "README.md").read_text(encoding="utf-8")
+        opening = text.split("## What this is")[0]
+        for protocol in self.protocols():
+            with self.subTest(protocol=protocol):
+                self.assertIn(protocol, opening)
+
     def test_the_version_line_names_every_protocol(self) -> None:
         from ocppconform import cli
 

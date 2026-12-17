@@ -1,6 +1,9 @@
 # ocppconform
 
-A conformance test suite for the **charge point** side of OCPP 2.0.1.
+A conformance test suite for the **charge point** side of OCPP 2.0.1, OCPP 2.1 and
+OCPP 1.6: 1,108 cases, being every charge-point case of the 2.1 and 1.6 documents and
+of 2.0.1 Edition 4 (plus `TC_B_08_CS`, which Edition 4 no longer lists), each with an
+injected fault that proves the case would notice a station getting it wrong.
 
 ## What this is, and what problem it solves
 
@@ -25,11 +28,11 @@ stack trace.
 
 It ships with two things:
 
-- a **mock CSMS** that speaks OCPP 2.0.1 over a real WebSocket (and over TLS for
-  the security cases), with scriptable responses and the ability to drop the
-  connection on purpose;
-- a **reference charge point** that implements enough of OCPP 2.0.1 to run the
-  cases against itself, so the suite works out of the box and the cases are
+- a **mock CSMS** that speaks OCPP 2.0.1, 2.1 and 1.6 over a real WebSocket (and
+  over TLS for the security cases), with scriptable responses and the ability to
+  drop the connection on purpose;
+- a **reference charge point** for each protocol that implements enough of it to
+  run the cases against itself, so the suite works out of the box and the cases are
   always demonstrable.
 
 You can point the same cases at your own charge point instead (see *External
