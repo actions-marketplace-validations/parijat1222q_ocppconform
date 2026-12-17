@@ -250,6 +250,27 @@ per profile where the mandatory result moved. Exit 1 when there is a regression,
 which includes losing a case of the document. Two runs of different documents are
 named as such, because the same case id can mean two different things in them.
 
+### This repository's own CI
+
+`.github/workflows/ci.yml` runs the suite on every push and pull request, and it is
+also what enforces the install path rather than the prose above asserting it:
+
+- **suite**, Python 3.10, 3.11, 3.12 and 3.13 (the versions `pyproject` declares):
+  installs the package, runs the tests, renders a report from the installed command.
+  About forty seconds per version.
+- **install path**: builds the wheel with hatchling, installs it into a clean
+  virtual environment, checks the import, the version line and the three registry
+  sizes by case id (424, 577, 107), and runs a case from the wheel; then installs the
+  source tree into a second environment and runs the same case there.
+- **slow 2.1 sweep** and **slow 1.6 sweeps**, nightly and on demand: the whole-suite
+  sweeps, the seven slow 2.1 cases one at a time, the 2.1 fault matrix block by
+  block, and every 1.6 case on its own so that a case which blocks names itself in
+  the log. They are kept out of the push path because they need minutes, not seconds.
+
+The fast jobs carry `timeout-minutes` so a hang fails the job instead of sitting in
+it, and the sweeps skip themselves in a normal test run unless `OCPPCONFORM_SLOW=1`,
+with that reason printed in the skip message.
+
 ## Configuration
 
 Every fact the suite needs and the specification leaves open is a setting in one

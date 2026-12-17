@@ -61,6 +61,12 @@ class DescriptionTest(unittest.TestCase):
             with self.subTest(protocol=protocol):
                 self.assertIn(protocol, description)
 
+    def test_the_ci_file_the_readme_names_exists(self) -> None:
+        """The README says which workflow enforces the install path; that file must exist."""
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(".github/workflows/ci.yml", readme)
+        self.assertTrue((ROOT / ".github" / "workflows" / "ci.yml").is_file())
+
     def test_the_readme_opening_names_every_protocol(self) -> None:
         """The first paragraph is what a package page shows, so it cannot be one document."""
         text = (ROOT / "README.md").read_text(encoding="utf-8")
