@@ -752,20 +752,25 @@ def build_parser() -> argparse.ArgumentParser:
     pics_parser = sub.add_parser("pics", help="write, read or explain a capability declaration")
     pics_sub = pics_parser.add_subparsers(dest="pics_command", required=True)
     pics_init = pics_sub.add_parser("init", help="write a capability file with every capability and its default")
-    pics_init.add_argument("--path", default="ocppconform-pics.toml")
-    pics_init.add_argument("--force", action="store_true")
+    pics_init.add_argument("--path", default="ocppconform-pics.toml", metavar="PATH",
+                           help="where to write the declaration (default: ocppconform-pics.toml)")
+    pics_init.add_argument("--force", action="store_true",
+                           help="overwrite an existing file instead of refusing")
     pics_show = pics_sub.add_parser("show", help="print what a declaration claims")
-    pics_show.add_argument("path")
+    pics_show.add_argument("path", metavar="PATH", help="the declaration to read")
     pics_explain = pics_sub.add_parser("explain", help="print which capability each case needs, and why")
     pics_explain.add_argument("--pics", default=None, metavar="PATH", help="also show what a declaration leaves untestable")
 
     cfg_parser = sub.add_parser("config", help="write or inspect the configuration")
     cfg_sub = cfg_parser.add_subparsers(dest="config_command", required=True)
     cfg_init = cfg_sub.add_parser("init", help="write a commented configuration file with every setting")
-    cfg_init.add_argument("--path", default="ocppconform.toml")
+    cfg_init.add_argument("--path", default="ocppconform.toml", metavar="PATH",
+                          help="where to write the configuration (default: ocppconform.toml)")
     cfg_init.add_argument("--force", action="store_true", help="overwrite an existing file")
     cfg_show = cfg_sub.add_parser("show", help="print every effective setting and where it came from")
-    cfg_show.add_argument("--config", default=None, metavar="PATH")
+    cfg_show.add_argument("--config", default=None, metavar="PATH",
+                          help="configuration file to read (default: the first of "
+                               "ocppconform.toml, ocppconform.json, .ocppconform.toml found here)")
 
     listing = sub.add_parser("list", help="list the cases the suite knows")
     listing.add_argument("--protocol", default="2.0.1", choices=PROTOCOL_CHOICES,

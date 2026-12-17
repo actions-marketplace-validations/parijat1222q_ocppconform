@@ -107,6 +107,57 @@ class HelpTextTest(unittest.TestCase):
         self.assertIn(str(AUTO_CONCURRENCY_CAP), help_text)
         self.assertNotIn("default 1", help_text)
 
+    def test_every_pics_and_config_option_explains_itself(self) -> None:
+        from ocppconform import cli
+
+        parser = cli.build_parser()
+        for action in parser._actions:
+            if not isinstance(action.choices, dict):
+                continue
+            for name in ("pics", "config"):
+                if name not in action.choices:
+                    continue
+                for sub_action in action.choices[name]._actions:
+                    if not isinstance(sub_action.choices, dict):
+                        continue
+                    for sub_name, sub in sub_action.choices.items():
+                        for option in getattr(sub, "_actions", []):
+                            if option.dest in (None, "help"):
+                                continue
+                            with self.subTest(command=f"{name} {sub_name} {option.dest}"):
+                                self.assertTrue((option.help or "").strip(), f"{option.dest} has no help")
+
+    def test_pics_init_refuses_to_overwrite_without_force(self) -> None:
+        import tempfile
+        from pathlib import Path as _Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            first = self.run_cli_in(tmp, "pics", "init")
+            self.assertIn("wrote", first)
+            second = self.run_cli_in(tmp, "pics", "init")
+            self.assertIn("already exists", second)
+            self.assertIn("--force", second)
+            third = self.run_cli_in(tmp, "pics", "init", "--force")
+            self.assertIn("wrote", third)
+            self.assertTrue((_Path(tmp) / "ocppconform-pics.toml").is_file())
+
+    def run_cli_in(self, directory: str, *args: str) -> str:
+        import os
+        import subprocess
+        import sys
+
+        root = PACKAGE.parent.parent
+        env = dict(os.environ, PYTHONPATH=str(root / "src"))
+        completed = subprocess.run(
+            [sys.executable, "-m", "ocppconform", *args],
+            cwd=directory,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        return completed.stdout + completed.stderr
+
     def test_config_help_names_every_file_the_loader_tries(self) -> None:
         from ocppconform.config import FILENAMES
 
