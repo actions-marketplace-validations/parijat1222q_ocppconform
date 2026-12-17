@@ -444,16 +444,21 @@ The ISO 15118 mandatory cases sit in blocks A, C, E, K and M, so that profile
 fills in a case at a time; the Smart Charging and Core lines are complete. What
 is left in each profile is listed by case ID in `docs/COVERAGE-PART5.md`.
 
-## What this repository has not verified
+## What was verified here, and how
 
-Two things are stated here because they are not proven by the runs that produced
-the numbers above.
+The runs that produced the numbers above are one kind of evidence. These are the
+others, stated with what was actually done.
 
-- **The install path is not tested in this environment.** `pip install .` and a
-  wheel build need the `hatchling` build backend and, on a clean machine, the
-  network to fetch it; neither is available where this work ran, so the install
-  is unverified. A reader can check it in a fresh virtual environment:
-  `python3 -m venv /tmp/v && . /tmp/v/bin/activate && pip install . && ocppconform --version`.
+- **The install path was tested, both ways, in fresh virtual environments.** On
+  Python 3.10.12 with `hatchling` 1.33.0: `python3 -m hatchling build -t wheel`
+  produced `ocppconform-1.0.0-py3-none-any.whl`; `pip install` of that wheel into a
+  clean venv imported the package, printed
+  `ocppconform 1.0.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
+  2.1 cases; `pip install` of the source tree into another clean venv imported the
+  package and ran one case end to end (`TC_A_01_CS`, 9 of 9 assertions, PASS), which
+  is what proves the certificates, schemas and inventories ship inside the package.
+  The one thing not exercised is a machine with no network at all, since the build
+  backend is fetched from an index.
 - **Seven 2.1 cases are too slow for one full sweep here, so each was run alone.**
   Each needs between 48 and 131 seconds of real charging time and the environment
   this work ran in allows a command of about 120 seconds, so a sweep carrying 570
