@@ -2,8 +2,9 @@
 
 Status: every charge-point case of the three documents the suite carries is
 implemented, and every one of the 1,108 declared faults is caught by the check it
-names, except the seven 2.1 cases that need minutes of real charging time and are
-counted as not run. The counts per document are in the section below.
+names. The seven 2.1 cases that need minutes of real charging time are too slow for
+one sweep here, so each was run on its own, clean and then with its fault, and all
+seven pass. The counts per document are in the section below.
 
 Written 2026-12-15 as the definition of the 2.0.1 work; extended since, and the
 extension is recorded rather than folded into the original text.

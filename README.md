@@ -163,9 +163,10 @@ ocppconform run --protocol 2.1 --case TC_K_ --concurrency 8   # a block, by id p
 ocppconform run --protocol 2.1 --shuffle --concurrency 8      # randomised, seed in the report
 ```
 
-`--case` takes an id or an id prefix. Avoid scoping a 2.1 run to `TC_I_`: that
-block holds the seven cases that need minutes of real charging time, so the run
-sits on them for as long as the per-case timeout allows.
+`--case` takes an id or an id prefix. Avoid scoping a 2.1 run to `TC_I_`: five of
+the seven cases that need minutes of real charging time sit there (TC_I_116 and
+TC_I_118 to TC_I_121), so the run sits on them for as long as the per-case timeout
+allows.
 
 The 2.1 side runs against a third reference charge point that speaks 2.1, with
 its own mock CSMS: the payment terminal, tariffs and local cost calculation,
@@ -453,22 +454,35 @@ the numbers above.
   network to fetch it; neither is available where this work ran, so the install
   is unverified. A reader can check it in a fresh virtual environment:
   `python3 -m venv /tmp/v && . /tmp/v/bin/activate && pip install . && ocppconform --version`.
-- **Seven 2.1 cases cannot be run in the environment this work ran in.** They are
-  TC_C_121_CS, TC_C_122_CS, TC_I_116_CS, TC_I_118_CS, TC_I_119_CS, TC_I_120_CS and
-  TC_I_121_CS, and each needs more than two minutes of real charging time in one
-  case, which is longer than a single command may run there. The other 570 cases
-  of the 2.1 registry run green, and the seven are named here rather than counted
-  as passed. That figure was measured with `ocppconform run --protocol 2.1` at
-  `--concurrency 8` and the default 60-second per-case timeout: 570 of 570 cases,
-  5739 of 5739 assertions, 89.6 seconds. The timeout matters: `TC_I_101_CS` took
-  45 seconds of that run, so it needs more than 40 seconds per case when the suite
-  runs at that concurrency, and a shorter timeout turns it into a failure that says
-  nothing about the station. The same cases in a randomised order pass too: `--shuffle
+- **Seven 2.1 cases are too slow for one full sweep here, so each was run alone.**
+  Each needs between 48 and 131 seconds of real charging time and the environment
+  this work ran in allows a command of about 120 seconds, so a sweep carrying 570
+  other cases cannot hold them. Each was run on its own with `--case-timeout 900`,
+  once clean and once with the fault it declares, in a detached process:
+
+  | Case | Clean run | Assertions | Duration | Fault caught by its own check |
+  | --- | --- | --- | --- | --- |
+  | TC_C_121_CS | pass | 12 of 12 | 110.1 s | yes |
+  | TC_C_122_CS | pass | 12 of 12 | 70.1 s | yes |
+  | TC_I_116_CS | pass | 16 of 16 | 130.5 s | yes |
+  | TC_I_118_CS | pass | 22 of 22 | 48.5 s | yes |
+  | TC_I_119_CS | pass | 17 of 17 | 48.5 s | yes |
+  | TC_I_120_CS | pass | 19 of 19 | 50.5 s | yes |
+  | TC_I_121_CS | pass | 26 of 26 | 91.3 s | yes |
+
+  With those seven measured, all 577 2.1 cases have now been run green and all 577
+  of their faults caught; the per-block passes in `docs/DIFFERENTIATORS.md` cover
+  the other 570. The other 570 run in one sweep: `ocppconform run --protocol 2.1`
+  at `--concurrency 8` and the default 60-second per-case timeout gives 570 of 570
+  cases, 5739 of 5739 assertions, 89.6 seconds. The timeout matters: `TC_I_101_CS`
+  took 45 seconds of that run, so it needs more than 40 seconds per case at that
+  concurrency, and a shorter timeout turns it into a failure that says nothing
+  about the station. The same cases in a randomised order pass too: `--shuffle
   20261217` at the same `--concurrency 8` gives 570 of 570 cases and 5739 of 5739
-  assertions in 90.8 seconds, and 1.6 and 2.0.1 pass shuffled as well (107 of 107 and
-  424 of 424). The seed is recorded in the report, so a randomised run can be repeated
-  exactly; `--shuffle` on its own draws one. `tests/test_21.py`'s whole-suite test does not complete in
-  this environment either, for the same reason: it runs the entire 2.1 suite and
+  assertions in 90.8 seconds, and 1.6 and 2.0.1 pass shuffled as well (107 of 107
+  and 424 of 424). The seed is recorded in the report, so a randomised run can be
+  repeated exactly; `--shuffle` on its own draws one. `tests/test_21.py`'s
+  whole-suite test does not complete here either: it runs the whole 2.1 suite and
   every fault in one process, so it waits on those same seven cases. Its other six
   tests run in under a second.
 

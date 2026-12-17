@@ -78,18 +78,17 @@ reports every fault caught and none missed:
 | --- | --- | --- |
 | 1.6 OCTT 2026-02 | 107 of 107 | - |
 | 2.0.1 Part 6 Edition 4 | 424 of 424 | - |
-| 2.1 Part 6 Edition 2 | 570 of 577 | 7 |
+| 2.1 Part 6 Edition 2 | 577 of 577 | - |
 
 All three rows were measured on this tree. The 2.1 matrix does not complete inside
 a single command here, so it was run in seven passes by block and the passes add
 up: A-B 78, C-D 84, E 61, F-M 195, N-P 97, Q-S 35, I 20 - 570 fault runs, all
-caught - with the seven faults belonging to the cases that need minutes of real
-charging time left out and counted in the "not run" column rather than passed.
-
-The seven 2.1 entries not run are the cases that need real charging time:
-C_121, C_122, I_116, I_118, I_119, I_120 and I_121. They are named here rather
-than counted as passed, and the matrix can leave them out by name
-(`--skip-fault`) so the rest of the document can still be verified in one go.
+caught. The seven faults belonging to the cases that need minutes of real charging
+time were measured one case at a time, clean and then with its fault, in a detached
+process that outlives the command that started it: all seven pass and all seven
+faults are caught by the check each names. The per-case numbers are in the README,
+and the matrix can still leave them out by name (`--skip-fault`) so the rest of the
+document can be verified in one go.
 The commands that produce the table:
 
 ```

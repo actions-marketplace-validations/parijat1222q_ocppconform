@@ -135,9 +135,9 @@ run went red" could mean any of a dozen things.
 
 Every one of the 424 cases in the 2.0.1 registry declares exactly one fault, and
 the matrix catches all 424 with the assertion each one names; the 1.6 registry
-catches all 107 of its own. The 2.1 registry catches 570 of its 577, and the seven
-it does not are the cases that need minutes of real charging time, named in
-`docs/DIFFERENTIATORS.md` rather than counted as passed. The faults cover, per block: TLS and certificate handling and
+catches all 107 of its own. The 2.1 registry catches all 577 of its own:
+570 in the per-block passes, and the seven that need minutes of real charging time
+run one at a time, each with its fault caught by the check it names. The faults cover, per block: TLS and certificate handling and
 basic auth (A), boot and configuration reporting (B), authorization outcomes and
 the authorization cache (C), start and stop points, retries and offline queueing
 (E), remote start, stop, unlock and TriggerMessage (F), ChangeAvailability and
