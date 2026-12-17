@@ -58,6 +58,17 @@ class DescriptionTest(unittest.TestCase):
             with self.subTest(protocol=protocol):
                 self.assertIn(protocol, description)
 
+    def test_the_version_line_names_every_protocol(self) -> None:
+        from ocppconform import cli
+
+        version = next(
+            action.version for action in cli.build_parser()._actions if action.dest == "version"
+        )
+        self.assertTrue(version)
+        for protocol in self.protocols():
+            with self.subTest(protocol=protocol):
+                self.assertIn(protocol, version)
+
     def test_the_package_description_names_every_protocol(self) -> None:
         text = (PACKAGE.parent.parent / "pyproject.toml").read_text(encoding="utf-8")
         line = next(row for row in text.splitlines() if row.startswith("description ="))

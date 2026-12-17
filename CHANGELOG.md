@@ -1,5 +1,29 @@
 # Changelog
 
+## The 2.1 and 1.6 documents, and 2.0.1 Edition 4
+
+Added on top of the 1.0.0 state below. Every number here was measured on this tree
+and is reproduced by the reports and the matrix, not estimated:
+
+- **OCPP 2.1 Part 6, Edition 2 (2025-12-03)**: 577 charge-point cases, one per case
+  in the document, each declaring a fault that names the check it must fail. Errata
+  2026-11 is applied. Run with `ocppconform run --protocol 2.1`; the case-by-case
+  record is `docs/COVERAGE-21.md`.
+- **OCPP 1.6 OCTT test case document, 2026-02**: 107 charge-point cases, each with
+  a fault. Run with `ocppconform run --protocol 1.6`; the record is
+  `docs/COVERAGE-16.md`.
+- **2.0.1 Edition 4 (2025-12-03)**: the 2.0.1 registry carries all 423 Edition 4
+  charge-point cases plus `TC_B_08_CS`, which Edition 4 no longer lists, so 424 in
+  all. The 194 cases Edition 4 added are recorded one by one, with the actions each
+  names, in `src/ocppconform/portability201.json`.
+- **The fault matrix covers all three**: 107 of 107 for 1.6, 424 of 424 for 2.0.1
+  Edition 4, and 570 of 577 for 2.1. The seven 2.1 faults not run belong to the cases
+  that need minutes of real charging time in one case; they are named in the README
+  and counted as not run rather than as passed.
+- **The CLI covers all three**: `list` and `faults` take `--protocol`, `--case`
+  accepts a block prefix, and `run --shuffle [SEED]` runs the cases in a shuffled
+  order and records the seed in the report so the order can be repeated exactly.
+
 ## 1.0.0 - first complete state
 
 The charge-point side of OCPP 2.0.1 Part 6 (Test Cases, Core & Advanced Security,

@@ -18,6 +18,10 @@ from . import pics as pics_mod
 from . import coverage16
 from . import runner16
 from .case import Case
+
+#: The case registries this suite carries. The version line and every --protocol
+#: option take their choices from here, so the two cannot disagree.
+PROTOCOL_CHOICES = ("2.0.1", "2.1", "1.6")
 from .cases import all_cases, find
 from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
@@ -687,7 +691,7 @@ def build_parser() -> argparse.ArgumentParser:
             "(charge point = system under test)."
         ),
     )
-    parser.add_argument("--version", action="version", version=f"ocppconform {__version__} (OCPP {OCPP_VERSION})")
+    parser.add_argument("--version", action="version", version=f"ocppconform {__version__} (OCPP {', '.join(PROTOCOL_CHOICES)}; default {OCPP_VERSION})")
     sub = parser.add_subparsers(dest="command", required=True)
 
     run = sub.add_parser("run", help="run cases against the built-in reference charge point")
@@ -715,14 +719,14 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--protocol",
         default="2.0.1",
-        choices=("2.0.1", "2.1", "1.6"),
+        choices=PROTOCOL_CHOICES,
         help="which case registry to run (default 2.0.1)",
     )
 
     ci_parser = sub.add_parser("ci", help="run the suite for a pipeline: JUnit XML, JSON, exit code")
     ci_parser.add_argument("--config", default=None, metavar="PATH")
     ci_parser.add_argument("--pics", default=None, metavar="PATH")
-    ci_parser.add_argument("--protocol", default="2.0.1", choices=("2.0.1", "2.1", "1.6"))
+    ci_parser.add_argument("--protocol", default="2.0.1", choices=PROTOCOL_CHOICES)
     ci_parser.add_argument("--case", action="append", default=[], metavar="ID")
     ci_parser.add_argument("--block", default="", metavar="A,B", help="only these blocks")
     ci_parser.add_argument("--fault", action="append", default=[], metavar="NAME")
@@ -764,15 +768,15 @@ def build_parser() -> argparse.ArgumentParser:
     cfg_show.add_argument("--config", default=None, metavar="PATH")
 
     listing = sub.add_parser("list", help="list the cases the suite knows")
-    listing.add_argument("--protocol", default="2.0.1", choices=["2.0.1", "2.1", "1.6"],
+    listing.add_argument("--protocol", default="2.0.1", choices=PROTOCOL_CHOICES,
                          help="which case list to print (default 2.0.1)")
 
     faults = sub.add_parser("faults", help="list the injected faults")
-    faults.add_argument("--protocol", default="2.0.1", choices=["2.0.1", "2.1", "1.6"],
+    faults.add_argument("--protocol", default="2.0.1", choices=PROTOCOL_CHOICES,
                         help="which case list to take the faults from (default 2.0.1)")
 
     matrix = sub.add_parser("fault-matrix", help="run the suite once per injected fault and verify each is caught")
-    matrix.add_argument("--protocol", default="2.0.1", choices=["2.0.1", "2.1", "1.6"],
+    matrix.add_argument("--protocol", default="2.0.1", choices=PROTOCOL_CHOICES,
                         help="which case list to run the faults against")
     matrix.add_argument("--skip-fault", action="append", default=[], metavar="NAME",
                         help="leave a fault out of the matrix (for a fault whose case is too slow for one run)")
