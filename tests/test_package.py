@@ -9,6 +9,9 @@ import ocppconform
 
 
 PACKAGE = Path(ocppconform.__file__).resolve().parent
+#: The checkout the tests run from. Not the package's own location: with the package
+#: installed, that is site-packages, and pyproject.toml and README.md are not there.
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class PackageDataTest(unittest.TestCase):
@@ -60,7 +63,7 @@ class DescriptionTest(unittest.TestCase):
 
     def test_the_readme_opening_names_every_protocol(self) -> None:
         """The first paragraph is what a package page shows, so it cannot be one document."""
-        text = (PACKAGE.parent.parent / "README.md").read_text(encoding="utf-8")
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
         opening = text.split("## What this is")[0]
         for protocol in self.protocols():
             with self.subTest(protocol=protocol):
@@ -78,7 +81,7 @@ class DescriptionTest(unittest.TestCase):
                 self.assertIn(protocol, version)
 
     def test_the_package_description_names_every_protocol(self) -> None:
-        text = (PACKAGE.parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+        text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         line = next(row for row in text.splitlines() if row.startswith("description ="))
         for protocol in self.protocols():
             with self.subTest(protocol=protocol):
@@ -154,7 +157,7 @@ class HelpTextTest(unittest.TestCase):
         import subprocess
         import sys
 
-        root = PACKAGE.parent.parent
+        root = ROOT
         env = dict(os.environ, PYTHONPATH=str(root / "src"))
         completed = subprocess.run(
             [sys.executable, "-m", "ocppconform", *args],
@@ -188,7 +191,7 @@ class ProtocolListingTest(unittest.TestCase):
         import subprocess
         import sys
 
-        root = PACKAGE.parent.parent
+        root = ROOT
         env = dict(os.environ, PYTHONPATH=str(root / "src"))
         completed = subprocess.run(
             [sys.executable, "-m", "ocppconform", *args],
