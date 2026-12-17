@@ -165,5 +165,30 @@ class Edition4ParagraphTest(unittest.TestCase):
         self.assertLessEqual(additions, document_cases)
 
 
+class ScriptDocstringTest(unittest.TestCase):
+    """The numbers in the generator's own docstring are the numbers it writes.
+
+    The docstring said 578 for the 2.1 document while every report, the
+    reconciliation and the inventory say 577. A reader opening the script that
+    produces these files should not be told a different number from the files.
+    """
+
+    def test_the_docstring_counts_match_the_inventories(self) -> None:
+        from ocppconform import coverage as coverage201
+        from ocppconform import coverage16, coverage21
+
+        expected = {
+            "docs/COVERAGE.md": coverage201.build(all_cases())["summary"]["document_cases"],
+            "docs/COVERAGE-16.md": len(coverage16.inventory()),
+            "docs/COVERAGE-21.md": len(coverage21.inventory()),
+        }
+        text = (ROOT / "scripts" / "coverage_docs.py").read_text(encoding="utf-8")
+        docstring = text.split('"""')[1]
+        for document, count in expected.items():
+            line = next(row for row in docstring.splitlines() if document in row)
+            with self.subTest(document=document):
+                self.assertIn(f"{count} cases", line)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,7 @@ registers, so the files cannot drift from the code:
 
     docs/COVERAGE.md      OCPP 2.0.1 Part 6 (FINAL, 2023-06-30), 230 cases
     docs/COVERAGE-16.md   OCPP 1.6 OCTT test-case document, 2026-02, 107 cases
-    docs/COVERAGE-21.md   OCPP 2.1 Part 6 (Edition 2, 2025-12-03), 578 cases
+    docs/COVERAGE-21.md   OCPP 2.1 Part 6 (Edition 2, 2025-12-03), 577 cases
 
     scripts/coverage_docs.py            # rewrite all three
     scripts/coverage_docs.py --check    # exit 1 if any of them is out of date
