@@ -192,6 +192,15 @@ def render_markdown(result: SuiteResult) -> str:
         if case.case.requirements:
             lines.append(f"**Requirements:** {case.case.requirements}")
             lines.append("")
+        if case.case.notes:
+            # The note is where a case records a deliberate difference from the document:
+            # a shortened window, a configuration the document assumes, a contradiction
+            # between the document and the schema. A reader of the report needs it.
+            lines.append("**Note:**")
+            lines.append("")
+            for paragraph in str(case.case.notes).split("\n\n"):
+                lines.append(_md_escape(paragraph.strip()))
+                lines.append("")
         if case.error:
             lines.append(f"**Error:** {case.error}")
             lines.append("")
@@ -270,6 +279,8 @@ article.case.pass{border-left:4px solid var(--pass)}
 article.case h3{margin:10px 0 4px;font-size:17px}
 article.case .ref{margin:0;color:var(--muted);font-size:13px}
 article.case .purpose{margin:10px 0 14px}
+article.case .note{margin:10px 0 14px;padding:10px 12px;border-left:3px solid var(--accent);background:rgba(0,0,0,.03);border-radius:6px}
+article.case .note p{margin:0 0 8px}article.case .note p:last-child{margin-bottom:0}
 h4{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:18px 0 8px}
 ul.assertions{margin:0;padding-left:18px;color:var(--muted);font-size:13.5px}
 table.checks td.ok{color:var(--pass);font-weight:700;width:34px}
@@ -497,6 +508,11 @@ def _render_case_html(case: CaseResult, esc) -> str:
     parts.append(f'<p class="purpose">{esc(case.case.purpose)}</p>')
     if case.case.requirements:
         parts.append(f'<p class="ref">Requirements: {esc(case.case.requirements)}</p>')
+    if case.case.notes:
+        parts.append('<div class="note">')
+        for paragraph in str(case.case.notes).split("\n\n"):
+            parts.append(f"<p>{esc(paragraph.strip())}</p>")
+        parts.append("</div>")
     if case.error:
         parts.append(f'<div class="error-box">{esc(case.error)}</div>')
     if case.case.assertions:

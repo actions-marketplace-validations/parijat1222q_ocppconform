@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import types
@@ -183,6 +184,43 @@ class RunCaseAccountTest(unittest.TestCase):
         self.assertIn("executed 2 of the 424 cases", account)
         self.assertNotIn("executed all", account)
         self.assertNotIn("= 424", account)
+
+
+class NotesInReportTest(unittest.TestCase):
+    """A case's note reaches the reader of the report, in every format.
+
+    The note is where a case records a deliberate difference from the document: a
+    shortened window, a configuration the document assumes, a contradiction between
+    the document and the message schema. The field was documented as "notes shown in
+    the report" and no renderer printed it, so the JSON report was the only place it
+    existed.
+    """
+
+    def test_the_note_appears_in_the_markdown_and_html_reports(self) -> None:
+        import tempfile
+
+        from ocppconform.cases import all_cases
+
+        case = next(case for case in all_cases() if case.id == "TC_A_12_CS")
+        self.assertTrue(case.notes)
+        with tempfile.TemporaryDirectory() as tmp:
+            completed = subprocess.run(
+                [sys.executable, "-m", "ocppconform", "run", "--case", "TC_A_12_CS",
+                 "--out", tmp, "--format", "md,html", "--quiet"],
+                cwd=str(ROOT),
+                env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            markdown = (Path(tmp) / "suite.md").read_text(encoding="utf-8")
+            page = (Path(tmp) / "suite.html").read_text(encoding="utf-8")
+        self.assertIn("**Note:**", markdown)
+        self.assertIn(case.notes.split(".")[0], markdown)
+        self.assertIn('class="note"', page)
+        # The HTML escapes the apostrophe in "document's", so compare the unescaped text.
+        self.assertIn(case.notes.split(".")[0], html.unescape(page))
 
 
 class FailuresTest(unittest.TestCase):
