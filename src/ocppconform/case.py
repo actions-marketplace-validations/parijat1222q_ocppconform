@@ -55,6 +55,12 @@ class Case:
     #: A case that has to watch real time for longer than the suite default says so here.
     timeout: float | None = None
 
+    def __post_init__(self) -> None:
+        # A note written as a parenthesised tuple of strings is one note with paragraphs,
+        # not a list of notes: the report and the JSON record carry a note as a string.
+        if not isinstance(self.notes, str):
+            self.notes = "\n\n".join(str(part).strip() for part in self.notes if str(part).strip())
+
     def to_dict(self) -> dict:
         return {
             "id": self.id,

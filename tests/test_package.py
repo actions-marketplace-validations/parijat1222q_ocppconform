@@ -154,5 +154,32 @@ class ProtocolListingTest(unittest.TestCase):
                 self.assertEqual(printed, set(cli._faults_for(protocol)))
 
 
+class NotesTest(unittest.TestCase):
+    """A case note is one string, whatever the source wrote.
+
+    Thirteen 2.1 cases wrote their note as a parenthesised tuple of two paragraphs,
+    which reached the JSON report as an array of strings where every other case has a
+    string, and printed as a Python tuple wherever it was rendered.
+    """
+
+    def test_every_note_is_a_string(self) -> None:
+        from ocppconform import runner16, runner21
+        from ocppconform.cases import all_cases
+
+        registries = (("2.0.1", all_cases()), ("2.1", runner21.register_all()), ("1.6", runner16.register_all()))
+        for protocol, registry in registries:
+            for case in registry:
+                with self.subTest(protocol=protocol, case=case.id):
+                    self.assertIsInstance(case.notes, str)
+                    self.assertNotIn("', '", case.notes)
+
+    def test_a_multi_paragraph_note_keeps_its_paragraphs(self) -> None:
+        from ocppconform import runner21
+
+        case = next(case for case in runner21.register_all() if case.id == "TC_N_109_CS")
+        self.assertIn("\n\n", case.notes)
+        self.assertTrue(case.notes.startswith("The case runs in real time"))
+
+
 if __name__ == "__main__":
     unittest.main()
