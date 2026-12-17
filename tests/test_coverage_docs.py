@@ -242,5 +242,40 @@ class ProjectDocTest(unittest.TestCase):
         self.assertNotIn("twenty-five injected faults, each", text)
 
 
+class EvaluationDocTest(unittest.TestCase):
+    """The comparison table's ocppconform column describes this tree, not a draft of it.
+
+    It said "OCPP versions | 2.0.1", "25 named faults" and "Case count in this
+    milestone | 24", months after the suite carried three documents. The two
+    benchmark columns stay as they were read on 2026-12-15; our own column has to be
+    true of the code beside it.
+    """
+
+    def test_the_ocppconform_column_quotes_this_tree(self) -> None:
+        from ocppconform import coverage16, coverage21
+
+        text = (ROOT / "docs" / "EVALUATION.md").read_text(encoding="utf-8")
+        row = next(line for line in text.splitlines() if line.startswith("| Fault injection"))
+        faults = sum(1 for registry in (all_cases(), runner21_all(), runner16_all()) for case in registry if case.fault)
+        self.assertIn(f"{faults:,}", row)
+        for count in (len(all_cases()), len(coverage21.inventory()), len(coverage16.inventory())):
+            with self.subTest(count=count):
+                self.assertIn(str(count), text)
+        self.assertNotIn("25 named faults", text)
+        self.assertNotIn("Case count in this milestone", text)
+
+
+def runner21_all():
+    from ocppconform import runner21
+
+    return runner21.register_all()
+
+
+def runner16_all():
+    from ocppconform import runner16
+
+    return runner16.register_all()
+
+
 if __name__ == "__main__":
     unittest.main()

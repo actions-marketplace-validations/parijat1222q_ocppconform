@@ -47,17 +47,22 @@ cover the CSMS side, so the charge-point side is where this project belongs.
 | --- | --- | --- | --- |
 | System under test | charge point | CSMS | CSMS |
 | Protocol role played | CSMS (mock) | charge point(s) | charge point (container) |
-| OCPP versions | 2.0.1 | 2.0.1, 1.6J, 2.1 alpha | 1.6J, 2.0.1 (partial) |
+| OCPP versions | 2.0.1, 2.1, 1.6 | 2.0.1, 1.6J, 2.1 alpha | 1.6J, 2.0.1 (partial) |
 | Runtime dependencies | none | pytest + requirements.txt | containerised simulator |
 | Needs something from the SUT | a WebSocket connection (external mode) or nothing (simulated mode) | trigger API, TLS certs | a driver file per CSMS |
-| Case source | Part 6 (2023-06-30) | OCTT scenarios, blocks A-P | OCA test cases, selection rule |
+| Case source | Part 6 of each document: 2.0.1 Edition 4, 2.1 Edition 2, 1.6 OCTT 2026-02 | OCTT scenarios, blocks A-P | OCA test cases, selection rule |
 | Report formats | JSON, Markdown, HTML | pytest output | wire log |
-| Fault injection | 25 named faults, each mapped to a check | not a stated feature | not a stated feature |
-| Case count in this milestone | 24 (22 Part 6 + 2 extensions) | 252 pytest modules (2.0.1) | 36 of 147 2.0.1 cases |
+| Fault injection | 1,108 faults, one per case, each mapped to a check | not a stated feature | not a stated feature |
+| Case count now | 424 + 577 + 107 = 1,108 cases, one per charge-point case of each document | 252 pytest modules (2.0.1) | 36 of 147 2.0.1 cases |
 
 The case counts are not comparable units: theirs are modules and scenarios, ours
 are cases with explicit assertion lists. The row is there to be honest about scale,
 not to invite a score.
+
+The two right-hand columns are what those projects published on 2026-12-15, the day
+they were read; they may have moved since. The ocppconform column describes this tree
+as it is now: 424 2.0.1 cases (423 Edition 4 charge-point cases plus `TC_B_08_CS`),
+577 2.1 cases and 107 1.6 cases, with one injected fault per case.
 
 ## What was taken from it, at the level of ideas
 
