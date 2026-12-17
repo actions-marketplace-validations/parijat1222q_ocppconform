@@ -130,5 +130,40 @@ class CoverageDocTest(unittest.TestCase):
         self.assertEqual(quoted("total"), summary["total"])
 
 
+class Edition4ParagraphTest(unittest.TestCase):
+    """The Edition 4 paragraph counts the same cases it is talking about.
+
+    It used to read "423 of them are in our 2023 inventory and implemented. The
+    other 194 are recorded case by case", which adds 194 cases that the sentence
+    had just counted inside the 423. The 194 are the subset Edition 4 added, not a
+    remainder, and the paragraph now says so.
+    """
+
+    def data(self):
+        import json
+
+        portability = json.loads(
+            (ROOT / "src" / "ocppconform" / "portability201.json").read_text(encoding="utf-8")
+        )
+        document_cases = set(portability["edition4_ids"])
+        implemented = {case.id for case in all_cases()} & document_cases
+        return portability, document_cases, implemented
+
+    def test_the_paragraph_accounts_for_the_cases_it_counts(self) -> None:
+        portability, document_cases, implemented = self.data()
+        additions = {record["id"] for record in portability["cases"]}
+        text = (ROOT / "docs" / "COVERAGE.md").read_text(encoding="utf-8")
+        paragraph = next(
+            line for line in text.splitlines() if "charge-point cases" in line and "portability201.json" in line
+        )
+        self.assertIn(f"lists {len(document_cases)} charge-point cases", paragraph)
+        self.assertIn(f"{len(implemented)} of them are implemented", paragraph)
+        self.assertIn(
+            f"{len(additions)} of the {len(document_cases)} are cases Edition 4 added", paragraph
+        )
+        self.assertNotIn("The other", paragraph)
+        self.assertLessEqual(additions, document_cases)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -243,10 +243,11 @@ def render_edition4_markdown(coverage: dict, portability: dict) -> list[str]:
     lines = [
         "## Coverage of the Edition 4 case list",
         "",
-        f"Edition 4 of the same document (2025-12-03) lists {len(edition4)} charge-point cases. "
-        f"{len(shared)} of them are in our 2023 inventory and implemented. The other "
-        f"{len(records)} are recorded case by case in `src/ocppconform/portability201.json`, "
-        "with the actions each one names and whether 2.0.1 defines them:",
+        f"Edition 4 of the same document (2025-12-03) lists {len(edition4)} charge-point cases, and "
+        f"{len(shared)} of them are implemented. {len(records)} of the {len(edition4)} are cases "
+        "Edition 4 added that the 2023 list does not contain; each is recorded in "
+        "`src/ocppconform/portability201.json` with the actions it names and whether 2.0.1 defines "
+        "them:",
         "",
         f"- {len(portable_pending)} can run against 2.0.1 unchanged, and count toward this line as "
         "they are written;",

@@ -262,7 +262,7 @@ Reconciliation: 230 = 230 implemented + 0 excluded + 0 not implemented.
 
 ## Coverage of the Edition 4 case list
 
-Edition 4 of the same document (2025-12-03) lists 423 charge-point cases. 423 of them are in our 2023 inventory and implemented. The other 194 are recorded case by case in `src/ocppconform/portability201.json`, with the actions each one names and whether 2.0.1 defines them:
+Edition 4 of the same document (2025-12-03) lists 423 charge-point cases, and 423 of them are implemented. 194 of the 423 are cases Edition 4 added that the 2023 list does not contain; each is recorded in `src/ocppconform/portability201.json` with the actions it names and whether 2.0.1 defines them:
 
 - 0 can run against 2.0.1 unchanged, and count toward this line as they are written;
 - 0 needs 2.1 messages and does not count here.
