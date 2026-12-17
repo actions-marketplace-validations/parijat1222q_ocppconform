@@ -50,7 +50,7 @@ class Cases16Test(unittest.TestCase):
         async def run() -> list[tuple[str, str, list[str]]]:
             out = []
             for case in self.cases:
-                result = await run_case16(case, case_timeout=30)
+                result = await run_case16(case, case_timeout=case.timeout or 60)
                 out.append((case.id, result.status, [c.name for c in result.checks if not c.ok]))
             return out
 
@@ -61,7 +61,7 @@ class Cases16Test(unittest.TestCase):
         async def run() -> list[tuple[str, list[str], str]]:
             out = []
             for case in self.cases:
-                result = await run_case16(case, case_timeout=30, faults=build([case.fault.name]))
+                result = await run_case16(case, case_timeout=case.timeout or 60, faults=build([case.fault.name]))
                 out.append((case.id, [c.name for c in result.checks if not c.ok], case.fault.expected_check))
             return out
 

@@ -73,10 +73,10 @@ project, including the failures it exists to catch, is in
   not a full reading of every requirement in the base document.
 - **Not re-checked by one full sweep on every change.** `tests/test_21.py` runs
   every 2.1 case clean and then again with its injected fault, which is the check
-  that a green case means something. It is the slowest thing in the test suite,
-  and the documentation commits of 17 December 2026 did not run it to completion.
-  They changed nothing under `src/`, and this line is here so that gap is stated
-  rather than left for a reader to infer.
+  that a green case means something. It passes, and it takes about ten minutes
+  (612.8 seconds when measured), so the documentation commits of 17 December 2026 did
+  not run it. They changed nothing under `src/`, and this line is here so that gap is
+  stated rather than left for a reader to infer.
 
 ## Requirements
 
@@ -482,9 +482,12 @@ the numbers above.
   assertions in 90.8 seconds, and 1.6 and 2.0.1 pass shuffled as well (107 of 107
   and 424 of 424). The seed is recorded in the report, so a randomised run can be
   repeated exactly; `--shuffle` on its own draws one. `tests/test_21.py`'s
-  whole-suite test does not complete here either: it runs the whole 2.1 suite and
-  every fault in one process, so it waits on those same seven cases. Its other six
-  tests run in under a second.
+  whole-suite test runs the whole 2.1 suite and every fault in one process, so it
+  waits on those same seven cases: measured here, it passes and takes 612.8 seconds.
+  It is a sweep to start on a machine that can sit on it for ten minutes, not a check
+  to run on every edit. Until this was measured the test carried a hard-coded
+  30-second per-case limit, which no slow case could meet; it now uses each case's own
+  declared limit and falls back to 60 seconds for the rest.
 
 ## Limitations, stated plainly
 

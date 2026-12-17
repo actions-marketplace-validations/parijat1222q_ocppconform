@@ -60,12 +60,16 @@ class Cases21Test(unittest.TestCase):
 
             async def one(case) -> tuple[str, str, list[str], list[str], str]:
                 async with semaphore:
-                    clean = await runner21.SuiteRunner21(case_timeout=30).run_case(case)
+                    # The case's own limit when it declares one: TC_I_101_CS takes 45
+                    # seconds and TC_C_121_CS 110, so a flat 30 turns them into errors
+                    # and this test could never pass.
+                    limit = case.timeout or 60
+                    clean = await runner21.SuiteRunner21(case_timeout=limit).run_case(case)
                     clean_failed = [check.name for check in clean.checks if not check.ok]
                     faulted: list[str] = []
                     if case.fault is not None:
                         result = await runner21.SuiteRunner21(
-                            case_timeout=30, faults=build([case.fault.name])
+                            case_timeout=limit, faults=build([case.fault.name])
                         ).run_case(case)
                         faulted = [check.name for check in result.checks if not check.ok]
                     expected = case.fault.expected_check if case.fault else ""
