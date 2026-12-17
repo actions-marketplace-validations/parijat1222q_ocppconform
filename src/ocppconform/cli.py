@@ -670,7 +670,10 @@ async def _cmd_cp(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ocppconform",
-        description="Standalone OCPP 2.0.1 charge-point conformance suite (charge point = system under test).",
+        description=(
+            "Standalone OCPP charge-point conformance suite: 2.0.1, 2.1 and 1.6 cases "
+            "(charge point = system under test)."
+        ),
     )
     parser.add_argument("--version", action="version", version=f"ocppconform {__version__} (OCPP {OCPP_VERSION})")
     sub = parser.add_subparsers(dest="command", required=True)
