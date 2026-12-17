@@ -66,5 +66,44 @@ class DescriptionTest(unittest.TestCase):
                 self.assertIn(protocol, line)
 
 
+class HelpTextTest(unittest.TestCase):
+    """A help string that names a default has to name the default the code uses.
+
+    `run --concurrency` said "(default 1)" while the configuration's
+    `run.concurrency` starts at "auto", which is the CPU count capped at eight, and
+    `--config` named one file where the loader tries three.
+    """
+
+    def help_for(self, option: str) -> str:
+        from ocppconform import cli
+
+        parser = cli.build_parser()
+        for action in parser._actions:
+            if not isinstance(action.choices, dict):
+                continue
+            for sub in action.choices.values():
+                for sub_action in getattr(sub, "_actions", []):
+                    if sub_action.dest == option.lstrip("-").replace("-", "_"):
+                        return sub_action.help or ""
+        self.fail(f"no --{option.lstrip('-')} option found")
+
+    def test_concurrency_help_names_the_configured_default(self) -> None:
+        from ocppconform.config import AUTO_CONCURRENCY_CAP
+
+        help_text = self.help_for("--concurrency")
+        self.assertIn("run.concurrency", help_text)
+        self.assertIn("auto", help_text)
+        self.assertIn(str(AUTO_CONCURRENCY_CAP), help_text)
+        self.assertNotIn("default 1", help_text)
+
+    def test_config_help_names_every_file_the_loader_tries(self) -> None:
+        from ocppconform.config import FILENAMES
+
+        help_text = self.help_for("--config")
+        for name in FILENAMES:
+            with self.subTest(name=name):
+                self.assertIn(name, help_text)
+
+
 if __name__ == "__main__":
     unittest.main()

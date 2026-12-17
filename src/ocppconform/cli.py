@@ -686,7 +686,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--format", default=None, help="comma separated: json,md,html,junit")
     run.add_argument("--case-timeout", type=float, default=None, help="per-case timeout in seconds")
     run.add_argument("--concurrency", type=int, default=None,
-                     help="cases to run at once; each has its own mock CSMS (default 1)")
+                     help="cases to run at once; each has its own mock CSMS (default: the "
+                          "configuration's run.concurrency, which starts at auto: the CPU count "
+                          "capped at 8)")
     run.add_argument("--shuffle", nargs="?", const="random", default=None, metavar="SEED",
                      help="run the cases in a shuffled order; pass a seed to repeat a shuffle")
     run.add_argument("--verbose", action="store_true")
@@ -694,7 +696,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--json", action="store_true", help="also print the JSON report to stdout")
     run.add_argument("--external", metavar="URL", help="run against a charge point that dials in, e.g. ws://0.0.0.0:9000/CP001")
     run.add_argument("--wait", type=float, default=None, help="seconds to wait for the external charge point to connect")
-    run.add_argument("--config", default=None, metavar="PATH", help="configuration file (default: ./ocppconform.toml)")
+    run.add_argument("--config", default=None, metavar="PATH",
+                     help="configuration file (default: the first of ocppconform.toml, "
+                          "ocppconform.json, .ocppconform.toml found in the working directory)")
     run.add_argument("--pics", default=None, metavar="PATH", help="capability declaration; cases it leaves untestable are reported by id")
     run.add_argument(
         "--protocol",
