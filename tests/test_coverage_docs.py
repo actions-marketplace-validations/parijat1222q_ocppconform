@@ -219,6 +219,84 @@ class ReportCoverageBlockTest(unittest.TestCase):
         self.assertEqual(sorted(extras - edition4), [])
 
 
+class ReconciliationNumbersTest(unittest.TestCase):
+    """Every number in docs/COVERAGE-RECONCILIATION.md is re-derived from the sources.
+
+    That file is the one place the three counts are explained side by side - Part 6
+    cases, cases the Part 5 matrix assigns to the charge point, cases this suite
+    implements - and it is hand-maintained, unlike COVERAGE-PART5*.md. The 561/562/560
+    drift earlier in this project was in exactly this area.
+    """
+
+    def derived(self) -> dict[str, int]:
+        from ocppconform import coverage21, profiles, runner21
+
+        M, C = profiles.MANDATORY, profiles.CONDITIONAL
+
+        def bare(case_id: str) -> str:
+            return case_id[:-3] if case_id.endswith("_CS") else case_id
+
+        portability = coverage_mod.load_portability()
+        out = {
+            "edition4_part6": len(portability["edition4_ids"]),
+            "edition4_registry": len(all_cases()),
+            "21_part6": len(coverage21.inventory()),
+            "21_registry": len(runner21.register_all()),
+        }
+        for protocol, key in (("2.0.1", "201"), ("2.1", "21")):
+            rows = profiles.matrix(protocol)["rows"]
+            cs_ids = {row["id"] for row in rows if (row.get("cs") or "").strip() in (M, C)}
+            any_ids = {row["id"] for row in rows}
+            part6 = (
+                {case.id for case in all_cases()} if protocol == "2.0.1"
+                else {row["id"] for row in coverage21.inventory()}
+            )
+            out[f"{key}_matrix_cs"] = len(part6 & {i for i in part6 if bare(i) in cs_ids})
+            out[f"{key}_in_matrix"] = len({i for i in part6 if bare(i) in any_ids})
+            out[f"{key}_no_profile"] = len(part6) - out[f"{key}_matrix_cs"]
+        return out
+
+    def test_the_table_matches_the_sources(self) -> None:
+        d = self.derived()
+        text = (ROOT / "docs" / "COVERAGE-RECONCILIATION.md").read_text(encoding="utf-8")
+        rows = {
+            "part6": [d["edition4_part6"], d["21_part6"]],
+            "matrix": [d["201_matrix_cs"], d["21_matrix_cs"]],
+            "implements": [d["edition4_registry"], d["21_registry"]],
+            "missing": [0, 0],
+        }
+        labels = {
+            "part6": "Part 6 charge-point cases",
+            "matrix": "Distinct charge-point cases in the Part 5 matrix",
+            "implements": "Cases this suite implements",
+            "missing": "Part 6 cases not implemented",
+        }
+        for key, expected in rows.items():
+            line = next(row for row in text.splitlines() if labels[key] in row)
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            with self.subTest(row=labels[key]):
+                self.assertEqual(cells[1:], [str(value) for value in expected], line)
+
+    def test_the_sentences_match_the_sources(self) -> None:
+        d = self.derived()
+        text = (ROOT / "docs" / "COVERAGE-RECONCILIATION.md").read_text(encoding="utf-8")
+        self.assertIn(
+            f"For 2.1 that is {d['21_matrix_cs']} of the {d['21_part6']} cases: "
+            f"{d['21_no_profile'] - (d['21_in_matrix'] - d['21_matrix_cs'])} appear in no profile at all, "
+            f"and {d['21_in_matrix'] - d['21_matrix_cs']} more appear only as CSMS rows",
+            " ".join(text.split()),
+        )
+        self.assertIn(
+            f"The matrix file yields {d['21_in_matrix']} of the {d['21_part6']} ids in some row, "
+            f"{d['21_matrix_cs']} of them with a charge-point role",
+            " ".join(text.split()),
+        )
+        self.assertIn(
+            f"the other {d['edition4_registry'] - d['201_matrix_cs']} Part 6 cases are in no profile",
+            " ".join(text.split()),
+        )
+
+
 class ProjectDocTest(unittest.TestCase):
     """The project definition quotes the registries the suite actually carries.
 
