@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import unittest
 
 from ocppconform import coverage21
@@ -43,6 +44,10 @@ class Transport21Test(unittest.TestCase):
 
 
 class Cases21Test(unittest.TestCase):
+    @unittest.skipUnless(
+        os.environ.get("OCPPCONFORM_SLOW") == "1",
+        "whole-suite sweep: ten minutes on a quiet machine; set OCPPCONFORM_SLOW=1 to run it",
+    )
     def test_every_case_passes_and_its_fault_fails_the_check_it_names(self) -> None:
         """The rule that makes a green case mean something, checked for every 2.1 case."""
         import asyncio

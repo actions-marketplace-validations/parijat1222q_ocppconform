@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # The slow job needs a quiet ten minutes, so it runs nightly rather than on every push.
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: suite (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The versions pyproject declares: requires-python >= 3.10, classifiers 3.10 to 3.13.
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the package
+        run: python -m pip install .
+      - name: Unit and case tests (the whole-suite sweep is a separate job)
+        run: python -m unittest discover -s tests -v
+      - name: A report renders from the installed command
+        run: |
+          ocppconform run --case TC_A_01_CS --out reports/ci --quiet
+          test -s reports/ci/suite.html
+
+  packaging:
+    name: install path
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Build the wheel
+        run: |
+          python -m pip install --upgrade pip hatchling
+          python -m hatchling build -t wheel
+          test -n "$(ls dist/*.whl)"
+      - name: Install the wheel into a clean environment and run a case from it
+        run: |
+          python -m venv /tmp/wheel
+          /tmp/wheel/bin/pip install --upgrade pip
+          /tmp/wheel/bin/pip install dist/*.whl
+          /tmp/wheel/bin/python -c "import ocppconform; print('import ok', ocppconform.__version__)"
+          /tmp/wheel/bin/ocppconform --version
+          # The registries the package carries, counted by case id rather than by line:
+          # 424 2.0.1 (423 Edition 4 cases plus TC_B_08_CS), 577 2.1, 107 1.6.
+          test "$(/tmp/wheel/bin/ocppconform list --protocol 2.0.1 | grep -cE '^(P6 |EXT )')" -eq 424
+          test "$(/tmp/wheel/bin/ocppconform list --protocol 2.1 | grep -c '^P6 ')" -eq 577
+          test "$(/tmp/wheel/bin/ocppconform list --protocol 1.6 | grep -c '^P6 ')" -eq 107
+          /tmp/wheel/bin/ocppconform run --case TC_A_01_CS --out /tmp/wheel-run --quiet
+          test -s /tmp/wheel-run/suite.json
+      - name: Install from the source tree and run a case from that
+        run: |
+          python -m venv /tmp/source
+          /tmp/source/bin/pip install --upgrade pip
+          /tmp/source/bin/pip install .
+          /tmp/source/bin/ocppconform run --case TC_A_01_CS --out /tmp/source-run --quiet
+          grep -q "Verdict: PASS" /tmp/source-run/suite.md
+
+  slow:
+    name: slow cases
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install the package
+        run: python -m pip install .
+      - name: Whole-suite sweep (every 2.1 case clean, then with its fault)
+        env:
+          OCPPCONFORM_SLOW: "1"
+        run: python -m unittest tests.test_21.Cases21Test.test_every_case_passes_and_its_fault_fails_the_check_it_names -v
+      - name: The seven slow 2.1 cases, one at a time
+        run: |
+          for case in TC_C_121_CS TC_C_122_CS TC_I_116_CS TC_I_118_CS TC_I_119_CS TC_I_120_CS TC_I_121_CS; do
+            echo "== $case"
+            ocppconform run --protocol 2.1 --case "$case" --case-timeout 900 --out "reports/slow/$case" --quiet
+          done
+      - name: The 2.1 fault matrix, by block
+        run: |
+          for block in A B C D E F G H I J K L M N O P Q R S; do
+            ocppconform fault-matrix --protocol 2.1 --only-case "TC_${block}_" --out "reports/matrix/$block" > /dev/null || exit 1
+          done
