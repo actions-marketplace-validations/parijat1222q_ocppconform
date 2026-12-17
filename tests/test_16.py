@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import unittest
 
 from ocppconform import coverage16
@@ -46,6 +47,39 @@ class Cases16Test(unittest.TestCase):
             self.assertIsNotNone(case.fault, f"{case.id} declares no fault")
             self.assertTrue(case.assertions, f"{case.id} declares no assertions")
 
+    #: A bounded sample that runs on every push, on every Python version: the full
+    #: sweep is a nightly job, but 1.6 must not go unchecked in the fast job.
+    SAMPLE = ("TC_001_CS", "TC_003_CS", "TC_012_CS", "TC_030_CS", "TC_056_CS")
+
+    def test_a_sample_of_1_6_cases_passes_and_catches_its_fault(self) -> None:
+        cases = [case for case in self.cases if case.id in self.SAMPLE]
+
+        async def run() -> list[tuple[str, str, list[str], list[str], str]]:
+            out = []
+            for case in cases:
+                limit = case.timeout or 60
+                clean = await run_case16(case, case_timeout=limit)
+                faulted = await run_case16(case, case_timeout=limit, faults=build([case.fault.name]))
+                out.append(
+                    (
+                        case.id,
+                        clean.status,
+                        [c.name for c in clean.checks if not c.ok],
+                        [c.name for c in faulted.checks if not c.ok],
+                        case.fault.expected_check,
+                    )
+                )
+            return out
+
+        for case_id, status, failed, fault_failed, expected in asyncio.run(run()):
+            self.assertEqual(status, "pass", f"{case_id} failed on {failed}")
+            self.assertIn(expected, fault_failed, f"{case_id}: the fault did not fail {expected!r}")
+
+    @unittest.skipUnless(
+        os.environ.get("OCPPCONFORM_SLOW") == "1",
+        "whole 1.6 sweep, every case clean and then with its fault: "
+        "run it in the nightly job, or set OCPPCONFORM_SLOW=1",
+    )
     def test_every_case_passes_clean(self) -> None:
         async def run() -> list[tuple[str, str, list[str]]]:
             out = []
@@ -57,6 +91,11 @@ class Cases16Test(unittest.TestCase):
         for case_id, status, failed in asyncio.run(run()):
             self.assertEqual(status, "pass", f"{case_id} failed on {failed}")
 
+    @unittest.skipUnless(
+        os.environ.get("OCPPCONFORM_SLOW") == "1",
+        "whole 1.6 sweep, every case clean and then with its fault: "
+        "run it in the nightly job, or set OCPPCONFORM_SLOW=1",
+    )
     def test_every_declared_fault_is_caught_by_its_own_check(self) -> None:
         async def run() -> list[tuple[str, list[str], str]]:
             out = []

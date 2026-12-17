@@ -15,6 +15,9 @@ jobs:
   suite:
     name: suite (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    # A hang has to fail the job rather than sit in it: the first run sat for hours
+    # on 3.12 and 3.13 because nothing bounded it.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +40,7 @@ jobs:
   packaging:
     name: install path
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -69,10 +73,11 @@ jobs:
           /tmp/source/bin/ocppconform run --case TC_A_01_CS --out /tmp/source-run --quiet
           grep -q "Verdict: PASS" /tmp/source-run/suite.md
 
-  slow:
-    name: slow cases
+  slow-2-1:
+    name: slow 2.1 sweep
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -94,4 +99,37 @@ jobs:
         run: |
           for block in A B C D E F G H I J K L M N O P Q R S; do
             ocppconform fault-matrix --protocol 2.1 --only-case "TC_${block}_" --out "reports/matrix/$block" > /dev/null || exit 1
+          done
+
+  slow-1-6:
+    name: slow 1.6 sweeps (Python ${{ matrix.python-version }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first run hung in the 1.6 sweep on 3.12 and 3.13 while 3.10 and 3.11
+        # finished in about ninety seconds. Running it here on every version answers
+        # which case hangs, without putting that question in front of a push.
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the package
+        run: python -m pip install .
+      - name: Every 1.6 case clean, then with its fault
+        env:
+          OCPPCONFORM_SLOW: "1"
+        run: python -m unittest tests.test_16 -v
+      - name: Each 1.6 case on its own, so a hang names the case
+        # The sweep above reports a hang as "the test is still running". This step
+        # bounds every case separately and prints the id before running it, so the
+        # log names the case that never returns.
+        run: |
+          for case in $(ocppconform list --protocol 1.6 | awk '{print $2}'); do
+            echo "== $case"
+            timeout 180 ocppconform run --protocol 1.6 --case "$case" --case-timeout 150 --out "reports/16/$case" --quiet || exit 1
           done
