@@ -186,6 +186,60 @@ class RunCaseAccountTest(unittest.TestCase):
         self.assertNotIn("= 424", account)
 
 
+class ProfileBlockTest(unittest.TestCase):
+    """The certification-profile block in a report quotes the right Part 5 matrix.
+
+    The 2.0.1 block was wrong once. The 2.1 block has to come from the 2.1 matrix
+    (Core 107 mandatory, ISO 15118 46, DER Control 6) and not from the 2.0.1 one
+    (Core 103, ISO 15118 54), and a 1.6 run has no Part 5 profiles at all, so it
+    must not print a block that implies it has.
+    """
+
+    def test_the_2_1_block_quotes_the_2_1_matrix(self) -> None:
+        from ocppconform import profiles
+
+        M = profiles.MANDATORY
+        rows = profiles.matrix("2.1")["rows"]
+        mandatory: dict[str, int] = {}
+        for row in rows:
+            if (row.get("cs") or "").strip() == M:
+                name = row.get("profile") or row.get("name") or ""
+                mandatory[name] = mandatory.get(name, 0) + 1
+        report = {
+            "mandatory_distinct": sum(mandatory.values()),
+            "mandatory_implemented": sum(mandatory.values()),
+            "mandatory_passed": 0,
+            "profiles": [
+                {"profile": name, "mandatory": count, "mandatory_implemented": count,
+                 "mandatory_passed": 0, "conditional": 0, "conditional_implemented": 0,
+                 "conditional_passed": 0}
+                for name, count in mandatory.items()
+            ],
+        }
+        text = profiles.render_markdown(report)
+        for name, count in mandatory.items():
+            with self.subTest(profile=name):
+                line = next(row for row in text.splitlines() if row.startswith(f"| {name} |"))
+                self.assertTrue(line.startswith(f"| {name} | {count} |"), line)
+
+    def test_the_1_6_report_has_no_profile_block(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            completed = subprocess.run(
+                [sys.executable, "-m", "ocppconform", "run", "--protocol", "1.6",
+                 "--case", "TC_001_CS", "--out", tmp, "--format", "md", "--quiet"],
+                cwd=str(ROOT),
+                env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            markdown = (Path(tmp) / "suite.md").read_text(encoding="utf-8")
+        self.assertNotIn("Certification profiles", markdown)
+
+
 class NotesInReportTest(unittest.TestCase):
     """A case's note reaches the reader of the report, in every format.
 
