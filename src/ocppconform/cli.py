@@ -475,15 +475,27 @@ async def _cmd_config(args: argparse.Namespace) -> int:
 
 
 async def _cmd_list(args: argparse.Namespace) -> int:
-    for case in all_cases():
-        tag = "EXT" if case.extension else "P6 "
-        print(f"{tag} {case.id:12s} {case.title}")
-        print(f"     {case.part6}")
+    protocol = getattr(args, "protocol", "2.0.1")
+    if protocol == "1.6":
+        cases = runner16.register_all()
+    elif protocol == "2.1":
+        from . import runner21
+
+        cases = runner21.register_all()
+    else:
+        cases = all_cases()
+    for case in cases:
+        if protocol == "2.0.1":
+            tag = "EXT" if case.extension else "P6 "
+            print(f"{tag} {case.id:12s} {case.title}")
+            print(f"     {case.part6}")
+        else:
+            print(f"P6  {case.id:12s} {case.title}")
     return 0
 
 
 async def _cmd_faults(args: argparse.Namespace) -> int:
-    for name in fault_names():
+    for name in _faults_for(getattr(args, "protocol", "2.0.1")):
         spec = CATALOGUE[name]
         print(f"{name:28s} -> {spec.expected_case:12s} {spec.description}")
     return 0
@@ -752,8 +764,12 @@ def build_parser() -> argparse.ArgumentParser:
     cfg_show.add_argument("--config", default=None, metavar="PATH")
 
     listing = sub.add_parser("list", help="list the cases the suite knows")
+    listing.add_argument("--protocol", default="2.0.1", choices=["2.0.1", "2.1", "1.6"],
+                         help="which case list to print (default 2.0.1)")
 
     faults = sub.add_parser("faults", help="list the injected faults")
+    faults.add_argument("--protocol", default="2.0.1", choices=["2.0.1", "2.1", "1.6"],
+                        help="which case list to take the faults from (default 2.0.1)")
 
     matrix = sub.add_parser("fault-matrix", help="run the suite once per injected fault and verify each is caught")
     matrix.add_argument("--protocol", default="2.0.1", choices=["2.0.1", "2.1", "1.6"],

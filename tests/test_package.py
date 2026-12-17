@@ -105,5 +105,54 @@ class HelpTextTest(unittest.TestCase):
                 self.assertIn(name, help_text)
 
 
+class ProtocolListingTest(unittest.TestCase):
+    """`list` and `faults` cover every protocol the suite runs, not only 2.0.1.
+
+    Both commands printed the 2.0.1 cases and faults and took no arguments, so a
+    2.1 or 1.6 user had no way to discover a case id or a fault name from the CLI at
+    all, while `run`, `ci` and `fault-matrix` all accept --protocol.
+    """
+
+    def run_cli(self, *args: str) -> list[str]:
+        import os
+        import subprocess
+        import sys
+
+        root = PACKAGE.parent.parent
+        env = dict(os.environ, PYTHONPATH=str(root / "src"))
+        completed = subprocess.run(
+            [sys.executable, "-m", "ocppconform", *args],
+            cwd=str(root),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        return [line for line in completed.stdout.splitlines() if line.strip()]
+
+    def test_list_prints_every_protocols_cases(self) -> None:
+        from ocppconform import runner16, runner21
+        from ocppconform.cases import all_cases
+
+        for protocol, registry in (
+            ("2.0.1", all_cases()),
+            ("2.1", runner21.register_all()),
+            ("1.6", runner16.register_all()),
+        ):
+            with self.subTest(protocol=protocol):
+                lines = self.run_cli("list", "--protocol", protocol)
+                printed = {line.split()[1] for line in lines if line.startswith(("P6 ", "EXT "))}
+                self.assertEqual(printed, {case.id for case in registry})
+
+    def test_faults_prints_each_protocols_faults(self) -> None:
+        from ocppconform import cli
+
+        for protocol in ("2.0.1", "2.1", "1.6"):
+            with self.subTest(protocol=protocol):
+                printed = {line.split()[0] for line in self.run_cli("faults", "--protocol", protocol)}
+                self.assertEqual(printed, set(cli._faults_for(protocol)))
+
+
 if __name__ == "__main__":
     unittest.main()
