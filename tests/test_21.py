@@ -123,5 +123,37 @@ class Inventory21Test(unittest.TestCase):
         self.assertEqual(counts["not_implemented"], 0)
 
 
+class SchemaClaimTest(unittest.TestCase):
+    """A note that explains a skipped schema check names the right schema set.
+
+    TC_A_112_CS said the published OCPP 2.1 schemas lacked V2G20Certificate and
+    requestId. They do not: the 2.1 Part 3 package defines both. What lacks them is
+    the OCPP 2.0.1 set this suite validates against.
+    """
+
+    def bundled(self, name: str) -> dict:
+        import json
+        from pathlib import Path
+
+        import ocppconform
+
+        path = Path(ocppconform.__file__).resolve().parent / "schemas" / f"{name}.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_the_2_0_1_set_is_the_one_without_them(self) -> None:
+        schema = self.bundled("SignCertificateRequest")
+        self.assertNotIn("requestId", schema["properties"])
+        enum = schema["definitions"]["CertificateSigningUseEnumType"]["enum"]
+        self.assertNotIn("V2G20Certificate", enum)
+
+    def test_the_note_blames_the_right_schema_set(self) -> None:
+        from ocppconform import runner21
+
+        case = next(case for case in runner21.register_all() if case.id == "TC_A_112_CS")
+        self.assertIn("OCPP 2.0.1", case.notes)
+        self.assertNotIn("published OCPP 2.1 JSON schemas still", case.notes)
+        self.assertNotIn("records the contradiction", case.notes)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -908,10 +908,12 @@ async def tc_a_23_cs(ctx: CaseContext) -> None:
     ),
     notes=(
         "The document (OCPP 2.1 Part 6, TC_A_112_CS, errata 2026-11 page 28) has the station send "
-        "certificateType V2G20Certificate and a requestId. The published OCPP 2.1 JSON schemas still "
-        "define CertificateSigningUseEnumType as ChargingStationCertificate or V2GCertificate and have "
-        "no requestId, so this case does not put that message through the schema check: it asserts what "
-        "the document says and records the contradiction here rather than hiding it."
+        "certificateType V2G20Certificate and a requestId. The schema set this suite validates against "
+        "is the OCPP 2.0.1 one, whose CertificateSigningUseEnumType is ChargingStationCertificate or "
+        "V2GCertificate and whose SignCertificateRequest has no requestId. The published 2.1 Part 3 "
+        "schemas define both - the enum carries V2G20Certificate and the request carries requestId - "
+        "so there is no contradiction in the document here; the case simply cannot check this message "
+        "against the 2.0.1 set, and asserts the two fields directly instead."
     ),
 )
 async def tc_a_112_cs(ctx: CaseContext) -> None:
