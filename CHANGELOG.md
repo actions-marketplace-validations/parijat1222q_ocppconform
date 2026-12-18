@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.1 - 18 December 2026
+
+A 1.6 run could hang in teardown on Python 3.12 and 3.13, because 3.12 made
+`Server.wait_closed()` and `StreamWriter.wait_closed()` wait for handlers and transports
+to finish, and the 1.6 mock CSMS awaited that with no bound. In this repository it was
+the nightly's 1.6 sweep cancelled at 40 minutes on those two versions; for a user it was
+`ocppconform run --protocol 1.6` never returning. Teardown is now bounded in
+`csms16.stop()`, the 2.0.1 listener close and `ws.close()`, and `ws.close()` re-raises
+`CancelledError` instead of swallowing it. The action also sets `overwrite: true` on its
+artifact upload, so a second use in one job no longer fails on a duplicate name, and a
+self-test workflow runs the action here as a caller would. No case, assertion or report
+format changed.
+
 ## 1.0.0 - 18 December 2026
 
 The first published release. The wheel and the sdist are attached to the GitHub
