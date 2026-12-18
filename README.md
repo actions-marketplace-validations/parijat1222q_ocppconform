@@ -92,7 +92,20 @@ project, including the failures it exists to catch, is in
 
 ## Install
 
-From a clone:
+From the release, which needs no clone:
+
+```bash
+pip install https://github.com/parijat1222q/ocppconform/releases/download/v1.1.0/ocppconform-1.1.0-py3-none-any.whl
+ocppconform --version
+```
+
+Or from the tag, if you would rather build it yourself:
+
+```bash
+pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.1.0"
+```
+
+From a clone, for working on the suite itself:
 
 ```bash
 python3 -m venv .venv
@@ -250,6 +263,23 @@ per profile where the mandatory result moved. Exit 1 when there is a regression,
 which includes losing a case of the document. Two runs of different documents are
 named as such, because the same case id can mean two different things in them.
 
+### As a GitHub Action
+
+The repository is also a composite action, so a pipeline gets the suite in one step:
+
+```yaml
+- uses: parijat1222q/ocppconform@v1.1.0
+  with:
+    protocol: 2.0.1
+    concurrency: 8
+```
+
+It sets Python up, installs the suite from the ref you pinned rather than from an
+index, runs `ocppconform ci`, keeps `suite.json` and `junit.xml` as an artifact even
+when the run fails, and fails the job on a red case. `docs/GITHUB-ACTION.md` lists
+every input, the outputs and what each exit code means, and includes an example that
+injects a fault so you can watch the suite notice a station getting a case wrong.
+
 ### This repository's own CI
 
 `.github/workflows/ci.yml` runs the suite on every push and pull request, and it is
@@ -266,6 +296,12 @@ also what enforces the install path rather than the prose above asserting it:
   sweeps, the seven slow 2.1 cases one at a time, the 2.1 fault matrix block by
   block, and every 1.6 case on its own so that a case which blocks names itself in
   the log. They are kept out of the push path because they need minutes, not seconds.
+- **release**, on a `v*` tag: checks that the tag, `pyproject.toml` and
+  `src/ocppconform/__init__.py` name the same version, that `docs/releases/<tag>.md`
+  exists, and that the tagged tree passes its own tests; then builds the sdist and
+  the wheel, installs the wheel into a clean environment and runs a case from it, and
+  publishes both with a `SHA256SUMS` file. A mistyped tag fails there instead of
+  shipping a wheel that says something else.
 
 The fast jobs carry `timeout-minutes` so a hang fails the job instead of sitting in
 it, and the sweeps skip themselves in a normal test run unless `OCPPCONFORM_SLOW=1`,
@@ -474,15 +510,18 @@ The runs that produced the numbers above are one kind of evidence. These are the
 others, stated with what was actually done.
 
 - **The install path was tested, both ways, in fresh virtual environments.** On
-  Python 3.10.12 with `hatchling` 1.33.0: `python3 -m hatchling build -t wheel`
-  produced `ocppconform-1.0.0-py3-none-any.whl`; `pip install` of that wheel into a
-  clean venv imported the package, printed
-  `ocppconform 1.0.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
+  Python 3.10.12 with `hatchling` 1.33.0: `python3 -m hatchling build` produced
+  `ocppconform-1.1.0-py3-none-any.whl` and `ocppconform-1.1.0.tar.gz`; `pip install`
+  of that wheel into a clean venv imported the package, printed
+  `ocppconform 1.1.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
   2.1 cases; `pip install` of the source tree into another clean venv imported the
   package and ran one case end to end (`TC_A_01_CS`, 9 of 9 assertions, PASS), which
   is what proves the certificates, schemas and inventories ship inside the package.
-  The one thing not exercised is a machine with no network at all, since the build
-  backend is fetched from an index.
+  The release workflow runs the same check on the wheel it publishes, and one more
+  on the tag (`pip install "ocppconform @ git+…@v1.1.0"`), so the two install lines
+  above are the ones that were run rather than ones that were written down. The one
+  thing not exercised is a machine with no network at all, since the build backend is
+  fetched from an index.
 - **Seven 2.1 cases are too slow for one full sweep here, so each was run alone.**
   Each needs between 48 and 131 seconds of real charging time and the environment
   this work ran in allows a command of about 120 seconds, so a sweep carrying 570

@@ -1,6 +1,18 @@
 # Changelog
 
-## The 2.1 and 1.6 documents, and 2.0.1 Edition 4
+## 1.1.0 - 18 December 2026
+
+The first published release. The wheel and the sdist are attached to the GitHub
+release for this tag, so the suite installs with `pip install` from that wheel or from
+the tag itself, without a clone. `.github/workflows/release.yml` builds both from a
+tag after checking that the tag, `pyproject.toml` and `src/ocppconform/__init__.py`
+name the same version, installs the wheel into a clean environment, and publishes the
+release with a `SHA256SUMS` file. `action.yml` is a composite action a pipeline calls
+in one step; its inputs, outputs and exit codes are in `docs/GITHUB-ACTION.md`, and
+`tests/test_action.py` fails if the action, the script behind it and the CLI parser
+disagree about an option.
+
+### The 2.1 and 1.6 documents, and 2.0.1 Edition 4
 
 Added on top of the 1.0.0 state below. Every number here was measured on this tree
 and is reproduced by the reports and the matrix, not estimated:

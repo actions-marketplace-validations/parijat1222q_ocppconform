@@ -1,0 +1,131 @@
+name: ocppconform
+description: >-
+  Run the OCPP charge-point conformance suite (2.0.1, 2.1 and 1.6) in your own
+  pipeline: one step, the JSON report and the JUnit XML kept as an artifact,
+  and a red case fails the job.
+author: parijat1222q
+branding:
+  icon: zap
+  color: blue
+
+inputs:
+  protocol:
+    description: 'Document to test: 2.0.1 (default), 2.1 or 1.6.'
+    default: '2.0.1'
+  cases:
+    description: >-
+      Case ids or id prefixes to run, separated by spaces or commas. Empty runs
+      every case of the document.
+    default: ''
+  block:
+    description: 'Only these blocks, comma separated, for example "B,C".'
+    default: ''
+  faults:
+    description: >-
+      Faults to inject, comma separated, as `ocppconform faults` names them. This
+      is how you show the suite noticing a station that gets a case wrong.
+    default: ''
+  config:
+    description: 'Path to an ocppconform.toml or ocppconform.json holding the station facts.'
+    default: ''
+  pics:
+    description: >-
+      Path to a capability declaration. The cases it leaves untestable are
+      reported by id instead of being silently skipped.
+    default: ''
+  baseline:
+    description: 'Path to a suite.json from an earlier build, to compare this run against.'
+    default: ''
+  fail-on-regression:
+    description: >-
+      With baseline: exit 2 on a regression between the two builds rather than 1
+      on any red case, which is what a station team wants between builds.
+    default: 'false'
+  require-coverage:
+    description: >-
+      Exit 3 when the document defines charge-point cases this suite does not
+      implement, so a partially covered document cannot pass quietly.
+    default: 'false'
+  fail-on:
+    description: 'red (default) exits 1 on a failed or errored case. none always exits 0.'
+    default: 'red'
+  concurrency:
+    description: >-
+      Cases to run in parallel. Empty uses the suite default: the CPU count,
+      capped at 8.
+    default: ''
+  case-timeout:
+    description: 'Seconds allowed per case. Empty uses the configured 60.'
+    default: ''
+  out:
+    description: 'Report directory, relative to the workspace root.'
+    default: 'ocppconform-report'
+  junit:
+    description: 'JUnit XML path. Empty writes <out>/junit.xml.'
+    default: ''
+  quiet:
+    description: 'true to leave the one-line-per-case progress out of the log.'
+    default: 'false'
+  python-version:
+    description: 'Python for the run. The suite needs 3.10 or newer.'
+    default: '3.10'
+  artifact-name:
+    description: 'Name of the uploaded report artifact.'
+    default: 'ocppconform-report'
+
+outputs:
+  verdict:
+    description: 'green, red, regression, incomplete, or error when no verdict was reached.'
+    value: ${{ steps.conformance.outputs.verdict }}
+  report:
+    description: 'The report directory, holding suite.json and junit.xml.'
+    value: ${{ steps.conformance.outputs.report }}
+  junit:
+    description: 'The JUnit XML file, which every CI service renders.'
+    value: ${{ steps.conformance.outputs.junit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    # Installed from the action's own checkout, so the suite a caller runs is the
+    # one at the ref they pinned, not whatever an index serves that day.
+    - name: Install ocppconform from this ref
+      shell: bash
+      run: python -m pip install --disable-pip-version-check --no-input "$GITHUB_ACTION_PATH"
+
+    - name: Run the conformance suite
+      id: conformance
+      shell: bash
+      env:
+        INPUT_PROTOCOL: ${{ inputs.protocol }}
+        INPUT_CASES: ${{ inputs.cases }}
+        INPUT_BLOCK: ${{ inputs.block }}
+        INPUT_FAULTS: ${{ inputs.faults }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_PICS: ${{ inputs.pics }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
+        INPUT_REQUIRE_COVERAGE: ${{ inputs.require-coverage }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_CONCURRENCY: ${{ inputs.concurrency }}
+        INPUT_CASE_TIMEOUT: ${{ inputs.case-timeout }}
+        INPUT_OUT: ${{ inputs.out }}
+        INPUT_JUNIT: ${{ inputs.junit }}
+        INPUT_QUIET: ${{ inputs.quiet }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/run_conformance.sh"
+
+    # Always, because the run that fails is the one whose report matters.
+    - name: Upload the report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ inputs.out }}
+          ${{ inputs.junit }}
+        if-no-files-found: warn
