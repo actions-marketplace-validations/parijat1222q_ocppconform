@@ -15,6 +15,7 @@ from . import OCPP_VERSION, __version__
 from . import ci as ci_mod
 from . import config as config_mod
 from . import pics as pics_mod
+from . import pics_form
 from . import coverage16
 from . import runner16
 from .case import Case
@@ -84,6 +85,8 @@ def _apply_pics(cases, path: str | None, policy: str):
     """
     if not path:
         return cases, [], None
+    if str(path).lower().endswith((".xlsx", ".xlsm")):
+        return _apply_pics_form(cases, path, policy)
     declaration = pics_mod.load(path)
     selection = pics_mod.select(cases, declaration)
     by_id = {case.id: case for case in cases}
@@ -434,7 +437,77 @@ async def _cmd_compare(args: argparse.Namespace) -> int:
     return 0 if comparison.ok else 1
 
 
-async def _cmd_pics(args: argparse.Namespace) -> int:
+def _apply_pics_form(cases, path: str, policy: str):
+    """Scope a run to the cases the vendor's own PICS selects.
+
+    The form computes its own selection, so this reports where the reading and the form
+    disagree instead of quietly trusting either, and it names the suite's cases the form
+    does not list at all: those are cases a declaration cannot select.
+    """
+    sheets = pics_form.read_workbook(path)
+    selection = pics_form.select(sheets)
+    if not selection.selected and not selection.not_selected:
+        raise SystemExit(
+            f"{path} does not look like an OCA PICS: no 'Charging Station Testcases' sheet with a "
+            "'Testcase' column and a 'Perform test for certification' column"
+        )
+    chosen = set(selection.selected)
+    selected = [case for case in cases if case.id in chosen]
+    by_id = {case.id: case for case in cases}
+    not_run = []
+    for case in cases:
+        if case.id in chosen:
+            continue
+        reason = selection.reasons.get(case.id, "not selected by the PICS declaration")
+        not_run.append(
+            {
+                "id": case.id,
+                "block": case.block,
+                "title": case.title,
+                "needs": "",
+                "reason": reason,
+                "outcome": policy,
+            }
+        )
+    listed = set(selection.selected) | set(selection.not_selected) | set(selection.undecided)
+    not_in_form = [case.id for case in cases if case.id not in listed]
+    print(f"PICS {path}: {selection.profile}")
+    print(
+        f"  the form selects {len(selection.selected)} case(s), leaves out "
+        f"{len(selection.not_selected)}, and leaves {len(selection.undecided)} undecided"
+    )
+    print(f"  this run: {len(selected)} case(s) selected, {len(not_run)} reported as not run")
+    if selection.disagreements:
+        print(
+            "  reading differs from the form's own 'Perform test for certification' column on: "
+            + ", ".join(selection.disagreements[:8])
+        )
+    if selection.undecided:
+        print("  undecided (the declaration does not answer them): " + ", ".join(selection.undecided[:8]))
+    if not_in_form:
+        print(
+            f"  {len(not_in_form)} case(s) in this document are not in the form at all, so no "
+            "declaration can select them: " + ", ".join(not_in_form[:8])
+        )
+    if policy == "fail" and not_run:
+        raise SystemExit(2)
+    described = {
+        "path": str(path),
+        "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+        "form": "OCA PICS",
+        "profile": selection.profile,
+        "selected_by_form": len(selection.selected),
+        "undecided": selection.undecided,
+        "disagreements": selection.disagreements,
+        "not_in_form": not_in_form,
+        "policy": policy,
+    }
+    if policy == "skip":
+        return selected, not_run, described
+    return selected, not_run, described
+
+
+def _cmd_pics(args: argparse.Namespace) -> int:
     if args.pics_command == "init":
         target = Path(args.path)
         if target.exists() and not args.force:
@@ -442,6 +515,50 @@ async def _cmd_pics(args: argparse.Namespace) -> int:
             return 1
         target.write_text(pics_mod.render_template(), encoding="utf-8")
         print(f"wrote {target} with {len(pics_mod.FEATURES)} capabilities")
+        return 0
+    if args.pics_command == "import":
+        sheets = pics_form.read_workbook(args.path)
+        selection = pics_form.select(sheets)
+        if not selection.selected and not selection.not_selected:
+            print(f"{args.path} does not look like an OCA PICS workbook: no 'Charging Station Testcases' sheet")
+            return 1
+        listed = set(selection.selected) | set(selection.not_selected) | set(selection.undecided)
+        registry = {case.id for case in all_cases()}
+        print(f"{args.path}")
+        print(f"  declaration: {selection.profile or '(no profile row answered)'}")
+        print(f"  the form selects {len(selection.selected)} case(s)")
+        print(f"  the form leaves out {len(selection.not_selected)} case(s)")
+        print(f"  undecided, because the declaration answers none of their conditions: {len(selection.undecided)}")
+        if selection.disagreements:
+            print(
+                "  this reading disagrees with the form's own 'Perform test for certification' column on: "
+                + ", ".join(selection.disagreements)
+            )
+        else:
+            print("  this reading agrees with the form's own 'Perform test for certification' column")
+        missing = sorted(registry - listed)
+        if missing:
+            print(
+                f"  {len(missing)} case(s) of this document are not in the form, so no declaration selects them: "
+                + ", ".join(missing)
+            )
+        not_in_suite = sorted(listed - registry)
+        if not_in_suite:
+            print(f"  {len(not_in_suite)} case(s) the form lists are not in this suite: " + ", ".join(not_in_suite))
+        wanted = args.pics_list
+        groups = [
+            ("selected", selection.selected),
+            ("not-selected", selection.not_selected),
+            ("undecided", selection.undecided),
+        ]
+        for label, ids in groups:
+            if wanted not in ("all", label):
+                continue
+            if not ids:
+                continue
+            print(f"  {label}:")
+            for case_id in ids:
+                print(f"    {case_id:14s} {selection.reasons.get(case_id, '')}")
         return 0
     if args.pics_command == "show":
         declaration = pics_mod.load(args.path)
@@ -758,6 +875,17 @@ def build_parser() -> argparse.ArgumentParser:
                            help="overwrite an existing file instead of refusing")
     pics_show = pics_sub.add_parser("show", help="print what a declaration claims")
     pics_show.add_argument("path", metavar="PATH", help="the declaration to read")
+    pics_import = pics_sub.add_parser(
+        "import", help="read an OCA PICS spreadsheet and run the case selection it computes"
+    )
+    pics_import.add_argument("path", metavar="PATH", help="the PICS workbook (.xlsx)")
+    pics_import.add_argument(
+        "--list",
+        dest="pics_list",
+        choices=["selected", "not-selected", "undecided", "all"],
+        default="all",
+        help="which cases to list with the reason for each (default: all)",
+    )
     pics_explain = pics_sub.add_parser("explain", help="print which capability each case needs, and why")
     pics_explain.add_argument("--pics", default=None, metavar="PATH", help="also show what a declaration leaves untestable")
 

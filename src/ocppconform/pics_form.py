@@ -284,6 +284,8 @@ class Selection:
     disagreements: list[str] = field(default_factory=list)
     #: Cases whose Certification Profile is not declared, with the profile that gates them.
     gated_by_profile: dict[str, str] = field(default_factory=dict)
+    #: Why each case is where it is, in one line, for the report and the command line.
+    reasons: dict[str, str] = field(default_factory=dict)
 
     @property
     def agrees(self) -> bool:
@@ -327,8 +329,21 @@ def select(sheets: dict[str, list[list[str]]]) -> Selection:
             chosen = None
         if chosen is None:
             result.undecided.append(case_id)
+            result.reasons[case_id] = (
+                f"undecided: {feature or mandatory} names something the declaration does not answer"
+            )
             continue
         (result.selected if chosen else result.not_selected).append(case_id)
+        if chosen:
+            result.reasons[case_id] = (
+                f"selected: mandatory for a mandatory feature of {profile}"
+                if not feature
+                else f"selected: {feature} holds for this declaration"
+            )
+        elif profile and profile_supported is False:
+            result.reasons[case_id] = f"not selected: the {profile} profile is not declared"
+        else:
+            result.reasons[case_id] = f"not selected: {feature} does not hold for this declaration"
         if chosen != form_says:
             result.disagreements.append(case_id)
     result.profile = ", ".join(

@@ -159,3 +159,35 @@ class SelectionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScopingTest(unittest.TestCase):
+    """A run scoped by a PICS workbook keeps the selected cases and reports the rest."""
+
+    def setUp(self):
+        from ocppconform import cli
+        from ocppconform.case import Case
+
+        self.cli = cli
+        self.cases = [
+            Case(id="TC_B_01_CS", title="Boot", part6="Table 1", purpose="", run=lambda ctx: None, block="B"),
+            Case(id="TC_K_01_CS", title="Profile", part6="Table 2", purpose="", run=lambda ctx: None, block="K"),
+            Case(id="TC_C_06_CS", title="Auth", part6="Table 3", purpose="", run=lambda ctx: None, block="C"),
+            Case(id="TC_Z_99_CS", title="Not in the form", part6="", purpose="", run=lambda ctx: None, block="Z"),
+        ]
+        self.path = SelectionTest().workbook(smart_charging="No", c_30="Yes", aq_2="No")
+
+    def test_keeps_only_the_selected_cases_and_reports_the_rest(self):
+        selected, not_run, described = self.cli._apply_pics_form(self.cases, str(self.path), "skip")
+        self.assertEqual([case.id for case in selected], ["TC_B_01_CS", "TC_C_06_CS"])
+        self.assertEqual({row["id"] for row in not_run}, {"TC_K_01_CS", "TC_Z_99_CS"})
+        reasons = {row["id"]: row["reason"] for row in not_run}
+        self.assertIn("Smart Charging", reasons["TC_K_01_CS"])
+        self.assertEqual(described["form"], "OCA PICS")
+        self.assertEqual(described["selected_by_form"], 2)
+        self.assertIn("TC_Z_99_CS", described["not_in_form"])
+
+    def test_fail_policy_stops_the_run(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.cli._apply_pics_form(self.cases, str(self.path), "fail")
+        self.assertEqual(caught.exception.code, 2)
