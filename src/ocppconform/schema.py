@@ -9,6 +9,8 @@ suite stays dependency free.
 from __future__ import annotations
 
 import json
+import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +47,27 @@ def _type_matches(expected: str, value: Any) -> bool:
     return py is not None and isinstance(value, py)
 
 
+#: RFC 3339, which is what OCPP's ``date-time`` means: a date, a time, and an offset.
+_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
+
+
+def _is_datetime(value: str) -> bool:
+    if not _DATETIME.match(value):
+        return False
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+def _sub_errors(node: dict, value: Any, path: str, root: dict, depth: int) -> list[str]:
+    """The violations a subschema reports on its own, for the combinators."""
+    inner: list[str] = []
+    _validate(node, value, path, inner, root, depth + 1)
+    return inner
+
+
 def _resolve_pointer(root: dict, ref: str) -> dict:
     if not ref.startswith("#/"):
         raise ValueError(f"only local JSON pointers are supported, got {ref!r}")
@@ -62,6 +85,23 @@ def _validate(node: dict, value: Any, path: str, errors: list[str], root: dict, 
         _validate(_resolve_pointer(root, node["$ref"]), value, path, errors, root, depth + 1)
         return
     where = path or "$"
+    # Combinators: a document that uses them was accepted without being checked, so a
+    # payload that satisfied none of the alternatives still passed.
+    for subschema in node.get("allOf", []) or []:
+        _validate(subschema, value, path, errors, root, depth + 1)
+    if "anyOf" in node:
+        if all(_sub_errors(sub, value, path, root, depth) for sub in node["anyOf"]):
+            errors.append(f"{where}: matches none of the {len(node['anyOf'])} allowed forms")
+    if "oneOf" in node:
+        matches = sum(1 for sub in node["oneOf"] if not _sub_errors(sub, value, path, root, depth))
+        if matches != 1:
+            errors.append(f"{where}: matches {matches} of the {len(node['oneOf'])} allowed forms, needs exactly one")
+    if "not" in node and not _sub_errors(node["not"], value, path, root, depth):
+        errors.append(f"{where}: matches a form the schema forbids")
+    if "if" in node:
+        branch = "then" if not _sub_errors(node["if"], value, path, root, depth) else "else"
+        if branch in node:
+            _validate(node[branch], value, path, errors, root, depth + 1)
     expected_type = node.get("type")
     if expected_type and not _type_matches(expected_type, value):
         errors.append(f"{where}: expected {expected_type}, got {_json_type(value)}")
@@ -92,6 +132,8 @@ def _validate(node: dict, value: Any, path: str, errors: list[str], root: dict, 
         if "maxItems" in node and len(value) > node["maxItems"]:
             errors.append(f"{where}: allows at most {node['maxItems']} items, got {len(value)}")
     if isinstance(value, str):
+        if node.get("format") == "date-time" and not _is_datetime(value):
+            errors.append(f"{where}: {value!r} is not an RFC 3339 date-time")
         if "maxLength" in node and len(value) > node["maxLength"]:
             errors.append(f"{where}: longer than {node['maxLength']} characters")
         if "minLength" in node and len(value) < node["minLength"]:
