@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ocppconform"
-version = "1.1.0"
+version = "1.0.0"
 description = "Standalone OCPP charge-point conformance suite for 2.0.1, 2.1 and 1.6: mock CSMS, Part 6 cases, per-case traces, JSON/Markdown/HTML reports"
 readme = "README.md"
 requires-python = ">=3.10"

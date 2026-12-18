@@ -105,3 +105,19 @@ jobs:
             --verify-tag \
             --title "ocppconform ${TAG#v}" \
             --notes-file "docs/releases/$TAG.md"
+
+      # `uses: parijat1222q/ocppconform@v1` has to keep working after every release, so
+      # the major tag follows the newest one. It moves here, in the job that published,
+      # so no release depends on someone remembering to move it by hand. A failed
+      # publish never reaches this step, so v1 cannot point at a release that is not
+      # there.
+      - name: Move the major tag to this release
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          major="v$(printf '%s' "${TAG#v}" | cut -d. -f1)"
+          test "$major" != "$TAG"
+          git tag -f "$major" "$TAG"
+          git push --force origin "refs/tags/$major"
+          git ls-remote --tags origin "refs/tags/$major"

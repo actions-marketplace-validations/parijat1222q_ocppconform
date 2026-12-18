@@ -125,6 +125,30 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn(f"ocppconform-{ocppconform.__version__}-py3-none-any.whl", text)
         self.assertIn(f"@v{ocppconform.__version__}", text)
 
+    def test_the_docs_name_the_version_they_were_written_for(self) -> None:
+        """An install line pinned to the last release is a bug a reader finds first."""
+        wheel = f"ocppconform-{ocppconform.__version__}-py3-none-any.whl"
+        for name in ("README.md", "docs/index.md", "docs/quickstart.md"):
+            with self.subTest(file=name):
+                text = (ROOT / name).read_text(encoding="utf-8")
+                self.assertIn(wheel, text)
+        # The action page installs from the tag, so it names the version rather than a
+        # wheel file.
+        action_doc = (ROOT / "docs" / "GITHUB-ACTION.md").read_text(encoding="utf-8")
+        self.assertIn(f"@v{ocppconform.__version__}", action_doc)
+
+    def test_the_action_examples_use_the_moving_major_tag(self) -> None:
+        """`@v1` is what keeps a pinned caller current, and the workflow has to move it."""
+        for name in ("README.md", "docs/GITHUB-ACTION.md"):
+            with self.subTest(file=name):
+                text = (ROOT / name).read_text(encoding="utf-8")
+                self.assertIn("uses: parijat1222q/ocppconform@v1", text)
+
+        workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('major="v$(printf', workflow)
+        self.assertIn('git tag -f "$major"', workflow)
+        self.assertIn('git push --force origin "refs/tags/$major"', workflow)
+
     def test_the_version_is_the_same_in_pyproject_and_the_module(self) -> None:
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         declared = re.search(r'^version = "(.*)"', pyproject, re.M)

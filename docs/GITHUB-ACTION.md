@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: parijat1222q/ocppconform@v1.1.0
+      - uses: parijat1222q/ocppconform@v1
         with:
           protocol: 2.0.1
           concurrency: 8
@@ -55,7 +55,7 @@ To see the suite notice a station getting a case wrong, inject one of its faults
 Every case declares one, and `ocppconform faults` lists them:
 
 ```yaml
-      - uses: parijat1222q/ocppconform@v1.1.0
+      - uses: parijat1222q/ocppconform@v1
         with:
           cases: TC_B_01_CS
           faults: status_before_boot
@@ -126,7 +126,7 @@ the action, copy that file into your workflow as a `run:` step, or call the CLI
 directly:
 
 ```bash
-pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.1.0"
+pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.0.0"
 ocppconform ci --concurrency 8 --junit junit.xml --out reports
 ```
 

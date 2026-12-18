@@ -98,14 +98,14 @@ project, including the failures it exists to catch, is in
 From the release, which needs no clone:
 
 ```bash
-pip install https://github.com/parijat1222q/ocppconform/releases/download/v1.1.0/ocppconform-1.1.0-py3-none-any.whl
+pip install https://github.com/parijat1222q/ocppconform/releases/download/v1.0.0/ocppconform-1.0.0-py3-none-any.whl
 ocppconform --version
 ```
 
 Or from the tag, if you would rather build it yourself:
 
 ```bash
-pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.1.0"
+pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.0.0"
 ```
 
 From a clone, for working on the suite itself:
@@ -271,7 +271,7 @@ named as such, because the same case id can mean two different things in them.
 The repository is also a composite action, so a pipeline gets the suite in one step:
 
 ```yaml
-- uses: parijat1222q/ocppconform@v1.1.0
+- uses: parijat1222q/ocppconform@v1
   with:
     protocol: 2.0.1
     concurrency: 8
@@ -517,14 +517,14 @@ others, stated with what was actually done.
 
 - **The install path was tested, both ways, in fresh virtual environments.** On
   Python 3.10.12 with `hatchling` 1.33.0: `python3 -m hatchling build` produced
-  `ocppconform-1.1.0-py3-none-any.whl` and `ocppconform-1.1.0.tar.gz`; `pip install`
+  `ocppconform-1.0.0-py3-none-any.whl` and `ocppconform-1.0.0.tar.gz`; `pip install`
   of that wheel into a clean venv imported the package, printed
-  `ocppconform 1.1.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
+  `ocppconform 1.0.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
   2.1 cases; `pip install` of the source tree into another clean venv imported the
   package and ran one case end to end (`TC_A_01_CS`, 9 of 9 assertions, PASS), which
   is what proves the certificates, schemas and inventories ship inside the package.
   The release workflow runs the same check on the wheel it publishes, and one more
-  on the tag (`pip install "ocppconform @ git+…@v1.1.0"`), so the two install lines
+  on the tag (`pip install "ocppconform @ git+…@v1.0.0"`), so the two install lines
   above are the ones that were run rather than ones that were written down. The one
   thing not exercised is a machine with no network at all, since the build backend is
   fetched from an index.

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 - 18 December 2026
+## 1.0.0 - 18 December 2026
 
 The first published release. The wheel and the sdist are attached to the GitHub
 release for this tag, so the suite installs with `pip install` from that wheel or from
@@ -14,8 +14,8 @@ disagree about an option.
 
 ### The 2.1 and 1.6 documents, and 2.0.1 Edition 4
 
-Added on top of the 1.0.0 state below. Every number here was measured on this tree
-and is reproduced by the reports and the matrix, not estimated:
+Every number here was measured on this tree and is reproduced by the reports and the
+matrix, not estimated:
 
 - **OCPP 2.1 Part 6, Edition 2 (2025-12-03)**: 577 charge-point cases, one per case
   in the document, each declaring a fault that names the check it must fail. Errata
@@ -36,7 +36,7 @@ and is reproduced by the reports and the matrix, not estimated:
   accepts a block prefix, and `run --shuffle [SEED]` runs the cases in a shuffled
   order and records the seed in the report so the order can be repeated exactly.
 
-## 1.0.0 - first complete state
+### The 2023 2.0.1 document, case by case
 
 The charge-point side of OCPP 2.0.1 Part 6 (Test Cases, Core & Advanced Security,
 FINAL, 2023-06-30) is covered end to end.
