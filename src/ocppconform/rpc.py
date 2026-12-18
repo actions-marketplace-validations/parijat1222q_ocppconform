@@ -28,6 +28,10 @@ ERROR_CODES = (
     "InternalError",
     "ProtocolError",
     "SecurityError",
+    # OCPP-J names this FormationViolation. FormatViolation is not a code the specification
+    # defines; it is accepted here so an older peer's frame is read rather than rejected as
+    # an unknown frame, which used to turn a correct CALLERROR into a suite error.
+    "FormationViolation",
     "FormatViolation",
     "PropertyConstraintViolation",
     "OccurrenceConstraintViolation",
