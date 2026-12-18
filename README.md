@@ -61,14 +61,15 @@ project, including the failures it exists to catch, is in
   OCPP-certified, and it is not a substitute for the Open Charge Alliance
   certification process or the official OCTT.
 - **Not the OCTT's certification machinery.** The 1.6 Test Procedure v2.4.1 puts
-  four things around a run that this suite does not do and does not claim to: a
+  three things around a run that this suite does not do and does not claim to: a
   test report and a Vendor Declaration of Conformance that the OCTT signs
   digitally, a hash of the firmware installed during TC_044_1_CS printed on the
-  OCPP certificate, profile selection driven by a loaded PICS, and a Product
-  Family declaration covering the family members listed in that PICS. This suite
-  reads a PICS of its own shape and reports by case id what a declaration leaves
-  untested; it produces no signed document and certifies nothing. The boundary is
-  stated here so a reader does not mistake a green run for a certificate.
+  OCPP certificate, and a Product Family declaration covering the family members
+  listed in that PICS. The suite does read the vendor's PICS and run the case
+  selection the form computes (see *Declared capabilities*), so the list a vendor
+  gets here is the list a lab would run; what it produces is a test result, not a
+  signed document, and it certifies nothing. The boundary is stated here so a
+  reader does not mistake a green run for a certificate.
 - **Not a CSMS test suite.** It tests the charge point side. It does not tell you
   whether a backend is correct.
 - **Not proof that a product conforms.** The suite covers the charge-point cases
@@ -217,12 +218,29 @@ ocppconform ci --pics ocppconform-pics.toml
 ```
 
 The official process asks a vendor to fill in a PICS before a lab tests the
-product. That document is an Excel file which the Open Charge Alliance converts
-into an instance-specific OCTT import file
-(https://toolbox.octt.openchargealliance.org/pics), so this tool does not pretend
-to read it. It ships its own declaration with the same purpose: say what the
-product claims, then report by case ID exactly which cases the claim leaves
-untested, and why. A station that declares only Core runs 236 of the 424 cases and
+product, and the lab runs the cases that declaration selects. That document is an
+Excel workbook published by the Open Charge Alliance, and the suite reads it:
+
+```bash
+ocppconform pics import OCPP-2.0.1-PICS-CS-3.0.6.xlsx   # what this declaration selects
+ocppconform run --pics OCPP-2.0.1-PICS-CS-3.0.6.xlsx    # run exactly those cases
+```
+
+The form computes its own "Perform test for certification" column, so the reading
+is checkable: `pics import` says where it disagrees with the form, which cases the
+declaration leaves undecided because it answers none of their conditions, and which
+cases of the document are not in the form at all - no declaration can select those.
+On the blank 2.0.1 CS form it selects 121 cases, leaves out 320, leaves one
+undecided, agrees with the form's own column on every row, and reports 17 cases of
+the document that the form does not list.
+
+A PICS declares capabilities, not behaviour: a green run on a selected list is not
+a certificate, and the suite cannot tell a vendor what a lab will decide. What it
+can do is show which of the capabilities they declared their station fails.
+
+The suite also ships a declaration of its own shape, for the case where there is no
+filled-in PICS to hand: say what the product claims, then report by case ID exactly
+which cases the claim leaves untested, and why. A station that declares only Core runs 236 of the 424 cases and
 is told why each of the other 188 is left out: 41 need advanced security, 45 smart
 charging, 31 the display, 22 a local authorization list, 21 reservations, 16 plug
 and charge, 14 meter values, 3 data transfer and 3 tariff and cost. Those categories

@@ -104,6 +104,16 @@ declaration owes and the cases it leaves untestable. The official PICS is a
 spreadsheet converted per OCTT instance, so this is our own declaration with the
 same purpose, and `pics explain` prints the mapping so it can be audited.
 
+**`pics_form.py` - what the vendor's PICS selects.** Reads the OCA's published PICS
+workbook (an xlsx is a zip of XML, so no dependency) and runs the form's own rule: a
+case is performed when its Certification Profile is declared supported and either it
+is a mandatory test for a mandatory feature or its Feature ID expression evaluates
+true. An identifier the declaration does not answer leaves the case undecided rather
+than false, so a `NOT` cannot turn silence into a pass. The form computes its own
+"Perform test for certification" column, so the reading reports where it disagrees
+with the form instead of trusting either side, and it names the cases of the document
+the form does not list, which no declaration can select.
+
 **`ci.py` - results a pipeline can use.** JUnit XML (one testsuite per block, the
 failed assertion as the failure message, and a `not_run` testsuite for the cases a
 capability declaration left out), and the diff between two runs: regressions, fixes,
