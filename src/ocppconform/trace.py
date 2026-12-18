@@ -26,7 +26,16 @@ class FrameRecord:
     payload: dict | None
     error_code: str | None = None
     error_description: str | None = None
+    #: The CALLERROR's errorDetails, kept so a report shows what the peer said there.
+    error_details: Any = None
     case_id: str | None = None
+
+    @property
+    def error_details_ok(self) -> bool | None:
+        """Whether errorDetails was a JSON object, as OCPP-J requires; None if not a CALLERROR."""
+        if self.kind != "CALLERROR":
+            return None
+        return isinstance(self.error_details, dict)
 
     def to_dict(self) -> dict:
         return {
@@ -40,6 +49,7 @@ class FrameRecord:
             "payload": self.payload,
             "error_code": self.error_code,
             "error_description": self.error_description,
+            "error_details": self.error_details,
             "case_id": self.case_id,
         }
 
@@ -75,6 +85,7 @@ class Trace:
             payload=getattr(message, "payload", None),
             error_code=getattr(message, "code", None),
             error_description=getattr(message, "description", None),
+            error_details=getattr(message, "details", None),
             case_id=self.case_id,
         )
         self.frames.append(record)

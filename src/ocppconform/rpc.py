@@ -104,8 +104,17 @@ class CallError:
     def message_type(self) -> int:
         return CALL_ERROR
 
+    @property
+    def details_ok(self) -> bool:
+        """OCPP-J gives errorDetails a JSON object: ``{}`` when there is nothing to add.
+
+        A null or a string there is a wire violation the suite used to pass over, both
+        when reading a station's CALLERROR and when sending its own.
+        """
+        return isinstance(self.details, dict)
+
     def as_list(self) -> list:
-        return [CALL_ERROR, self.unique_id, self.code, self.description, self.details]
+        return [CALL_ERROR, self.unique_id, self.code, self.description, self.details if self.details_ok else {}]
 
 
 Message = Call | CallResult | CallError
