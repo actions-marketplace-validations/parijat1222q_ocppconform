@@ -14,6 +14,9 @@ policy, so a case sees one continuous story.
 from __future__ import annotations
 
 import asyncio
+
+#: Seconds a teardown may take before the test moves on.
+TEARDOWN_TIMEOUT = 2.0
 import errno
 import base64
 import ssl
@@ -430,7 +433,10 @@ class MockCSMS:
         if listener.server is not None:
             listener.server.close()
             try:
-                await listener.server.wait_closed()
+                # Bounded for the reason given in csms16.stop(): from 3.12 this waits
+                # for every handler, and a handler that never finishes is a hang the
+                # case timeout cannot see.
+                await asyncio.wait_for(listener.server.wait_closed(), TEARDOWN_TIMEOUT)
             except Exception:  # noqa: BLE001
                 pass
             listener.server = None

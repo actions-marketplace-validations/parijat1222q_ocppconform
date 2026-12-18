@@ -13,6 +13,9 @@ runtime dependencies.  This module implements the subset OCPP-J needs:
 from __future__ import annotations
 
 import asyncio
+
+#: Seconds a socket close may take before the test moves on.
+TEARDOWN_TIMEOUT = 2.0
 import base64
 import hashlib
 import os
@@ -312,9 +315,16 @@ class WebSocket:
             await self._write_close(code, reason)
         try:
             self.writer.close()
-            await self.writer.wait_closed()
-        except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
+            # From 3.12 StreamWriter.wait_closed() waits for the transport to finish, so a
+            # peer that never drains it parks here. Bound it: the socket is closed either
+            # way, and a teardown that waits for ever is what hung the 1.6 sweep.
+            await asyncio.wait_for(self.writer.wait_closed(), TEARDOWN_TIMEOUT)
+        except (ConnectionResetError, BrokenPipeError, asyncio.TimeoutError):
             pass
+        except asyncio.CancelledError:
+            # Swallowing this would make asyncio.wait_for's timeout wait for ever too.
+            self._closed.set()
+            raise
         self._closed.set()
 
     async def wait_closed(self) -> None:

@@ -9,6 +9,9 @@ ChangeAvailability, GetConfiguration and the rest).
 from __future__ import annotations
 
 import asyncio
+
+#: Seconds a teardown may take before the test moves on. See stop().
+TEARDOWN_TIMEOUT = 2.0
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -102,9 +105,16 @@ class MockCSMS16:
             await self.session.close()
         if self.server is not None:
             self.server.close()
+            # Python 3.12 changed Server.wait_closed() to wait until every handler has
+            # finished, where before it returned as soon as the listening socket was
+            # closed. A handler still parked on a connection that never reported its
+            # close therefore made teardown wait for ever, outside the per-case timeout
+            # in runner16, and the whole 1.6 sweep sat there: that is the 40-minute
+            # cancellation in the nightly on 3.12 and 3.13. The listening socket is
+            # closed either way, so teardown gets a budget instead of an unbounded wait.
             try:
-                await self.server.wait_closed()
-            except Exception:  # noqa: BLE001 - closing a test server must not raise
+                await asyncio.wait_for(self.server.wait_closed(), TEARDOWN_TIMEOUT)
+            except (asyncio.TimeoutError, Exception):  # noqa: BLE001 - teardown must not raise
                 pass
 
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
