@@ -45,6 +45,9 @@ class FakeCSMS:
         self.reports = reports
         self.accepts = accepts
 
+    #: Variables this station refuses to set, by name.
+    rejects: set[str] = set()
+
     async def call(self, action: str, payload: dict, timeout: float | None = None) -> dict:
         self.sent.append((action, payload))
         if action == "GetVariables":
@@ -61,7 +64,8 @@ class FakeCSMS:
                 ]
             }
         if action == "SetVariables":
-            if not self.accepts:
+            name = payload["setVariableData"][0]["variable"]["name"]
+            if not self.accepts or name in self.rejects:
                 return {"setVariableResult": [{"attributeStatus": "RejectedAttributeTypeMismatch"}]}
             return {"setVariableResult": [{"attributeStatus": "Accepted"}]}
         raise AssertionError(f"unexpected call {action}")
@@ -178,6 +182,51 @@ class PresentTokenTest(unittest.TestCase):
         cp = external.ExternalChargePoint(ChargePointConfig(), csms, actions=rig)  # type: ignore[arg-type]
         self.assertIsNone(asyncio.run(cp.present_token("04A1B2C3")))
 
+
+
+class CaseConfigurationTest(unittest.TestCase):
+    """A case's configure values on a station that is somebody else's."""
+
+    def test_values_the_station_accepts_are_set_and_put_back(self):
+        csms = FakeCSMS(reports="1")
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        asyncio.run(cp.apply_case_configuration({("TxCtrlr", "TxStopPoint"): "Authorized"}))
+        self.assertEqual(csms.sent[0][0], "GetVariables")
+        self.assertEqual(csms.sent[1][0], "SetVariables")
+        self.assertEqual(csms.sent[1][1]["setVariableData"][0]["attributeValue"], "Authorized")
+        asyncio.run(cp.restore_configuration())
+        self.assertEqual(csms.sent[-1][1]["setVariableData"][0]["attributeValue"], "1")
+
+    def test_a_value_the_station_refuses_is_a_named_skip(self):
+        csms = FakeCSMS(reports="1")
+        csms.rejects = {"TxStopPoint"}
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        with self.assertRaises(external.ActionUnavailable) as caught:
+            asyncio.run(cp.apply_case_configuration({("TxCtrlr", "TxStopPoint"): "Authorized"}))
+        message = str(caught.exception)
+        self.assertIn("TxCtrlr.TxStopPoint", message)
+        self.assertIn("RejectedAttributeTypeMismatch", message)
+
+    def test_one_refusal_still_puts_back_the_values_it_did_set(self):
+        csms = FakeCSMS(reports="1")
+        csms.rejects = {"EVConnectionTimeOut"}
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        with self.assertRaises(external.ActionUnavailable):
+            asyncio.run(
+                cp.apply_case_configuration(
+                    {("TxCtrlr", "TxStopPoint"): "Authorized", ("TxCtrlr", "EVConnectionTimeOut"): "1"}
+                )
+            )
+        restores = [payload for action, payload in csms.sent if action == "SetVariables"]
+        self.assertEqual(restores[-1]["setVariableData"][0]["variable"]["name"], "TxStopPoint")
+        self.assertEqual(restores[-1]["setVariableData"][0]["attributeValue"], "1")
+
+    def test_close_restores_whatever_is_left(self):
+        csms = FakeCSMS(reports="300")
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        asyncio.run(cp.apply_case_configuration({("TxCtrlr", "EVConnectionTimeOut"): "1"}))
+        asyncio.run(cp.close())
+        self.assertEqual(csms.sent[-1][1]["setVariableData"][0]["attributeValue"], "300")
 
 
 if __name__ == "__main__":

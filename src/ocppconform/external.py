@@ -52,6 +52,9 @@ class ExternalChargePoint:
         #: that need hands are skipped; with it they run, which is the difference between
         #: "works on the cases that need no hardware" and "works on the list".
         self.actions = actions
+        #: Device-model values this case changed on the station, newest last, so the
+        #: station is left as the case found it.
+        self._changed_variables: list[tuple[tuple[str, str], str | None]] = []
         #: The station's device model is not visible from a CSMS, so the cases read the one
         #: the configuration declares. Anything the configuration does not say is the
         #: default the suite documents, not a guess about this station.
@@ -94,7 +97,8 @@ class ExternalChargePoint:
         return None
 
     async def close(self) -> None:
-        return None
+        # A case that changed the station's settings puts them back, whatever happened.
+        await self.restore_configuration()
 
     def connection_calls(self, action: str | None = None) -> list[FrameRecord]:
         """Every request the station sent on this connection, including before the case.
@@ -466,19 +470,12 @@ class ExternalChargePoint:
                 return True
         return False
 
-    async def _ev_connection_timeout_seconds(self) -> float | None:
-        """``TxCtrlr.EVConnectionTimeOut`` as the station reports it, or None."""
+    async def _read_variable(self, component: str, variable: str) -> str | None:
+        """A device-model value as the station reports it, or None when it will not say."""
         try:
             answer = await self.csms.call(
                 "GetVariables",
-                {
-                    "getVariableData": [
-                        {
-                            "component": {"name": "TxCtrlr"},
-                            "variable": {"name": "EVConnectionTimeOut"},
-                        }
-                    ]
-                },
+                {"getVariableData": [{"component": {"name": component}, "variable": {"name": variable}}]},
                 timeout=5,
             )
         except Exception:  # noqa: BLE001 - a station that will not answer is a reason, not a crash
@@ -486,31 +483,82 @@ class ExternalChargePoint:
         for result in (answer or {}).get("getVariableResult") or []:
             if result.get("attributeStatus") != "Accepted":
                 continue
-            try:
-                return max(1.0, float(result.get("attributeValue")))
-            except (TypeError, ValueError):
-                continue
+            value = result.get("attributeValue")
+            return None if value is None else str(value)
         return None
 
-    async def _set_ev_connection_timeout(self, seconds: float) -> bool:
-        """Ask the station to use this timeout. True when it accepted."""
+    async def _set_variable(self, component: str, variable: str, value: str) -> tuple[bool, str]:
+        """Ask the station to use a value. (accepted, the status it gave)."""
         try:
             answer = await self.csms.call(
                 "SetVariables",
                 {
                     "setVariableData": [
                         {
-                            "attributeValue": str(int(seconds)),
-                            "component": {"name": "TxCtrlr"},
-                            "variable": {"name": "EVConnectionTimeOut"},
+                            "attributeValue": value,
+                            "component": {"name": component},
+                            "variable": {"name": variable},
                         }
                     ]
                 },
                 timeout=5,
             )
-        except Exception:  # noqa: BLE001
-            return False
+        except Exception as exc:  # noqa: BLE001
+            return False, type(exc).__name__
         for result in (answer or {}).get("setVariableResult") or []:
-            if result.get("attributeStatus") in ("Accepted", "RebootRequired"):
-                return True
-        return False
+            status = str(result.get("attributeStatus") or "no status")
+            if status in ("Accepted", "RebootRequired"):
+                return True, status
+            return False, status
+        return False, "no result"
+
+    async def _ev_connection_timeout_seconds(self) -> float | None:
+        """``TxCtrlr.EVConnectionTimeOut`` as the station reports it, or None."""
+        value = await self._read_variable("TxCtrlr", "EVConnectionTimeOut")
+        if value is None:
+            return None
+        try:
+            return max(1.0, float(value))
+        except ValueError:
+            return None
+
+    async def _set_ev_connection_timeout(self, seconds: float) -> bool:
+        """Ask the station to use this timeout. True when it accepted."""
+        accepted, _ = await self._set_variable("TxCtrlr", "EVConnectionTimeOut", str(int(seconds)))
+        return accepted
+
+    async def apply_case_configuration(self, wanted: dict[tuple[str, str], str]) -> None:
+        """Set the device-model values a case declares, on a station that is not the suite's.
+
+        The reference station is configured in process, before it starts. A real station
+        has to be asked with SetVariables, and it may refuse: a variable it does not have,
+        or one it keeps read-only. Either way the case cannot run as written, so it skips
+        with the variable named instead of failing on a setting the suite could not make.
+
+        A station that authorizes locally is a good example of the same thing: it is
+        behaving as it was configured, and a case written for CSMS authorization cannot
+        be made to fit it from the CSMS side.
+        """
+        refusals: list[str] = []
+        for (component, variable), value in wanted.items():
+            before = await self._read_variable(component, variable)
+            accepted, status = await self._set_variable(component, variable, value)
+            if accepted:
+                self._changed_variables.append(((component, variable), before))
+            else:
+                refusals.append(f"{component}.{variable} = {value!r} ({status})")
+        if refusals:
+            await self.restore_configuration()
+            raise ActionUnavailable(
+                "this case needs device-model values the station will not take: "
+                + ", ".join(refusals)
+                + ". The station keeps its own configuration, so the case cannot run as written "
+                "here; a laboratory sets these before the run."
+            )
+
+    async def restore_configuration(self) -> None:
+        """Put back every value this case changed on the station."""
+        while self._changed_variables:
+            (component, variable), before = self._changed_variables.pop()
+            if before is not None:
+                await self._set_variable(component, variable, before)

@@ -508,6 +508,17 @@ class SuiteRunner:
         error: str | None = None
         checks: list[Check] = []
         try:
+            if case.configure is not None:
+                # The case's configure hook sets the reference station's device model in
+                # process. A station that is somebody else's has to be asked with
+                # SetVariables, and may say no: that is a named skip, not a station failure.
+                configured = case.configure(replace(self.cp_config))
+                wanted = {
+                    key: value
+                    for key, value in configured.variables.items()
+                    if self.cp_config.variables.get(key) != value
+                }
+                await cp.apply_case_configuration(wanted)
             ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
             try:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
@@ -603,6 +614,16 @@ class SuiteRunner:
                 status = "error"
                 error = f"the charge point could not establish the connection: {type(exc).__name__}: {exc}"
                 raise _SetupFailed(error) from exc
+            if getattr(cp, "external", False) and case.configure is not None:
+                # A case's configure hook sets the reference station's device model in
+                # process. A station that is somebody else's has to be asked, and may say
+                # no: that is a named skip, not a failure of the station.
+                wanted = {
+                    key: value
+                    for key, value in config.variables.items()
+                    if self.cp_config.variables.get(key) != value
+                }
+                await cp.apply_case_configuration(wanted)
             ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
             try:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
