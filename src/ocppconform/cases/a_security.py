@@ -123,7 +123,9 @@ async def tc_a_01_cs(ctx: CaseContext) -> None:
     ),
 )
 async def tc_a_04_cs(ctx: CaseContext) -> None:
-    await common.booted(ctx)
+    # Step 9 of Table 2 makes the station report the current state of all connectors, and
+    # the tool validations of that step list the NotifyEvent for AvailabilityState.
+    await common.booted(ctx, require_availability_event=True)
     info = _session_tls(ctx)
     ctx.check("the WebSocket upgrade happens inside a TLS session", info is not None, "the session is plain ws://")
     if info is None:
@@ -167,6 +169,7 @@ async def tc_a_04_cs(ctx: CaseContext) -> None:
     csms_tls=ServerOptions(cert="csms-server-unknown.pem", key="csms-server-unknown.key"),
     configure=lambda config: replace(config, security_profile=2),
     prepare=_a05_prepare,
+    needs_tls_listener=True,
     fault=FaultSpec(
         name="accept_invalid_csms_certificate",
         description="Does not verify the CSMS server certificate, so an unknown certificate is accepted silently.",
@@ -179,7 +182,7 @@ async def tc_a_05_cs(ctx: CaseContext) -> None:
     # does not have; a second listener presents the trusted one.
     good = ctx.csms.listeners[0]
     ctx.note("first attempt meets an untrusted certificate on the primary listener")
-    await common.booted(ctx)
+    await common.booted(ctx, require_availability_event=True)
 
     refusals = list(ctx.cp.tls_failure_log)
     ctx.check(
@@ -222,6 +225,7 @@ async def tc_a_05_cs(ctx: CaseContext) -> None:
     csms_tls=ServerOptions(),
     configure=lambda config: replace(config, security_profile=2),
     prepare=_a06_prepare,
+    needs_tls_listener=True,
     fault=FaultSpec(
         name="suppress_security_events",
         description="Never sends SecurityEventNotificationRequest, so a refused TLS version goes unreported.",

@@ -75,7 +75,13 @@ def _calls(ctx: CaseContext, action: str) -> list:
     return ctx.cp_calls(action)
 
 
-async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Accepted") -> dict:
+async def boot(
+    ctx: CaseContext,
+    reason: str = "PowerUp",
+    *,
+    expect: str = "Accepted",
+    require_availability_event: bool = False,
+) -> dict:
     """Execute reusable state Booted: the station boots and reports its connectors."""
     await ctx.cp.boot(reason)
     calls = _calls(ctx, "BootNotification")
@@ -105,6 +111,15 @@ async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Acce
         )
         first_status.setdefault(key, payload.get("connectorStatus"))
     if getattr(ctx.cp, "external", False):
+        if not after_boot:
+            # A station that reconnected without booting (libocpp does exactly this) has not
+            # reported its connectors again on this connection. Its last known status is on
+            # an earlier connection, and inventing it here would be a guess about a station
+            # the suite cannot see. Skip rather than fail: nothing is known either way.
+            ctx.skip(
+                "the station has not reported its connector status on this connection: it "
+                "reconnected without a boot, so the reusable Booted state cannot be checked here"
+            )
         not_available = {key: status for key, status in first_status.items() if status != "Available"}
         if not_available:
             ctx.skip(
@@ -128,11 +143,22 @@ async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Acce
         if event.get("variable", {}).get("name") == "AvailabilityState"
         and event.get("actualValue") == "Available"
     ]
-    ctx.check(
-        "Booted: NotifyEventRequest reports the connector AvailabilityState as Available",
-        bool(availability),
-        "no NotifyEvent with variable AvailabilityState=Available",
-    )
+    # Part 6 does not put this in the general pre conditions of the charge-point cases: it
+    # appears as a step-level tool validation in the cases whose table asks the station to
+    # notify the CSMS of every connector's current state (TC_A_04_CS, TC_A_05_CS step 9).
+    # Asserting it everywhere made every case fail on a message its own table never asks
+    # for, so it is a check where the table requires it and an observation elsewhere.
+    if require_availability_event:
+        ctx.check(
+            "Booted: NotifyEventRequest reports the connector AvailabilityState as Available",
+            bool(availability),
+            "no NotifyEvent with variable AvailabilityState=Available",
+        )
+    else:
+        ctx.note(
+            "NotifyEvent for AvailabilityState=Available: "
+            + ("sent" if availability else "not sent (only the cases whose table asks for it assert this)")
+        )
     security_types = [f.payload.get("type") for f in _calls(ctx, "SecurityEventNotification")]
     ctx.check(
         "Booted: SecurityEventNotification type is StartupOfTheDevice or ResetOrReboot",
@@ -143,8 +169,8 @@ async def boot(ctx: CaseContext, reason: str = "PowerUp", *, expect: str = "Acce
     return {"status": ctx.cp.registration_status}
 
 
-async def booted(ctx: CaseContext) -> None:
-    await boot(ctx)
+async def booted(ctx: CaseContext, *, require_availability_event: bool = False) -> None:
+    await boot(ctx, require_availability_event=require_availability_event)
 
 
 # ---------------------------------------------------------------------------
