@@ -1,0 +1,123 @@
+# Five minutes to a real failure
+
+By the end of this page you will have run one case that passes, run the same case
+against a station that gets it wrong and seen the assertion that catches it, and run a
+whole document into a report you can open. It takes about five minutes, and about
+forty-five seconds of that is the whole-document run.
+
+You need Python 3.10 or newer. Nothing else: the suite carries its own WebSocket
+transport, message layer and schema validator.
+
+## 1. Install it (about a minute)
+
+```bash
+pip install https://github.com/parijat1222q/ocppconform/releases/download/v1.1.0/ocppconform-1.1.0-py3-none-any.whl
+ocppconform --version
+```
+
+```
+ocppconform 1.1.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)
+```
+
+If that release is not published yet, install from the tag instead, which builds the
+same code:
+
+```bash
+pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.1.0"
+```
+
+## 2. Run one case (a few seconds)
+
+```bash
+ocppconform run --case TC_A_01_CS --out reports/clean
+```
+
+```
+PASS  TC_A_01_CS     9/9 checks  Basic Authentication - Valid username/password combination
+```
+
+That is nine checks of one behaviour: the charge point connects with the identity in
+the URL as its HTTP Basic username and the right password, and the mock CSMS accepts
+it. Nothing was plugged in, because the suite brings its own reference charge point
+for this.
+
+## 3. Run the same case against a station that gets it wrong
+
+A green run only means something if a wrong station would fail it. Every case in the
+suite therefore declares one plausible way a station could get it wrong, and
+`ocppconform faults` lists them. This is the fault declared for `TC_A_01_CS`:
+
+```
+basic_auth_wrong_username    -> TC_A_01_CS   Connects with an HTTP Basic username that is not the charging station identity in the URL.
+```
+
+Run the case with that fault injected:
+
+```bash
+ocppconform run --case TC_A_01_CS --fault basic_auth_wrong_username --out reports/fault
+```
+
+```
+FAIL  TC_A_01_CS     8/9 checks  Basic Authentication - Valid username/password combination
+        failed: Authorization username equals the identity in the URL - expected 'CP001', got 'CP-NOT-THE-IDENTITY'
+```
+
+That is the whole point of the suite in one line: the failing assertion names the
+field, the value it expected and the value it saw. Open `reports/fault/suite.html` and
+the same case shows the frames in both directions, so you can see the message that
+carried the wrong username rather than guess at it.
+
+The command exits 1 on a failure, which is what makes it usable as a gate.
+
+## 4. Run a whole document (about 45 seconds)
+
+```bash
+ocppconform ci --concurrency 8 --out reports/ci --quiet
+```
+
+```
+ocppconform 1.1.0 - 424 cases, 424 passed, 0 failed, 0 errors, 0 skipped, 4030/4030 assertions, 42.2s
+junit: reports/ci/junit.xml
+json:  reports/ci/suite.json
+profiles: 163/163 mandatory cases passed
+
+result: green
+```
+
+424 cases is the charge-point side of OCPP 2.0.1 Part 6, Edition 4: the 230 cases of
+the 2023 list plus the 194 Edition 4 added, and `TC_B_08_CS`, which Edition 4 no longer
+lists. The 2.1 and 1.6 documents are one flag away:
+
+```bash
+ocppconform ci --protocol 2.1 --concurrency 8 --out reports/21
+ocppconform ci --protocol 1.6 --concurrency 8 --out reports/16
+```
+
+`ci` exits 0 when the run is green, 1 when a case failed or errored, 2 when a
+`--baseline` comparison finds a regression, and 3 when `--require-coverage` finds
+charge-point cases of the document that the suite does not implement. Those four are
+the whole contract a pipeline needs.
+
+## 5. What you have on disk
+
+| Path | What it is |
+| --- | --- |
+| `reports/ci/suite.json` | every case, its assertions, the values they saw and its frames |
+| `reports/ci/junit.xml` | the same run as JUnit, which every CI service renders |
+| `reports/clean/suite.html`, `reports/fault/suite.html` | a readable report per case, from the two `run` steps |
+
+`run` writes JSON, Markdown and HTML; `ci` writes the JSON and the JUnit XML that a
+pipeline consumes.
+
+## Where to go next
+
+- **Put it in a pipeline.** [`ocppconform ci` in one step](GITHUB-ACTION.md) is a
+  GitHub Action that runs it, keeps the reports and fails the job on a red case.
+- **Point it at your own station.** `ocppconform csms` starts the mock CSMS on its
+  own and `ocppconform run --external ws://…` drives a station that dials in. Cases
+  that need a physical action are skipped with the action named, rather than failed.
+- **Say what your product claims.** `ocppconform pics init` writes a capability
+  declaration, and a run scoped to it reports by case id exactly what the claim leaves
+  untested.
+- **See what is covered.** [2.0.1](COVERAGE.md), [2.1](COVERAGE-21.md) and
+  [1.6](COVERAGE-16.md) are counted case for case against their documents.

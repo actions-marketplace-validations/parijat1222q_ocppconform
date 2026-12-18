@@ -5,6 +5,9 @@ OCPP 1.6: 1,108 cases, being every charge-point case of the 2.1 and 1.6 document
 of 2.0.1 Edition 4 (plus `TC_B_08_CS`, which Edition 4 no longer lists), each with an
 injected fault that proves the case would notice a station getting it wrong.
 
+Documentation, including a five-minute quickstart that ends in a real failure:
+**https://parijat1222q.github.io/ocppconform/**
+
 ## What this is, and what problem it solves
 
 A charge point is only useful if it behaves the way OCPP 2.0.1 says it must: it
@@ -296,6 +299,9 @@ also what enforces the install path rather than the prose above asserting it:
   sweeps, the seven slow 2.1 cases one at a time, the 2.1 fault matrix block by
   block, and every 1.6 case on its own so that a case which blocks names itself in
   the log. They are kept out of the push path because they need minutes, not seconds.
+- **docs**, on a change under `docs/` or to `mkdocs.yml`: builds the site with
+  `mkdocs build --strict`, so a link to a page that was renamed fails here instead of
+  going live as a 404, and publishes it to GitHub Pages.
 - **release**, on a `v*` tag: checks that the tag, `pyproject.toml` and
   `src/ocppconform/__init__.py` name the same version, that `docs/releases/<tag>.md`
   exists, and that the tagged tree passes its own tests; then builds the sdist and

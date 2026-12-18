@@ -1,0 +1,69 @@
+site_name: ocppconform
+site_description: A conformance test suite for the charge point side of OCPP 2.0.1, 2.1 and 1.6.
+site_url: https://parijat1222q.github.io/ocppconform/
+repo_url: https://github.com/parijat1222q/ocppconform
+repo_name: parijat1222q/ocppconform
+edit_uri: edit/main/docs/
+copyright: Apache-2.0
+
+theme:
+  name: material
+  palette:
+    - media: '(prefers-color-scheme: light)'
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: '(prefers-color-scheme: dark)'
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: false
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Quickstart: quickstart.md
+  - In your pipeline: GITHUB-ACTION.md
+  - Coverage:
+      - 2.0.1 Part 6: COVERAGE.md
+      - 2.1 Part 6: COVERAGE-21.md
+      - 1.6 OCTT: COVERAGE-16.md
+      - 2.0.1 Part 5 profiles: COVERAGE-PART5.md
+      - 2.1 Part 5 profiles: COVERAGE-PART5-21.md
+      - Reconciling the counts: COVERAGE-RECONCILIATION.md
+      - Portability of the 2.0.1 registry: PORTABILITY-201.md
+  - Why this exists: WHY.md
+  - What is different: DIFFERENTIATORS.md
+  - Design: DESIGN.md
+  - Evaluation: EVALUATION.md
+  - Project: PROJECT.md
+
+# Release notes are published with the release itself, so they are not in the nav;
+# naming them here keeps `mkdocs build --strict` from failing on an unlisted page.
+not_in_nav: |
+  /releases/*

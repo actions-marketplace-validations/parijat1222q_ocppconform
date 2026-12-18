@@ -1,0 +1,4 @@
+# The site builder, pinned. `mkdocs build --strict` in CI runs against these versions,
+# so a theme release cannot change the site without a commit here.
+mkdocs==1.6.1
+mkdocs-material==9.7.7
