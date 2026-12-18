@@ -97,8 +97,11 @@ jobs:
           done
       - name: The 2.1 fault matrix, by block
         run: |
+          # --scope expected runs only the case each fault must fail. Without it the
+          # matrix runs the whole suite once per fault, which is days, not minutes.
           for block in A B C D E F G H I J K L M N O P Q R S; do
-            ocppconform fault-matrix --protocol 2.1 --only-case "TC_${block}_" --out "reports/matrix/$block" > /dev/null || exit 1
+            echo "== block $block"
+            ocppconform fault-matrix --protocol 2.1 --scope expected --only-case "TC_${block}_" --out "reports/matrix/$block" || exit 1
           done
 
   slow-1-6:
