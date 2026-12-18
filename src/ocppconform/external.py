@@ -508,6 +508,11 @@ class ExternalChargePoint:
                 {"getVariableData": [{"component": {"name": component}, "variable": {"name": variable}}]},
                 timeout=5,
             )
+        except rpc.CallErrorResponse as exc:
+            # The station answered, and said no. The value it had stays unknown, so the
+            # report says so instead of pretending there was nothing to put back.
+            self.errors.append(f"could not read {component}.{variable}: CALLERROR {exc.code}")
+            return None
         except Exception:  # noqa: BLE001 - a station that will not answer is a reason, not a crash
             return None
         for result in (answer or {}).get("getVariableResult") or []:
@@ -533,6 +538,10 @@ class ExternalChargePoint:
                 },
                 timeout=5,
             )
+        except rpc.CallErrorResponse as exc:
+            # A CALLERROR is the station's own answer, and its code is what the report
+            # should name: "RpcError" told the reader nothing about why the case could not run.
+            return False, f"CALLERROR {exc.code}" + (f" ({exc.description})" if exc.description else "")
         except Exception as exc:  # noqa: BLE001
             return False, type(exc).__name__
         for result in (answer or {}).get("setVariableResult") or []:

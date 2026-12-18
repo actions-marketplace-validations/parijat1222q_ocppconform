@@ -12,7 +12,7 @@ import asyncio
 import types
 import unittest
 
-from ocppconform import external
+from ocppconform import external, rpc
 from ocppconform.cp import ChargePointConfig
 
 
@@ -52,9 +52,13 @@ class FakeCSMS:
     clear_cache_status: str = "Accepted"
     #: Device-model values the station reports, by "Component.Variable".
     variables: dict[str, str] = {}
+    #: Actions the station answers with a CALLERROR, as action -> (code, description).
+    call_errors: dict[str, tuple[str, str]] = {}
 
     async def call(self, action: str, payload: dict, timeout: float | None = None) -> dict:
         self.sent.append((action, payload))
+        if action in self.call_errors:
+            raise rpc.CallErrorResponse(*self.call_errors[action])
         if action == "GetVariables":
             if self.reports is None and not self.variables:
                 raise RuntimeError("the station does not answer GetVariables")
@@ -216,6 +220,26 @@ class CaseConfigurationTest(unittest.TestCase):
         self.assertEqual(csms.sent[1][1]["setVariableData"][0]["attributeValue"], "Authorized")
         asyncio.run(cp.restore_configuration())
         self.assertEqual(csms.sent[-1][1]["setVariableData"][0]["attributeValue"], "EVConnected,Authorized")
+
+    def test_a_callerror_on_configure_is_a_named_skip_that_names_the_code(self):
+        csms = FakeCSMS(reports="1")
+        csms.call_errors = {"SetVariables": ("NotSupported", "SetVariables is not implemented")}
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        with self.assertRaises(external.ActionUnavailable) as caught:
+            asyncio.run(cp.apply_case_configuration({("TxCtrlr", "TxStopPoint"): "Authorized"}))
+        message = str(caught.exception)
+        self.assertIn("TxCtrlr.TxStopPoint", message)
+        self.assertIn("CALLERROR NotSupported", message)
+
+    def test_a_callerror_on_the_read_back_is_reported_not_swallowed(self):
+        csms = FakeCSMS()
+        csms.call_errors = {"GetVariables": ("InternalError", "the station is busy")}
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        asyncio.run(cp.apply_case_configuration({("TxCtrlr", "TxStopPoint"): "Authorized"}))
+        self.assertTrue(
+            any("CALLERROR InternalError" in error for error in cp.errors),
+            f"the failed read was not reported: {cp.errors}",
+        )
 
     def test_a_value_the_station_refuses_is_a_named_skip(self):
         csms = FakeCSMS(reports="1")
