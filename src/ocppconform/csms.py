@@ -358,6 +358,8 @@ class MockCSMS:
         #: Callbacks that run inside the handling of a call, before it is answered.
         self.global_after_hooks: dict[str, deque] = {}
         self.handshake_failures: list[str] = []
+        #: Upgrades refused for missing or wrong HTTP Basic credentials (profile 1).
+        self.auth_failures: list[dict] = []
         self.listeners: list[Listener] = []
         self.faults = faults if faults is not None else _NO_FAULTS
         self._connected = asyncio.Event()
@@ -468,6 +470,18 @@ class MockCSMS:
                 pass
             return
         session = Session(socket, self, listener)
+        if self.cfg.require_basic_auth and not session.basic_auth.ok:
+            # Security profile 1: the CSMS authenticates the upgrade. Without this the
+            # mock took any station, so a station that sent no credentials at all still
+            # got a session and every case after it passed.
+            self.auth_failures.append(
+                {"path": socket.path, "authorization": socket.request_headers.get("authorization")}
+            )
+            try:
+                await socket.close(1008, "Unauthorized")
+            except Exception:  # noqa: BLE001
+                pass
+            return
         self.session = session
         self.sessions.append(session)
         self._connection_count += 1
