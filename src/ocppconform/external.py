@@ -527,6 +527,31 @@ class ExternalChargePoint:
         accepted, _ = await self._set_variable("TxCtrlr", "EVConnectionTimeOut", str(int(seconds)))
         return accepted
 
+    #: The variables that let a station decide an authorization itself. Turning them off for
+    #: a case is reversible with SetVariables, unlike emptying a local authorization list,
+    #: which OCPP cannot read back.
+    LOCAL_AUTHORIZATION_VARIABLES = ("LocalPreAuthorize", "LocalAuthorizeOffline")
+
+    async def _turn_off_local_authorization(self) -> bool:
+        """Make the CSMS the decider by setting the station's own authorization off.
+
+        Returns True when the station has at least one of these variables, so the case can
+        go ahead: no list is touched, and restore_configuration puts the station's own values
+        back when the case ends.
+        """
+        found = False
+        for variable in self.LOCAL_AUTHORIZATION_VARIABLES:
+            current = await self._read_variable("AuthCtrlr", variable)
+            if current is None:
+                continue
+            found = True
+            if current.strip().lower() != "true":
+                continue
+            accepted, _status = await self._set_variable("AuthCtrlr", variable, "false")
+            if accepted:
+                self._changed_variables.append((("AuthCtrlr", variable), current))
+        return found
+
     async def prepare_authorization(self) -> None:
         """Make the station ask the CSMS, when the run asked for that.
 
@@ -544,6 +569,10 @@ class ExternalChargePoint:
           but it holds nothing of its own: it refills from the next AuthorizeResponse, so
           clearing it loses no configuration.
         """
+        if await self._turn_off_local_authorization():
+            # The station's own authorization is off for this case and goes back afterwards.
+            # Nothing was emptied, and no list had to be readable for that to work.
+            return
         version = await self._local_list_version()
         if version is None:
             raise ActionUnavailable(

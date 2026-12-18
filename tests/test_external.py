@@ -50,19 +50,29 @@ class FakeCSMS:
     #: What the station says about its local authorization list and its cache.
     list_version: int | None = 0
     clear_cache_status: str = "Accepted"
+    #: Device-model values the station reports, by "Component.Variable".
+    variables: dict[str, str] = {}
 
     async def call(self, action: str, payload: dict, timeout: float | None = None) -> dict:
         self.sent.append((action, payload))
         if action == "GetVariables":
-            if self.reports is None:
+            if self.reports is None and not self.variables:
                 raise RuntimeError("the station does not answer GetVariables")
+            wanted = payload["getVariableData"][0]
+            component = wanted["component"]["name"]
+            variable = wanted["variable"]["name"]
+            value = self.variables.get(f"{component}.{variable}")
+            if value is None and component == "TxCtrlr" and variable == "EVConnectionTimeOut":
+                value = self.reports
+            if value is None:
+                return {"getVariableResult": [{"attributeStatus": "UnknownVariable"}]}
             return {
                 "getVariableResult": [
                     {
                         "attributeStatus": "Accepted",
-                        "attributeValue": self.reports,
-                        "component": {"name": "TxCtrlr"},
-                        "variable": {"name": "EVConnectionTimeOut"},
+                        "attributeValue": value,
+                        "component": {"name": component},
+                        "variable": {"name": variable},
                     }
                 ]
             }
@@ -198,13 +208,14 @@ class CaseConfigurationTest(unittest.TestCase):
 
     def test_values_the_station_accepts_are_set_and_put_back(self):
         csms = FakeCSMS(reports="1")
+        csms.variables = {"TxCtrlr.TxStopPoint": "EVConnected,Authorized"}
         cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
         asyncio.run(cp.apply_case_configuration({("TxCtrlr", "TxStopPoint"): "Authorized"}))
         self.assertEqual(csms.sent[0][0], "GetVariables")
         self.assertEqual(csms.sent[1][0], "SetVariables")
         self.assertEqual(csms.sent[1][1]["setVariableData"][0]["attributeValue"], "Authorized")
         asyncio.run(cp.restore_configuration())
-        self.assertEqual(csms.sent[-1][1]["setVariableData"][0]["attributeValue"], "1")
+        self.assertEqual(csms.sent[-1][1]["setVariableData"][0]["attributeValue"], "EVConnected,Authorized")
 
     def test_a_value_the_station_refuses_is_a_named_skip(self):
         csms = FakeCSMS(reports="1")
@@ -218,6 +229,7 @@ class CaseConfigurationTest(unittest.TestCase):
 
     def test_one_refusal_still_puts_back_the_values_it_did_set(self):
         csms = FakeCSMS(reports="1")
+        csms.variables = {"TxCtrlr.TxStopPoint": "EVConnected,Authorized"}
         csms.rejects = {"EVConnectionTimeOut"}
         cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
         with self.assertRaises(external.ActionUnavailable):
@@ -228,7 +240,7 @@ class CaseConfigurationTest(unittest.TestCase):
             )
         restores = [payload for action, payload in csms.sent if action == "SetVariables"]
         self.assertEqual(restores[-1]["setVariableData"][0]["variable"]["name"], "TxStopPoint")
-        self.assertEqual(restores[-1]["setVariableData"][0]["attributeValue"], "1")
+        self.assertEqual(restores[-1]["setVariableData"][0]["attributeValue"], "EVConnected,Authorized")
 
     def test_close_restores_whatever_is_left(self):
         csms = FakeCSMS(reports="300")
@@ -245,7 +257,10 @@ class PrepareAuthorizationTest(unittest.TestCase):
         csms = FakeCSMS()
         cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
         asyncio.run(cp.prepare_authorization())
-        self.assertEqual([action for action, _ in csms.sent], ["GetLocalListVersion", "ClearCache"])
+        self.assertEqual(
+            [action for action, _ in csms.sent],
+            ["GetVariables", "GetVariables", "GetLocalListVersion", "ClearCache"],
+        )
 
     def test_a_local_list_with_entries_is_never_emptied(self):
         csms = FakeCSMS()
@@ -295,6 +310,39 @@ class PrepareAuthorizationTest(unittest.TestCase):
         self.assertTrue(runner._needs_csms_authorization(Case(configure=auth_case, **base)))
         self.assertFalse(runner._needs_csms_authorization(Case(configure=plain_case, **base)))
         self.assertFalse(runner._needs_csms_authorization(Case(**base)))
+
+
+    def test_a_station_that_decides_for_itself_is_switched_off_and_put_back(self):
+        csms = FakeCSMS()
+        csms.variables = {"AuthCtrlr.LocalPreAuthorize": "true", "AuthCtrlr.LocalAuthorizeOffline": "true"}
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        asyncio.run(cp.prepare_authorization())
+        actions = [action for action, _ in csms.sent]
+        # Read, set, read, set: each variable is read before it is changed.
+        self.assertEqual(actions, ["GetVariables", "SetVariables", "GetVariables", "SetVariables"])
+        self.assertNotIn("ClearCache", actions)
+        self.assertNotIn("GetLocalListVersion", actions)
+        values = [
+            payload["setVariableData"][0]["attributeValue"]
+            for action, payload in csms.sent
+            if action == "SetVariables"
+        ]
+        self.assertEqual(values, ["false", "false"])
+        asyncio.run(cp.restore_configuration())
+        restored = [
+            payload["setVariableData"][0]["attributeValue"]
+            for action, payload in csms.sent
+            if action == "SetVariables"
+        ][-2:]
+        self.assertEqual(restored, ["true", "true"])
+
+    def test_a_station_that_already_lets_the_csms_decide_is_left_alone(self):
+        csms = FakeCSMS()
+        csms.variables = {"AuthCtrlr.LocalPreAuthorize": "false", "AuthCtrlr.LocalAuthorizeOffline": "false"}
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        asyncio.run(cp.prepare_authorization())
+        actions = [action for action, _ in csms.sent]
+        self.assertEqual(actions, ["GetVariables", "GetVariables"])
 
 
 if __name__ == "__main__":

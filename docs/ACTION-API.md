@@ -84,12 +84,29 @@ driving into a parking bay, so `examples/everest_rig.py` answers `501` for
 a bay skip with that reason. It is not a defect in the station: a stack can be fully
 conformant and have nothing to say about a bay it does not model.
 
-For those 12 cases to run, a rig would have to model occupancy as its own state and feed
-it to the station's OCPP layer the way a bay sensor does: a `ParkingBayOccupancy`
-condition that the station can read before it starts a session, plus a bay status the
-CSMS is told about. That is a capability the stack does not have, and a rig that
-pretended to have it would make the demo claim something the station cannot do. The suite
-would rather skip 12 cases with a reason than pass them against a fiction.
+The OCPP layer of that stack does model the concept, and this is where the "no" comes
+from, so it can be checked rather than believed. In everest-core 2025.10.0:
+
+- `modules/EVSE/OCPP201/transaction_handler.hpp` has `TxStartStopPoint::ParkingBayOccupancy`
+  and the events `PARKING_BAY_OCCUPIED` / `PARKING_BAY_UNOCCUPIED`, and both the start and
+  the stop condition switch on them.
+- Nothing in the stack ever submits those events. The only caller in the whole source tree
+  is the unit test `modules/EVSE/OCPP201/tests/transaction_handler_tests.cpp`, line 86.
+- No interface provides occupancy: `interfaces/` has no bay or occupancy interface, and a
+  grep for "occup" across it finds nothing.
+- The OCPP module has no external command hook at all (`everest_external` appears zero
+  times in `OCPP201.cpp`), unlike the car simulator and the EVSE manager, which are the
+  two places this rig does drive.
+
+So the model exists and the input does not. Feeding occupancy would mean changing the
+station: an input in `OCPP201` or a new interface plus a module that publishes it. A rig
+cannot do that from outside, and a rig that published occupancy anyway would be simulating
+a sensor the station does not have, which is the fiction this page exists to avoid. The 12
+cases skip, and the reason names the bay.
+
+For them to run, the station needs a bay sensor: something that reports occupancy into
+`OCPP201`'s transaction handler, the way `EvseManager` reports the EV connecting. Then a
+rig's `/parking-bay/{evse}/enter` would drive that sensor instead of pretending.
 
 ## Authorization the CSMS cannot see
 
@@ -103,6 +120,13 @@ they cannot be treated the same way:
   list. A list with anything in it therefore cannot be put back, by this suite or by a
   laboratory's own tool, so clearing one would be an unrecoverable change to somebody
   else's station.
+
+The reversible route comes first. `AuthCtrlr.LocalPreAuthorize` and
+`AuthCtrlr.LocalAuthorizeOffline` are readable with `GetVariables` and writable with
+`SetVariables`, so a station that decides authorizations itself can be asked to stop for
+one case and put back afterwards: no list is emptied, and nothing has to be readable for
+that to work. An EVerest 2025.10.0 stack accepts both, which is how `--clear-auth-cache`
+reaches the CSMS on that station today.
 
 `run --clear-auth-cache` (or `run.clear_auth_cache` in the configuration) is off by
 default. When it is on and a case's `configure` hook sets something under `AuthCtrlr`, the
