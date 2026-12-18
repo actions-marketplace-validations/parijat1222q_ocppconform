@@ -77,7 +77,8 @@ It ships with two things:
   the cases against itself, so the suite works out of the box and every case is
   demonstrable.
 
-You can point the same cases at your own station instead, in external mode.
+You can point the 2.0.1 and 2.1 cases at your own station instead, in external mode.
+The 1.6 cases are simulated only; see [External mode](#external-mode).
 
 ## Who it is for
 
@@ -120,6 +121,10 @@ project, including the failures it exists to catch, is in
   offline queue. Cases that need any of those are reported as skipped, with the reason
   and the action named, and they appear under "Not run" in the report. They are never
   counted as passes.
+- **External mode is 2.0.1 and 2.1 only.** OCPP 1.6 is simulated only and the CLI refuses
+  `--protocol 1.6 --external`. A 2.1 external run checks the messages the station sends;
+  it does not carry the coverage a 2.0.1 external run gives, for the reasons under
+  [External mode](#external-mode).
 
 ## Three things this does that a case runner does not
 
@@ -268,9 +273,21 @@ own mock CSMS. Cases come from the OCPP 1.6 Test case document OCTT (2026-02);
 `docs/COVERAGE-16.md` reconciles that document's 107 charge-point cases against the
 ones implemented, so the state of the 1.6 work is a table rather than a claim. All
 three protocols share the report, the JUnit output, the configuration and the
-fault-per-case rule.
+fault-per-case rule. The 1.6 side is simulated only: there is no external path for it.
 
 ### External mode
+
+External mode covers OCPP 2.0.1 and 2.1. It does not cover OCPP 1.6: the 1.6 cases run
+only against the suite's own 1.6 reference station, and `--protocol 1.6 --external` is
+refused with an error rather than quietly running the simulated suite and reporting a
+pass.
+
+OCPP 2.1 in external mode carries fewer guarantees than 2.0.1. The 2.1 cases run
+through the same mock CSMS as 2.0.1, the suite ships no 2.1 message schemas so a 2.1
+payload is not validated against the 2.1 specification, and the 2.1 cases that script
+the station's own boot, EV or display state skip with the reason named instead of
+running. A 2.1 external run is a check of the messages the station sends, not the
+coverage a 2.0.1 external run gives.
 
 To run the cases against a real charge point, start the mock CSMS on its own and point
 the station at it:

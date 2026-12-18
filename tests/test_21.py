@@ -164,5 +164,47 @@ class SchemaClaimTest(unittest.TestCase):
         self.assertNotIn("records the contradiction", case.notes)
 
 
+
+class ExternalModeFlags21Test(unittest.TestCase):
+    """What a 2.1 external run must skip rather than judge."""
+
+    def test_cases_that_script_the_boot_response_need_a_controlled_boot(self) -> None:
+        from ocppconform import runner21
+
+        flagged = {case.id for case in runner21.register_all() if case.needs_controlled_boot}
+        self.assertEqual(flagged, {"TC_B_02_CS", "TC_B_03_CS", "TC_B_30_CS"})
+
+
+class V2xPowerTest(unittest.TestCase):
+    """The V2X cases check the power the EV asked for, not a number written into the case."""
+
+    def _context(self, *, external: bool, charge: int = 10000, discharge: int = 5000):
+        from ocppconform.cases21 import _v2x
+        from ocppconform.cp import ChargePointConfig
+
+        class Station:
+            cfg = ChargePointConfig(v2x_max_charge_power=charge, v2x_max_discharge_power=discharge)
+
+        Station.external = external
+
+        class Context:
+            cp = Station()
+
+        return _v2x, Context()
+
+    def test_the_suite_station_is_held_to_its_configured_power(self) -> None:
+        v2x, ctx = self._context(external=False, charge=7400, discharge=3700)
+        self.assertTrue(v2x.powers_match(ctx, {"maxChargePower": 7400, "maxDischargePower": 3700}))
+        self.assertFalse(v2x.powers_match(ctx, {"maxChargePower": 10000, "maxDischargePower": 5000}))
+
+    def test_a_real_station_is_checked_for_a_forwarded_power_at_all(self) -> None:
+        v2x, ctx = self._context(external=True)
+        self.assertTrue(v2x.powers_match(ctx, {"maxChargePower": 22000, "maxDischargePower": 11000}))
+        self.assertFalse(v2x.powers_match(ctx, {}))
+        self.assertFalse(v2x.powers_match(ctx, {"maxChargePower": 22000}))
+        self.assertFalse(v2x.powers_match(ctx, {"maxChargePower": 0, "maxDischargePower": 0}))
+        self.assertTrue(v2x.powers_match(ctx, {"maxChargePower": 22000}, discharge=False))
+
+
 if __name__ == "__main__":
     unittest.main()

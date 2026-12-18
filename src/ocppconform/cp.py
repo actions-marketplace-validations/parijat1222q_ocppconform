@@ -186,6 +186,11 @@ class ChargePointConfig:
     display_languages: tuple[str, ...] = ("en", "de")
     der_control_types: tuple[str, ...] = ("FixedVar", "LimitMaxDischarge")
     v2x_session: bool = False
+    #: The power the EV in this station's V2X session says it can take and give, in watts.
+    #: A case compares the needs the station forwards with these numbers; against a real
+    #: station the EV is its own and the case can only check that the numbers are there.
+    v2x_max_charge_power: int = 10000
+    v2x_max_discharge_power: int = 5000
     #: The charging profile purposes this station accepts. A purpose it does not accept is
     #: refused with UnsupportedPurpose, which is what a station without that capability does.
     supported_purposes: tuple[str, ...] = (
@@ -3196,7 +3201,10 @@ class ReferenceChargePoint:
             return {}
         if self.cfg.v2x_session:
             self.ev_control_mode = self.cfg.v2x_control_mode
-            parameters: dict = {"maxChargePower": 10000, "maxDischargePower": 5000}
+            parameters: dict = {
+                "maxChargePower": self.cfg.v2x_max_charge_power,
+                "maxDischargePower": self.cfg.v2x_max_discharge_power,
+            }
             if target_energy is not None:
                 parameters["evTargetEnergyRequest"] = target_energy
             requested = self.cfg.v2x_requested_mode

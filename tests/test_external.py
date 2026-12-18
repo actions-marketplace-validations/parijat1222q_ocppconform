@@ -345,5 +345,41 @@ class PrepareAuthorizationTest(unittest.TestCase):
         self.assertEqual(actions, ["GetVariables", "GetVariables"])
 
 
+
+class StationMemberTest(unittest.TestCase):
+    """A member only the reference station has is a skip, never an error.
+
+    A real station does not expose its reservation list, its display or its transaction
+    object to a CSMS. A case that reads one used to fail with an AttributeError, which the
+    runner reports as an error and a reader takes for a station fault.
+    """
+
+    def _cp(self) -> "external.ExternalChargePoint":
+        return external.ExternalChargePoint(ChargePointConfig(), FakeCSMS())  # type: ignore[arg-type]
+
+    def test_an_unimplemented_member_skips_and_names_itself(self) -> None:
+        cp = self._cp()
+        with self.assertRaises(external.ActionUnavailable) as caught:
+            cp.driver_display
+        self.assertIn("driver_display", str(caught.exception))
+
+    def test_it_is_an_attribute_error_so_probes_keep_working(self) -> None:
+        cp = self._cp()
+        self.assertEqual(getattr(cp, "driver_display", "absent"), "absent")
+        self.assertFalse(hasattr(cp, "reservations"))
+
+    def test_a_known_station_member_keeps_its_own_reason(self) -> None:
+        cp = self._cp()
+        with self.assertRaises(external.ActionUnavailable) as caught:
+            cp.auth
+        self.assertIn("lives inside the charge point", str(caught.exception))
+
+    def test_underscore_names_stay_plain_attribute_errors(self) -> None:
+        cp = self._cp()
+        with self.assertRaises(AttributeError) as caught:
+            cp._asyncio_future_blocking
+        self.assertNotIsInstance(caught.exception, external.ActionUnavailable)
+
+
 if __name__ == "__main__":
     unittest.main()

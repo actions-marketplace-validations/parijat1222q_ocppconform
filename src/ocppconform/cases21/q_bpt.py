@@ -7,7 +7,7 @@ from dataclasses import replace
 from ..case import CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
-from . import case21
+from . import _v2x, case21
 
 BLOCK = "Q"
 
@@ -86,7 +86,7 @@ async def tc_q_101_cs_21(ctx: CaseContext) -> None:
     parameters = needs.get("v2xChargingParameters") or {}
     ctx.check(
         "TC_Q_101: the needs carry the V2X charging parameters",
-        parameters.get("maxChargePower") == 10000 and parameters.get("maxDischargePower") == 5000,
+        _v2x.powers_match(ctx, parameters),
         f"v2xChargingParameters={parameters}",
     )
     profile = await ctx.send(
@@ -261,8 +261,7 @@ async def tc_q_102_cs_21(ctx: CaseContext) -> None:
     ctx.check(
         "TC_Q_102: the needs keep the V2X charging parameters and the control mode",
         needs.get("controlMode") == "ScheduledControl"
-        and parameters.get("maxChargePower") == 10000
-        and parameters.get("maxDischargePower") == 5000,
+        and _v2x.powers_match(ctx, parameters),
         f"needs={needs}",
     )
     await ctx.settle(0.4)
@@ -319,7 +318,7 @@ async def tc_q_104_cs_21(ctx: CaseContext) -> None:
         "TC_Q_104: the needs the station forwards ask for a bidirectional transfer",
         needs.get("requestedEnergyTransfer") in ("AC_BPT", "DC_BPT")
         and needs.get("controlMode") == "ScheduledControl"
-        and (needs.get("v2xChargingParameters") or {}).get("maxDischargePower") == 5000,
+        and _v2x.powers_match(ctx, needs.get("v2xChargingParameters")),
         f"needs={needs}",
     )
     profile = await ctx.send(

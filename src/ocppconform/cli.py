@@ -217,6 +217,18 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             },
         )
     )
+    if protocol == "1.6" and cfg.get("run", "external_url"):
+        # Refused rather than ignored: a 1.6 run that quietly fell back to the suite's own
+        # station would report "passed" for a station it never spoke to.
+        print(
+            "error: OCPP 1.6 external mode is not implemented. --external points the 2.0.1 and 2.1 "
+            "cases at a charge point that dials in to the suite's mock CSMS; the 1.6 cases have no "
+            "such path and run only against the suite's own 1.6 reference station. Nothing was run. "
+            "Drop --external to run the 1.6 cases in simulated mode, or use --protocol 2.0.1 or "
+            "--protocol 2.1 against a real station.",
+            file=sys.stderr,
+        )
+        return 2
     print(config_mod.header(cfg))
     cases, not_run, declaration = _apply_pics(
         cases, getattr(args, "pics", None) or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")

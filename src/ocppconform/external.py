@@ -29,6 +29,16 @@ class ActionUnavailable(RuntimeError):
     """A case asked for something only a physical charge point can do."""
 
 
+class StationInternal(ActionUnavailable, AttributeError):
+    """A case reached a member that only the suite's own station has.
+
+    It is an ActionUnavailable, so the runner reports a skip with this reason instead of
+    blaming the station with an error, and an AttributeError as well, so the ordinary
+    attribute probes (`getattr(cp, name, default)`, `hasattr`) keep working on the
+    driver instead of raising out of a default lookup.
+    """
+
+
 class ExternalChargePoint:
     """CSMS-side driver for a charge point that is already connected."""
 
@@ -85,12 +95,19 @@ class ExternalChargePoint:
     )
 
     def __getattr__(self, name: str):
+        # Underscore names are the interpreter's and the libraries': a probe for one of
+        # those is not a case reading the station, so it stays an ordinary AttributeError.
+        if name.startswith("_"):
+            raise AttributeError(name)
         if name in type(self).STATION_INTERNAL:
-            raise ActionUnavailable(
+            raise StationInternal(
                 f"the case reads the station's own {name!r}, which lives inside the charge point "
                 "and is not visible to a CSMS"
             )
-        raise AttributeError(name)
+        raise StationInternal(
+            f"the case reaches the station's own {name!r}, which only the suite's reference station "
+            "has; a real charge point does not expose it to a CSMS, so the case cannot run here"
+        )
 
     # ------------------------------------------------------------- lifecycle
     async def connect(self, url: str | None = None) -> None:

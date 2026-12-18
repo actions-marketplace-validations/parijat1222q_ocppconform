@@ -24,7 +24,11 @@ Two modes share the same cases:
   charge point to dial in, and runs the cases in sequence over that one
   connection. There is no isolation, so the runner re-registers the charge point
   between cases, drops scripted responses and drains queues, and the report says
-  which mode ran.
+  which mode ran. External mode covers OCPP 2.0.1 and 2.1: the 1.6 cases are
+  written against the in-process 1.6 station and the CLI refuses
+  `--protocol 1.6 --external` rather than simulating a run it was asked to point at
+  hardware. A case that reads the reference station's own state (its authorization
+  cache, its display, its EV) skips in external mode with the member named.
 
 ## Layers
 

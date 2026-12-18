@@ -34,6 +34,25 @@ class ScopedRunTest(unittest.TestCase):
         report = json.loads((out / "suite.json").read_text())
         self.assertEqual([case["id"] for case in report["cases"]], ["TC_019_CS"])
 
+    def test_external_mode_is_refused_instead_of_simulated(self) -> None:
+        """A 1.6 run pointed at a station must fail loudly, not test the suite's own one."""
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path as _Path
+
+        root = _Path(__file__).resolve().parents[1]
+        out = _Path(tempfile.mkdtemp())
+        env = dict(os.environ, PYTHONPATH=str(root / "src"))
+        completed = subprocess.run(
+            [sys.executable, "-m", "ocppconform", "run", "--protocol", "1.6", "--quiet",
+             "--out", str(out), "--case", "TC_019_CS", "--external", "ws://127.0.0.1:9001/CP001"],
+            cwd=root, env=env, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(completed.returncode, 2, completed.stderr)
+        self.assertIn("1.6 external mode is not implemented", completed.stderr)
+        self.assertFalse((out / "suite.json").exists(), "a refused run wrote a report")
+
 
 class Cases16Test(unittest.TestCase):
     @classmethod

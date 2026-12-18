@@ -14,7 +14,7 @@ from dataclasses import replace
 from ..case import CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
-from . import case21
+from . import _v2x, case21
 
 BLOCK = "Q"
 
@@ -114,7 +114,7 @@ async def tc_q_100_cs_21(ctx: CaseContext) -> None:
         bool(needs)
         and charging_needs.get("requestedEnergyTransfer") == "DC_BPT"
         and charging_needs.get("controlMode") == "DynamicControl"
-        and (charging_needs.get("v2xChargingParameters") or {}).get("maxDischargePower") == 5000,
+        and _v2x.powers_match(ctx, charging_needs.get("v2xChargingParameters")),
         f"needs={needs}",
     )
 
@@ -1060,14 +1060,14 @@ async def tc_q_130_cs_21(ctx: CaseContext) -> None:
     ctx.check(
         "TC_Q_130: the first needs ask for V2X energy transfer with a discharge power",
         first.get("requestedEnergyTransfer") == ctx.cp.cfg.v2x_requested_mode
-        and (first.get("v2xChargingParameters") or {}).get("maxDischargePower") == 5000,
+        and _v2x.powers_match(ctx, first.get("v2xChargingParameters")),
         f"needs={first}",
     )
     ctx.check(
         "TC_Q_130: the first needs name the modes the station can offer in scheduled control",
         first.get("controlMode") == "ScheduledControl"
         and list(first.get("availableEnergyTransfer") or []) == list(ctx.cp.cfg.v2x_available_modes)
-        and (first.get("v2xChargingParameters") or {}).get("maxChargePower") == 10000,
+        and _v2x.powers_match(ctx, first.get("v2xChargingParameters")),
         f"needs={first}",
     )
     ctx.check(
@@ -1092,6 +1092,6 @@ async def tc_q_130_cs_21(ctx: CaseContext) -> None:
         "TC_Q_130: the second needs keep the offered modes and the scheduled control mode",
         second.get("controlMode") == "ScheduledControl"
         and list(second.get("availableEnergyTransfer") or []) == list(ctx.cp.cfg.v2x_available_modes)
-        and (second.get("v2xChargingParameters") or {}).get("maxChargePower") == 10000,
+        and _v2x.powers_match(ctx, second.get("v2xChargingParameters"), discharge=False),
         f"needs={second}",
     )

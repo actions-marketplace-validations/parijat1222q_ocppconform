@@ -193,6 +193,7 @@ async def tc_b_01_cs(ctx: CaseContext) -> None:
         expected_case="TC_B_02_CS",
         expected_check="RequestStartTransaction while Pending is answered Rejected",
     ),
+    needs_controlled_boot=True,
 )
 async def tc_b_02_cs(ctx: CaseContext) -> None:
     ctx.csms.override_next("BootNotification", {"status": "Pending", "interval": 300, "currentTime": common.now()})
@@ -280,6 +281,7 @@ async def tc_b_02_cs(ctx: CaseContext) -> None:
         expected_case="TC_B_03_CS",
         expected_check="no OCPP message is sent between the Rejected response and the retry",
     ),
+    needs_controlled_boot=True,
 )
 async def tc_b_03_cs(ctx: CaseContext) -> None:
     interval = 1
@@ -344,6 +346,7 @@ async def tc_b_03_cs(ctx: CaseContext) -> None:
         expected_case="TC_B_30_CS",
         expected_check="GetBaseReport is answered with CALLERROR SecurityError",
     ),
+    needs_controlled_boot=True,
 )
 async def tc_b_30_cs(ctx: CaseContext) -> None:
     ctx.csms.set_default("BootNotification", {"status": "Rejected", "interval": 300, "currentTime": common.now()})

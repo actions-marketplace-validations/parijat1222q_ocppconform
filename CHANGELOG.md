@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+External mode now says what it covers, and stops reporting work it did not do.
+
+- `--protocol 1.6 --external` is refused with exit code 2 and an error that names the
+  limit. The 1.6 cases have no external path: the run used to fall through to the
+  suite's own 1.6 station and report a pass for a charge point it never spoke to.
+- A case that reaches a member only the reference station has (its reservations, its
+  display, its charging-profile store, the running transaction) now skips with that
+  member named, in every protocol, instead of failing as an error that reads like a
+  station fault. Against the reference station in external mode, the 16 2.0.1 cases
+  that reported `AttributeError` are now skips, and the 2.1 list reports none. The
+  exception is still an `AttributeError`, so `getattr(cp, name, default)` and
+  `hasattr` keep working on the driver.
+- The 2.1 cases that script the station's boot response (TC_B_02_CS, TC_B_03_CS,
+  TC_B_30_CS) carry `needs_controlled_boot`, as their 2.0.1 counterparts already did,
+  so they skip in external mode instead of failing on a boot the suite did not trigger.
+- The V2X power the cases assert is the EV's configured power
+  (`ChargePointConfig.v2x_max_charge_power` and `v2x_max_discharge_power`), not a
+  literal 10000/5000. Against a real station the cases check that a charge power and a
+  discharge power were forwarded at all, instead of requiring the suite's own rating.
+- README and `docs/DESIGN.md` say that external mode covers 2.0.1 and 2.1, that 1.6 is
+  simulated only, and where a 2.1 external run gives less than a 2.0.1 one.
+
 ## 1.1.0 - 18 December 2026
 
 Three capabilities, and the fixes that came out of running them. No case, assertion or
