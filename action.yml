@@ -135,3 +135,8 @@ runs:
           ${{ inputs.out }}
           ${{ inputs.junit }}
         if-no-files-found: warn
+        # A caller that uses the action twice in one job (a green run and a deliberately
+        # failing one, say) would otherwise fail the second use, because upload-artifact
+        # refuses a name that already exists in the run. The second run's report
+        # replaces the first; give artifact-name a different value to keep both.
+        overwrite: true

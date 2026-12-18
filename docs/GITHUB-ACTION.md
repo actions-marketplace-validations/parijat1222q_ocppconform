@@ -88,6 +88,11 @@ yourself that a green run means something.
 | `python-version` | `3.10` | Python for the run. The suite needs 3.10 or newer. |
 | `artifact-name` | `ocppconform-report` | Name of the uploaded artifact. |
 
+Two things about the artifact: it is uploaded even when the run fails, and a second use
+of the action in the same job replaces the first run's artifact, because a workflow
+cannot hold two artifacts of the same name. Give `artifact-name` a different value per
+step if you want to keep both.
+
 ## Outputs
 
 | Output | What it is |
