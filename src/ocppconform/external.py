@@ -669,6 +669,79 @@ class ExternalChargePoint:
                 "here; a laboratory sets these before the run."
             )
 
+    async def restore_connectors(self) -> None:
+        """Put every connector back in service after a case, whatever the case left behind.
+
+        One connection carries the whole run, so a case that takes a connector out of
+        service - ChangeAvailability, a reservation, a transaction that never ended - would
+        otherwise hand that state to every case after it. A CSMS cannot read a connector's
+        state, so this asks the station to report it, makes the ones that are not Available
+        operative again, and asks once more. What it cannot restore is recorded in
+        ``errors`` for the report rather than failing the run: the next case's own checks
+        are the place a station that will not come back is judged.
+        """
+        wanted = list(self.cfg.connectors)
+        if not wanted:
+            return
+        try:
+            for evse_id, connector_id in wanted:
+                await self.csms.call(
+                    "TriggerMessage",
+                    {
+                        "requestedMessage": "StatusNotification",
+                        "evse": {"id": evse_id, "connectorId": connector_id},
+                    },
+                    timeout=5,
+                )
+            await asyncio.sleep(0.3)
+            states = self._connector_states()
+            out_of_service = [
+                (evse_id, connector_id)
+                for evse_id, connector_id in wanted
+                if states.get((evse_id, connector_id)) not in (None, "Available")
+            ]
+            if not out_of_service:
+                return
+            for evse_id, connector_id in out_of_service:
+                await self.csms.call(
+                    "ChangeAvailability",
+                    {
+                        "operationalStatus": "Operative",
+                        "evse": {"id": evse_id, "connectorId": connector_id},
+                    },
+                    timeout=5,
+                )
+            await asyncio.sleep(0.3)
+            still = {
+                key: state
+                for key, state in self._connector_states().items()
+                if key in out_of_service and state not in (None, "Available")
+            }
+            if still:
+                self.errors.append(
+                    "connector restore: the station did not report these connectors Available again: "
+                    + ", ".join(f"evse {evse} connector {connector} ({state})" for (evse, connector), state in still.items())
+                )
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            self.errors.append(f"connector restore: {type(exc).__name__}: {exc}")
+
+    def _connector_states(self) -> dict[tuple[int, int], str]:
+        """The last status each connector reported on this connection."""
+        states: dict[tuple[int, int], str] = {}
+        for frame in self.connection_calls("StatusNotification"):
+            payload = frame.payload or {}
+            evse = payload.get("evse") or {}
+            # StatusNotification carries evseId and connectorId at the top level; a few
+            # stations wrap them, so both shapes are read.
+            key = (
+                int(evse.get("id", payload.get("evseId", 0))),
+                int(evse.get("connectorId", payload.get("connectorId", 0))),
+            )
+            status = payload.get("connectorStatus")
+            if status:
+                states[key] = status
+        return states
+
     async def restore_configuration(self) -> None:
         """Put back every value this case changed on the station."""
         while self._changed_variables:

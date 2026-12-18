@@ -571,6 +571,19 @@ class SuiteRunner:
                                 await csms.reopen_listener(listener)
                             except Exception:
                                 pass
+                    # One connection carries the run: the device-model values this case
+                    # set, and the connector state it left, would otherwise be the next
+                    # case's starting state.
+                    # A station that will not put its state back is a finding about the
+                    # station, not a failed case: the case's own checks already ran.
+                    try:
+                        await cp.restore_configuration()
+                    except Exception as exc:
+                        cp.errors.append(f"could not restore device model: {exc}")
+                    try:
+                        await cp.restore_connectors()
+                    except Exception as exc:
+                        cp.errors.append(f"could not restore connectors: {exc}")
         except _SetupFailed as exc:
             status = "error"
             error = str(exc)
