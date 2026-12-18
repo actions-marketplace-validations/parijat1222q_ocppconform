@@ -44,6 +44,10 @@ class Case:
     #: The case asserts on the CSMS's own answer to a boot it triggers (Pending, Rejected).
     #: Against a station that dialled in the boot is already past, so external mode skips it.
     needs_controlled_boot: bool = False
+    #: The case needs the suite to present a specific TLS listener (a bad certificate, a
+    #: legacy TLS version) and to watch the station refuse it. A station that dialled in to
+    #: the run's own endpoint is already connected, so external mode skips the case.
+    needs_tls_listener: bool = False
     #: The injected fault this case must catch, if one is declared.
     fault: FaultSpec | None = None
     #: Notes shown in the report (limits, configuration used).
@@ -76,6 +80,7 @@ class Case:
             "needs_physical_action": self.needs_physical_action,
             "needs_cold_boot": self.needs_cold_boot,
             "needs_controlled_boot": self.needs_controlled_boot,
+            "needs_tls_listener": self.needs_tls_listener,
             "notes": self.notes,
             "fault": self.fault.name if self.fault else None,
         }
@@ -100,6 +105,7 @@ def case(
     needs_physical_action: bool = False,
     needs_cold_boot: bool = False,
     needs_controlled_boot: bool = False,
+    needs_tls_listener: bool = False,
     fault: FaultSpec | None = None,
     notes: str = "",
     csms_tls: ServerOptions | None = None,
@@ -125,6 +131,7 @@ def case(
                 needs_physical_action=needs_physical_action,
                 needs_cold_boot=needs_cold_boot,
                 needs_controlled_boot=needs_controlled_boot,
+                needs_tls_listener=needs_tls_listener,
                 fault=fault,
                 notes=notes,
                 csms_tls=csms_tls,
@@ -241,6 +248,13 @@ class CaseContext:
         calls = [f for f in self.frames() if f.direction == "cp->csms" and f.kind == "CALL"]
         if action:
             calls = [f for f in calls if f.action == action]
+        if getattr(self.cp, "external", False):
+            # A station that dialled in sent its boot and its startup messages before this
+            # case's window opened. They are this connection's calls, and a case that asks
+            # "did the station boot" is asking about them, not about the window.
+            seen = {f.unique_id for f in calls}
+            earlier = [f for f in self.cp.connection_calls(action) if f.unique_id not in seen]
+            calls = earlier + calls
         return calls
 
     def csms_calls(self, action: str | None = None) -> list[FrameRecord]:
