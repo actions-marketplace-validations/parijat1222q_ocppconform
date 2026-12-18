@@ -239,19 +239,24 @@ fault bends.
   key: it emits a `signedMeterValue` block with the right shape and a placeholder
   payload. Cases assert the structure, never a signature.
 - **Certificates are fixtures, not a PKI.** The PEM files in
-  `src/ocppconform/certs` are generated test certificates. The station checks
-  structure, validity window and CA flag; it does not verify a signature chain.
-  The contract certificates carry a validity window wide enough that the suite does
-  not go red on a calendar date.
+  `src/ocppconform/certs` are generated test certificates. `x509.verify_chain`
+  checks structure, validity window, CA flag and host name, and verifies every
+  signature in the chain: RSA PKCS#1 v1.5 with SHA-1, SHA-256, SHA-384 or SHA-512,
+  and ECDSA over P-256 with SHA-256, pinned to Wycheproof vectors in
+  `tests/test_x509_signatures.py`. An algorithm or curve it does not implement is
+  reported as unverifiable, never accepted. Revocation is not checked. The contract
+  certificates carry a validity window wide enough that the suite does not go red on
+  a calendar date.
 - **Timing is compressed.** Intervals the specification describes in minutes are
   configured to seconds in the cases. Message content and order are what is
   checked, not real-world pacing.
-- **Plug and Charge is exercised, but its certificate checks are structural.** The
-  station validates a contract certificate chain the way it can without a crypto
-  library: it parses, every certificate is valid now, a trusted mobility operator
-  root issued the leaf, and the leaf names an EMAID. It does not verify the
-  signature and it does not call the OCSP responder it names, so the plug-and-charge
-  cases assert the decision and the messages, not proof of the chain. Authorization
+- **Plug and Charge is exercised, but its chain decision is name-based.** The
+  contract-certificate store (`pnc.py`) parses the chain, requires every certificate
+  to be valid now, requires a trusted mobility operator root to have issued the leaf,
+  and requires the leaf to name an EMAID; it does not verify the signatures itself and
+  it does not call the OCSP responder the leaf names. The `CertificateSigned` path in
+  the reference station does verify signatures through `x509.verify_chain`. The
+  plug-and-charge cases assert the decision and the messages, not proof of the chain. Authorization
   is otherwise EIM with an ISO14443 idToken, group idTokens and the authorization
   cache.
 - **One charge point at a time.** The mock CSMS serves a single session per run.

@@ -627,8 +627,12 @@ others, stated with what was actually done.
 - **Signed meter values are structural.** The reference station emits a
   `signedMeterValue` block with the right shape but no real signature: it holds no
   signing key. Cases assert the structure, and the suite says so.
-- **Certificates are checked for structure and validity window, not signatures.** The
-  fixtures in `src/ocppconform/certs` are generated test certificates.
+- **Certificate chains are verified, signatures included, but only for the algorithms
+  implemented here.** A chain is checked for structure, validity window, CA flag and
+  host name, and every signature in it is verified: RSA PKCS#1 v1.5 with SHA-1,
+  SHA-256, SHA-384 or SHA-512, and ECDSA over P-256 with SHA-256. A certificate signed
+  with any other algorithm or curve is reported as unverifiable rather than accepted.
+  The fixtures in `src/ocppconform/certs` are generated test certificates.
 - **Physical actions are simulated.** Cable in/out, parking bay occupancy, the EV
   suspending energy transfer, a firmware install and a reboot are all driven by the
   reference station's own state machine, or by a rig through the action API.

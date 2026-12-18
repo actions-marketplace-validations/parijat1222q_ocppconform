@@ -1,18 +1,19 @@
 """Just enough X.509 and PKCS#10 reading for the conformance cases.
 
-The suite has no runtime dependencies, so it cannot call a crypto library.  The
-cases do not need one: they assert on *what the charge point sends*, and on
-whether a TLS handshake was accepted or refused.  What they do need is to read
-a certificate or a CSR that crosses the wire and describe it - serial number,
-commonName, validity window, key size, subjectAltName - which is a DER parsing
-job, not a cryptography job.
+The suite has no runtime dependencies, so it cannot call a crypto library.  What the
+cases need from a certificate or a CSR that crosses the wire is its description -
+serial number, commonName, validity window, key size, subjectAltName - and, for a
+chain, whether the signatures actually hold.  The first is a DER parsing job.  The
+second is RSA PKCS#1 v1.5 (SHA-1, SHA-256, SHA-384, SHA-512) and ECDSA over P-256 with
+SHA-256, implemented here and pinned to published test vectors: RFC 8017 A.2.1 for the
+RSA encoding and RFC 6979 A.2.5 for the P-256 arithmetic.  A chain whose names line up
+but whose signature does not verify is the forgery a conformance run must not wave
+through, so :func:`verify_chain` now fails it with the reason.
 
-Deliberate limit: :func:`verify_chain` checks structure (issuer/subject links,
-validity windows, CA flag, host name) and does **not** verify signatures.  The
-reference charge point therefore accepts a certificate chain that is
-structurally right and issued by an installed root, which is exactly the
-distinction the Part 6 cases turn on.  Signature verification is not claimed
-anywhere in the reports.
+Deliberate limits: only the algorithms above are verified, a certificate signed with
+anything else is reported as unverifiable rather than accepted, and only the P-256
+curve is implemented.  The reference charge point therefore accepts a chain that is
+structurally right, issued by an installed root, and correctly signed.
 """
 
 from __future__ import annotations
@@ -36,6 +37,25 @@ OID_BASIC_CONSTRAINTS = "2.5.29.19"
 OID_RSA = "1.2.840.113549.1.1.1"
 OID_EC = "1.2.840.10045.2.1"
 OID_EC_P256 = "1.2.840.10045.3.1.7"
+OID_EC_P384 = "1.3.132.0.34"
+
+#: Signature algorithms this module verifies: OID -> (name, key family, hash).
+SIGNATURE_ALGORITHMS: dict[str, tuple[str, str, str]] = {
+    "1.2.840.113549.1.1.5": ("RSA PKCS#1 v1.5 with SHA-1", "rsa", "sha1"),
+    "1.2.840.113549.1.1.11": ("RSA PKCS#1 v1.5 with SHA-256", "rsa", "sha256"),
+    "1.2.840.113549.1.1.12": ("RSA PKCS#1 v1.5 with SHA-384", "rsa", "sha384"),
+    "1.2.840.113549.1.1.13": ("RSA PKCS#1 v1.5 with SHA-512", "rsa", "sha512"),
+    "1.2.840.10045.4.3.2": ("ECDSA P-256 with SHA-256", "ecdsa", "sha256"),
+}
+
+#: The DER DigestInfo prefix each hash needs inside an RSA PKCS#1 v1.5 signature
+#: (RFC 8017 section 9.2, note 1).
+_DIGEST_INFO = {
+    "sha1": bytes.fromhex("3021300906052b0e03021a05000414"),
+    "sha256": bytes.fromhex("3031300d060960864801650304020105000420"),
+    "sha384": bytes.fromhex("3041300d060960864801650304020205000430"),
+    "sha512": bytes.fromhex("3051300d060960864801650304020305000440"),
+}
 
 
 class X509Error(ValueError):
@@ -72,6 +92,15 @@ def _children(data: bytes, start: int, end: int):
     while offset < end:
         tag, cstart, cend = _tlv(data, offset)
         yield tag, cstart, cend
+        offset = cend
+
+
+def _children_at(data: bytes, start: int, end: int):
+    """Like :func:`_children`, and also says where each element's TLV begins."""
+    offset = start
+    while offset < end:
+        tag, cstart, cend = _tlv(data, offset)
+        yield tag, offset, cstart, cend
         offset = cend
 
 
@@ -193,6 +222,12 @@ class Certificate:
     key_bits: int = 0
     is_ca: bool = False
     san: list[str] = field(default_factory=list)
+    #: The DER of the signed part, the signature itself, its algorithm OID, and the
+    #: SubjectPublicKeyInfo, all kept so a chain can be verified rather than described.
+    tbs: bytes = b""
+    signature: bytes = b""
+    signature_oid: str = ""
+    spki: bytes = b""
 
     @property
     def common_name(self) -> str:
@@ -253,6 +288,7 @@ def parse_certificate(der: bytes) -> Certificate:
     if fields and fields[0][0] == 0xA0:  # [0] EXPLICIT version
         index = 1
     cert = Certificate(der=der)
+    cert.tbs = der[start:tbs_end]
     cert.serial = format(_der_int(der[fields[index][1] : fields[index][2]]), "x")
     index += 1  # serialNumber
     index += 1  # signature AlgorithmIdentifier
@@ -265,6 +301,9 @@ def parse_certificate(der: bytes) -> Certificate:
     cert.subject = _parse_name(der, fields[index][1], fields[index][2])
     index += 1
     cert.key_type, cert.key_bits = _spki_key_bits(der, fields[index][1], fields[index][2])
+    spans = list(_children_at(der, tbs_start, tbs_end))
+    if index < len(spans):
+        cert.spki = der[spans[index][1] : spans[index][3]]
     index += 1
     for tag, s, e in fields[index:]:
         if tag == 0xA3:  # [3] EXPLICIT extensions
@@ -283,6 +322,12 @@ def parse_certificate(der: bytes) -> Certificate:
                     pass
             if OID_SAN in extensions:
                 cert.san = _san_names(extensions[OID_SAN])
+    if len(parts) >= 3:
+        algorithm = list(_children(der, parts[1][1], parts[1][2]))
+        if algorithm:
+            cert.signature_oid = _oid(der[algorithm[0][1] : algorithm[0][2]])
+        bits = der[parts[2][1] : parts[2][2]]
+        cert.signature = bits[1:] if bits else b""
     return cert
 
 
@@ -358,6 +403,178 @@ class ChainCheck:
     reason: str = ""
 
 
+# ------------------------------------------------------------ signature check
+def _rsa_public_numbers(spki: bytes) -> tuple[int, int]:
+    """The modulus and the exponent of the RSAPublicKey inside a SubjectPublicKeyInfo."""
+    tag, start, end = _tlv(spki, 0)
+    fields = list(_children(spki, start, end))
+    if len(fields) < 2:
+        raise X509Error("malformed SubjectPublicKeyInfo")
+    bits = spki[fields[1][1] : fields[1][2]]
+    payload = bits[1:]
+    tag, s, e = _tlv(payload, 0)
+    inner = list(_children(payload, s, e))
+    if len(inner) < 2:
+        raise X509Error("malformed RSAPublicKey")
+    return (
+        _der_int(payload[inner[0][1] : inner[0][2]]),
+        _der_int(payload[inner[1][1] : inner[1][2]]),
+    )
+
+
+def _ec_public_point(spki: bytes) -> tuple[str, tuple[int, int]]:
+    """The named curve and the uncompressed point of an EC public key."""
+    tag, start, end = _tlv(spki, 0)
+    fields = list(_children(spki, start, end))
+    if len(fields) < 2:
+        raise X509Error("malformed SubjectPublicKeyInfo")
+    algorithm = list(_children(spki, fields[0][1], fields[0][2]))
+    curve = _oid(spki[algorithm[1][1] : algorithm[1][2]]) if len(algorithm) > 1 else ""
+    bits = spki[fields[1][1] : fields[1][2]]
+    point = bits[1:]
+    if not point or point[0] != 0x04:
+        raise X509Error("only an uncompressed EC point is supported")
+    size = (len(point) - 1) // 2
+    return curve, (
+        int.from_bytes(point[1 : 1 + size], "big"),
+        int.from_bytes(point[1 + size :], "big"),
+    )
+
+
+#: NIST P-256, the curve the OCPP certificate profile uses.
+_P256 = {
+    "p": 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF,
+    "a": 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFC,
+    "n": 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551,
+    "g": (
+        0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+        0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5,
+    ),
+}
+
+
+def _point_add(first, second, prime: int, a: int):
+    """Affine point addition on y^2 = x^3 + ax + b over GF(prime)."""
+    if first is None:
+        return second
+    if second is None:
+        return first
+    x1, y1 = first
+    x2, y2 = second
+    if x1 == x2 and (y1 + y2) % prime == 0:
+        return None
+    if first == second:
+        slope = (3 * x1 * x1 + a) * pow(2 * y1, -1, prime) % prime
+    else:
+        slope = (y2 - y1) * pow(x2 - x1, -1, prime) % prime
+    x3 = (slope * slope - x1 - x2) % prime
+    return x3, (slope * (x1 - x3) - y1) % prime
+
+
+def _point_mul(scalar: int, point, prime: int, a: int):
+    result = None
+    while scalar:
+        if scalar & 1:
+            result = _point_add(result, point, prime, a)
+        point = _point_add(point, point, prime, a)
+        scalar >>= 1
+    return result
+
+
+def _rsa_pkcs1_verify(
+    modulus: int, exponent: int, message: bytes, signature: bytes, hash_name: str
+) -> tuple[bool, str]:
+    """RSASSA-PKCS1-v1_5 verification (RFC 8017 section 8.2.2)."""
+    size = (modulus.bit_length() + 7) // 8
+    if len(signature) != size:
+        return False, f"the signature is {len(signature)} bytes and the key is {size}"
+    value = int.from_bytes(signature, "big")
+    if value >= modulus:
+        return False, "the signature is larger than the modulus"
+    encoded = pow(value, exponent, modulus).to_bytes(size, "big")
+    tail = _DIGEST_INFO[hash_name] + hashlib.new(hash_name, message).digest()
+    if size < len(tail) + 11:
+        return False, "the key is too small for this digest"
+    expected = b"\x00\x01" + b"\xff" * (size - len(tail) - 3) + b"\x00" + tail
+    if encoded != expected:
+        return False, "the encoded digest does not match the certificate"
+    return True, ""
+
+
+def _ecdsa_p256_verify(
+    point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
+) -> tuple[bool, str]:
+    """ECDSA verification over P-256 (SEC 1 section 4.1.4)."""
+    prime, a, order, generator = _P256["p"], _P256["a"], _P256["n"], _P256["g"]
+    try:
+        tag, start, end = _tlv(signature, 0)
+        parts = list(_children(signature, start, end))
+        r = _der_int(signature[parts[0][1] : parts[0][2]])
+        s = _der_int(signature[parts[1][1] : parts[1][2]])
+    except (X509Error, IndexError):
+        return False, "the ECDSA signature is not a DER SEQUENCE of two integers"
+    if not (1 <= r < order and 1 <= s < order):
+        return False, "the ECDSA signature is out of range"
+    digest = int.from_bytes(hashlib.new(hash_name, message).digest(), "big")
+    inverse = pow(s, -1, order)
+    u1 = digest * inverse % order
+    u2 = r * inverse % order
+    total = _point_add(
+        _point_mul(u1, generator, prime, a),
+        _point_mul(u2, point, prime, a),
+        prime,
+        a,
+    )
+    if total is None:
+        return False, "the ECDSA signature names the point at infinity"
+    if total[0] % order != r:
+        return False, "the ECDSA signature does not match the certificate"
+    return True, ""
+
+
+def _signature_reason(child: Certificate, issuer: Certificate) -> str:
+    """Empty when ``issuer`` really signed ``child``, otherwise what went wrong."""
+    spec = SIGNATURE_ALGORITHMS.get(child.signature_oid)
+    if spec is None:
+        named = child.signature_oid or "no algorithm"
+        return f"the certificate is signed with {named}, which this suite cannot verify"
+    name, family, hash_name = spec
+    if family == "rsa":
+        if issuer.key_type != "RSA":
+            return (
+                f"{child.common_name!r} is signed with {name} but its issuer holds "
+                f"a {issuer.key_type or 'unknown'} key"
+            )
+        try:
+            modulus, exponent = _rsa_public_numbers(issuer.spki)
+        except X509Error as exc:
+            return f"the public key of {issuer.common_name!r} cannot be read: {exc}"
+        ok, why = _rsa_pkcs1_verify(modulus, exponent, child.tbs, child.signature, hash_name)
+    else:
+        if issuer.key_type != "EC":
+            return (
+                f"{child.common_name!r} is signed with {name} but its issuer holds "
+                f"a {issuer.key_type or 'unknown'} key"
+            )
+        try:
+            curve, point = _ec_public_point(issuer.spki)
+        except X509Error as exc:
+            return f"the public key of {issuer.common_name!r} cannot be read: {exc}"
+        if curve != OID_EC_P256:
+            return (
+                f"{child.common_name!r} is signed with {name} on curve "
+                f"{curve or 'unknown'}, which this suite cannot verify"
+            )
+        ok, why = _ecdsa_p256_verify(point, child.tbs, child.signature, hash_name)
+    if ok:
+        return ""
+    detail = f": {why}" if why else ""
+    return (
+        f"the signature on {child.common_name!r} does not verify with the key in "
+        f"{issuer.common_name!r} ({name}){detail}"
+    )
+
+
 def verify_chain(
     chain: list[Certificate],
     roots: list[Certificate],
@@ -366,9 +583,13 @@ def verify_chain(
     when: datetime | None = None,
     require_client_auth: bool = False,
 ) -> ChainCheck:
-    """Structural chain check: links, validity windows, CA flag, host name.
+    """Chain check: links, validity windows, CA flag, host name, and every signature.
 
-    Signatures are not verified (see the module docstring).
+    Each certificate's signature is verified with its issuer's public key, the
+    installed root included, so a chain whose names line up but whose signature was
+    made by another key fails here and the reason says which certificate and which
+    algorithm.  An algorithm or curve this module does not implement is reported as
+    unverifiable rather than accepted.
     """
     if not chain:
         return ChainCheck(False, "empty certificate chain")
@@ -381,13 +602,19 @@ def verify_chain(
         return ChainCheck(False, "leaf certificate has no commonName")
     if host is not None and not leaf.matches_name(host):
         return ChainCheck(False, f"certificate names {leaf.san or [leaf.common_name]}, not {host!r}")
-    # Walk up: each certificate must be issued by a name in the chain or the roots.
+    # Walk up: each certificate must be signed by the next one, or by an installed root.
     current = leaf
     for _ in range(6):
         if current.issuer == current.subject:
-            if current.common_name in known:
-                return ChainCheck(True)
-            return ChainCheck(False, f"self-signed certificate {current.common_name!r} is not an installed root")
+            root = known.get(current.common_name)
+            if root is None:
+                return ChainCheck(False, f"self-signed certificate {current.common_name!r} is not an installed root")
+            reason = _signature_reason(current, root)
+            if reason:
+                return ChainCheck(False, reason)
+            if not root.valid_at(when):
+                return ChainCheck(False, f"root certificate {root.common_name!r} is expired")
+            return ChainCheck(True)
         parent = next((c for c in chain[1:] if c.subject == current.issuer), None)
         if parent is None:
             parent = next((c for c in roots if c.subject == current.issuer), None)
@@ -397,8 +624,16 @@ def verify_chain(
                 )
             if not parent.is_ca:
                 return ChainCheck(False, f"issuer {parent.common_name!r} is not a CA certificate")
+            reason = _signature_reason(current, parent)
+            if reason:
+                return ChainCheck(False, reason)
+            if not parent.valid_at(when):
+                return ChainCheck(False, f"issuer certificate {parent.common_name!r} is expired")
             return ChainCheck(True)
         if not parent.valid_at(when):
             return ChainCheck(False, f"issuer certificate {parent.common_name!r} is expired")
+        reason = _signature_reason(current, parent)
+        if reason:
+            return ChainCheck(False, reason)
         current = parent
     return ChainCheck(False, "certificate chain is too long")

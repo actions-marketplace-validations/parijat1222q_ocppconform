@@ -22,7 +22,7 @@ from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import NameOID
 
 OUT = Path(__file__).resolve().parent.parent / "src" / "ocppconform" / "certs"
@@ -221,6 +221,59 @@ def main() -> None:
     # signed by CA2 while the station only trusts CA1.
     (OUT / "chain-untrusted.pem").write_bytes(
         (OUT / "cp-renewed-cert-unknown.pem").read_bytes() + (OUT / "root-ca-1.pem").read_bytes()
+    )
+
+    # An EC P-256 root and leaf, so the ECDSA path in x509.py has a real chain to check.
+    ec_root_key = ec.generate_private_key(ec.SECP256R1())
+    ec_root = (
+        x509.CertificateBuilder()
+        .subject_name(name("ocppconform Test EC Root CA"))
+        .issuer_name(name("ocppconform Test EC Root CA"))
+        .public_key(ec_root_key.public_key())
+        .serial_number(0x4001)
+        .not_valid_before(NOW - dt.timedelta(days=30))
+        .not_valid_after(NOW + dt.timedelta(days=3650))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(ec_root_key, hashes.SHA256())
+    )
+    ec_leaf_key = ec.generate_private_key(ec.SECP256R1())
+    ec_leaf = (
+        x509.CertificateBuilder()
+        .subject_name(name("CP001"))
+        .issuer_name(ec_root.subject)
+        .public_key(ec_leaf_key.public_key())
+        .serial_number(0x4002)
+        .not_valid_before(NOW - dt.timedelta(days=30))
+        .not_valid_after(NOW + dt.timedelta(days=3650))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+        .sign(ec_root_key, hashes.SHA256())
+    )
+    write_key("ec-root.key", ec_root_key)
+    write_cert("ec-root.pem", ec_root)
+    write_key("ec-leaf.key", ec_leaf_key)
+    write_cert("ec-leaf.pem", ec_leaf)
+    (OUT / "chain-ec.pem").write_bytes(
+        (OUT / "ec-leaf.pem").read_bytes() + (OUT / "ec-root.pem").read_bytes()
+    )
+
+    # A forged chain: the leaf names CA1 as its issuer, but CA2 signed it.  It links by
+    # name and fails the signature check, which is the case x509.verify_chain must catch.
+    forged = (
+        x509.CertificateBuilder()
+        .subject_name(name("CP001"))
+        .issuer_name(ca1.subject)
+        .public_key(csr_key.public_key())
+        .serial_number(0x5001)
+        .not_valid_before(NOW - dt.timedelta(days=30))
+        .not_valid_after(NOW + dt.timedelta(days=3650))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+        .sign(ca2_key, hashes.SHA256())
+    )
+    write_cert("cp-renewed-cert-forged.pem", forged)
+    (OUT / "chain-forged.pem").write_bytes(
+        (OUT / "cp-renewed-cert-forged.pem").read_bytes() + (OUT / "root-ca-1.pem").read_bytes()
     )
 
     print(f"wrote {len(list(OUT.glob('*.pem')))} PEM files and {len(list(OUT.glob('*.key')))} keys to {OUT}")

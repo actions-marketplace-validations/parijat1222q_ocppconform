@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+Certificate chains are now verified, not just described.
+
+- `x509.verify_chain` verifies every signature in the chain, the installed root's
+  self-signature included: RSA PKCS#1 v1.5 with SHA-1, SHA-256, SHA-384 and SHA-512,
+  and ECDSA over P-256 with SHA-256, in pure Python and with no new dependency. A
+  chain whose names line up but whose signature was made by another key now fails,
+  and the reason names the certificate, the issuer and the algorithm. An algorithm or
+  curve the module does not implement is reported as unverifiable rather than
+  accepted. The arithmetic is pinned to Google's Wycheproof vectors (0.9rc5) in
+  `tests/test_x509_signatures.py`, and two new fixtures, `chain-forged.pem` and the
+  ECDSA `chain-ec.pem`, cover the forgery and the EC path.
+- The plug-and-charge decision path still uses its own name-based rule and does not
+  verify signatures; README, DESIGN.md and the `pnc` docstring say so, and point at
+  the path that does. Signed meter values stay structural: the reference station
+  holds no signing key.
+
 External mode now says what it covers, and stops reporting work it did not do.
 
 - `--protocol 1.6 --external` is refused with exit code 2 and an error that names the
