@@ -237,6 +237,17 @@ class SuiteResult:
         }
 
 
+def _needs_csms_authorization(case: Case) -> bool:
+    """True when the case configures something under AuthCtrlr, so it expects the CSMS to decide."""
+    if case.configure is None:
+        return False
+    try:
+        configured = case.configure(ChargePointConfig())
+    except Exception:  # noqa: BLE001 - a hook that needs more context is not this question
+        return False
+    return any(component == "AuthCtrlr" for component, _variable in configured.variables)
+
+
 def _station_events(cp) -> list[str]:
     """The station's own event log when the CP is the suite's own.
 
@@ -359,6 +370,7 @@ class SuiteRunner:
         connect_timeout: float = 120.0,
         on_case=None,
         actions_url: str | None = None,
+        clear_auth_cache: bool = False,
     ) -> SuiteResult:
         """Run cases against a charge point that dials in to the mock CSMS."""
         parsed = urlsplit(url)
@@ -380,6 +392,8 @@ class SuiteRunner:
 
             rig = ActionClient(actions_url)
         cp = ExternalChargePoint(replace(self.cp_config, identity=identity), csms, actions=rig)
+        # Off unless the run asked: clearing a station's authorization changes the station.
+        cp.clear_auth_cache = clear_auth_cache
         # The socket opens before the station has booted. Give the station its boot
         # before any case drives it: a TriggerMessage sent into a station that is still
         # booting makes some stacks boot twice, and one of them (EVerest 2025.10.0 /
@@ -519,6 +533,10 @@ class SuiteRunner:
                     if self.cp_config.variables.get(key) != value
                 }
                 await cp.apply_case_configuration(wanted)
+            if getattr(cp, "clear_auth_cache", False) and _needs_csms_authorization(case):
+                # A station that answers from its own cache never asks the CSMS, and the
+                # case is written for the CSMS's answer. Only when the run asked for it.
+                await cp.prepare_authorization()
             ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
             try:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))

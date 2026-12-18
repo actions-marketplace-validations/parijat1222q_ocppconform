@@ -256,6 +256,11 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         result = await runner.run_external(
             cases, external_url, connect_timeout=cfg.get("run", "external_wait"),
             actions_url=getattr(args, "actions", None) or cfg.get("run", "actions_url"),
+            clear_auth_cache=(
+                getattr(args, "clear_auth_cache", None)
+                if getattr(args, "clear_auth_cache", None) is not None
+                else cfg.get("run", "clear_auth_cache")
+            ),
             on_case=None if args.quiet else _print_case,
         )
     else:
@@ -849,6 +854,15 @@ def build_parser() -> argparse.ArgumentParser:
             "the station's action API (http://host:port), so the cases that need a cable "
             "plugged, a card presented, a parking bay or a power cycle run instead of being "
             "skipped"
+        ),
+    )
+    run.add_argument(
+        "--clear-auth-cache",
+        action="store_true",
+        default=None,
+        help=(
+            "before a case that needs the CSMS to authorize, clear the station's authorization "
+            "cache so it has to ask; off by default, because it changes the station"
         ),
     )
     run.add_argument("--wait", type=float, default=None, help="seconds to wait for the external charge point to connect")

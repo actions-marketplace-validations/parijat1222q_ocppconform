@@ -47,6 +47,9 @@ class FakeCSMS:
 
     #: Variables this station refuses to set, by name.
     rejects: set[str] = set()
+    #: What the station says about its local authorization list and its cache.
+    list_version: int | None = 0
+    clear_cache_status: str = "Accepted"
 
     async def call(self, action: str, payload: dict, timeout: float | None = None) -> dict:
         self.sent.append((action, payload))
@@ -63,6 +66,12 @@ class FakeCSMS:
                     }
                 ]
             }
+        if action == "GetLocalListVersion":
+            if self.list_version is None:
+                raise RuntimeError("the station does not answer GetLocalListVersion")
+            return {"versionNumber": self.list_version}
+        if action == "ClearCache":
+            return {"status": self.clear_cache_status}
         if action == "SetVariables":
             name = payload["setVariableData"][0]["variable"]["name"]
             if not self.accepts or name in self.rejects:
@@ -227,6 +236,65 @@ class CaseConfigurationTest(unittest.TestCase):
         asyncio.run(cp.apply_case_configuration({("TxCtrlr", "EVConnectionTimeOut"): "1"}))
         asyncio.run(cp.close())
         self.assertEqual(csms.sent[-1][1]["setVariableData"][0]["attributeValue"], "300")
+
+
+class PrepareAuthorizationTest(unittest.TestCase):
+    """Clearing a station's authorization so it has to ask the CSMS, and what it costs."""
+
+    def test_an_empty_local_list_is_cleared_and_reported(self):
+        csms = FakeCSMS()
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        asyncio.run(cp.prepare_authorization())
+        self.assertEqual([action for action, _ in csms.sent], ["GetLocalListVersion", "ClearCache"])
+
+    def test_a_local_list_with_entries_is_never_emptied(self):
+        csms = FakeCSMS()
+        csms.list_version = 3
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        with self.assertRaises(external.ActionUnavailable) as caught:
+            asyncio.run(cp.prepare_authorization())
+        self.assertIn("version 3", str(caught.exception))
+        self.assertNotIn("ClearCache", [action for action, _ in csms.sent])
+
+    def test_a_station_that_will_not_say_is_a_skip_not_a_guess(self):
+        csms = FakeCSMS()
+        csms.list_version = None
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        with self.assertRaises(external.ActionUnavailable):
+            asyncio.run(cp.prepare_authorization())
+        self.assertNotIn("ClearCache", [action for action, _ in csms.sent])
+
+    def test_a_refused_clear_cache_is_a_skip(self):
+        csms = FakeCSMS()
+        csms.clear_cache_status = "Rejected"
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        with self.assertRaises(external.ActionUnavailable) as caught:
+            asyncio.run(cp.prepare_authorization())
+        self.assertIn("Rejected", str(caught.exception))
+
+    def test_the_run_flag_is_off_by_default(self):
+        from ocppconform import config
+
+        setting = [s for s in config.SETTINGS if s.section == "run" and s.key == "clear_auth_cache"]
+        self.assertEqual(len(setting), 1)
+        self.assertIs(setting[0].default, False)
+
+    def test_only_a_case_that_configures_auth_needs_the_csms_to_decide(self):
+        from dataclasses import replace
+
+        from ocppconform import runner
+        from ocppconform.case import Case
+
+        def auth_case(config):
+            return replace(config, variables={("AuthCtrlr", "AuthEnabled"): "true"})
+
+        def plain_case(config):
+            return replace(config, variables={("TxCtrlr", "TxStopPoint"): "Authorized"})
+
+        base = dict(id="TC_X_01_CS", title="t", part6="t", purpose="t", run=None)
+        self.assertTrue(runner._needs_csms_authorization(Case(configure=auth_case, **base)))
+        self.assertFalse(runner._needs_csms_authorization(Case(configure=plain_case, **base)))
+        self.assertFalse(runner._needs_csms_authorization(Case(**base)))
 
 
 if __name__ == "__main__":

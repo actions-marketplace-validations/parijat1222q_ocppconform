@@ -200,6 +200,14 @@ SETTINGS: tuple[Setting, ...] = (
         "",
         "Action API of the rig driving an external station, so cases that need a physical action run.",
     ),
+    Setting(
+        "run",
+        "clear_auth_cache",
+        False,
+        "Before a case that needs the CSMS to authorize, clear the station's authorization cache "
+        "so it has to ask. Off by default: it changes the station, so a run has to ask for it.",
+        "bool",
+    ),
     Setting("run", "heartbeat_tolerance", 0.05, "Fractional slack allowed on a heartbeat interval.", "float"),
     Setting("run", "boot_retry_tolerance", 0.05, "Fractional slack allowed on a boot retry interval.", "float"),
     # -- meter values -----------------------------------------------------

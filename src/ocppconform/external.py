@@ -527,6 +527,58 @@ class ExternalChargePoint:
         accepted, _ = await self._set_variable("TxCtrlr", "EVConnectionTimeOut", str(int(seconds)))
         return accepted
 
+    async def prepare_authorization(self) -> None:
+        """Make the station ask the CSMS, when the run asked for that.
+
+        A station that authorizes from its own cache or its local authorization list never
+        sends an AuthorizeRequest, so a case written for CSMS authorization cannot run
+        against it. Clearing that is a change to somebody else's station, so it happens only
+        behind the run's own flag, and only when the suite can see that nothing is lost:
+
+        - the local authorization list is read with GetLocalListVersion first. OCPP has no
+          message that reads its entries, so a list with anything in it cannot be put back
+          afterwards; the case then skips and says so rather than emptying it.
+        - the authorization cache is cleared with ClearCache. A cache is not readable either,
+          but it holds nothing of its own: it refills from the next AuthorizeResponse, so
+          clearing it loses no configuration.
+        """
+        version = await self._local_list_version()
+        if version is None:
+            raise ActionUnavailable(
+                "the run asked to clear the station's authorization before this case, and the "
+                "station did not answer GetLocalListVersion, so the suite cannot tell whether it "
+                "holds a local authorization list it would not be able to put back"
+            )
+        if version:
+            raise ActionUnavailable(
+                f"the station holds a local authorization list (version {version}), and OCPP has no "
+                "message that reads its entries, so the suite cannot restore it after clearing it. "
+                "Clear the list before the run, or run without --clear-auth-cache"
+            )
+        status = await self._clear_cache()
+        if status != "Accepted":
+            raise ActionUnavailable(
+                f"the station did not accept ClearCache ({status}), so it may keep answering from "
+                "its own authorization cache and a case written for CSMS authorization cannot run"
+            )
+
+    async def _local_list_version(self) -> int | None:
+        """The station's local authorization list version, or None when it will not say."""
+        try:
+            answer = await self.csms.call("GetLocalListVersion", {}, timeout=5)
+        except Exception:  # noqa: BLE001
+            return None
+        version = (answer or {}).get("versionNumber")
+        return version if isinstance(version, int) else None
+
+    async def _clear_cache(self) -> str:
+        """ClearCache, and the status the station answered with."""
+        try:
+            answer = await self.csms.call("ClearCache", {}, timeout=5)
+        except Exception as exc:  # noqa: BLE001
+            return type(exc).__name__
+        return str((answer or {}).get("status") or "no status")
+
     async def apply_case_configuration(self, wanted: dict[tuple[str, str], str]) -> None:
         """Set the device-model values a case declares, on a station that is not the suite's.
 
