@@ -535,9 +535,11 @@ class ExternalChargePoint:
         against it. Clearing that is a change to somebody else's station, so it happens only
         behind the run's own flag, and only when the suite can see that nothing is lost:
 
-        - the local authorization list is read with GetLocalListVersion first. OCPP has no
-          message that reads its entries, so a list with anything in it cannot be put back
-          afterwards; the case then skips and says so rather than emptying it.
+        - the local authorization list is read with GetLocalListVersion first. That message
+          returns a version number and nothing else: OCPP 2.0.1 has no message that reads the
+          entries of a local authorization list, so a list with anything in it cannot be put
+          back by anyone, by this suite or by a laboratory's own tool. A station holding one
+          therefore skips, naming the version, rather than being quietly emptied.
         - the authorization cache is cleared with ClearCache. A cache is not readable either,
           but it holds nothing of its own: it refills from the next AuthorizeResponse, so
           clearing it loses no configuration.

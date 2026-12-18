@@ -76,6 +76,41 @@ Two lessons from that run belong here rather than in a commit message:
   laboratory initialises the station between cases; a CSMS cannot, which is the same
   boundary the PICS import records.
 
+## A limit of that stack: no parking bay
+
+The EVerest SIL demo models two EVSEs with a car simulator. It does not model a car
+driving into a parking bay, so `examples/everest_rig.py` answers `501` for
+`/parking-bay/{evse}/enter` and `/leave`, and the 12 cases in the 2.0.1 CS list that need
+a bay skip with that reason. It is not a defect in the station: a stack can be fully
+conformant and have nothing to say about a bay it does not model.
+
+For those 12 cases to run, a rig would have to model occupancy as its own state and feed
+it to the station's OCPP layer the way a bay sensor does: a `ParkingBayOccupancy`
+condition that the station can read before it starts a session, plus a bay status the
+CSMS is told about. That is a capability the stack does not have, and a rig that
+pretended to have it would make the demo claim something the station cannot do. The suite
+would rather skip 12 cases with a reason than pass them against a fiction.
+
+## Authorization the CSMS cannot see
+
+Two different things make a station answer a presented token without asking the CSMS, and
+they cannot be treated the same way:
+
+- **The authorization cache.** `ClearCache` empties it, a cache holds no configuration of
+  its own, and it refills from the next `AuthorizeResponse`. Clearing it loses nothing.
+- **The local authorization list.** `GetLocalListVersion` returns a version number and
+  nothing else: OCPP 2.0.1 has no message that reads the entries of a local authorization
+  list. A list with anything in it therefore cannot be put back, by this suite or by a
+  laboratory's own tool, so clearing one would be an unrecoverable change to somebody
+  else's station.
+
+`run --clear-auth-cache` (or `run.clear_auth_cache` in the configuration) is off by
+default. When it is on and a case's `configure` hook sets something under `AuthCtrlr`, the
+driver reads the list version first: version 0 means nothing to lose, so it sends
+`ClearCache`; a version above 0 means the case skips, naming the version and saying the
+suite cannot restore what it would have to empty. A station that will not answer
+`GetLocalListVersion`, or refuses `ClearCache`, is a skip for the same reason.
+
 ## What it does not do
 
 - **It does not read the station's internal state.** A case that asserts on the
