@@ -49,6 +49,33 @@ With the rig in place, `TC_B_01_CS` (which needs a cold boot) passes instead of 
 15 of 15 checks. `src/ocppconform/actions.py` is the server half of that, and it is the
 reference a vendor's rig is written against.
 
+## A worked rig: EVerest
+
+`examples/everest_rig.py` is a complete rig for a station built from everest-core's SIL
+demo, so the table above has a running example and not only a table. It answers the
+suite's action API and publishes to the topics EVerest already exposes: the car
+simulator's charging-session commands for plug-in, plug-out, suspend and resume, the
+manual token provider for an idToken, and the manager process for a cold boot. It needs
+no package beyond the standard library.
+
+Run against a two-EVSE EVerest stack and the blank 2.0.1 CS declaration, the same 122
+cases that skipped 70 before the action API skipped 50 with it: 20 of those 70 became
+results (12 pass, 7 fail, 1 error). The 50 that remain are state a CSMS cannot see (the
+EV's cable and state of charge, the unit's faults and certificates, a boot the suite
+must trigger, the suite's own TLS listener) plus the 12 parking-bay cases, which this
+rig answers `501` for because that stack models no bay to drive into.
+
+Two lessons from that run belong here rather than in a commit message:
+
+- **A rig's limits are not the station's results.** A `501` skips the case. Before that
+  was fixed, 12 parking-bay cases were reported as errors, which reads as a station
+  fault and is not one.
+- **One long run carries state between cases.** A rig that plugs a car in and never
+  plugs one out leaves a transaction open, and the next case sees a station that answers
+  `Scheduled` where a quiet station answers `Accepted`. That is the rig's doing. A
+  laboratory initialises the station between cases; a CSMS cannot, which is the same
+  boundary the PICS import records.
+
 ## What it does not do
 
 - **It does not read the station's internal state.** A case that asserts on the
