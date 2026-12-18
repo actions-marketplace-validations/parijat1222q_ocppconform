@@ -255,6 +255,7 @@ async def _cmd_run(args: argparse.Namespace) -> int:
     if external_url:
         result = await runner.run_external(
             cases, external_url, connect_timeout=cfg.get("run", "external_wait"),
+            actions_url=getattr(args, "actions", None) or cfg.get("run", "actions_url"),
             on_case=None if args.quiet else _print_case,
         )
     else:
@@ -642,7 +643,8 @@ async def _run_fault(name: str, args: argparse.Namespace):
     runner = SuiteRunner(faults=build([name]), case_timeout=args.case_timeout)
     if getattr(args, "external", None):
         result = await runner.run_external(
-            cases, args.external, connect_timeout=args.wait, on_case=None if args.quiet else _print_case
+            cases, args.external, connect_timeout=args.wait,
+            on_case=None if args.quiet else _print_case, actions_url=getattr(args, "actions", None)
         )
     else:
         result = await runner.run(cases)
@@ -789,11 +791,22 @@ async def _cmd_cp(args: argparse.Namespace) -> int:
                 return 1
             await asyncio.sleep(0.5)
     print(f"connected to {args.url} as {args.identity}")
+    rig = None
+    if getattr(args, "rig_port", None):
+        from .actions import ActionServer
+
+        # The reference station doubles as the example rig: the same contract a vendor
+        # implements for their own hardware, answered here by software.
+        rig = ActionServer(cp, asyncio.get_running_loop(), host="127.0.0.1", port=args.rig_port)
+        rig.start()
+        print(f"action API on {rig.url}")
     try:
         await cp.boot()
         print(f"boot status: {cp.registration_status}")
         await asyncio.sleep(args.hold)
     finally:
+        if rig is not None:
+            rig.stop()
         await cp.close()
     for error in cp.errors:
         print(f"error: {error}")
@@ -828,6 +841,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--quiet", action="store_true", help="no per-case progress output")
     run.add_argument("--json", action="store_true", help="also print the JSON report to stdout")
     run.add_argument("--external", metavar="URL", help="run against a charge point that dials in, e.g. ws://0.0.0.0:9000/CP001")
+    run.add_argument(
+        "--actions",
+        metavar="URL",
+        default=None,
+        help=(
+            "the station's action API (http://host:port), so the cases that need a cable "
+            "plugged, a card presented, a parking bay or a power cycle run instead of being "
+            "skipped"
+        ),
+    )
     run.add_argument("--wait", type=float, default=None, help="seconds to wait for the external charge point to connect")
     run.add_argument("--config", default=None, metavar="PATH",
                      help="configuration file (default: the first of ocppconform.toml, "
@@ -933,6 +956,13 @@ def build_parser() -> argparse.ArgumentParser:
     cp = sub.add_parser("cp", help="run the reference charge point against an external CSMS")
     cp.add_argument("--url", required=True)
     cp.add_argument("--identity", default="CP001")
+    cp.add_argument(
+        "--rig-port",
+        type=int,
+        default=None,
+        metavar="PORT",
+        help="also serve the action API on this port, so cases that need a physical action can run",
+    )
     cp.add_argument("--hold", type=float, default=5.0)
     cp.add_argument("--auto-heartbeat", action="store_true", help="send periodic Heartbeats like a real charge point")
     cp.add_argument("--interval", type=int, default=300, help="heartbeat interval in seconds")

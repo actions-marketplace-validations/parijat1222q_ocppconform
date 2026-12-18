@@ -1,0 +1,60 @@
+# The action API
+
+A CSMS can send messages and read the answers. It cannot plug a cable, present a card,
+move an EV into a parking bay or power cycle the unit. So a case that needs one of those
+is skipped when the station under test is somebody else's, and the suite says so rather
+than pretending.
+
+The Open Charge Alliance solves the same problem for a Charging Station software stack
+as the device under test: the vendor implements a small API the lab drives to perform
+those actions (OCPP 2.0.1 Test Procedure v3.2.1, §6.1.3). That document's wire format is
+distributed on application, so this is an equivalent of its **semantics**, not a copy of
+its format. Nothing here claims to be the OCA's interface.
+
+## What a rig has to answer
+
+`ocppconform run --external ws://host:9000/CP001 --actions http://host:9100` points the
+run at a rig that answers these. Every action answers `200` with a JSON body when it
+happened; `4xx` with `{"error": "..."}` when it did not; `501` when the rig cannot do
+that action at all, and the case then skips with that reason.
+
+| Method | Path | Meaning |
+| --- | --- | --- |
+| GET | `/state` | what the rig knows: `{"connectors": [{"evse_id": 1, "connector_id": 1}], "identity": "CP001"}` |
+| POST | `/cold-boot` | power cycle the unit; it dials in and boots again |
+| POST | `/connectors/{evse}/{connector}/plug-in` | the cable is connected |
+| POST | `/connectors/{evse}/{connector}/plug-out` | the cable is removed |
+| POST | `/tokens` | present an idToken: `{"token": "04A1B2C3"}` |
+| POST | `/connectors/{evse}/{connector}/suspend` | stop the energy transfer from the EV side |
+| POST | `/connectors/{evse}/{connector}/resume` | resume it |
+| POST | `/parking-bay/{evse}/enter` | the EV drives into the bay |
+| POST | `/parking-bay/{evse}/leave` | and out again |
+
+Per connector, not per station: a station with two connectors gets two plug-in actions,
+which is what the procedure asks for.
+
+## The reference rig
+
+The suite's own reference station is the worked example:
+
+```bash
+# terminal 1: the mock CSMS the suite drives, waiting for the station
+ocppconform run --external ws://0.0.0.0:9000/CP001 --wait 60 --actions http://127.0.0.1:9100
+
+# terminal 2: the station, with its action API on 9100
+ocppconform cp --url ws://127.0.0.1:9000/CP001 --identity CP001 --rig-port 9100 --hold 40
+```
+
+With the rig in place, `TC_B_01_CS` (which needs a cold boot) passes instead of skipping:
+15 of 15 checks. `src/ocppconform/actions.py` is the server half of that, and it is the
+reference a vendor's rig is written against.
+
+## What it does not do
+
+- **It does not read the station's internal state.** A case that asserts on the
+  authorization cache, the offline queue or the installed certificates still skips: an
+  action API drives actions, it does not make a CSMS able to see inside the unit.
+- **It is not the OCA's API.** The semantics follow §6.1.3; the paths and bodies above
+  are this suite's, and a lab running the official procedure will use the OCA's.
+- **It does not make a run a certification.** The same boundary as everywhere else: a
+  green run on a rig-driven station is a test result, not a certificate.

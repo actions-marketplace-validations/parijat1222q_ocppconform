@@ -194,6 +194,12 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("run", "name", "suite", "File stem for the reports."),
     Setting("run", "external_url", "", "Run against a charge point that dials in at this URL."),
     Setting("run", "external_wait", 120.0, "Seconds to wait for an external station to connect.", "float"),
+    Setting(
+        "run",
+        "actions_url",
+        "",
+        "Action API of the rig driving an external station, so cases that need a physical action run.",
+    ),
     Setting("run", "heartbeat_tolerance", 0.05, "Fractional slack allowed on a heartbeat interval.", "float"),
     Setting("run", "boot_retry_tolerance", 0.05, "Fractional slack allowed on a boot retry interval.", "float"),
     # -- meter values -----------------------------------------------------

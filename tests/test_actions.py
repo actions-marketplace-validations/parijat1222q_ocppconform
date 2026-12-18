@@ -1,0 +1,66 @@
+"""The action API, tested against the suite's own reference station as the rig."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+import unittest
+
+from ocppconform import actions
+from ocppconform.cp import ChargePointConfig, ReferenceChargePoint
+
+
+class ActionApiTest(unittest.TestCase):
+    def setUp(self):
+        # The rig hands each call to the station's own loop, so the loop runs for the test.
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(timeout=5)
+        self.loop.close()
+
+    def rig(self, station):
+        server = actions.ActionServer(station, self.loop)
+        server.start()
+        self.addCleanup(server.stop)
+        return actions.ActionClient(server.url)
+
+    def test_the_rig_answers_state_and_drives_the_station(self):
+        station = ReferenceChargePoint(ChargePointConfig())
+        client = self.rig(station)
+        state = client.state()
+        self.assertEqual(
+            state["connectors"],
+            [{"evse_id": 1, "connector_id": 1}, {"evse_id": 1, "connector_id": 2}],
+        )
+        client.enter_parking_bay(1)
+        client.plug_in(1, 1)
+        self.assertTrue(station.evs[(1, 1)].parked)
+        self.assertTrue(station.evs[(1, 1)].connected)
+        client.plug_out(1, 1)
+        self.assertFalse(station.evs[(1, 1)].connected)
+        client.leave_parking_bay(1)
+        self.assertFalse(station.evs[(1, 1)].parked)
+
+    def test_a_rig_that_cannot_do_an_action_says_so(self):
+        class Limited:
+            cfg = ChargePointConfig()
+
+            async def plug_in(self, *_args):
+                raise NotImplementedError("this rig has no cable to plug")
+
+        client = self.rig(Limited())
+        with self.assertRaises(actions.ActionNotSupported):
+            client.plug_in(1, 1)
+
+    def test_an_unreachable_rig_is_reported_as_a_failure_not_a_skip(self):
+        client = actions.ActionClient("http://127.0.0.1:9", timeout=1.0)
+        with self.assertRaises(actions.ActionFailed):
+            client.cold_boot()
+
+
+if __name__ == "__main__":
+    unittest.main()

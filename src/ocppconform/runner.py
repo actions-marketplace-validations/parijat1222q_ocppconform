@@ -343,6 +343,7 @@ class SuiteRunner:
         *,
         connect_timeout: float = 120.0,
         on_case=None,
+        actions_url: str | None = None,
     ) -> SuiteResult:
         """Run cases against a charge point that dials in to the mock CSMS."""
         parsed = urlsplit(url)
@@ -358,7 +359,12 @@ class SuiteRunner:
         except asyncio.TimeoutError:
             await csms.stop()
             raise RuntimeError(f"no charge point connected to {url} within {connect_timeout:.0f}s") from None
-        cp = ExternalChargePoint(replace(self.cp_config, identity=identity), csms)
+        rig = None
+        if actions_url:
+            from .actions import ActionClient
+
+            rig = ActionClient(actions_url)
+        cp = ExternalChargePoint(replace(self.cp_config, identity=identity), csms, actions=rig)
         # The socket opens before the station has booted. Give the station its boot
         # before any case drives it: a TriggerMessage sent into a station that is still
         # booting makes some stacks boot twice, and one of them (EVerest 2025.10.0 /
@@ -369,8 +375,11 @@ class SuiteRunner:
             pass
         results: list[CaseResult] = []
         try:
+            # With an action API the rig can do what the suite cannot: a case that needs a
+            # cable plugged, a card presented or a power cycle runs instead of skipping.
+            has_rig = getattr(cp, "actions", None) is not None
             for case in cases:
-                if case.needs_physical_action:
+                if case.needs_physical_action and not has_rig:
                     result = CaseResult(
                         case=case,
                         status="skip",
@@ -378,7 +387,7 @@ class SuiteRunner:
                         checks=[],
                         error="needs a physical action at the charge point; not run in external mode",
                     )
-                elif case.needs_cold_boot:
+                elif case.needs_cold_boot and not has_rig:
                     result = CaseResult(
                         case=case,
                         status="skip",

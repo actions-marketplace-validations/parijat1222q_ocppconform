@@ -25,7 +25,7 @@ class ActionUnavailable(RuntimeError):
 class ExternalChargePoint:
     """CSMS-side driver for a charge point that is already connected."""
 
-    def __init__(self, config: ChargePointConfig, csms: MockCSMS) -> None:
+    def __init__(self, config: ChargePointConfig, csms: MockCSMS, actions=None) -> None:
         self.cfg = config
         self.csms = csms
         self.registration_status: str | None = None
@@ -41,6 +41,10 @@ class ExternalChargePoint:
         #: the cases that need one are skipped before they read this.
         self.tls_failure_log: list[tuple[str, str, str]] = []
         self.external = True
+        #: The rig's action API, when the station under test has one. Without it the cases
+        #: that need hands are skipped; with it they run, which is the difference between
+        #: "works on the cases that need no hardware" and "works on the list".
+        self.actions = actions
         #: The station's device model is not visible from a CSMS, so the cases read the one
         #: the configuration declares. Anything the configuration does not say is the
         #: default the suite documents, not a guess about this station.
@@ -306,23 +310,39 @@ class ExternalChargePoint:
             timeout=5,
         )
 
-    # ------------------------------------------------- physical actions: no
+    # ------------------------------------------------- physical actions
+    def _rig(self, what: str):
+        if self.actions is None:
+            raise ActionUnavailable(
+                f"{what} is a physical action, and this run has no action API to perform it: "
+                "start the station's rig and pass --actions URL"
+            )
+        return self.actions
+
     @property
     def ev(self):
         raise ActionUnavailable(
             "the case needs the station's EV state (cable, state of charge, charging), "
-            "which a CSMS cannot see and cannot drive"
+            "which a CSMS cannot see; an action API can drive those actions but not read "
+            "the state a case asserts on"
         )
+
+    async def cold_boot(self) -> dict:
+        rig = self._rig("a cold boot")
+        rig.cold_boot()
+        return {"status": "booted"}
 
     async def enter_parking_bay(
         self, evse_id: int | None = None, connector_id: int | None = None
     ) -> None:
-        raise ActionUnavailable("driving into a parking bay is a physical action")
+        rig = self._rig("driving into a parking bay")
+        rig.enter_parking_bay(evse_id or 1)
 
     async def leave_parking_bay(
         self, evse_id: int | None = None, connector_id: int | None = None
     ) -> None:
-        raise ActionUnavailable("driving out of a parking bay is a physical action")
+        rig = self._rig("driving out of a parking bay")
+        rig.leave_parking_bay(evse_id or 1)
 
     @property
     def roots(self):
@@ -331,14 +351,36 @@ class ExternalChargePoint:
             "cannot see"
         )
 
-    async def plug_in(self) -> None:
-        raise ActionUnavailable("plugging a cable into the charge point is a physical action")
+    async def plug_in(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        rig = self._rig("plugging a cable into the charge point")
+        rig.plug_in(evse_id or 1, connector_id or 1)
 
-    async def plug_out(self) -> None:
-        raise ActionUnavailable("removing a cable from the charge point is a physical action")
+    async def plug_out(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        rig = self._rig("removing a cable from the charge point")
+        rig.plug_out(evse_id or 1, connector_id or 1)
 
-    async def present_token(self, token: str) -> str | None:
-        raise ActionUnavailable("presenting an idToken at the charge point is a physical action")
+    async def present_token(
+        self, token: str, evse_id: int | None = None, connector_id: int | None = None
+    ) -> str | None:
+        rig = self._rig("presenting an idToken at the charge point")
+        answer = rig.present_token(token)
+        return answer.get("status") if isinstance(answer, dict) else None
 
-    async def stop_local(self, token: str | None = None) -> None:
-        raise ActionUnavailable("stopping at the charge point is a physical action")
+    async def stop_local(
+        self,
+        token: str | None = None,
+        evse_id: int | None = None,
+        connector_id: int | None = None,
+    ) -> None:
+        raise ActionUnavailable(
+            "stopping at the charge point is a physical action the action API does not cover "
+            "yet; it is in the OCA procedure's list and belongs in the next version of it"
+        )
+
+    async def suspend_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        rig = self._rig("suspending charging on the EV side")
+        rig.suspend_charging(evse_id or 1, connector_id or 1)
+
+    async def resume_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        rig = self._rig("resuming charging on the EV side")
+        rig.resume_charging(evse_id or 1, connector_id or 1)
