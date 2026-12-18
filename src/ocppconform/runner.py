@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from . import OCPP_VERSION, __version__, tls
+from .actions import ActionNotSupported
 from .case import Case, CaseAborted, CaseContext, CaseSkipped, Check
 from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
@@ -533,9 +534,11 @@ class SuiteRunner:
             # A precondition the run could not set up: not a pass and not a failure.
             status = "skip"
             error = str(exc)
-        except ActionUnavailable as exc:
+        except (ActionUnavailable, ActionNotSupported) as exc:
             # The case asked for something a CSMS cannot do or see: that is a skip with a
-            # reason, not a failure of the station.
+            # reason, not a failure of the station. A rig that answers 501 for an action
+            # is the same case: it cannot do it at all, which ACTION-API.md promises is a
+            # skip. Reporting it as an error would blame the station for the rig.
             status = "skip"
             error = str(exc)
         except CaseAborted as exc:
@@ -614,6 +617,11 @@ class SuiteRunner:
         except CaseAborted as exc:
             status = "fail"
             error = f"case could not complete: {exc}"
+        except (ActionUnavailable, ActionNotSupported) as exc:
+            # Same rule as the external path: something a CSMS cannot do or see, or an
+            # action the rig answers 501 for, is a skip with a reason.
+            status = "skip"
+            error = str(exc)
         except Exception as exc:  # pragma: no cover - defensive
             status = "error"
             error = f"{type(exc).__name__}: {exc}"

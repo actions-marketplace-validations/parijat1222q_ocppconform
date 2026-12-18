@@ -64,3 +64,31 @@ class ActionApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ARigThatCannotDoOneAction(unittest.TestCase):
+    """A rig that answers 501 for an action makes the case skip, not error.
+
+    ACTION-API.md promises this: a rig that cannot do an action at all says so, and the
+    case skips with that reason. Reporting it as an error would blame the station for
+    what the rig cannot do. The EVerest bridge is exactly this rig: it has no parking
+    bay, and a run against it reported 12 parking-bay cases as errors before this.
+    """
+
+    def test_the_case_skips_with_the_rigs_reason(self):
+        from ocppconform import runner
+        from ocppconform.case import Case
+
+        async def needs_a_bay(ctx):
+            raise actions.ActionNotSupported("this stack has no parking bay to drive into")
+
+        case = Case(
+            id="TC_X_01_CS",
+            title="a case that needs a parking bay",
+            part6="test",
+            purpose="test",
+            run=needs_a_bay,
+        )
+        result = asyncio.run(runner.SuiteRunner().run_case(case))
+        self.assertEqual(result.status, "skip")
+        self.assertIn("no parking bay", result.error or "")
