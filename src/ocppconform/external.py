@@ -17,6 +17,13 @@ from .csms import MockCSMS
 from .device_model import DeviceModel
 from .trace import FrameRecord
 
+#: How long the suite asks a station's EV connection timer to be, and how much slack it
+#: gives the station to notice. The case's own timeout still bounds the whole thing.
+EV_TIMEOUT_TARGET_S = 5.0
+EV_TIMEOUT_MARGIN_S = 8.0
+#: A station that will not let its timer be shortened is waited out only up to this long.
+EV_TIMEOUT_MAX_WAIT_S = 30.0
+
 
 class ActionUnavailable(RuntimeError):
     """A case asked for something only a physical charge point can do."""
@@ -364,7 +371,34 @@ class ExternalChargePoint:
     ) -> str | None:
         rig = self._rig("presenting an idToken at the charge point")
         answer = rig.present_token(token)
-        return answer.get("status") if isinstance(answer, dict) else None
+        status = answer.get("status") if isinstance(answer, dict) else None
+        if status:
+            return status
+        # A rig can present the token without being able to read the decision it caused.
+        # The CSMS knows its own answer, so read that: the station's AuthorizeRequest for
+        # this token and the response this CSMS gave it. That is the CSMS's own record,
+        # not a guess about what the station decided.
+        return await self._authorize_status(token, timeout=3.0)
+
+    async def _authorize_status(self, token: str, timeout: float = 3.0) -> str | None:
+        """The status this CSMS answered the station's AuthorizeRequest for ``token``."""
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            unique_ids: list[str] = []
+            for frame in self.connection_calls("Authorize"):
+                # OCPP 2.0.1 spells the idToken's value "idToken" inside the idToken object.
+                id_token = (frame.payload or {}).get("idToken") or {}
+                value = id_token.get("idToken") or id_token.get("value")
+                if isinstance(value, str) and value.lower() == token.lower():
+                    unique_ids.append(frame.unique_id)
+            for frame in self.csms.trace.frames:
+                if frame.kind in ("CALLRESULT", "CALLERROR") and frame.unique_id in unique_ids:
+                    status = (frame.payload or {}).get("idTokenInfo", {}).get("status")
+                    if status:
+                        return status
+            if asyncio.get_running_loop().time() >= deadline:
+                return None
+            await asyncio.sleep(0.1)
 
     async def stop_local(
         self,
@@ -384,3 +418,99 @@ class ExternalChargePoint:
     async def resume_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("resuming charging on the EV side")
         rig.resume_charging(evse_id or 1, connector_id or 1)
+
+    async def ev_connect_timeout(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        """Give the station its EV connection timeout, the way a lab waits it out.
+
+        The reference station fires the timer on demand. A real station fires it when
+        ``TxCtrlr.EVConnectionTimeOut`` expires after an authorization with no cable, and a
+        CSMS cannot fire it: it can only give the station the time. So this shortens the
+        timer with SetVariables when the station allows that, waits for the station to send
+        the TransactionEvent that ends the session, and puts the timer back afterwards.
+
+        It does not decide anything: the case checks the event it expects. If the station
+        will not report or accept the timer, this raises ActionUnavailable and the case
+        skips with that reason rather than waiting an unknown length of time.
+        """
+        original = await self._ev_connection_timeout_seconds()
+        restore = False
+        if original is None or original > EV_TIMEOUT_TARGET_S:
+            if await self._set_ev_connection_timeout(EV_TIMEOUT_TARGET_S):
+                restore = original is not None
+                wait = EV_TIMEOUT_TARGET_S
+            elif original is not None and original <= EV_TIMEOUT_MAX_WAIT_S:
+                # The station will not let its timer be shortened, but its own value fits in
+                # a case, so wait for that instead.
+                wait = original
+            else:
+                raise ActionUnavailable(
+                    "the station will not report or accept TxCtrlr.EVConnectionTimeOut, so the suite "
+                    "cannot tell how long its EV connection timeout is; a laboratory sets it before "
+                    "the run"
+                )
+        else:
+            wait = original
+        try:
+            deadline = asyncio.get_running_loop().time() + wait + EV_TIMEOUT_MARGIN_S
+            while asyncio.get_running_loop().time() < deadline:
+                if self._ended_on_ev_connect_timeout():
+                    return
+                await asyncio.sleep(0.25)
+        finally:
+            if restore and original is not None:
+                await self._set_ev_connection_timeout(original)
+
+    def _ended_on_ev_connect_timeout(self) -> bool:
+        for frame in self.connection_calls("TransactionEvent"):
+            if (frame.payload or {}).get("triggerReason") == "EVConnectTimeout":
+                return True
+        return False
+
+    async def _ev_connection_timeout_seconds(self) -> float | None:
+        """``TxCtrlr.EVConnectionTimeOut`` as the station reports it, or None."""
+        try:
+            answer = await self.csms.call(
+                "GetVariables",
+                {
+                    "getVariableData": [
+                        {
+                            "component": {"name": "TxCtrlr"},
+                            "variable": {"name": "EVConnectionTimeOut"},
+                        }
+                    ]
+                },
+                timeout=5,
+            )
+        except Exception:  # noqa: BLE001 - a station that will not answer is a reason, not a crash
+            return None
+        for result in (answer or {}).get("getVariableResult") or []:
+            if result.get("attributeStatus") != "Accepted":
+                continue
+            try:
+                return max(1.0, float(result.get("attributeValue")))
+            except (TypeError, ValueError):
+                continue
+        return None
+
+    async def _set_ev_connection_timeout(self, seconds: float) -> bool:
+        """Ask the station to use this timeout. True when it accepted."""
+        try:
+            answer = await self.csms.call(
+                "SetVariables",
+                {
+                    "setVariableData": [
+                        {
+                            "attributeValue": str(int(seconds)),
+                            "component": {"name": "TxCtrlr"},
+                            "variable": {"name": "EVConnectionTimeOut"},
+                        }
+                    ]
+                },
+                timeout=5,
+            )
+        except Exception:  # noqa: BLE001
+            return False
+        for result in (answer or {}).get("setVariableResult") or []:
+            if result.get("attributeStatus") in ("Accepted", "RebootRequired"):
+                return True
+        return False

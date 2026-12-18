@@ -155,6 +155,10 @@ class Rig:
                 {
                     "id_token": {"value": value, "type": "ISO14443"},
                     "authorization_type": "Direct",
+                    # Name the connectors: the auth module routes a provided token to the
+                    # connectors it is given, and a token with none can be dropped before it
+                    # ever reaches the station's OCPP layer.
+                    "connectors": [1, 2],
                 }
             ),
         )
