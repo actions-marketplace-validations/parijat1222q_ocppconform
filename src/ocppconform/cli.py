@@ -160,6 +160,24 @@ def _write_reports(result: SuiteResult, out_dir: Path, formats: list[str], stem:
     return written
 
 
+def _sign_reports(result: SuiteResult, out_dir: Path, stem: str, key_path: str) -> Path | None:
+    """Sign the report when the run was given a key, and say which key did it."""
+    if not key_path:
+        return None
+    from . import signoff
+
+    seed_hex = Path(key_path).read_text(encoding="utf-8").strip()
+    tool = {"name": "ocppconform", "version": __version__}
+    run = {
+        "started_at": result.started_at,
+        "finished_at": result.finished_at,
+        "target": result.target,
+        "mode": result.mode,
+        "ocpp_version": result.ocpp_version,
+    }
+    return signoff.sign_run(out_dir, stem, seed_hex, tool, run)
+
+
 # --------------------------------------------------------------------- run
 def _cases_for(protocol: str, wanted: list[str] | None) -> list:
     """The cases of one protocol, optionally narrowed by id or id prefix."""
@@ -287,8 +305,16 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         _parse_formats(",".join(cfg.get("run", "formats"))),
         cfg.get("run", "name"),
     )
+    signed = _sign_reports(
+        result,
+        Path(cfg.get("run", "out")),
+        cfg.get("run", "name"),
+        getattr(args, "sign_key", None) or cfg.get("run", "signing_key"),
+    )
     for path in written:
         print(f"report: {path}")
+    if signed is not None:
+        print(f"signed: {signed} (Ed25519: it proves the report is unchanged, not that it certifies)")
     if args.json:
         print(json.dumps(result.to_dict(), indent=2))
     return 0 if summary["failed"] == 0 and summary["errors"] == 0 else 1
@@ -391,6 +417,14 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = write_json(result, out_dir / f"{cfg.get('run', 'name')}.json")
     junit_path = ci_mod.write_junit(result, Path(args.junit) if args.junit else out_dir / "junit.xml")
+    signed = _sign_reports(
+        result,
+        out_dir,
+        cfg.get("run", "name"),
+        getattr(args, "sign_key", None) or cfg.get("run", "signing_key"),
+    )
+    if signed is not None:
+        print(f"signed: {signed}")
 
     summary = result.summary
     red = summary["failed"] + summary["errors"]
@@ -866,6 +900,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     run.add_argument("--wait", type=float, default=None, help="seconds to wait for the external charge point to connect")
+    run.add_argument(
+        "--sign-key",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Ed25519 private key (32-byte hex) to sign the report with; the signature proves "
+            "the report came from this run and has not been edited, and certifies nothing"
+        ),
+    )
     run.add_argument("--config", default=None, metavar="PATH",
                      help="configuration file (default: the first of ocppconform.toml, "
                           "ocppconform.json, .ocppconform.toml found in the working directory)")
@@ -902,6 +945,13 @@ def build_parser() -> argparse.ArgumentParser:
     cmp_parser.add_argument("baseline", metavar="BASELINE.json")
     cmp_parser.add_argument("current", metavar="CURRENT.json")
     cmp_parser.add_argument("--out", default=None, metavar="PATH", help="write the comparison as JSON")
+
+    verify_parser = sub.add_parser(
+        "verify", help="check a signed run record: that the report is the one the run wrote, unedited"
+    )
+    verify_parser.add_argument("directory", metavar="DIR", help="the report directory")
+    verify_parser.add_argument("--name", default="suite", metavar="STEM",
+                               help="the report's file stem (default: suite)")
 
     pics_parser = sub.add_parser("pics", help="write, read or explain a capability declaration")
     pics_sub = pics_parser.add_subparsers(dest="pics_command", required=True)
@@ -984,6 +1034,37 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+async def _cmd_verify(args: argparse.Namespace) -> int:
+    """Check the signature and the digests of a report directory."""
+    from . import signoff
+
+    out_dir = Path(args.directory)
+    record, problems = signoff.verify_directory(out_dir, args.name)
+    if not record:
+        for problem in problems:
+            print(f"cannot verify: {problem}")
+        return 1
+    key = record.get("key") or {}
+    files = record.get("files") or {}
+    print(f"record: {out_dir / (args.name + '.sig.json')}")
+    print(f"key:    Ed25519 {key.get('fingerprint', '?')}")
+    print(f"run:    {record.get('run', {}).get('started_at', '?')} to {record.get('run', {}).get('finished_at', '?')}")
+    for name in sorted(files):
+        print(f"  {'ok' if not any(name in p for p in problems) else 'CHANGED'}  {name}")
+    if problems:
+        print("")
+        for problem in problems:
+            print(f"NOT VERIFIED: {problem}")
+        return 1
+    print("")
+    print("Verified: the files above are the ones this run wrote and have not changed since.")
+    print(
+        "It does not show that the station conforms, that the run is a certification, or who "
+        "signed it: compare the fingerprint above with a key you already hold."
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -993,6 +1074,7 @@ def main(argv: list[str] | None = None) -> int:
         "pics": _cmd_pics,
         "ci": _cmd_ci,
         "compare": _cmd_compare,
+        "verify": _cmd_verify,
         "list": _cmd_list,
         "faults": _cmd_faults,
         "fault-matrix": _cmd_fault_matrix,

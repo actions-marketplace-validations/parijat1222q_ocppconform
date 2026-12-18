@@ -109,6 +109,20 @@ the whole contract a pipeline needs.
 `run` writes JSON, Markdown and HTML; `ci` writes the JSON and the JUnit XML that a
 pipeline consumes.
 
+Pass `--sign-key key.hex` and the run also writes `suite.sig.json`, an Ed25519 signature
+over the report files, so a reader can check that the report is the one the run produced
+and that nobody has edited it:
+
+```bash
+ocppconform run --case TC_A_01_CS --out reports/clean --sign-key mykey.hex
+ocppconform verify reports/clean
+```
+
+The signature proves one thing: those files came from that run and are unchanged. It does
+not prove the station conforms, it is not a certification, and it does not say who signed
+it unless you compare the key fingerprint with a key you already hold. `verify` prints the
+same thing when it passes, so a green report cannot be read as more than it is.
+
 The report also carries the six performance parameters of OCA's Test Procedure
 (section 8), measured from the frames the run already recorded: triggered function
 time, response time, the Authorize response, the asynchronous reporting time, and the

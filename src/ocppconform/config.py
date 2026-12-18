@@ -202,6 +202,22 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     Setting(
         "run",
+        "signing_key",
+        "",
+        "Ed25519 private key (32-byte hex) that signs the report into <name>.sig.json. Empty "
+        "writes no signature: an unsigned report is honest, a signature nobody can check is not.",
+        "path",
+    ),
+    Setting(
+        "run",
+        "firmware_image",
+        "",
+        "The firmware image the run installed in TC_L_01_CS. Its SHA-256 goes in the report, "
+        "the way the OCPP certificate prints the hash of the tested image.",
+        "path",
+    ),
+    Setting(
+        "run",
         "clear_auth_cache",
         False,
         "Before a case that needs the CSMS to authorize, clear the station's authorization cache "
