@@ -101,8 +101,9 @@ class ContractCertificateStore:
             if not certificate.valid_at(when):
                 self.rejected.append((certificate.common_name, "a certificate in the chain is expired"))
                 return FAILED
-        if not self._trusted(leaf, chain, when):
-            self.rejected.append((leaf.common_name, "no trusted mobility operator root issued this leaf"))
+        trust = self._trusted(chain, when)
+        if not trust.ok:
+            self.rejected.append((leaf.common_name, trust.reason or "the chain is not trusted"))
             return FAILED
         emaid = emaid_of(leaf)
         if emaid is None:
@@ -111,17 +112,17 @@ class ContractCertificateStore:
         self.entries[emaid] = ContractCertificate(emaid=emaid, certificate=leaf, chain=chain, installed_at=when)
         return ACCEPTED
 
-    def _trusted(self, leaf: x509.Certificate, chain: list[x509.Certificate], when: datetime) -> bool:
+    def _trusted(self, chain: list[x509.Certificate], when: datetime) -> x509.ChainCheck:
+        """Whether a trusted root actually signed this chain.
+
+        The names lining up is not trust: a certificate that names a trusted root as its
+        issuer, but was signed by another key, used to be installed here. Every signature
+        in the chain is verified against the key of the certificate above it, up to an
+        installed root.
+        """
         if not self.mo_roots:
-            return False
-        root_names = {root.common_name for root in self.mo_roots if root.valid_at(when)}
-        if not root_names:
-            return False
-        # Either the leaf was issued directly by a trusted root, or the chain
-        # carries the intermediate that was.
-        issuers = {leaf.issuer_common_name}
-        issuers |= {certificate.issuer_common_name for certificate in chain}
-        return bool(issuers & root_names)
+            return x509.ChainCheck(False, "no mobility operator root is trusted, so no chain can be")
+        return x509.verify_chain(chain, self.mo_roots, when=when)
 
     # ----------------------------------------------------------------- lookup
     def lookup(self, emaid: str) -> ContractCertificate | None:
@@ -219,7 +220,7 @@ class PlugAndCharge:
             acceptable = (
                 emaid is not None
                 and all(certificate.valid_at(when) for certificate in chain)
-                and self.store._trusted(leaf, chain, when)
+                and self.store._trusted(chain, when).ok
             )
         if online:
             if self.central_validation_allowed:

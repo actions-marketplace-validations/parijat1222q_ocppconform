@@ -2,9 +2,9 @@
 
 These tests are about the rule, not the wire: which chains the station accepts,
 which EMAIDs it knows, and whether an EMAID may start a charge here and now.
-The chain checks are structural (parse, validity window, issuing root, EMAID
-present), because the suite ships no crypto library; the tests say that plainly
-so nobody reads them as proof of a signature check.
+The trust decision verifies every signature in the chain against the key of the
+certificate above it, up to an installed mobility operator root, in pure Python
+(``ocppconform.x509``); a chain that only names a trusted root is refused.
 """
 
 from __future__ import annotations
@@ -47,7 +47,10 @@ class ContractCertificateStoreTest(unittest.TestCase):
         status = store.install(_pem("contract-cert-unknown-root"), now=NOW)
         self.assertEqual(status, pnc.FAILED)
         self.assertEqual(store.entries, {})
-        self.assertTrue(any("trusted mobility operator root" in reason for _name, reason in store.rejected))
+        self.assertTrue(
+            any("not installed" in reason or "trusted" in reason for _name, reason in store.rejected),
+            store.rejected,
+        )
 
     def test_an_expired_contract_certificate_is_refused(self) -> None:
         store = _store()
@@ -184,3 +187,43 @@ class EmaidTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ForgedContractChainTest(unittest.TestCase):
+    """A chain whose names line up but whose signature does not.
+
+    The store used to trust a chain when the issuer names matched an installed root, so a
+    leaf that named a trusted root but was signed by another key was installed. The trust
+    decision now verifies every signature up to the root.
+    """
+
+    def _store(self) -> "pnc.ContractCertificateStore":
+        from pathlib import Path
+
+        from ocppconform import pnc, x509
+
+        certs = Path(pnc.__file__).parent / "certs"
+        return pnc.ContractCertificateStore(mo_roots=x509.certificates_in((certs / "root-ca-1.pem").read_text()))
+
+    def test_a_forged_contract_chain_is_refused_for_its_signature(self) -> None:
+        from pathlib import Path
+
+        from ocppconform import pnc
+
+        certs = Path(pnc.__file__).parent / "certs"
+        store = self._store()
+        status = store.install((certs / "chain-forged.pem").read_text(), now=NOW)
+        self.assertEqual(status, pnc.FAILED)
+        self.assertEqual(store.entries, {})
+        reasons = " ".join(reason for _name, reason in store.rejected)
+        self.assertIn("signature", reasons)
+        self.assertNotIn("EMAID", reasons)
+
+    def test_a_genuine_chain_still_installs(self) -> None:
+        from pathlib import Path
+
+        from ocppconform import pnc
+
+        certs = Path(pnc.__file__).parent / "certs"
+        store = _store()
+        self.assertEqual(store.install(_pem("contract-cert-valid"), now=NOW), pnc.ACCEPTED)
