@@ -368,7 +368,11 @@ ocppconform ci --concurrency 8
 
 One command: runs the suite, writes `junit.xml` (every CI service already renders it,
 with the failed assertion as the message) and the JSON report, prints one summary
-line, and exits 0 green, 1 red. Add `--baseline reports/suite.json
+line, and exits 0 green, 1 red. `ocppconform run` uses the same codes and adds one:
+0 passed, 1 failed, 2 refused before running anything, 3 no result, which is what a
+run where every case skipped reports. The verdict is in the JSON too (`"verdict"`), and
+the Markdown and HTML reports say `NO RESULT` rather than `PASS` over zero executed
+cases. Add `--baseline reports/suite.json
 --fail-on-regression` to fail a pipeline on a regression rather than on any red case,
 which is what a station team wants between two builds: that path exits 2, where a red
 case exits 1.

@@ -114,13 +114,21 @@ def render_markdown(result: SuiteResult) -> str:
     lines.append("")
     if summary["total"] == 0:
         verdict = "EMPTY"
+    elif result.verdict == "no-result":
+        verdict = "NO RESULT"
     elif summary["failed"] == 0 and summary["errors"] == 0:
         verdict = "PASS"
     else:
         verdict = "FAIL"
     skipped = f", {summary['skipped']} skipped" if summary.get("skipped") else ""
-    lines.append(f"**Verdict: {verdict}** - {summary['passed']}/{summary['total'] - summary.get('skipped', 0)} run cases passed{skipped}, "
-                 f"{summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions held.")
+    if result.verdict == "no-result" and summary["total"]:
+        lines.append(
+            f"**Verdict: {verdict}** - no case ran: all {summary['total']} case(s) skipped, so nothing was "
+            "tested and nothing passed."
+        )
+    else:
+        lines.append(f"**Verdict: {verdict}** - {summary['passed']}/{summary['total'] - summary.get('skipped', 0)} run cases passed{skipped}, "
+                     f"{summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions held.")
     lines.append("")
     lines.append("| Case | Status | Checks | Duration | Part 6 reference |")
     lines.append("| --- | --- | --- | --- | --- |")
@@ -330,7 +338,7 @@ def render_html(result: SuiteResult) -> str:
     summary = result.summary
     # A report with no cases has not passed anything; saying PASS over 0/0 is the one
     # verdict a conformance report must never print.
-    if summary["total"] == 0:
+    if summary["total"] == 0 or result.verdict == "no-result":
         verdict = "fail"
     elif summary["failed"] == 0 and summary["errors"] == 0:
         verdict = "pass"
@@ -340,6 +348,11 @@ def render_html(result: SuiteResult) -> str:
     skipped_note = f", {summary['skipped']} skipped" if summary.get("skipped") else ""
     if summary["total"] == 0:
         verdict_text = "NO CASES RUN - nothing was tested, so nothing passed."
+    elif result.verdict == "no-result":
+        verdict_text = (
+            f"NO RESULT - no case ran: all {summary['total']} case(s) skipped, so nothing was tested "
+            "and nothing passed."
+        )
     elif verdict == "pass":
         verdict_text = (
             f"PASS - {summary['passed']}/{ran} run cases passed{skipped_note}, "

@@ -245,16 +245,17 @@ class CaseContext:
         return calls
 
     def cp_calls(self, action: str | None = None) -> list[FrameRecord]:
+        """The charge-point calls this case saw, and only those.
+
+        The window is the case: in external mode one connection carries the whole run, and
+        a frame an earlier case caused must not satisfy this case's assertion.  A case that
+        asks about the connection rather than the window - the reusable Booted state, which
+        is about a boot that happened before the case - reads it from
+        ``self.cp.connection_calls()`` instead, which is what ``cases/_common._calls`` does.
+        """
         calls = [f for f in self.frames() if f.direction == "cp->csms" and f.kind == "CALL"]
         if action:
             calls = [f for f in calls if f.action == action]
-        if getattr(self.cp, "external", False):
-            # A station that dialled in sent its boot and its startup messages before this
-            # case's window opened. They are this connection's calls, and a case that asks
-            # "did the station boot" is asking about them, not about the window.
-            seen = {f.unique_id for f in calls}
-            earlier = [f for f in self.cp.connection_calls(action) if f.unique_id not in seen]
-            calls = earlier + calls
         return calls
 
     def csms_calls(self, action: str | None = None) -> list[FrameRecord]:

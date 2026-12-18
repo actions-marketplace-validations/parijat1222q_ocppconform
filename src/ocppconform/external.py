@@ -482,10 +482,23 @@ class ExternalChargePoint:
                 await self._set_ev_connection_timeout(original)
 
     def _ended_on_ev_connect_timeout(self) -> bool:
-        for frame in self.connection_calls("TransactionEvent"):
-            if (frame.payload or {}).get("triggerReason") == "EVConnectTimeout":
-                return True
-        return False
+        """Whether this case's station reported the EV connection timeout.
+
+        The case's own window, not the connection's: a timeout an earlier case caused is
+        not this station ending this case's session.
+        """
+        trace = getattr(self.csms, "trace", None)
+        since = getattr(trace, "since", None)
+        if callable(since):
+            frames = [
+                frame
+                for frame in since(getattr(self, "case_mark", 0))
+                if frame.direction == "cp->csms" and frame.kind == "CALL" and frame.action == "TransactionEvent"
+            ]
+        else:
+            # A CSMS double without a trace: the connection record is all there is.
+            frames = self.connection_calls("TransactionEvent")
+        return any((frame.payload or {}).get("triggerReason") == "EVConnectTimeout" for frame in frames)
 
     async def _read_variable(self, component: str, variable: str) -> str | None:
         """A device-model value as the station reports it, or None when it will not say."""

@@ -172,6 +172,7 @@ class SuiteResult:
         checks = [check for c in self.cases for check in c.checks if not check.name.startswith("note: ")]
         return {
             "total": len(self.cases),
+            "ran": len(self.cases) - statuses.count("skip"),
             "passed": statuses.count("pass"),
             "failed": statuses.count("fail"),
             "errors": statuses.count("error"),
@@ -179,6 +180,18 @@ class SuiteResult:
             "checks": len(checks),
             "checks_failed": sum(1 for check in checks if not check.ok),
         }
+
+    @property
+    def verdict(self) -> str:
+        """pass, fail, or no-result when no case actually ran.
+
+        A run whose every case skipped has not tested anything: it is not a pass, and the
+        reports and the exit code say so rather than printing PASS over zero executed cases.
+        """
+        summary = self.summary
+        if summary["total"] == 0 or summary["ran"] == 0:
+            return "no-result"
+        return "pass" if summary["failed"] == 0 and summary["errors"] == 0 else "fail"
 
     def blocks(self) -> dict[str, dict]:
         out: dict[str, dict] = {}
@@ -226,6 +239,7 @@ class SuiteResult:
                 "python": sys.version.split()[0],
                 "platform": platform.platform(),
             },
+            "verdict": self.verdict,
             "summary": self.summary,
             "blocks": self.blocks(),
             "coverage": self.coverage or {},
@@ -517,6 +531,10 @@ class SuiteRunner:
         csms.reset_script()
         csms.trace.case_id = case.id
         frames_start = csms.trace.mark()
+        if getattr(cp, "external", False):
+            # The driver reads the case's own window for the frames it waits on, so it needs
+            # the same mark the case's assertions use.
+            cp.case_mark = frames_start
         started = time.perf_counter()
         status = "pass"
         error: str | None = None

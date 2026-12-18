@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+A case's frames are its own, and a run where nothing executed is not a pass.
+
+- In external mode one connection carries the whole run, and `CaseContext.cp_calls()`
+  used to prepend the connection's whole call history to every case's window. One
+  `TransactionEvent` or `StatusNotification` from an earlier case satisfied every later
+  case that asserted `any(...)` over it, even when the station sent nothing. `cp_calls()`
+  now returns the case's own window; the reusable Booted state reads the connection
+  record through `cp.connection_calls()` as it already did, and the EV-timeout wait reads
+  the case's window rather than the run's. `tests/test_external_frames.py` runs three
+  cases against one station: the third asserts on a frame the station never sent for it
+  and must fail.
+- A run where every case skipped printed PASS, because the verdict only looked at
+  failed and errors. `SuiteResult.verdict` is now `pass`, `fail` or `no-result`, the
+  JSON carries it, the Markdown and HTML reports print `NO RESULT` with the count of
+  skipped cases, and `ocppconform run` exits 3 for it. `tests/test_verdict.py` covers
+  the three formats and the exit code.
+
 Certificate chains are now verified, not just described.
 
 - `x509.verify_chain` verifies every signature in the chain, the installed root's

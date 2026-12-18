@@ -179,6 +179,17 @@ def _sign_reports(result: SuiteResult, out_dir: Path, stem: str, key_path: str) 
 
 
 # --------------------------------------------------------------------- run
+#: Exit codes: 0 passed, 1 failed, 2 refused (nothing was run on purpose), 3 no result.
+EXIT_NO_RESULT = 3
+
+
+def _exit_for(result) -> int:
+    """The exit code a finished run deserves, with "nothing ran" kept apart from "passed"."""
+    if result.verdict == "no-result":
+        return EXIT_NO_RESULT
+    return 0 if result.verdict == "pass" else 1
+
+
 def _cases_for(protocol: str, wanted: list[str] | None) -> list:
     """The cases of one protocol, optionally narrowed by id or id prefix."""
     if protocol == "2.1":
@@ -280,7 +291,7 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             print(f"report: {path}")
         if args.json:
             print(json.dumps(result.to_dict(), indent=2))
-        return 0 if summary["failed"] == 0 and summary["errors"] == 0 else 1
+        return _exit_for(result)
     external_url = cfg.get("run", "external_url")
     if external_url:
         result = await runner.run_external(
@@ -329,7 +340,7 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         print(f"signed: {signed} (Ed25519: it proves the report is unchanged, not that it certifies)")
     if args.json:
         print(json.dumps(result.to_dict(), indent=2))
-    return 0 if summary["failed"] == 0 and summary["errors"] == 0 else 1
+    return _exit_for(result)
 
 
 # ------------------------------------------------------------------- list
