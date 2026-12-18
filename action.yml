@@ -83,6 +83,12 @@ outputs:
   junit:
     description: 'The JUnit XML file, which every CI service renders.'
     value: ${{ steps.conformance.outputs.junit }}
+  passed:
+    description: 'Cases that passed.'
+    value: ${{ steps.conformance.outputs.passed }}
+  total:
+    description: 'Cases that ran.'
+    value: ${{ steps.conformance.outputs.total }}
 
 runs:
   using: composite

@@ -1,0 +1,83 @@
+name: Action self-test
+
+# The action is what a user's pipeline runs, so it is run here too, as a caller would:
+# `uses: ./` on this repository. The green job checks that a passing case comes back
+# green with a JUnit file on disk; the red job checks that a failing case fails the
+# step, because an action that cannot fail a pipeline is not a gate.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'action.yml'
+      - 'scripts/run_conformance.sh'
+      - '.github/workflows/action-selftest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  green:
+    name: a passing case comes back green
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: conformance
+        uses: ./
+        with:
+          cases: TC_A_01_CS
+          quiet: true
+
+      - name: The action reported green and wrote its reports
+        run: |
+          set -eu
+          echo "verdict=${{ steps.conformance.outputs.verdict }}"
+          echo "junit=${{ steps.conformance.outputs.junit }}"
+          test "${{ steps.conformance.outputs.verdict }}" = green
+          test "${{ steps.conformance.outputs.total }}" = 1
+          test "${{ steps.conformance.outputs.passed }}" = 1
+          test -s "${{ steps.conformance.outputs.junit }}"
+          test -s "${{ steps.conformance.outputs.report }}/suite.json"
+
+  red:
+    name: a failing case fails the step
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # The fault the case declares, so the run is red on purpose.
+      - id: expected-red
+        uses: ./
+        continue-on-error: true
+        with:
+          cases: TC_B_01_CS
+          faults: status_before_boot
+          quiet: true
+
+      - name: The step failed, and the report says why
+        run: |
+          set -eu
+          echo "outcome=${{ steps.expected-red.outcome }}"
+          echo "verdict=${{ steps.expected-red.outputs.verdict }}"
+          test "${{ steps.expected-red.outcome }}" = failure
+          test "${{ steps.expected-red.outputs.verdict }}" = red
+          grep -q '<failure' "${{ steps.expected-red.outputs.junit }}"
+
+      # fail-on: none is the report-only mode, and it has to stay green while still
+      # telling the truth in its verdict.
+      - id: report-only
+        uses: ./
+        with:
+          cases: TC_B_01_CS
+          faults: status_before_boot
+          fail-on: none
+          quiet: true
+
+      - name: fail-on none stays green and still says red
+        run: |
+          set -eu
+          test "${{ steps.report-only.outcome }}" = success
+          test "${{ steps.report-only.outputs.verdict }}" = red
