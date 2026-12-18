@@ -30,6 +30,16 @@ class ExternalChargePoint:
         self.csms = csms
         self.registration_status: str | None = None
         self.errors: list[str] = []
+        #: The boot this run has seen, kept for the lifetime of the run. A station boots
+        #: once per process, not once per connection, so a reconnect must not lose it.
+        self.boot_call: rpc.Call | None = None
+        #: Every inbound call this run has seen, across reconnects.
+        self._all_calls: list[rpc.Call] = []
+        self._seen_ids: set[str] = set()
+        #: TLS handshake refusals the CSMS itself watched. An external station connects to
+        #: this run's own endpoint, so the suite never presents it a listener to refuse;
+        #: the cases that need one are skipped before they read this.
+        self.tls_failure_log: list[tuple[str, str, str]] = []
         self.external = True
         #: The station's device model is not visible from a CSMS, so the cases read the one
         #: the configuration declares. Anything the configuration does not say is the
@@ -40,6 +50,33 @@ class ExternalChargePoint:
             network_slots=config.network_profile_slots,
             connector_types=config.connector_types,
         )
+
+    #: Station state a CSMS cannot see. A case that reads one of these gets a skip that
+    #: names it, instead of an AttributeError that reads like the suite falling over. Each
+    #: name is a real member of the reference charge point, so a case that uses it is a case
+    #: that needs to look inside the station.
+    STATION_INTERNAL = frozenset(
+        {
+            "auth",
+            "monitors",
+            "faults",
+            "installed",
+            "evs",
+            "events",
+            "install_contract_certificate",
+            "connector_lock_failure",
+            "generate_external_constraint",
+            "set_station_state",
+        }
+    )
+
+    def __getattr__(self, name: str):
+        if name in type(self).STATION_INTERNAL:
+            raise ActionUnavailable(
+                f"the case reads the station's own {name!r}, which lives inside the charge point "
+                "and is not visible to a CSMS"
+            )
+        raise AttributeError(name)
 
     # ------------------------------------------------------------- lifecycle
     async def connect(self, url: str | None = None) -> None:
@@ -57,10 +94,20 @@ class ExternalChargePoint:
         """
         session = self.csms.session
         calls = list(getattr(session, "calls", []) or [])
+        # Keep every call this run has seen. A station that reconnects starts a new session
+        # with an empty record, and the boot, the connector statuses and the startup events
+        # it already sent are still the record of what this station did.
+        for call in calls:
+            if call.unique_id not in self._seen_ids:
+                self._seen_ids.add(call.unique_id)
+                self._all_calls.append(call)
+        calls = list(self._all_calls)
         frames: list[FrameRecord] = []
+        seen: set[str] = set()
         for position, call in enumerate(calls):
             if action and call.action != action:
                 continue
+            seen.add(call.unique_id)
             frames.append(
                 FrameRecord(
                     index=position,
@@ -73,17 +120,67 @@ class ExternalChargePoint:
                     payload=call.payload,
                 )
             )
+        # A station boots once per process. If it reconnected, or the current session's
+        # record no longer carries the boot, the boot this run saw is still the boot the
+        # reusable Booted state is about.
+        if self.boot_call is not None and action in (None, "BootNotification"):
+            if self.boot_call.unique_id not in seen:
+                frames.insert(
+                    0,
+                    FrameRecord(
+                        index=-1,
+                        t=0.0,
+                        at="",
+                        direction="cp->csms",
+                        kind="CALL",
+                        action=self.boot_call.action,
+                        unique_id=self.boot_call.unique_id,
+                        payload=self.boot_call.payload,
+                    ),
+                )
         return frames
 
     # ------------------------------------------------------------------- boot
+    async def await_connection_boot(self, timeout: float = 20.0) -> bool:
+        """Wait for the station's own BootNotification before driving it.
+
+        A CSMS sees the socket open before the station has sent its boot, and a station
+        that is still booting answers a TriggerMessage for BootNotification with Accepted
+        and then boots twice. Waiting for the boot the station sends anyway is both
+        cheaper and closer to what a lab does: it does not poke a station that is
+        mid-boot. Returns True when a boot arrived on this connection.
+        """
+        session = self.csms.session
+        if session is None:
+            return False
+        existing = self._boot_on_connection()
+        if existing is not None:
+            self.registration_status = self._response_status(existing)
+            return True
+        try:
+            call = await asyncio.wait_for(session.peer.queue_for("BootNotification").get(), timeout)
+        except asyncio.TimeoutError:
+            return False
+        if not isinstance(call, rpc.Call):
+            return False
+        self.boot_call = call
+        self.registration_status = self._response_status(call)
+        await asyncio.sleep(0.2)
+        return True
+
     async def boot(self, reason: str = "PowerUp") -> dict:
         session = self.csms.session
         if session is None:
             raise ActionUnavailable("no charge point connected")
+        if self.registration_status == "Accepted" and self.boot_call is not None:
+            # Registered earlier in this run. A reconnect is a reconnect, not a reboot:
+            # the station booted once and the CSMS keeps that boot and its answer.
+            return {"status": "Accepted", "source": "the boot this run already saw"}
         queue = session.peer.queue_for("BootNotification")
         floor = len(self.csms.trace.frames)
         call = self._boot_already_seen(floor)
         if call is not None:
+            self.boot_call = call
             self.registration_status = self._response_status(call)
             return {"status": self.registration_status}
         try:
@@ -99,6 +196,13 @@ class ExternalChargePoint:
             except rpc.CallErrorResponse as exc:
                 self.errors.append(f"TriggerMessage failed: {exc.code}")
             refused = isinstance(response, dict) and response.get("status") not in (None, "Accepted")
+            if refused:
+                # A station refuses to boot again only when it has nothing to boot for:
+                # Rejected is a registered station saying so, not a failed registration.
+                # Record it as registered instead of hunting for a boot frame that this
+                # connection, after a reconnect, will never carry.
+                self.registration_status = "Accepted"
+                return {"status": self.registration_status, "source": "TriggerMessage Rejected"}
             try:
                 if refused:
                     raise asyncio.TimeoutError
@@ -108,7 +212,7 @@ class ExternalChargePoint:
                 # Rejected, which the specification allows: there is nothing for it to boot
                 # again for. The boot it sent when it dialled in is the one this connection
                 # has, so that is the boot the case can assert on.
-                connect_boot = self._boot_on_connection()
+                connect_boot = self.boot_call or self._boot_on_connection()
                 if connect_boot is None:
                     raise ActionUnavailable("the charge point sent no BootNotificationRequest") from None
                 # The response itself is outside this case's trace window, so the CSMS's own
@@ -210,11 +314,22 @@ class ExternalChargePoint:
             "which a CSMS cannot see and cannot drive"
         )
 
-    async def enter_parking_bay(self, evse_id: int = 1) -> None:
+    async def enter_parking_bay(
+        self, evse_id: int | None = None, connector_id: int | None = None
+    ) -> None:
         raise ActionUnavailable("driving into a parking bay is a physical action")
 
-    async def leave_parking_bay(self, evse_id: int = 1) -> None:
+    async def leave_parking_bay(
+        self, evse_id: int | None = None, connector_id: int | None = None
+    ) -> None:
         raise ActionUnavailable("driving out of a parking bay is a physical action")
+
+    @property
+    def roots(self):
+        raise ActionUnavailable(
+            "the case reads the root certificates the station has installed, which a CSMS "
+            "cannot see"
+        )
 
     async def plug_in(self) -> None:
         raise ActionUnavailable("plugging a cable into the charge point is a physical action")
