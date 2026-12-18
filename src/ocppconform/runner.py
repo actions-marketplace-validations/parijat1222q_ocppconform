@@ -191,6 +191,19 @@ class SuiteResult:
             bucket["checks"] += len([c for c in case.checks if not c.name.startswith("note: ")])
         return out
 
+    def performance(self) -> dict:
+        """The six certificate performance parameters, measured from this run's frames.
+
+        A laboratory measures these with a fixed network and prints them on the
+        certificate; the Vendor Declaration of Conformance excludes them, so a vendor
+        cannot see their own numbers before paying for a run. These are the same six
+        definitions over the frames this run already recorded, on this machine.
+        """
+        from . import perf as perf_mod
+
+        frames = [frame for case in self.cases for frame in case.frames]
+        return perf_mod.summarise(perf_mod.measure(frames))
+
     def to_dict(self) -> dict:
         return {
             "suite": {
@@ -218,6 +231,7 @@ class SuiteResult:
             "profiles": self.profiles(),
             "declaration": self.declaration,
             "not_run": self.not_run,
+            "performance": self.performance(),
             "cases": [case.to_dict() for case in self.cases],
         }
 

@@ -130,6 +130,30 @@ def render_markdown(result: SuiteResult) -> str:
             f"| {case.case.id} | {STATUS_LABEL[case.status]} | {checks} | {case.duration_s * 1000:.0f} ms | {_md_escape(case.case.part6)} |"
         )
     lines.append("")
+    performance = result.performance()
+    if any(row["samples"] for row in performance["parameters"]):
+        lines.append("## Performance parameters")
+        lines.append("")
+        lines.append(
+            "The six parameters of OCA's 2.0.1 Test Procedure v3.2.1 section 8, measured from this "
+            "run's own frames. A laboratory fixes the network and reports what the station does under "
+            "those conditions; these are what it did on this machine, and they are not certificate values."
+        )
+        lines.append("")
+        lines.append("| Parameter | Samples | Median | p95 | Max |")
+        lines.append("| --- | --- | --- | --- | --- |")
+        for row in performance["parameters"]:
+            if not row["samples"]:
+                continue
+            lines.append(
+                f"| {row['name']} | {row['samples']} | {row['median_ms']:.2f} ms | "
+                f"{row['p95_ms']:.2f} ms | {row['max_ms']:.2f} ms |"
+            )
+        unmeasured = [row["name"] for row in performance["parameters"] if not row["samples"]]
+        if unmeasured:
+            lines.append("")
+            lines.append("Not measured in this run, because no case produced the messages it needs: " + ", ".join(unmeasured) + ".")
+        lines.append("")
     failures = [row for case in result.cases for row in case.failures()] if result.cases else []
     if failures:
         lines.append("What failed, and the message the station sent when it did:")
@@ -430,6 +454,40 @@ def render_html(result: SuiteResult) -> str:
             "</tr>"
         )
     out.append("</tbody></table>")
+
+    performance = result.performance()
+    if any(row["samples"] for row in performance["parameters"]):
+        out.append("<h2>Performance parameters</h2>")
+        out.append(
+            "<p>The six parameters of OCA's 2.0.1 Test Procedure v3.2.1 section 8, measured from this "
+            "run's own frames. A laboratory fixes the network and reports what the station does under "
+            "those conditions; these are what it did on this machine, and they are not certificate "
+            "values.</p>"
+        )
+        out.append(
+            "<table><thead><tr><th>Parameter</th><th>Samples</th><th>Median</th><th>p95</th>"
+            "<th>Max</th></tr></thead><tbody>"
+        )
+        for row in performance["parameters"]:
+            if not row["samples"]:
+                continue
+            out.append(
+                "<tr>"
+                f"<td>{esc(row['name'])}</td>"
+                f"<td>{row['samples']}</td>"
+                f"<td>{row['median_ms']:.2f} ms</td>"
+                f"<td>{row['p95_ms']:.2f} ms</td>"
+                f"<td>{row['max_ms']:.2f} ms</td>"
+                "</tr>"
+            )
+        out.append("</tbody></table>")
+        unmeasured = [row["name"] for row in performance["parameters"] if not row["samples"]]
+        if unmeasured:
+            out.append(
+                "<p>Not measured in this run, because no case produced the messages it needs: "
+                + esc(", ".join(unmeasured))
+                + ".</p>"
+            )
 
     skipped = [case for case in result.cases if case.status == "skip"]
     if skipped:

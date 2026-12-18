@@ -109,6 +109,15 @@ the whole contract a pipeline needs.
 `run` writes JSON, Markdown and HTML; `ci` writes the JSON and the JUnit XML that a
 pipeline consumes.
 
+The report also carries the six performance parameters of OCA's Test Procedure
+(section 8), measured from the frames the run already recorded: triggered function
+time, response time, the Authorize response, the asynchronous reporting time, and the
+start and end of a transaction requested remotely. A laboratory fixes the network and
+prints these on a certificate, and a vendor cannot see its own numbers before paying
+for a run; these are the same six definitions measured on the machine that ran the
+suite, and the report says so beside every number. A parameter with no matching
+messages in the run is reported as not measured rather than as zero.
+
 ## Where to go next
 
 - **Put it in a pipeline.** [`ocppconform ci` in one step](GITHUB-ACTION.md) is a
