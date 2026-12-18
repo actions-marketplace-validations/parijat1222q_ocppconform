@@ -44,9 +44,15 @@ jobs:
           TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           set -eu
-          gh release download "$TAG" --dir dist --pattern '*.whl' --pattern '*.tar.gz' --pattern 'SHA256SUMS'
-          cd dist
+          # The checksum file is downloaded beside the distributions, not into the
+          # directory that gets uploaded: PyPI rejects anything that is not a wheel or
+          # an sdist, and a SHA256SUMS sitting in the upload directory is exactly that.
+          mkdir -p release dist
+          gh release download "$TAG" --dir release --pattern '*.whl' --pattern '*.tar.gz' --pattern 'SHA256SUMS'
+          cd release
           sha256sum -c SHA256SUMS
+          cp ./*.whl ./*.tar.gz ../dist/
+          cd ../dist
           ls -l
 
       - name: Publish to PyPI
