@@ -1,0 +1,9 @@
+/* The pages are mostly terminal transcripts, and the lines that matter are the long
+   ones: a failing assertion naming the field, the value it expected and the value it
+   saw. Scrolled off the right edge, that line reads as a red bar with the answer cut
+   off, so code wraps instead of scrolling. The copy button still copies the line
+   unwrapped. */
+.md-typeset pre > code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
