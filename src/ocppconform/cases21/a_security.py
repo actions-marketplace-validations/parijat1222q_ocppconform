@@ -148,7 +148,10 @@ async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
     ),
 )
 async def tc_a_04_cs(ctx: CaseContext) -> None:
-    await common.booted(ctx)
+    # Table 2 step 9 asks the station to report the current state of every connector, and
+    # the tool validations of that step list the NotifyEvent for AvailabilityState, so this
+    # case asserts it while the shared Booted state does not.
+    await common.booted(ctx, require_availability_event=True)
     info = _session_tls(ctx)
     ctx.check("the WebSocket upgrade happens inside a TLS session", info is not None, "the session is plain ws://")
     if info is None:
