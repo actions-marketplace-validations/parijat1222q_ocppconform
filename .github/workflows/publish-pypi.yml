@@ -1,0 +1,55 @@
+name: Publish to PyPI
+
+# Trusted publishing: PyPI trusts this workflow on this repository, and the job proves
+# which workflow it is with a short-lived OIDC token, so the repository holds no PyPI
+# password or API token that could leak or expire.
+#
+# The files uploaded are the ones already attached to the GitHub release, not a fresh
+# build: the same bytes a reader can download and check against the published
+# SHA256SUMS, which this job verifies before it uploads anything.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag whose files to publish, for example v1.0.1'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: upload the release files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/p/ocppconform
+    permissions:
+      # The OIDC token PyPI exchanges for an upload token; nothing else is needed.
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+          fetch-depth: 0
+
+      - name: Download the files that were released, and check them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          set -eu
+          gh release download "$TAG" --dir dist --pattern '*.whl' --pattern '*.tar.gz' --pattern 'SHA256SUMS'
+          cd dist
+          sha256sum -c SHA256SUMS
+          ls -l
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
