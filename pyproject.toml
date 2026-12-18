@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ocppconform"
-version = "1.0.1"
+version = "1.1.0"
 description = "Conformance test suite for OCPP 2.0.1, OCPP 2.1 and OCPP 1.6 charge points: mock CSMS, PICS-driven case selection, per-case WebSocket traces, JSON and JUnit reports"
 readme = "README.md"
 requires-python = ">=3.10"

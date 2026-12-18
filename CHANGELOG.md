@@ -1,5 +1,77 @@
 # Changelog
 
+## 1.1.0 - 18 December 2026
+
+Three capabilities, and the fixes that came out of running them. No case, assertion or
+report format changed.
+
+### The PICS workbook, read directly
+
+`ocppconform pics import` and `ocppconform run --pics` now take the OCA's PICS Excel
+workbook as well as the suite's own declaration file. The form computes its own
+"Perform test for certification" column, so the reading is checkable: `pics import`
+says where the suite disagrees with the form, which cases the declaration leaves
+undecided because it answers none of their conditions, and which cases of the document
+are not in the form at all. On the blank 2.0.1 CS workbook it selects 122 cases, leaves
+out 320, leaves none undecided, agrees with the form's column on every row, and reports
+17 cases of the document that the form does not list. The declared product subtype is
+read too, which is what resolves the last case the capability answers alone left
+undecided. The workbook is parsed with the standard library, so no dependency is added.
+
+### An action API, so external mode stops skipping the physical cases
+
+`ocppconform run --external ... --actions http://host:port` points a run at a rig on the
+station's side that performs the actions a CSMS cannot: cold boot, plug in and plug out
+per connector, present a token, suspend and resume energy transfer, enter and leave a
+parking bay. The semantics follow OCPP 2.0.1 Test Procedure v3.2.1 section 6.1.3; the
+paths and bodies are this suite's, and the code is not a copy of the OCA's interface,
+which is distributed on application. A rig answers `200` when the action happened, `4xx`
+with an error body when it did not, and `501` when it cannot do it at all, and the case
+then skips with that reason instead of reporting an error that reads as a station fault.
+`examples/everest_rig.py` is a complete rig for an EVerest SIL station. Run against a
+two-EVSE EVerest stack and the blank 2.0.1 CS declaration, the 70 cases that skipped
+before the action API skipped 50 with it: 20 of those 70 became results, 12 pass, 7 fail,
+1 error.
+
+### The six performance parameters of section 8
+
+OCA's 2.0.1 Test Procedure v3.2.1 section 8 measures six parameters and reports them as
+information on the certificate, and the Vendor Declaration of Conformance excludes them,
+so a vendor cannot see their own numbers before paying for a run. Every frame is
+recorded with a timestamp, so the report measures the same six from a run that already
+happened: OCPP triggered function time for non reporting and for asynchronous reporting,
+OCPP response time, Authorize response time, transaction authorisation time and
+transaction end time. The JSON, Markdown and HTML reports carry them, and say which
+parameters no case produced the messages for. They are measurements on the machine that
+ran the suite, not a laboratory's numbers, and the report says so next to every number.
+
+### External mode and protocol fixes
+
+- A case in external mode sees the connection's own calls, not only the frames inside
+  its own window.
+- A station's boot, registration and record survive a reconnect, and the runner waits
+  for the station to dial in and keeps the endpoint open.
+- `FormationViolation` is accepted as an error code, as OCPP-J defines it.
+- `TC_A_04_CS` keeps the availability report as a check, and `NotifyEvent` is required
+  only where the test-case table asks for it.
+- A report request is timed to the page that ends its batch, not to the last page a case
+  happened to read, so the asynchronous reporting parameter measures the message that
+  answers the request.
+
+### Packaging and CI
+
+- The release workflow publishes to PyPI over trusted publishing: the job proves which
+  workflow it is with a short-lived OIDC token, so the repository stores no PyPI
+  credential. The upload takes the files already attached to the GitHub release and
+  verifies them against the published `SHA256SUMS`, so what PyPI serves is the byte
+  sequence a reader can download and check. `SHA256SUMS` itself stays out of the upload
+  directory, because PyPI rejects anything that is not a wheel or an sdist.
+- The README is rewritten around what the suite is, who it is for and the commands a
+  reader copies first, with the three capabilities above stated with their boundaries.
+- The PyPI listing carries a summary, eleven keywords, twelve classifiers and the five
+  project URLs it had none of. The metadata appears on the package page with this
+  release, since PyPI reads it from the uploaded distribution.
+
 ## 1.0.1 - 18 December 2026
 
 A 1.6 run could hang in teardown on Python 3.12 and 3.13, because 3.12 made
