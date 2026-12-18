@@ -151,6 +151,10 @@ def declaration(sheets: dict[str, list[list[str]]]) -> dict[str, object]:
         else:
             table[parent] = False
     for row in sheets.get("Hardware Feature set", []):
+        label = str(row[1]).strip().lower() if len(row) > 1 else ""
+        if label.startswith("product subtype"):
+            value = next((str(cell).strip() for cell in row[2:] if str(cell).strip()), "")
+            table["Product Subtype"] = value
         for index, cell in enumerate(row[:3]):
             text = str(cell).strip()
             if re.fullmatch(r"HFS-\d+", text):
@@ -172,6 +176,15 @@ def evaluate(expr: str, table: dict[str, object]) -> bool | None:
     a "no" through a NOT.
     """
     text = str(expr).replace("\u00a0", " ").strip()
+    # A subtype comparison names the answer in the expression itself:
+    # NOT Product Subtype "Mode 1/2-only Charging Station".
+    table = dict(table)
+    for match in re.finditer(r'Product Subtype\s+"([^"]+)"', text):
+        wanted = match.group(1)
+        key = "SUBTYPE_" + re.sub(r"[^A-Za-z0-9]+", "_", wanted)
+        declared = str(table.get("Product Subtype", "")).strip()
+        table[key] = declared == wanted
+        text = text.replace(match.group(0), key)
     placeholders: dict[str, str] = {}
     for index, key in enumerate(sorted(table, key=len, reverse=True)):
         if " " in key and key.lower() in text.lower():

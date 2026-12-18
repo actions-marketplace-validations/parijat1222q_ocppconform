@@ -148,6 +148,20 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("TC_C_06_CS", selection.disagreements)
         self.assertFalse(selection.agrees)
 
+    def test_a_subtype_comparison_reads_the_declared_subtype(self):
+        self.assertTrue(
+            pics_form.evaluate(
+                'NOT Product Subtype "Mode 1/2-only Charging Station"',
+                {"Product Subtype": "AC Charging Station"},
+            )
+        )
+        self.assertFalse(
+            pics_form.evaluate(
+                'NOT Product Subtype "Mode 1/2-only Charging Station"',
+                {"Product Subtype": "Mode 1/2-only Charging Station"},
+            )
+        )
+
     def test_an_unanswered_identifier_is_undecided_not_false(self):
         self.assertIsNone(pics_form.evaluate("NOT C-99", {"C-30": True}))
         self.assertIsNone(pics_form.evaluate("C-99", {}))

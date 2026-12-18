@@ -230,7 +230,7 @@ The form computes its own "Perform test for certification" column, so the readin
 is checkable: `pics import` says where it disagrees with the form, which cases the
 declaration leaves undecided because it answers none of their conditions, and which
 cases of the document are not in the form at all - no declaration can select those.
-On the blank 2.0.1 CS form it selects 121 cases, leaves out 320, leaves one
+On the blank 2.0.1 CS form it selects 122 cases, leaves out 320, leaves none
 undecided, agrees with the form's own column on every row, and reports 17 cases of
 the document that the form does not list.
 
