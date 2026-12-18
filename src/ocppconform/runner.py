@@ -222,6 +222,27 @@ class SuiteResult:
         }
 
 
+def _station_events(cp) -> list[str]:
+    """The station's own event log when the CP is the suite's own.
+
+    A CSMS cannot read it, and the external driver says so by raising when a case asks:
+    the report still needs a list, so a station that has no log to give reports none.
+    """
+    try:
+        return list(cp.events)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _station_gone(csms: MockCSMS) -> bool:
+    """True when the station's connection is closed or there is no session at all."""
+    session = csms.session
+    if session is None:
+        return True
+    closed = getattr(session.ws, "_closed", None)
+    return bool(closed is not None and closed.is_set())
+
+
 class SuiteRunner:
     #: The station and CSMS a protocol runs against. A later protocol replaces these,
     #: so the runner, the reporting and the checks stay one implementation.
@@ -338,6 +359,14 @@ class SuiteRunner:
             await csms.stop()
             raise RuntimeError(f"no charge point connected to {url} within {connect_timeout:.0f}s") from None
         cp = ExternalChargePoint(replace(self.cp_config, identity=identity), csms)
+        # The socket opens before the station has booted. Give the station its boot
+        # before any case drives it: a TriggerMessage sent into a station that is still
+        # booting makes some stacks boot twice, and one of them (EVerest 2025.10.0 /
+        # libocpp) exits on the second boot.
+        try:
+            await cp.await_connection_boot(20.0)
+        except Exception:
+            pass
         results: list[CaseResult] = []
         try:
             for case in cases:
@@ -357,6 +386,19 @@ class SuiteRunner:
                         checks=[],
                         error="needs a cold boot (power cycle) of the charge point; not run in external mode",
                     )
+                elif case.needs_tls_listener:
+                    result = CaseResult(
+                        case=case,
+                        status="skip",
+                        duration_s=0.0,
+                        checks=[],
+                        error=(
+                            "needs the suite to present its own TLS listener (a certificate the station "
+                            "does not trust, or a TLS version it must refuse) and to watch the station "
+                            "refuse it; the station in external mode is already connected to this run's "
+                            "endpoint"
+                        ),
+                    )
                 elif case.needs_controlled_boot:
                     result = CaseResult(
                         case=case,
@@ -369,7 +411,32 @@ class SuiteRunner:
                         ),
                     )
                 else:
+                    if _station_gone(csms):
+                        # A Reset, a reboot or a crash: the station is not there any more.
+                        # Wait for it to come back and register, the way a lab waits for the
+                        # unit to finish rebooting, instead of driving a dead connection.
+                        if not await self._await_station_return(csms, cp, 90.0):
+                            result = CaseResult(
+                                case=case,
+                                status="skip",
+                                duration_s=0.0,
+                                checks=[],
+                                error=(
+                                    "the station went away (a reset, a reboot or a dropped "
+                                    "connection) and did not come back within 90s; the rest of "
+                                    "the run needs it registered again"
+                                ),
+                            )
+                            results.append(result)
+                            if on_case:
+                                on_case(result)
+                            continue
                     result = await self._run_case_on_session(case, csms, cp)
+                    if _station_gone(csms):
+                        # A case can be the thing that takes the station away: a Reset, a
+                        # reboot, a dropped socket. Wait for it to come back here, so the
+                        # next case does not open on a dead connection.
+                        await self._await_station_return(csms, cp, 90.0)
                 results.append(result)
                 if on_case:
                     on_case(result)
@@ -389,6 +456,18 @@ class SuiteRunner:
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
         )
+
+    async def _await_station_return(self, csms: MockCSMS, cp, wait_s: float = 90.0) -> bool:
+        """Wait for a station that went away to reconnect and register again."""
+        before = csms.connection_count
+        try:
+            await csms.wait_for_cp(wait_s, after=before)
+        except asyncio.TimeoutError:
+            return False
+        # A station that rebooted sends its boot on the new connection; one that only lost
+        # the socket may not, and then the registration it already had still stands.
+        await cp.await_connection_boot(30.0)
+        return True
 
     async def _run_case_on_session(self, case: Case, csms: MockCSMS, cp) -> CaseResult:
         csms.reset_script()
@@ -410,6 +489,17 @@ class SuiteRunner:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
             finally:
                 checks = ctx.checks
+                # A case that makes the CSMS go away (an offline period, a reconnection)
+                # closes the listener on purpose. In external mode the station is not the
+                # suite's to restart, so the endpoint has to be listening again before the
+                # next case, or every case after it talks to nothing.
+                if getattr(cp, "external", False):
+                    for listener in list(csms.listeners):
+                        if listener.server is None and not listener.legacy:
+                            try:
+                                await csms.reopen_listener(listener)
+                            except Exception:
+                                pass
         except _SetupFailed as exc:
             status = "error"
             error = str(exc)
@@ -448,7 +538,7 @@ class SuiteRunner:
             error=error,
             frames=frames,
             cp_errors=list(getattr(cp, "errors", [])),
-            cp_events=list(getattr(cp, "events", [])),
+            cp_events=_station_events(cp),
         )
 
     def _case_timeout(self, case: Case) -> float:
