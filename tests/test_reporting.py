@@ -337,3 +337,35 @@ class SlowestCasesTest(unittest.TestCase):
     def test_a_single_timed_case_is_not_ranked(self) -> None:
         result = types.SimpleNamespace(cases=[self._case("A", 2.0), self._case("B", 0.0)])
         self.assertEqual(report.slowest_cases(result), [])
+
+
+class FooterTest(unittest.TestCase):
+    """What the report's footer claims was tested.
+
+    An external run's report told the reader the charge point under test was the suite's
+    own reference simulator, which is the opposite of what happened: somebody's station
+    was tested, and the footer has to say so.
+    """
+
+    def _footer(self, mode: str, target: str = "station at ws://10.0.0.5/CP1") -> str:
+        import types
+
+        from ocppconform import report
+
+        return report._footer(types.SimpleNamespace(mode=mode, target=target))
+
+    def test_an_external_run_names_the_station_and_not_the_simulator(self) -> None:
+        footer = self._footer("external")
+        self.assertIn("connected to this run", footer)
+        self.assertIn("ws://10.0.0.5/CP1", footer)
+        self.assertNotIn("reference simulator, not a certified product", footer)
+        self.assertIn("not that it is certified", footer)
+
+    def test_a_simulated_run_still_says_it_tested_the_reference_simulator(self) -> None:
+        footer = self._footer("simulated")
+        self.assertIn("reference simulator", footer)
+        self.assertNotIn("connected to this run", footer)
+
+    def test_the_station_is_escaped(self) -> None:
+        footer = self._footer("external", target='<script>alert("x")</script>')
+        self.assertNotIn("<script>", footer)
