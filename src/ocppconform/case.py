@@ -303,6 +303,25 @@ class CaseContext:
         """Let the charge point finish reacting before reading frames."""
         await asyncio.sleep(window)
 
+    async def wait_until(self, done, timeout: float = 5.0, interval: float = 0.05) -> bool:
+        """Wait until `done()` is true, or the deadline passes. Returns the last answer.
+
+        A reusable state is asserted the moment the station has been told to do
+        something, and the frame carrying the result arrives a moment later. A fixed
+        sleep covers that gap until the machine is loaded, and then the assertion reads
+        the frame before the one it is about and reports a station that did nothing
+        wrong. Waiting on the condition the assertion is about costs nothing when the
+        station is quick, and gives a slow one a budget instead of a stopwatch.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            if done():
+                return True
+            if loop.time() >= deadline:
+                return False
+            await asyncio.sleep(interval)
+
     # ------------------------------------------------------------------- CSMS
     async def send(self, action: str, payload: dict, *, timeout: float = 5.0) -> dict:
         """Send a CSMS request; returns the response payload (or {} on CALLERROR)."""

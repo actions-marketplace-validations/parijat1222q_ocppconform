@@ -232,10 +232,21 @@ async def v2x_control_bpt(ctx: CaseContext) -> None:
     )
 
 
+#: How long a reusable state gives the station to send the frame it is about. The
+#: frame normally lands within tens of milliseconds; this is the budget for a station
+#: that is slow because the machine is busy, not a sleep, so a quick station pays none
+#: of it and a station that will never send the frame still fails the check.
+REUSABLE_STATE_DEADLINE = 5.0
+
+
 async def stop_authorized(ctx: CaseContext, token: str | None = None) -> None:
     """Reusable state StopAuthorized: the same idToken stops the transaction."""
     token = token or ctx.cp.cfg.valid_id_token
     await ctx.cp.present_token(token)
+    await ctx.wait_until(
+        lambda: any(e.get("triggerReason") == "StopAuthorized" for e in tx_events(ctx)),
+        timeout=REUSABLE_STATE_DEADLINE,
+    )
     events = tx_events(ctx)
     stopped = [e for e in events if e.get("triggerReason") == "StopAuthorized"]
     ctx.check(
@@ -248,6 +259,12 @@ async def stop_authorized(ctx: CaseContext, token: str | None = None) -> None:
 async def ev_disconnected(ctx: CaseContext) -> None:
     """Reusable state EVDisconnected: the cable is removed."""
     await ctx.cp.unplug()
+
+    def reported_available() -> bool:
+        statuses = _calls(ctx, "StatusNotification")
+        return bool(statuses) and (statuses[-1].payload or {}).get("connectorStatus") == "Available"
+
+    await ctx.wait_until(reported_available, timeout=REUSABLE_STATE_DEADLINE)
     status = _calls(ctx, "StatusNotification")
     ctx.check(
         "EVDisconnected: StatusNotificationRequest reports the connector Available",

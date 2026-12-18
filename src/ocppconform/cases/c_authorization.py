@@ -868,6 +868,36 @@ async def tc_c_46_cs(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 # Offline authorization
 # ---------------------------------------------------------------------------
+#: How long the offline cases give the station to reconnect, boot again and flush its
+#: queue before the event they assert on is expected. The station's own path is about
+#: a second and a half (RetryBackOffWaitMinimum 1 s, then the boot, then the flush), and
+#: the boot alone may take up to 8 s inside cp.py, so this is a deadline for a station
+#: that is slow under load rather than a sleep: the wait returns the moment the event
+#: arrives, and only a station that will never send it pays the whole budget.
+OFFLINE_FLUSH_DEADLINE = 10.0
+
+
+async def _wait_for_events(ctx: CaseContext, done, timeout: float) -> list[dict]:
+    """Poll the station's TransactionEvents until `done` holds, or the deadline passes.
+
+    These cases used to wait a fixed 1.5 s after the connection came back. That
+    measured the machine rather than the station: at concurrency 8 the reconnect, the
+    second boot and the queue flush occasionally landed after the window, and the case
+    then read an empty event list and failed two checks that had nothing wrong with
+    them. A station that gets the behaviour wrong still fails here, because the
+    predicate never holds; it just takes the deadline to say so.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        events = _tx(ctx)
+        if done(events):
+            return events
+        if loop.time() >= deadline:
+            return events
+        await asyncio.sleep(0.05)
+
+
 def _offline_config(stop_on_invalid: bool, max_energy: int):
     return lambda config: replace(
         config,
@@ -904,8 +934,18 @@ async def _offline_invalid_case(ctx: CaseContext, *, stop_on_invalid: bool, labe
         await ctx.csms.wait_for_cp(timeout=10.0, after=before)
     except Exception:  # noqa: BLE001
         pass
-    await ctx.settle(1.5)
-    events = _tx(ctx)
+
+    def done(events: list[dict]) -> bool:
+        if not any(event.get("offline") is True for event in events):
+            return False
+        if stop_on_invalid:
+            return any(event.get("triggerReason") == "Deauthorized" for event in events)
+        return any(
+            (event.get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
+            for event in events
+        )
+
+    events = await _wait_for_events(ctx, done, OFFLINE_FLUSH_DEADLINE)
     offline_events = [event for event in events if event.get("offline") is True]
     ctx.check(f"{label}: the queued events are marked offline", bool(offline_events), f"events={[(e.get('triggerReason'), e.get('offline')) for e in events]}")
     if stop_on_invalid:
