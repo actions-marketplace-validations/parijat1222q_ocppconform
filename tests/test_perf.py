@@ -64,11 +64,11 @@ def test_request_start_transaction_is_excluded_from_response_time():
     assert by_name(perf.measure(frames), "OCPP response time").samples_ms == []
 
 
-def test_an_answered_report_request_is_timed_to_the_last_notification():
+def test_an_answered_report_request_is_timed_to_the_page_that_ends_the_batch():
     frames = [
         frame(4.000, "csms->cp", "CALL", "GetReport", uid="rep"),
-        frame(4.100, "cp->csms", "CALL", "NotifyReport", uid="n1"),
-        frame(4.700, "cp->csms", "CALL", "NotifyReport", uid="n2"),
+        frame(4.100, "cp->csms", "CALL", "NotifyReport", uid="n1", payload={"tbc": True}),
+        frame(4.700, "cp->csms", "CALL", "NotifyReport", uid="n2", payload={"tbc": False}),
     ]
     reporting = by_name(perf.measure(frames), "asynchronous reporting")
     assert reporting.samples_ms == [pytest.approx(700.0)]
@@ -111,3 +111,16 @@ def test_summary_reports_median_p95_and_max_in_milliseconds():
     assert row["median_ms"] == 20.0
     assert row["max_ms"] == 30.0
     assert row["p95_ms"] == 30.0
+
+
+def test_a_continued_report_batch_is_timed_to_its_last_page():
+    frames = [
+        frame(8.000, "csms->cp", "CALL", "GetReport", uid="rep"),
+        frame(8.100, "cp->csms", "CALL", "NotifyReport", payload={"tbc": True}),
+        frame(8.900, "cp->csms", "CALL", "NotifyReport", payload={"tbc": True}),
+        frame(9.500, "cp->csms", "CALL", "NotifyReport", payload={"tbc": False}),
+        # A later report belongs to other work in the same case and must not be timed in.
+        frame(40.000, "cp->csms", "CALL", "NotifyReport", payload={}),
+    ]
+    reporting = by_name(perf.measure(frames), "asynchronous reporting")
+    assert reporting.samples_ms == [pytest.approx(1500.0)]

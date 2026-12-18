@@ -8,8 +8,8 @@ with a timestamp, so it can measure the same six from a run it already made:
 1. OCPP triggered function time (non reporting) - a CSMS request to the charge point and
    the response that answers it, for any action.
 2. OCPP triggered function time (asynchronous reporting) - a GetReport, GetBaseReport or
-   CustomerInformation request to the last matching NotifyReport or
-   NotifyCustomerInformation.
+   CustomerInformation request to the last page of the batch that answers it, which
+   is the notification that does not set tbc.
 3. OCPP response time - as (1), excluding Authorize and RequestStartTransaction.
 4. Authorize response time - an Authorize request to its response.
 5. Transaction authorisation time - a RequestStartTransaction to the TransactionEvent
@@ -153,7 +153,18 @@ def measure(frames: list[FrameRecord]) -> list[Samples]:
                 and (not frame.case_id or later.case_id in (None, frame.case_id))
             ]
             if reports:
-                elapsed = (reports[-1].t - frame.t) * 1000.0
+                # The last page of a batch is the one that does not say "to be
+                # continued" (tbc, optional and defaulting to false). Taking the last
+                # notification of the whole case instead would time the case's other
+                # work into the parameter: a case that asks for a report, does
+                # something else and receives a later report would look 40 seconds
+                # slow when the station answered the first request at once.
+                last = reports[-1]
+                for report in reports:
+                    if not (report.payload or {}).get("tbc"):
+                        last = report
+                        break
+                elapsed = (last.t - frame.t) * 1000.0
                 if elapsed >= 0:
                     reporting.samples_ms.append(elapsed)
         if frame.action in ("RequestStartTransaction", "RequestStopTransaction"):
