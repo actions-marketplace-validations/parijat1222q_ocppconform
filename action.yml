@@ -1,8 +1,7 @@
 name: ocppconform
 description: >-
-  Run the OCPP charge-point conformance suite (2.0.1, 2.1 and 1.6) in your own
-  pipeline: one step, the JSON report and the JUnit XML kept as an artifact,
-  and a red case fails the job.
+  OCPP 2.0.1, 2.1 and 1.6 charge-point conformance suite in one pipeline step;
+  reports kept, a red case fails the job.
 author: parijat1222q
 branding:
   icon: zap
