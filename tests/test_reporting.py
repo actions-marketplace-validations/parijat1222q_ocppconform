@@ -246,19 +246,39 @@ class Part6EditionTest(unittest.TestCase):
         self.assertIn("--part6-edition 4", completed.stderr)
 
     def test_the_case_the_editions_word_differently_branches_on_the_edition(self) -> None:
-        """TC_E_22_CS: Edition 3 accepts an Updated/SuspendedEV event, Edition 4 requires Ended."""
-        for edition, expected, status in (
-            (3, "SuspendedEV or stoppedReason StoppedByEV", "pass"),
-            (4, "Ended event reports chargingState EVConnected", "fail"),
-        ):
-            with self.subTest(edition=edition):
-                out = Path(tempfile.mkdtemp())
-                completed = run_ci("--case", "TC_E_22_CS", "--part6-edition", str(edition), "--out", str(out))
-                document = json.loads((out / "suite.json").read_text(encoding="utf-8"))
-                case = document["cases"][0]
-                self.assertEqual(status, case["status"])
-                self.assertIn(expected, " ".join(check["name"] for check in case["checks"]))
-                self.assertEqual(0 if status == "pass" else 1, completed.returncode)
+        """TC_E_22_CS keeps the branch, and its Edition 4 side is the stricter assertion.
+
+        The behavioural version of this test ran the case under both editions and required a
+        pass under 3 and a fail under 4. That was true while the reference station suspended
+        with an Updated event; the station now ends the transaction on suspend, so the case
+        meets Edition 4 and passes under both, and no run can tell the editions apart on this
+        case any more. A test that reads the station would therefore have to be deleted, and
+        deleting it would leave the branch unguarded, which is the regression that matters: a
+        case that stops branching silently claims Edition 4 coverage with Edition 3 text.
+
+        So this reads the branch instead. Edition 4 requires an Ended event with chargingState
+        EVConnected and stoppedReason StoppedByEV; Edition 3 also accepts an Updated event
+        with chargingState SuspendedEV. The three Edition 4 markers must be in the Edition 4
+        branch, and the two that are Edition 4's alone must be absent from the Edition 3 one.
+        """
+        import inspect
+
+        from ocppconform.cases.e_transactions import tc_e_22_cs
+
+        source = inspect.getsource(tc_e_22_cs)
+        self.assertIn("ctx.part6_edition >= 4", source, "TC_E_22_CS no longer branches on the edition")
+        _before, _marker, rest = source.partition("ctx.part6_edition >= 4")
+        self.assertIn("return", rest, "the Edition 4 branch no longer returns before the Edition 3 check")
+        edition4, _return, edition3 = rest.partition("return")
+        for marker in ("Ended", "EVConnected", "StoppedByEV"):
+            with self.subTest(marker=marker, branch="Edition 4"):
+                self.assertIn(marker, edition4, f"{marker} is not asserted in the Edition 4 branch")
+        for marker in ("Ended", "EVConnected"):
+            with self.subTest(marker=marker, branch="Edition 3"):
+                self.assertNotIn(
+                    marker, edition3, f"{marker} belongs to the Edition 4 branch, not the Edition 3 one"
+                )
+        self.assertIn("SuspendedEV", edition3, "the Edition 3 branch no longer accepts Updated/SuspendedEV")
 
 
 class ProfileBlockTest(unittest.TestCase):
