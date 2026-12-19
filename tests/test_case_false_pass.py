@@ -1,0 +1,409 @@
+"""The cases that must judge a station by what it does, not by what the suite assumes.
+
+Each test here builds a charge point with one named deviation from the reference
+station, or one conformant habit the reference station does not have, and runs a
+single case against it. A case that passes the station it should fail, or fails
+the station that behaves, is a defect in the case rather than in the station, and
+the test names the defect it is holding the case to.
+
+The deviations are written as subclasses rather than as entries in the fault
+catalogue: a fault is the one defect a case owns and must catch, and these are
+second opinions about the same case. Keeping them here means a case can be
+corrected without the fault matrix moving under it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import unittest
+from dataclasses import replace
+
+from ocppconform.case import CaseContext
+from ocppconform.cases import find
+from ocppconform.cp import ChargePointConfig, ReferenceChargePoint
+from ocppconform.csms import CsmsConfig, MockCSMS
+from ocppconform.faults import Faults
+from ocppconform.runner import SuiteRunner
+from ocppconform.schema import SchemaStore
+from ocppconform.trace import utc_now
+
+
+# ---------------------------------------------------------------------------
+# Harness
+# ---------------------------------------------------------------------------
+def run_with(
+    case_ids: list[str],
+    station: type[ReferenceChargePoint] = ReferenceChargePoint,
+    *,
+    transform=None,
+    faults: tuple[str, ...] = (),
+    case_timeout: float = 60.0,
+):
+    """Run cases against ``station``, with ``transform`` applied to its configuration."""
+
+    class Runner(SuiteRunner):
+        cp_class = station
+
+    async def main():
+        runner = Runner(faults=Faults(names=frozenset(faults)), case_timeout=case_timeout)
+        if transform is not None:
+            runner.cp_config = transform(runner.cp_config)
+        return await runner.run(find(case_ids))
+
+    return asyncio.run(main())
+
+
+class BootedOnceStation(ReferenceChargePoint):
+    """A station that has booted on this connection already, as a dialled-in one has.
+
+    A real station does not boot again because the CSMS asks: it booted when it
+    dialled in, and the boot belongs to the connection, not to the case. The calls
+    it made before the case are what ``connection_calls`` answers with, the way a
+    station in external mode answers.
+    """
+
+    external = True
+    pre_case_frames: list = []
+
+    async def boot(self, reason: str = "PowerUp") -> dict:
+        if self.registration_status == "Accepted":
+            return {"status": "Accepted", "source": "the boot this connection already saw"}
+        return await super().boot(reason)
+
+    def connection_calls(self, action: str | None = None):
+        calls = [f for f in self.pre_case_frames if f.direction == "cp->csms" and f.kind == "CALL"]
+        return [f for f in calls if action is None or f.action == action]
+
+
+def run_after_boot(case_id: str, station: type[ReferenceChargePoint] = BootedOnceStation):
+    """Run one case on a station that booted before the case's frame window opened.
+
+    This is the state every case is in against a station that dialled in to the
+    run's own endpoint: the boot, the connector statuses and the startup events
+    are on the connection, and the case's window starts after them.
+    """
+
+    async def main():
+        case = find([case_id])[0]
+        csms = MockCSMS(CsmsConfig())
+        await csms.start()
+        cp = None
+        try:
+            config = case.configure(ChargePointConfig()) if case.configure else ChargePointConfig()
+            cp = station(config, Faults())
+            await cp.connect(csms.url_for(config.identity))
+            await csms.wait_for_cp(timeout=10.0)
+            await cp.boot("PowerUp")
+            await asyncio.sleep(0.3)
+            csms.reset_script()
+            start = csms.trace.mark()
+            if hasattr(cp, "pre_case_frames"):
+                cp.pre_case_frames = list(csms.trace.frames[:start])
+            ctx = CaseContext(case, csms, cp, SchemaStore(None), start, csms.trace)
+            error = None
+            try:
+                await asyncio.wait_for(case.run(ctx), 60.0)
+            except Exception as exc:  # noqa: BLE001 - the case's own verdict, not the harness's
+                error = exc
+            return ctx, error
+        finally:
+            if cp is not None:
+                await cp.close()
+            await csms.stop()
+
+    return asyncio.run(main())
+
+
+def checks(ctx: CaseContext) -> dict[str, bool]:
+    return {check.name: check.ok for check in ctx.checks}
+
+
+# ---------------------------------------------------------------------------
+# Stations
+# ---------------------------------------------------------------------------
+class CachedOnlyOfflineStation(ReferenceChargePoint):
+    """While offline, authorizes only the tokens its cache or local list holds.
+
+    This is the station C15.FR.08 is written against: OfflineTxForUnknownIdEnabled
+    is configured true, and the station still refuses an idToken it has never seen.
+    """
+
+    async def _authorize(self, key, token: str) -> str:
+        if not self.online and self.auth.lookup(token)[0] is None:
+            self.auth_state[key] = ("Invalid", token)
+            return "Invalid"
+        return await super()._authorize(key, token)
+
+
+class QuietLastPageStation(ReferenceChargePoint):
+    """Reports the last page of a base report without ``tbc``.
+
+    The schema makes ``tbc`` optional and defaults it to false, so a station may
+    say "this is the last page" by leaving the field out instead of sending false.
+    """
+
+    async def _send_notify_report(self, request_id, entries: list[dict], chunk: int = 200) -> None:
+        if not entries:
+            await self._send("NotifyReport", {"requestId": request_id, "generatedAt": utc_now(), "seqNo": 0})
+            return
+        seq = 0
+        for start in range(0, len(entries), chunk):
+            part = entries[start : start + chunk]
+            payload: dict = {
+                "requestId": request_id,
+                "generatedAt": utc_now(),
+                "seqNo": seq,
+                "reportData": part,
+            }
+            if start + chunk < len(entries):
+                payload["tbc"] = True
+            await self._send("NotifyReport", payload)
+            seq += 1
+
+
+class UpdatedDeauthorizedStation(ReferenceChargePoint):
+    """Answers an invalidated token with an Updated event and keeps the transaction.
+
+    StopTxOnInvalidId is true, so the transaction has to end; this station sends
+    triggerReason Deauthorized on an Updated event and leaves it running.
+    """
+
+    async def _deauthorize(self, key) -> None:
+        await self._suspend_after_invalid(key)
+
+
+class OverCapStation(ReferenceChargePoint):
+    """Keeps delivering energy after the CSMS called the token invalid.
+
+    MaxEnergyOnInvalidId bounds what may still be delivered; this station ignores
+    the bound and burns several kWh before it suspends or ends the transaction.
+    """
+
+    BURN_WH = 5000.0
+
+    def _burn(self, key) -> None:
+        transaction = self.transactions.get(key)
+        if transaction is not None:
+            transaction.energy_wh += self.BURN_WH
+
+    async def _deauthorize(self, key) -> None:
+        self._burn(key)
+        await super()._deauthorize(key)
+
+    async def _suspend_after_invalid(self, key) -> None:
+        self._burn(key)
+        await super()._suspend_after_invalid(key)
+
+
+class ForgetsOldRootStation(ReferenceChargePoint):
+    """Lists only the newest CSMS root after a migration that failed.
+
+    The fallback connection was validated with the old root, so the old root is
+    still installed and still has to be listed.
+    """
+
+    async def _on_get_installed_certificate_ids(self, call) -> dict:
+        response = await super()._on_get_installed_certificate_ids(call)
+        chain = response.get("certificateHashDataChain") or []
+        if chain:
+            response["certificateHashDataChain"] = chain[-1:]
+        return response
+
+
+class StopsOneTransactionStation(ReferenceChargePoint):
+    """Ends one transaction when the master pass was presented without a UI."""
+
+    async def master_pass_stop(self, token: str, evse_id: int | None = None) -> None:
+        keys = [key for key in self.transactions if evse_id is None or key[0] == evse_id]
+        for key in keys[:1]:
+            await self._tx_stop(
+                key, "StopAuthorized", "MasterPass", charging_state="EVConnected", id_token=token
+            )
+
+
+# ---------------------------------------------------------------------------
+# The cases
+# ---------------------------------------------------------------------------
+class OfflineUnknownIdTest(unittest.TestCase):
+    """TC_C_26_CS is about a token the station has never seen (C15.FR.08).
+
+    The document's memory state is "N/a": nothing is cached. A station that
+    authorizes only its cache passes the case today because the case seeds the
+    cache with the very token it presents, so the unknown-id behaviour is never
+    exercised.
+    """
+
+    def test_a_station_that_only_trusts_its_cache_fails_c26(self) -> None:
+        result = run_with(["TC_C_26_CS"], CachedOnlyOfflineStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "TC_C_26_CS passed a station that never authorizes an idToken it has not cached: "
+            f"checks={[(c.name, c.ok) for c in case.checks]}",
+        )
+
+
+class UnknownCriterionTest(unittest.TestCase):
+    """TC_B_19_CS asks for a criterion the station does not support.
+
+    "Active" is one of the four values in ComponentCriterionEnumType, so a
+    station that implements it answers Accepted and sends the report. The case
+    has to tell that station that its precondition does not hold instead of
+    failing it for conforming.
+    """
+
+    def test_a_station_that_implements_active_is_not_failed_by_b19(self) -> None:
+        result = run_with(
+            ["TC_B_19_CS"],
+            transform=lambda config: replace(
+                config, component_criteria_supported=("Active", "Available", "Enabled", "Problem")
+            ),
+        )
+        case = result.cases[0]
+        self.assertNotEqual(
+            "fail",
+            case.status,
+            "TC_B_19_CS failed a station that implements the Active criterion, which the schema "
+            f"defines: checks={[(c.name, c.ok) for c in case.checks]}",
+        )
+        self.assertEqual("skip", case.status, "the case cannot run without an unsupported criterion")
+
+
+class LastPageTbcTest(unittest.TestCase):
+    """The last page of a base report may leave ``tbc`` out (it defaults to false).
+
+    TC_B_12_CS, TC_B_13_CS and TC_B_53_CS require an explicit false on the last
+    page, which the schema does not ask for and the tables do not either.
+    """
+
+    def test_a_station_that_omits_tbc_on_the_last_page_passes(self) -> None:
+        result = run_with(["TC_B_12_CS", "TC_B_13_CS", "TC_B_53_CS"], QuietLastPageStation)
+        for case in result.cases:
+            with self.subTest(case=case.case.id):
+                self.assertEqual(
+                    "pass",
+                    case.status,
+                    f"{case.case.id} failed a station that leaves tbc out of its last report page: "
+                    f"{[(c.name, c.detail) for c in case.checks if not c.ok]}",
+                )
+
+
+class NoRebootCheckTest(unittest.TestCase):
+    """TC_B_27_CS and TC_B_28_CS assert the station does not reboot.
+
+    The count has to be of boots inside the case window, not of boots on the
+    connection: a station that dialled in booted before the case started and
+    correctly does not boot again, which the current check reads as zero boots
+    where it wants one.
+    """
+
+    def test_a_station_that_booted_before_the_case_is_not_failed(self) -> None:
+        for case_id in ("TC_B_27_CS", "TC_B_28_CS"):
+            with self.subTest(case=case_id):
+                ctx, error = run_after_boot(case_id)
+                self.assertIsNone(error, f"{case_id} could not run: {error!r}")
+                verdict = checks(ctx)
+                self.assertIn("the station does not reboot", verdict)
+                self.assertTrue(
+                    verdict["the station does not reboot"],
+                    f"{case_id} failed a station that did not reboot, because the boot that put it "
+                    f"in the Booted state came before the case window: {verdict}",
+                )
+
+
+class MaxEnergyOnInvalidIdTest(unittest.TestCase):
+    """TC_C_15_CS and TC_C_18_CS configure MaxEnergyOnInvalidId and must check it.
+
+    The tables' post-scenario validation is that only MaxEnergyOnInvalidId is
+    delivered after the CSMS called the token invalid. A station that ignores the
+    bound passes today because nothing reads the energy register.
+    """
+
+    def test_a_station_that_delivers_past_the_cap_fails(self) -> None:
+        result = run_with(["TC_C_15_CS", "TC_C_18_CS"], OverCapStation)
+        for case in result.cases:
+            with self.subTest(case=case.case.id):
+                self.assertEqual(
+                    "fail",
+                    case.status,
+                    f"{case.case.id} passed a station that delivered {OverCapStation.BURN_WH:.0f} Wh "
+                    "after the CSMS called the token invalid: "
+                    f"checks={[(c.name, c.ok) for c in case.checks]}",
+                )
+
+
+class DeauthorizedEventTypeTest(unittest.TestCase):
+    """TC_C_16_CS and TC_C_18_CS require the transaction to end.
+
+    StopTxOnInvalidId is true in both, and the stop points match, so the
+    Deauthorized event has to be the Ended one. An Updated event with the same
+    triggerReason and a transaction left running passes today.
+    """
+
+    def test_an_updated_deauthorized_event_does_not_pass(self) -> None:
+        result = run_with(["TC_C_16_CS", "TC_C_18_CS"], UpdatedDeauthorizedStation)
+        for case in result.cases:
+            with self.subTest(case=case.case.id):
+                self.assertEqual(
+                    "fail",
+                    case.status,
+                    f"{case.case.id} passed a station that sent an Updated Deauthorized event and left "
+                    f"the transaction running: checks={[(c.name, c.ok) for c in case.checks]}",
+                )
+
+
+class OldRootStillListedTest(unittest.TestCase):
+    """TC_B_47_CS requires the old CSMS root to still be listed after the fallback.
+
+    The table names the hash of the configured old root. Checking that some
+    serial is installed lets a station that deleted the old root pass.
+    """
+
+    def test_a_station_that_dropped_the_old_root_fails_b47(self) -> None:
+        result = run_with(["TC_B_47_CS"], ForgetsOldRootStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "TC_B_47_CS passed a station that no longer lists the old CSMS root after the failed "
+            f"migration: checks={[(c.name, c.ok, c.detail) for c in case.checks if not c.ok]}",
+        )
+
+
+class MasterPassStopsEveryTransactionTest(unittest.TestCase):
+    """TC_C_49_CS stops every transaction with the master pass.
+
+    Step 3 sends a TransactionEventRequest for EVSE 1 and 2 with stoppedReason
+    MasterPass. A station that ends one of the two passes a check that only asks
+    whether any stop was seen.
+    """
+
+    def test_a_station_that_stops_one_transaction_fails_c49(self) -> None:
+        result = run_with(["TC_C_49_CS"], StopsOneTransactionStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "TC_C_49_CS passed a station that ended one of two transactions on the master pass: "
+            f"checks={[(c.name, c.ok) for c in case.checks]}",
+        )
+
+
+class SecurityErrorAnswerTest(unittest.TestCase):
+    """TC_B_30_CS: a CALLRESULT where the document asks for CALLERROR SecurityError fails.
+
+    The case's second check used to look for the answer in the wrong direction and
+    could never fail; this pins the behaviour to the check that can.
+    """
+
+    def test_a_callresult_instead_of_security_error_fails_b30(self) -> None:
+        result = run_with(["TC_B_30_CS"], faults=("no_security_error",))
+        case = result.cases[0]
+        self.assertEqual("fail", case.status)
+        failed = [check.name for check in case.checks if not check.ok]
+        self.assertIn("GetBaseReport is answered with CALLERROR SecurityError", failed)
+
+
+if __name__ == "__main__":
+    unittest.main()
