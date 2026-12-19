@@ -222,6 +222,10 @@ async def tc_j_06_cs(ctx: CaseContext) -> None:
         any("Sample.Clock" in _contexts(p) for p in _samples(ctx, "MeterValues")[before:]),
         "no clock-aligned MeterValues after the transaction started",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 deleted the NotifyEvent FiscalMetering validation and the NotifyEvent
+        # post-scenario check from this case, and added the sampledValue location rule.
+        _check_no_ev_location(ctx, "J06")
 
 
 @_j(

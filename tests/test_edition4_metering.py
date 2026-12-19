@@ -34,3 +34,11 @@ class Edition4MeteringTest(unittest.TestCase):
             "J01: no sampledValue carries location EV except when measurand is SoC",
             "a MeterValuesRequest carries context Sample.Clock",
         )
+
+    def test_j06_edition4_adds_the_location_rule(self) -> None:
+        self.assert_passes(
+            "TC_J_06_CS",
+            4,
+            "J06: no sampledValue carries location EV except when measurand is SoC",
+            "clock-aligned meter values keep arriving",
+        )

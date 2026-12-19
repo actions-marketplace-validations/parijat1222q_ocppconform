@@ -68,8 +68,6 @@ NOT_YET_ENCODED = frozenset(
         "TC_G_19_CS",
         # J - Meter values
         "TC_J_02_CS",
-        "TC_J_06_CS",
-        "TC_J_09_CS",
         # L - Firmware management
         # M - ISO 15118 certificate management
         "TC_M_07_CS",
