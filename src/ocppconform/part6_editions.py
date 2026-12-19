@@ -59,7 +59,6 @@ NOT_YET_ENCODED = frozenset(
         "TC_C_47_CS",
         "TC_C_57_CS",
         # E - Transactions (TC_E_22_CS is above: its assertion is written)
-        "TC_E_39_CS",
         # F - Remote control
         "TC_F_04_CS",
         "TC_F_19_CS",

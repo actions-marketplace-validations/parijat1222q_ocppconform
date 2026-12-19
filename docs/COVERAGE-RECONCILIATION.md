@@ -93,6 +93,20 @@ only. The reference station sends the Ended form when `TxCtrlr.TxStopPoint` name
 `EnergyTransfer` and suspends the transaction with `ChargingStateChanged`/`SuspendedEV` when
 it does not, so the case passes under both editions and the Edition 4 expected-failure list
 is empty.
+is empty.
+
+**`TC_E_05_CS` and `TC_E_39_CS`** look like a contradiction side by side and are not one. Both
+end a session on the EV connection timeout, then connect the cable; `TC_E_05_CS` expects a new
+session to start and charge, `TC_E_39_CS` (Edition 4) admits only a `CablePluggedIn`
+triggerReason and no new transaction. The difference is the authorization each case says the
+station holds. `TC_E_05_CS`'s reusable state is "State is Authorized (local)" and
+`TC_E_39_CS`'s is "State is Authorized": a local authorization is a standing one, so a plug-in
+starts a session from it, while an authorization cached from the CSMS is not, so after a
+timeout the next plug does not resurrect it. The reference station implements exactly that -
+`_maybe_start` refuses to start from the cache on a plain cable plug when the connector's last
+session ended by `EVConnectionTimeout`, and still starts from a token on the local
+authorization list. `TC_E_05_CS`'s setup therefore puts its token on the local list, which is
+what its reusable state says it does.
 
 **`TC_A_07_CS`** (Table 5) is the one case the Edition 3 to Edition 4 classification marks as
 changed where a manual read finds no change. The mechanical classification lists it as STATION

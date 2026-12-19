@@ -498,6 +498,12 @@ class ReferenceChargePoint:
         self.registration_status: str | None = None
         self.connector_status: dict[tuple[int, int], str] = {}
         self.transactions: dict[tuple[int, int], Transaction] = {}
+        #: Connectors whose last session ended by EVConnectionTimeout. The authorization behind
+        #: that session was cached from the CSMS and was never joined by an EV, so the next
+        #: cable plug must not start a new transaction from it (TC_E_39_CS). A token on the
+        #: local authorization list is a standing authorization and still starts, which is what
+        #: TC_E_05_CS asserts; a presented token or a remote start clears the mark.
+        self.ev_timeout_ended: set[tuple[int, int]] = set()
         #: Reservations by id; a reserved connector stays reserved across a reboot.
         self.reservations: dict[int, Reservation] = {}
         #: When each reservation was placed: monotonic for the wait, ISO for the report (I12.FR.07).
@@ -1432,6 +1438,18 @@ class ReferenceChargePoint:
     async def _maybe_start(self, key: tuple[int, int], *, remote_start_id: int | None = None) -> None:
         if self.transactions.get(key) is not None:
             return
+        if key in self.ev_timeout_ended and remote_start_id is None:
+            # Part 6 gives the two cases different reusable states and the difference is the
+            # authorization the station holds: TC_E_05_CS is "State is Authorized (local)" and
+            # expects a later session to start, TC_E_39_CS is "State is Authorized" with no
+            # local qualifier and admits only a CablePluggedIn triggerReason. A local-list
+            # token is standing, so it starts a session; one cached from the CSMS is not, so
+            # after an EV connection timeout ended the session the next cable plug does not
+            # resurrect it.
+            _, token = self._auth_for(key)
+            _, source = self.auth.lookup(token or "")
+            if source != "local_list":
+                return
         if not self.device_model.get_bool("TxCtrlr", "TxBeforeAcceptedEnabled") and self.registration_status != "Accepted":
             return
         trigger = self._tx_start_trigger(key)
@@ -2475,6 +2493,7 @@ class ReferenceChargePoint:
             token = transaction.id_token if transaction is not None else None
             transaction_id = transaction.transaction_id if transaction is not None else None
             await self._tx_stop(key, "EVConnectTimeout", "Timeout", charging_state="Idle")
+            self.ev_timeout_ended.add(key)
             if token and token.startswith("PAY-") and not self.faults.on("payment_settlement_not_sent"):
                 # A paid session that never got an EV is cancelled against its transaction (C06).
                 record = self.payments.get(token)
@@ -2914,6 +2933,7 @@ class ReferenceChargePoint:
     ) -> str | None:
         """An idToken is presented at the reader; returns the status that decided."""
         key = self._key(evse_id, connector_id)
+        self.ev_timeout_ended.discard(key)
         if self.cfg.master_pass_token and token == self.cfg.master_pass_token:
             if not self.faults.on("master_pass_starts_transaction"):
                 status = await self._authorize(key, token)

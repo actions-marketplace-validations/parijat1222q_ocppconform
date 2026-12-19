@@ -265,3 +265,13 @@ class Edition4TransactionTest(unittest.TestCase):
             "E51: the station stops after 2 transmission(s)",
             "E51: the retried message reports chargingState SuspendedEVSE",
         )
+
+    def test_e39_edition4_asserts_the_connector_status_and_cable_event(self) -> None:
+        self.assert_passes(
+            "TC_E_39_CS",
+            4,
+            "E39: the event type is the one TxStartPoint asks for",
+            "E39: the connector reports Occupied when the cable is connected",
+            "E39: a NotifyEvent reports AvailabilityState Occupied for the connector",
+            "E39: any TransactionEvent after the cable is connected uses triggerReason CablePluggedIn",
+        )

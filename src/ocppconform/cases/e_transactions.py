@@ -782,6 +782,51 @@ async def tc_e_39_cs(ctx: CaseContext) -> None:
     await common.authorized(ctx)
     await ctx.cp.ev_connect_timeout()
     await ctx.settle(0.3)
+    if ctx.part6_edition >= 4:
+        # Edition 4 makes eventType depend on TxStartPoint, and adds the connector-status and
+        # cable-plug steps after the timeout. This case configures TxStopPoint Authorized and
+        # leaves TxStartPoint at the station's default, so the "else Ended" branch is the one
+        # it has to meet; the condition is read from the configuration rather than assumed.
+        expected_event_type = "Updated" if "ParkingBayOccupancy" in ctx.cp.tx_start_points else "Ended"
+        ended = _ended(ctx)
+        ctx.check_equal("E39: triggerReason is EVConnectTimeout", (ended or {}).get("triggerReason"), "EVConnectTimeout")
+        ctx.check_equal(
+            "E39: the event type is the one TxStartPoint asks for", (ended or {}).get("eventType"), expected_event_type
+        )
+        ctx.check_equal("E39: stoppedReason is Timeout", _info(ended).get("stoppedReason"), "Timeout")
+        before_events = len(_tx(ctx))
+        await ctx.cp.plug_in()
+        await ctx.settle(0.4)
+        status = _last_connector_status(ctx, "E39")
+        ctx.check_equal("E39: the connector reports Occupied when the cable is connected", status, "Occupied")
+        reported = [event for frame in ctx.cp_calls("NotifyEvent") for event in (frame.payload or {}).get("eventData") or []]
+        ctx.check(
+            "E39: a NotifyEvent reports AvailabilityState Occupied for the connector",
+            any(
+                event.get("trigger") == "Delta"
+                and event.get("actualValue") == "Occupied"
+                and (event.get("component") or {}).get("name") == "Connector"
+                and (event.get("variable") or {}).get("name") == "AvailabilityState"
+                for event in reported
+            ),
+            f"events={reported}",
+        )
+        later = _tx(ctx)[before_events:]
+        ctx.check(
+            "E39: any TransactionEvent after the cable is connected uses triggerReason CablePluggedIn",
+            all(event.get("triggerReason") == "CablePluggedIn" for event in later),
+            f"triggerReasons={[event.get('triggerReason') for event in later]}",
+        )
+        if later:
+            # "should not be Charging" is a should, so it is recorded, not asserted.
+            if _info(later[-1]).get("chargingState") == "Charging":
+                ctx.note("Edition 4 says the station should not start charging on the cable event; it reported Charging")
+            ctx.check_equal(
+                "E39: the cable event's event type is the one TxStartPoint asks for",
+                later[-1].get("eventType"),
+                expected_event_type,
+            )
+        return
     _check_ended(ctx, trigger="EVConnectTimeout", stopped_reason="Timeout")
 
 
