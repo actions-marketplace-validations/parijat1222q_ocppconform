@@ -157,3 +157,11 @@ class Edition4FirmwareTest(unittest.TestCase):
             "L02: the connector reports Unavailable before the install",
             "L02: the station reports Installed after the install",
         )
+
+    def test_l03_edition4_asserts_the_unavailable_and_installed_steps(self) -> None:
+        self.assert_passes(
+            "TC_L_03_CS",
+            4,
+            "L03: the connector reports Unavailable before the install",
+            "L03: the station reports Installed after the install",
+        )

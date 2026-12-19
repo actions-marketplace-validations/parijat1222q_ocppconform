@@ -165,6 +165,8 @@ async def tc_l_03_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     _force(ctx, "firmware_download_scheduled")
     await _run(ctx, ["DownloadScheduled", "Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"], label="L03")
+    if ctx.part6_edition >= 4:
+        _check_edition4_install(ctx, "L03")
 
 
 @_l(
