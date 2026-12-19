@@ -18,6 +18,7 @@ from ..cases import _common as common
 from ..case import CaseContext
 from ..faults import FaultSpec
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "C"
 
@@ -1321,6 +1322,7 @@ async def tc_c_103_cs_21(ctx: CaseContext) -> None:
         or any(tx.charging_state == "Charging" for tx in ctx.cp.transactions.values()),
         f"events={[(event.get('eventType'), (event.get('transactionInfo') or {}).get('chargingState')) for event in events]}",
     )
+    check_station_payloads(ctx, "tc_c_103_cs_21")
 
 
 @case21(
@@ -1386,6 +1388,7 @@ async def tc_c_104_cs_21(ctx: CaseContext) -> None:
         and not ctx.cp.transactions,
         f"transactions={list(ctx.cp.transactions)}",
     )
+    check_station_payloads(ctx, "tc_c_104_cs_21")
 
 
 @case21(
@@ -1448,6 +1451,7 @@ async def tc_c_105_cs_21(ctx: CaseContext) -> None:
         bool(records) and all(record.get("cancelled") for record in records),
         f"payments={records}",
     )
+    check_station_payloads(ctx, "tc_c_105_cs_21")
 
 
 def _payment_started_event(ctx: CaseContext) -> dict:
@@ -1584,6 +1588,7 @@ async def tc_c_110_cs_21(ctx: CaseContext) -> None:
         bool(records) and all(record.get("released") for record in records),
         f"payments={records}",
     )
+    check_station_payloads(ctx, "tc_c_110_cs_21")
 
 
 @case21(
@@ -1647,6 +1652,7 @@ async def tc_c_108_cs_21(ctx: CaseContext) -> None:
         ctx.cp.vat_results.get(valid_number),
         "Accepted",
     )
+    check_station_payloads(ctx, "tc_c_108_cs_21")
 
 
 @case21(
@@ -1709,6 +1715,7 @@ async def tc_c_109_cs_21(ctx: CaseContext) -> None:
         not ctx.cp_calls("NotifySettlement"),
         f"settlements={len(ctx.cp_calls('NotifySettlement'))}",
     )
+    check_station_payloads(ctx, "tc_c_109_cs_21")
 
 
 @case21(
@@ -1777,6 +1784,7 @@ async def tc_c_112_cs_21(ctx: CaseContext) -> None:
         bool(records) and all(record.get("released") for record in records),
         f"payments={records}",
     )
+    check_station_payloads(ctx, "tc_c_112_cs_21")
 
 
 @case21(
@@ -1856,6 +1864,7 @@ async def tc_c_113_cs_21(ctx: CaseContext) -> None:
         bool(records) and all(record.get("released") for record in records),
         f"payments={records}",
     )
+    check_station_payloads(ctx, "tc_c_113_cs_21")
 
 
 @case21(
@@ -1905,6 +1914,7 @@ async def tc_c_127_cs_21(ctx: CaseContext) -> None:
         "transactionLimit" not in (started.get("transactionInfo") or {}),
         f"transactionInfo={started.get('transactionInfo')}",
     )
+    check_station_payloads(ctx, "tc_c_127_cs_21")
 
 
 @case21(
@@ -1956,6 +1966,7 @@ async def tc_c_128_cs_21(ctx: CaseContext) -> None:
             ((limit_sets[-1].get("transactionInfo") or {}).get("transactionLimit") or {}).get("maxTime"),
             300,
         )
+    check_station_payloads(ctx, "tc_c_128_cs_21")
 
 
 def _qr_limit_case(case_id: str, number: int, key: str, value, kwargs: dict, label: str) -> None:

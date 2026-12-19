@@ -6,6 +6,7 @@ from ..case import CaseAborted, CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "C"
 
@@ -138,6 +139,7 @@ async def tc_c_114_cs_21(ctx: CaseContext) -> None:
         and bool(settlement.get("receiptUrl")),
         f"settlements={settlements}",
     )
+    check_station_payloads(ctx, "tc_c_114_cs_21")
 
 
 async def _paid_session(
@@ -219,6 +221,7 @@ async def tc_c_115_cs_21(ctx: CaseContext) -> None:
         not settlements,
         f"settlements={settlements}",
     )
+    check_station_payloads(ctx, "tc_c_115_cs_21")
 
 
 @case21(
@@ -267,6 +270,7 @@ async def tc_c_116_cs_21(ctx: CaseContext) -> None:
         and "receiptUrl" not in settlement,
         f"settlements={settlements}",
     )
+    check_station_payloads(ctx, "tc_c_116_cs_21")
 
 
 @case21(
@@ -314,6 +318,7 @@ async def tc_c_119_cs_21(ctx: CaseContext) -> None:
         and "receiptUrl" not in settlement,
         f"settlements={settlements}",
     )
+    check_station_payloads(ctx, "tc_c_119_cs_21")
 
 
 @case21(
@@ -361,6 +366,7 @@ async def tc_c_120_cs_21(ctx: CaseContext) -> None:
         and "receiptUrl" not in settlement,
         f"settlements={settlements}",
     )
+    check_station_payloads(ctx, "tc_c_120_cs_21")
 
 
 @case21(
@@ -445,6 +451,7 @@ async def tc_c_121_cs_21(ctx: CaseContext) -> None:
         any(abs(value - 20.0) <= 0.01 for value in raised),
         f"raised limits={raised}",
     )
+    check_station_payloads(ctx, "tc_c_121_cs_21")
 
 
 @case21(
@@ -536,6 +543,7 @@ async def tc_c_122_cs_21(ctx: CaseContext) -> None:
         not raised,
         f"events with a raised limit={raised}",
     )
+    check_station_payloads(ctx, "tc_c_122_cs_21")
 
 
 @case21(
@@ -622,6 +630,7 @@ async def tc_c_123_cs_21(ctx: CaseContext) -> None:
         any(abs(value - 50.0) <= 0.01 for value in limits),
         f"limits={limits}",
     )
+    check_station_payloads(ctx, "tc_c_123_cs_21")
 
 
 @case21(
@@ -717,6 +726,7 @@ async def tc_c_124_cs_21(ctx: CaseContext) -> None:
         not with_cost,
         f"events with cost details={with_cost}",
     )
+    check_station_payloads(ctx, "tc_c_124_cs_21")
 
 
 @case21(
@@ -783,6 +793,7 @@ async def tc_c_111_cs_21(ctx: CaseContext) -> None:
         not _settlements(ctx),
         f"settlements={_settlements(ctx)}",
     )
+    check_station_payloads(ctx, "tc_c_111_cs_21")
 
 
 def _resumption_config(allow_energy_transfer: bool, timeout: int = 999):
