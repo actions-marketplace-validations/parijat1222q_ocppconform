@@ -4146,9 +4146,13 @@ class ReferenceChargePoint:
         if not self._reservation_allows(key, token):
             return {"status": "Rejected"}
         remote_start_id = call.payload.get("remoteStartId")
-        if self.device_model.get_bool("AuthCtrlr", "AuthorizeRemoteStart") and not self.faults.on(
-            "remote_start_skips_authorize"
-        ):
+        # A station may authorize a remote start it was not asked to authorize. Nothing in the
+        # case would see it: with AuthorizeRemoteStart false the case asserted only that the
+        # session started, so this is the deviation that proves the negative check is there.
+        authorize = self.device_model.get_bool("AuthCtrlr", "AuthorizeRemoteStart") or self.faults.on(
+            "remote_start_authorizes_when_not_required"
+        )
+        if authorize and not self.faults.on("remote_start_skips_authorize"):
             status = await self._authorize(key, token)
             if status != "Accepted":
                 return {"status": "Rejected"}

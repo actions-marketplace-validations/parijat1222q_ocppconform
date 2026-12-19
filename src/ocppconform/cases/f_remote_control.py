@@ -97,11 +97,23 @@ async def _remote_start_first(ctx: CaseContext, *, authorize_remote_start: bool,
         {"idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}, "remoteStartId": 8, "evseId": 1},
     )
     ctx.check_equal(f"{label}: RequestStartTransactionResponse status is Accepted", response.get("status"), "Accepted")
+    authorize_calls = [
+        (frame.payload or {}).get("idToken", {}).get("idToken") for frame in ctx.cp_calls("Authorize")
+    ]
     if authorize_remote_start:
         ctx.check(
             f"{label}: an AuthorizeRequest is sent for the remote idToken",
-            any((f.payload or {}).get("idToken", {}).get("idToken") == ctx.cp.cfg.valid_id_token for f in ctx.cp_calls("Authorize")),
-            f"AuthorizeRequests={[(f.payload or {}).get('idToken') for f in ctx.cp_calls('Authorize')]}",
+            ctx.cp.cfg.valid_id_token in authorize_calls,
+            f"AuthorizeRequests={authorize_calls}",
+        )
+    else:
+        # AuthorizeRemoteStart false is a claim about a message that is not sent, and a case
+        # that only asserts the session started would pass against a station that authorized
+        # anyway. This is the other half of the same requirement.
+        ctx.check(
+            f"{label}: no AuthorizeRequest is sent for the remote idToken",
+            ctx.cp.cfg.valid_id_token not in authorize_calls,
+            f"AuthorizeRequests={authorize_calls}",
         )
     await ctx.settle(0.4)
     started = [e for e in _tx(ctx) if e.get("eventType") == "Started"]

@@ -128,3 +128,33 @@ class RemoteStartStartPointTest(unittest.TestCase):
                     configured.variables.get(("TxCtrlr", "TxStartPoint")),
                     f"{case_id} does not pin TxCtrlr.TxStartPoint",
                 )
+
+
+class RemoteStartNegativeAuthorizeTest(unittest.TestCase):
+    """TC_F_03_CS asserts the AuthorizeRequest is not sent, not only that the session starts.
+
+    With AuthorizeRemoteStart false the case checked nothing about authorization at all: the
+    Authorize check sat inside `if authorize_remote_start` with no else, so a station that
+    authorized anyway passed a case whose whole point is that it must not. The station switch
+    remote_start_authorizes_when_not_required makes the reference station do exactly that, and
+    the case now fails on the named check.
+    """
+
+    def test_a_station_that_authorizes_anyway_fails_the_case(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import Faults
+
+        case = next(case for case in all_cases() if case.id == "TC_F_03_CS")
+        clean = asyncio.run(SuiteRunner(case_timeout=60).run_case(case))
+        self.assertEqual("pass", clean.status, [check.name for check in clean.checks if not check.ok])
+        faulted = asyncio.run(
+            SuiteRunner(
+                case_timeout=60,
+                faults=Faults(frozenset({"remote_start_authorizes_when_not_required"})),
+            ).run_case(case)
+        )
+        self.assertEqual("fail", faulted.status)
+        self.assertIn(
+            "F03: no AuthorizeRequest is sent for the remote idToken",
+            [check.name for check in faulted.checks if not check.ok],
+        )
