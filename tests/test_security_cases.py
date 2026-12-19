@@ -247,5 +247,87 @@ class CertificateSignedCaseTest(unittest.TestCase):
                 self.assertTrue(x509.verify_chain(chain, [root]).ok, x509.verify_chain(chain, [root]).reason)
 
 
+class SecurityCases21Test(unittest.TestCase):
+    """The 2.1 twins of the four A cases, against the same station answers.
+
+    The 2.1 document keeps the 2.0.1 security expectations, and the cases are copies: the
+    same static chain, the same fixed windows. Fixing one edition and not the other leaves
+    the defect in a suite a vendor can run, so each fix is checked here too.
+    """
+
+    def _context(self, case_id: str, *, csms, frames, identity: str = "CP001") -> CaseContext:
+        from ocppconform.cases21 import all_cases21
+
+        case = next(case for case in all_cases21() if case.id == case_id)
+        return CaseContext(case, csms, FakeCP(identity=identity), SchemaStore(), 0, FakeTrace(frames))
+
+    def _run(self, case_function, ctx: CaseContext) -> None:
+        from ocppconform.cases21 import a_security as a_security21
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(a_security.common, "booted", _already_booted))
+            stack.enter_context(
+                mock.patch.object(a_security21, "check_station_payloads", lambda ctx, label: None)
+            )
+            # The 2.1 decorator hands back the registered Case, not the function.
+            asyncio.run(getattr(case_function, "run", case_function)(ctx))
+
+    def _signing_context(self, case_id: str, case_function, csr: str):
+        payload = {"csr": csr, "certificateType": "ChargingStationCertificate"}
+        frames = [
+            types.SimpleNamespace(direction="cp->csms", kind="CALL", action="SignCertificate", payload=payload, t=at)
+            for at in (100.0, 101.0, 103.0)
+        ]
+        csms = FakeCSMS(
+            answers={"TriggerMessage": {"status": "Accepted"}, "CertificateSigned": {"status": "Accepted"}}
+        )
+        ctx = self._context(case_id, csms=csms, frames=frames)
+        csms.station = ctx.cp
+        self._run(case_function, ctx)
+        return ctx, csms
+
+    def test_the_certificate_answers_the_csr_the_station_sent(self) -> None:
+        from ocppconform.cases21 import a_security as a_security21
+
+        csr = station_csr()
+        root = x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+        for case_id, case_function in (
+            ("TC_A_11_CS", a_security21.tc_a_11_cs),
+            ("TC_A_23_CS", a_security21.tc_a_23_cs),
+        ):
+            with self.subTest(case=case_id):
+                ctx, csms = self._signing_context(case_id, case_function, csr)
+                self.assertEqual([], failed(ctx))
+                payloads = [payload for action, payload in csms.sent if action == "CertificateSigned"]
+                chain = x509.certificates_in(payloads[-1]["certificateChain"])
+                self.assertEqual(chain[0].spki, certissue.csr_parts(csr)[1], "the certificate holds another key")
+                self.assertTrue(x509.verify_chain(chain, [root]).ok)
+
+    def test_a_reboot_required_answer_is_followed_by_a_reset(self) -> None:
+        from ocppconform.cases21 import a_security as a_security21
+
+        csms = FakeCSMS(
+            answers={"SetVariables": {"setVariableResult": [{"attributeStatus": "RebootRequired"}]}},
+            connections=[FakeSession(a_security.NEW_PASSWORD)],
+        )
+        ctx = self._context("TC_A_09_CS", csms=csms, frames=[])
+        self._run(a_security21.tc_a_09_cs, ctx)
+        self.assertEqual([], failed(ctx))
+        self.assertIn("Reset", csms.actions())
+        self.assertGreaterEqual(csms.waits[0], 60.0)
+
+    def test_the_password_comes_from_the_connection_the_station_made(self) -> None:
+        from ocppconform.cases21 import a_security as a_security21
+
+        csms = FakeCSMS(
+            answers={"SetVariables": {"setVariableResult": [{"attributeStatus": "Rejected"}]}},
+            session=FakeSession("Station-Own-Pass-2026"),
+            connections=[FakeSession("Station-Own-Pass-2026")],
+        )
+        ctx = self._context("TC_A_10_CS", csms=csms, frames=[])
+        self._run(a_security21.tc_a_10_cs, ctx)
+        self.assertEqual([], failed(ctx))
+
+
 if __name__ == "__main__":
     unittest.main()
