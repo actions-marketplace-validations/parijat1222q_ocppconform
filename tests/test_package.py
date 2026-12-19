@@ -26,6 +26,12 @@ class PackageDataTest(unittest.TestCase):
         self.assertTrue(schemas.is_dir(), f"{schemas} is missing")
         self.assertTrue(list(schemas.glob("*.json")), "no JSON schemas in the package")
 
+    def test_the_2_1_schemas_are_inside_the_package_too(self) -> None:
+        schemas = PACKAGE / "schemas21"
+        self.assertTrue(schemas.is_dir(), f"{schemas} is missing")
+        self.assertEqual(len(list(schemas.glob("*.json"))), 181, "the 2.1 schema set is incomplete")
+        self.assertTrue((schemas / "NOTICE.md").is_file(), "the 2.1 set has no provenance notice")
+
     def test_part6_inventory_is_inside_the_package(self) -> None:
         self.assertTrue((PACKAGE / "part6_inventory.json").is_file())
 

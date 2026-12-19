@@ -14,6 +14,7 @@ from .case import Case
 from .cp21 import ChargePoint21Config, ReferenceChargePoint21
 from .csms21 import Csms21Config, MockCSMS21
 from .runner import SuiteRunner
+from .schema import SCHEMA21_DIR
 
 
 def station_config(config) -> ChargePoint21Config:
@@ -51,6 +52,7 @@ class SuiteRunner21(SuiteRunner):
     csms_class = MockCSMS21
 
     ocpp_version = "2.1"
+    schema_directory = SCHEMA21_DIR
     part6_document = coverage21.DOCUMENT
 
     def __init__(self, **kwargs) -> None:

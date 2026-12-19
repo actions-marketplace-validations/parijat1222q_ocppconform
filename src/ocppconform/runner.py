@@ -284,6 +284,9 @@ def _station_gone(csms: MockCSMS) -> bool:
 
 
 class SuiteRunner:
+    #: The message schemas this runner validates against. A 2.1 run overrides it.
+    schema_directory = None
+
     #: The station and CSMS a protocol runs against. A later protocol replaces these,
     #: so the runner, the reporting and the checks stay one implementation.
     cp_class = ReferenceChargePoint
@@ -314,7 +317,7 @@ class SuiteRunner:
         self.verbose = verbose
         self.on_case = on_case
         self.shuffle_seed = shuffle_seed
-        self.schemas = SchemaStore()
+        self.schemas = SchemaStore(self.schema_directory)
 
     async def run(self, cases: list[Case]) -> SuiteResult:
         started_at = _now()

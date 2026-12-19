@@ -15,6 +15,10 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_DIR = Path(__file__).parent / "schemas"
+#: The OCPP 2.1 message schemas, vendored beside the 2.0.1 set. 2.1 changed shared
+#: types and added 26 actions, so a 2.1 payload checked against the 2.0.1 files is
+#: checked against the wrong document.
+SCHEMA21_DIR = Path(__file__).parent / "schemas21"
 
 _JSON_TYPES = {
     "object": dict,
