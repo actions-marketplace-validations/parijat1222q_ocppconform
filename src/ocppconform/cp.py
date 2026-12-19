@@ -1750,6 +1750,10 @@ class ReferenceChargePoint:
             return self._meter_values(transaction, "Transaction.End")
         return None
 
+    def _sampled_number(self, value: float) -> float | str:
+        """A sampled value in the type this protocol uses. 2.1 made it a number."""
+        return round(value, 1) if self.sampled_value_is_number else f"{value:.1f}"
+
     def _meter_values(self, transaction: Transaction | None, context: str) -> list[dict]:
         if transaction is None:
             return []
@@ -2222,8 +2226,9 @@ class ReferenceChargePoint:
             if self.faults.on("no_clock_aligned_meter_values"):
                 continue
             for evse_id, connector_id in self.cfg.connectors:
+                energy_wh = getattr(self.evs.get((evse_id, connector_id)), "energy_wh", 0)
                 values = [
-                    {"value": f"{self.evs[(evse_id, connector_id)].energy_wh if hasattr(self.evs[(evse_id, connector_id)], 'energy_wh') else 0:.1f}",
+                    {"value": self._sampled_number(energy_wh),
                      "context": "Sample.Clock",
                      "measurand": measurand,
                      "unitOfMeasure": {"unit": "Wh"}}
@@ -2236,7 +2241,6 @@ class ReferenceChargePoint:
                     "MeterValues",
                     {
                         "evseId": evse_id,
-                        "timestamp": utc_now(),
                         "meterValue": [{"timestamp": utc_now(), "sampledValue": values}],
                     },
                 )
@@ -3829,7 +3833,7 @@ class ReferenceChargePoint:
                     "timestamp": utc_now(),
                     "sampledValue": [
                         {
-                            "value": f"{transaction.meter_start:.1f}" if transaction else "0",
+                            "value": self._sampled_number(transaction.meter_start) if transaction else self._sampled_number(0.0),
                             "context": "Trigger",
                             "measurand": "Energy.Active.Import.Register",
                             "unitOfMeasure": {"unit": "Wh"},
@@ -3837,7 +3841,7 @@ class ReferenceChargePoint:
                     ],
                 }
             ]
-        payload = {"evseId": key[0], "timestamp": utc_now(), "meterValue": values}
+        payload = {"evseId": key[0], "meterValue": values}
         if transaction is not None:
             payload["transactionId"] = transaction.transaction_id
         await self._send("MeterValues", payload)
@@ -3845,13 +3849,12 @@ class ReferenceChargePoint:
     async def _send_meter_values_standalone(self, evse_id: int | None) -> None:
         payload = {
             "evseId": evse_id or self.cfg.evse_id,
-            "timestamp": utc_now(),
             "meterValue": [
                 {
                     "timestamp": utc_now(),
                     "sampledValue": [
                         {
-                            "value": "0.0",
+                            "value": self._sampled_number(0.0),
                             "context": "Trigger",
                             "measurand": "Energy.Active.Import.Register",
                             "unitOfMeasure": {"unit": "Wh"},
