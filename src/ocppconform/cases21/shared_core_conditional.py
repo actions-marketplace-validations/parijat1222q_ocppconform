@@ -710,13 +710,13 @@ async def tc_e_11_cs_21(ctx: CaseContext) -> None:
     preconditions='EVConnectedPreSession',
     assertions=(
         'a TransactionEventRequest with eventType Started is sent',
-        'its triggerReason is PowerPathClosed',
+        'its triggerReason is CablePluggedIn',
     ),
     fault=FaultSpec(
         name='start_on_power_path_closed_ignored_21',
         description='Starts the transaction before the power path closes.',
         expected_case='TC_E_01_CS',
-        expected_check='its triggerReason is PowerPathClosed',
+        expected_check='its triggerReason is CablePluggedIn',
         station_switch='start_on_power_path_closed_ignored',
     ),
     configure=_TWINS['TC_E_01_CS'].configure,

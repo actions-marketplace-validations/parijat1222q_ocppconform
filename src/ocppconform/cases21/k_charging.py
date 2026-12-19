@@ -2597,6 +2597,15 @@ def _unsupported_feature_case(case_id: str, feature: str, label: str, schedule_e
 _unsupported_feature_case("TC_K_132_CS", "UseLocalTime", "local times", {"useLocalTime": True})
 _unsupported_feature_case("TC_K_133_CS", "RandomizedDelay", "a randomized delay", {"randomizedDelay": 600})
 _unsupported_feature_case("TC_K_134_CS", "LimitAtSoC", "a state-of-charge limit", {"limitAtSoc": {"soc": 60, "limit": 6.0}})
+def _evse_sleep_claim(event: dict) -> bool | None:
+    """evseSleep as the event carries it: on the event in 2.1, under transactionInfo before."""
+    for key in ("transactionInfo", "transactionData"):
+        block = event.get(key) or {}
+        if "evseSleep" in block:
+            return block["evseSleep"]
+    return event.get("evseSleep")
+
+
 @case21(
     id="TC_K_135_CS",
     block=BLOCK,
@@ -2663,8 +2672,10 @@ async def tc_k_135_cs_21(ctx: CaseContext) -> None:
     await ctx.cp._tx_update((ctx.cp.cfg.evse_id, 1), "ChargingStateChanged")
     await ctx.settle(0.2)
     events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+    # 2.1 carries evseSleep on the event itself; reading transactionInfo here is what
+    # let a station that claims to sleep pass this check.
     claims = [
-        ((event.get("transactionInfo") or {}).get("evseSleep"))
+        _evse_sleep_claim(event)
         for event in events
         if event.get("eventType") == "Updated"
     ]

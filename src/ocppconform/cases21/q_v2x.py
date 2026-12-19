@@ -554,7 +554,7 @@ async def tc_q_126_cs_21(ctx: CaseContext) -> None:
     await ctx.cp._tx_update((ctx.cp.cfg.evse_id, 1), "ChargingStateChanged")
     await ctx.settle(0.2)
     values = [
-        ((frame.payload or {}).get("transactionInfo") or {}).get("evseSleep")
+        _evse_sleep(frame.payload or {})
         for frame in ctx.cp_calls("TransactionEvent")
         if (frame.payload or {}).get("eventType") == "Updated"
     ]
