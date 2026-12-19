@@ -12,6 +12,7 @@ from ..case import CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "S"
 
@@ -61,6 +62,7 @@ async def tc_s_102_cs_21(ctx: CaseContext) -> None:
         not ctx.cp_calls("BatterySwap"),
         f"swaps={len(ctx.cp_calls('BatterySwap'))}",
     )
+    check_station_payloads(ctx, "S102")
 
 
 @case21(
@@ -136,6 +138,7 @@ async def tc_s_104_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "TC_S_104: a maximum equal to the target is accepted", await set_variable("MaxSoc", "79"), "Accepted"
     )
+    check_station_payloads(ctx, "S104")
 
 
 @case21(
@@ -448,3 +451,4 @@ async def tc_s_105_cs_21(ctx: CaseContext) -> None:
         and (stopped[-1].get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE",
         f"stopped={stopped}",
     )
+    check_station_payloads(ctx, "S105")

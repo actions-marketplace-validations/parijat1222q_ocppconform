@@ -450,6 +450,8 @@ class ReferenceChargePoint:
     #: How ReserveNowRequest names the EVSE. 2.0.1 has a flat ``evseId``; 2.1
     #: replaced it with an ``evse`` object, so the field follows the protocol.
     reserve_now_evse_field: str = "evseId"
+    #: How a sampled value is typed. 2.0.1 sends it as a string; 2.1 made it a number.
+    sampled_value_is_number: bool = False
 
     def __init__(self, config: ChargePointConfig | None = None, faults: "faults_mod.Faults" | None = None) -> None:
         self.cfg = config or ChargePointConfig()
@@ -1736,8 +1738,9 @@ class ReferenceChargePoint:
         values = []
         for measurand in measurands:
             value = transaction.meter_start + transaction.energy_wh
+            reading = round(value, 1)
             sampled: dict = {
-                "value": f"{value:.1f}",
+                "value": reading if self.sampled_value_is_number else f"{value:.1f}",
                 "context": context,
                 "measurand": measurand,
                 "unitOfMeasure": {"unit": "Wh"},
