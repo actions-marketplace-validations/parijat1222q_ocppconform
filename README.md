@@ -291,6 +291,13 @@ A case whose Edition 4 assertion is not written yet is skipped under Edition 4, 
 reported as a pass, and a case whose Edition 4 assertion is written but unmet must fail;
 the gate fails the job if either list rots or a skip goes unaccounted for.
 
+The number to watch is not the mandatory profile alone. Every Edition 4 case is in exactly
+one of four buckets, and a test fails if a case is in none or in two: it branches on
+`ctx.part6_edition`, it is on `NOT_YET_ENCODED`, it is on `IDENTICAL_TEXT` with a reason for
+why Edition 3 and Edition 4 text are the same, or it is on `UNBRANCHED` - cases nobody has
+read against the Edition 4 text yet. `UNBRANCHED` may only shrink, and a green Edition 4 run
+says nothing about the cases still on it.
+
 ### OCPP 2.1
 
 ```bash

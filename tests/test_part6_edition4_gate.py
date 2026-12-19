@@ -151,6 +151,112 @@ class ListsTest(unittest.TestCase):
         self.assertIsNone(part6_editions.edition4_skip_reason("TC_B_02_CS"))
 
 
+def _case_function_names() -> set[str]:
+    """The names of case functions whose body reads ctx.part6_edition.
+
+    A branch is the only way a case can assert different text under the two editions, so
+    this is the signal the bucket test reads. It looks at the source rather than at what
+    passes, because a case that passes both editions is exactly the thing in question.
+    """
+    import ast
+
+    names: set[str] = set()
+    for path in sorted((ROOT / "src" / "ocppconform" / "cases").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)) and "part6_edition" in ast.dump(node):
+                names.add(node.name)
+    return names
+
+
+def _bucket_problems(registered: set[str], buckets: dict[str, set[str]]) -> list[str]:
+    """Every case that is not in exactly one bucket, and every id that is not a case.
+
+    A case in no bucket is claiming Edition 4 coverage without either asserting differently
+    or saying why it need not. A case in two is a bookkeeping error: the lists are meant to
+    partition, so the gate can say which bucket a case is missing from.
+    """
+    problems: list[str] = []
+    for case_id in sorted(registered):
+        where = [name for name, ids in buckets.items() if case_id in ids]
+        if len(where) != 1:
+            problems.append(f"{case_id}: in {', '.join(where) if where else 'no bucket'}")
+    for name, ids in buckets.items():
+        for case_id in sorted(set(ids) - registered):
+            problems.append(f"{case_id}: on {name} but not in the registry")
+    return problems
+
+
+class EditionBucketsTest(unittest.TestCase):
+    """Every Edition 4 case is in exactly one bucket, and the buckets are checked in.
+
+    The debt lists alone could not catch the regression that matters: a case whose Edition 4
+    assertion quietly goes back to Edition 3 text is on no list, passes, and the gate certifies
+    it. The buckets are the partition that makes that a red - a branch, the not-yet-encoded
+    list, the identical-text list, or the unbranched list nobody has read yet.
+    """
+
+    def buckets(self) -> dict[str, set[str]]:
+        branching_functions = _case_function_names()
+        cases = all_cases()
+        return {
+            "a branch on ctx.part6_edition": {
+                case.id for case in cases if getattr(case.run, "__name__", "") in branching_functions
+            },
+            "NOT_YET_ENCODED": set(part6_editions.NOT_YET_ENCODED),
+            "IDENTICAL_TEXT": set(part6_editions.IDENTICAL_TEXT),
+            "UNBRANCHED": set(part6_editions.UNBRANCHED),
+        }
+
+    def test_every_case_is_in_exactly_one_bucket(self) -> None:
+        problems = _bucket_problems({case.id for case in all_cases()}, self.buckets())
+        self.assertEqual(
+            [], problems,
+            "every registered case must be in exactly one of the four buckets; these are not:\n"
+            + "\n".join(problems),
+        )
+
+    def test_a_case_with_a_branch_passes(self) -> None:
+        problems = _bucket_problems(
+            {"TC_X_01_CS"},
+            {"a branch": {"TC_X_01_CS"}, "NOT_YET_ENCODED": set(), "IDENTICAL_TEXT": set(), "UNBRANCHED": set()},
+        )
+        self.assertEqual([], problems)
+
+    def test_a_case_with_no_branch_and_on_no_list_fails(self) -> None:
+        problems = _bucket_problems(
+            {"TC_X_01_CS"},
+            {"a branch": set(), "NOT_YET_ENCODED": set(), "IDENTICAL_TEXT": set(), "UNBRANCHED": set()},
+        )
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("TC_X_01_CS", problems[0])
+        self.assertIn("no bucket", problems[0])
+
+    def test_a_case_on_two_lists_is_named_as_such(self) -> None:
+        problems = _bucket_problems(
+            {"TC_X_01_CS"},
+            {"a branch": {"TC_X_01_CS"}, "NOT_YET_ENCODED": set(), "IDENTICAL_TEXT": set(), "UNBRANCHED": {"TC_X_01_CS"}},
+        )
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("TC_X_01_CS", problems[0])
+
+    def test_every_identical_text_entry_carries_a_reason(self) -> None:
+        for case_id, reason in part6_editions.IDENTICAL_TEXT.items():
+            with self.subTest(case=case_id):
+                self.assertTrue(str(reason).strip(), f"{case_id} is on the identical list without a reason")
+
+    def test_the_unbranched_list_may_only_shrink(self) -> None:
+        self.assertEqual(
+            len(part6_editions.UNBRANCHED), len(set(part6_editions.UNBRANCHED)), "the unbranched list repeats a case"
+        )
+        self.assertLessEqual(
+            len(part6_editions.UNBRANCHED),
+            part6_editions.UNBRANCHED_BASELINE,
+            "UNBRANCHED grew: a case left the checked work and went back to unread. A case that gains no "
+            "Edition 4 branch belongs on IDENTICAL_TEXT with a reason, not on UNBRANCHED",
+        )
+
+
 class RunTest(unittest.TestCase):
     """The runner applies the lists: skipped under 4, untouched under 3."""
 
