@@ -848,6 +848,12 @@ class SuiteRunner:
         except asyncio.TimeoutError:
             status = "error"
             error = f"case did not finish within {self._case_timeout(case):g}s"
+        except CaseSkipped as exc:
+            # A precondition the run could not set up: not a pass and not a failure. The
+            # external path has always read it this way; a case whose precondition depends
+            # on what the station implements needs the same answer against our own station.
+            status = "skip"
+            error = str(exc)
         except CaseAborted as exc:
             status = "fail"
             error = f"case could not complete: {exc}"

@@ -1999,7 +1999,7 @@ async def tc_b_57_cs(ctx: CaseContext) -> None:
     purpose="A report request whose component criteria name something the station does not know is answered "
             "NotSupported rather than with a report the station invented.",
     requirements="B08.FR.02",
-    preconditions="n/a",
+    preconditions="the station does not support the Active component criterion",
     assertions=(
         "GetReportResponse status is NotSupported",
         "the reason code, when present, names an unsupported or invalid parameter",
@@ -2014,10 +2014,19 @@ async def tc_b_57_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    # The schema names four criteria; this station supports three of them, so Active is a
-    # criterion it does not know, which is what the case is about.
+    # The schema names four criteria and a station may implement all four, in which case it
+    # has no criterion to call unknown. The table's precondition is that it does not support
+    # Active; a station that answers Accepted is saying the precondition does not hold, and
+    # no CSMS can take the capability away, so the case cannot run against it.
     response = await ctx.send("GetReport", {"requestId": 191, "componentCriteria": ["Active"]})
-    ctx.check_equal("B19: GetReportResponse status is NotSupported", response.get("status"), "NotSupported")
+    status = response.get("status")
+    supported = getattr(ctx.cp.cfg, "component_criteria_supported", ())
+    if status == "Accepted" and (getattr(ctx.cp, "external", False) or "Active" in supported):
+        ctx.skip(
+            "precondition not met: the station accepts the Active component criterion, so it has no "
+            "criterion it does not support for this case to send"
+        )
+    ctx.check_equal("B19: GetReportResponse status is NotSupported", status, "NotSupported")
     info = response.get("statusInfo") or {}
     ctx.check(
         "B19: the reason code, when present, names an unsupported or invalid parameter",

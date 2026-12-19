@@ -405,5 +405,28 @@ class SecurityErrorAnswerTest(unittest.TestCase):
         self.assertIn("GetBaseReport is answered with CALLERROR SecurityError", failed)
 
 
+class SimulatedSkipTest(unittest.TestCase):
+    """A case that skips in simulated mode is a skip, not an error.
+
+    A skip that comes back as an error is how a real defect gets misfiled: the run
+    looks broken instead of saying that the precondition did not hold.
+    """
+
+    def test_a_skip_in_simulated_mode_reports_a_skip(self) -> None:
+        from ocppconform.case import Case
+
+        async def body(ctx: CaseContext) -> None:
+            ctx.skip("precondition not met: nothing to test here")
+
+        case = Case(id="TC_SKIP_TEST_CS", title="skip", part6="", purpose="", run=body)
+
+        async def main():
+            return await SuiteRunner(case_timeout=10.0).run_case(case)
+
+        result = asyncio.run(main())
+        self.assertEqual("skip", result.status, f"a skip came back as {result.status}: {result.error}")
+        self.assertIn("precondition not met", result.error or "")
+
+
 if __name__ == "__main__":
     unittest.main()
