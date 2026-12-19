@@ -5782,7 +5782,7 @@ class ReferenceChargePoint:
             wanted = {
                 "UseLocalTime": bool(schedule.get("useLocalTime")),
                 "RandomizedDelay": bool(schedule.get("randomizedDelay")),
-                "LimitAtSoC": bool(schedule.get("limitAtSoc")),
+                "LimitAtSoC": bool(schedule.get("limitAtSoC")),
             }
             for feature, present in wanted.items():
                 if present and feature not in self.cfg.smart_charging_features:
@@ -6081,7 +6081,7 @@ class ReferenceChargePoint:
         schedule = profile.get("chargingSchedule") or {}
         if isinstance(schedule, list):
             schedule = schedule[0] if schedule else {}
-        cap = schedule.get("limitAtSoc")
+        cap = schedule.get("limitAtSoC")
         if not cap:
             return value
         try:
