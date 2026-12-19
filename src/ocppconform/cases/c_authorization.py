@@ -1015,12 +1015,31 @@ async def _offline_invalid_case(
     events = await _wait_for_events(ctx, done, OFFLINE_FLUSH_DEADLINE)
     offline_events = [event for event in events if event.get("offline") is True]
     ctx.check(f"{label}: the queued events are marked offline", bool(offline_events), f"events={[(e.get('triggerReason'), e.get('offline')) for e in events]}")
+    reaction = next(
+        (
+            index
+            for index, event in enumerate(events)
+            if (event.get("triggerReason") == "Deauthorized" and event.get("eventType") == "Ended")
+            or (
+                not stop_on_invalid
+                and (event.get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
+            )
+        ),
+        None,
+    )
     if stop_on_invalid:
-        deauthorized = [event for event in events if event.get("triggerReason") == "Deauthorized"]
+        # StopTxOnInvalidId is true and the transaction's stop points match, so the
+        # Deauthorized event has to be the one that ends the transaction (C12.FR.04).
+        # An Updated event with the same triggerReason leaves it running.
+        deauthorized = [
+            event
+            for event in events
+            if event.get("triggerReason") == "Deauthorized" and event.get("eventType") == "Ended"
+        ]
         ctx.check(
             f"{label}: the transaction is deauthorized",
             bool(deauthorized),
-            f"triggerReasons={[e.get('triggerReason') for e in events]} cp_events={ctx.cp.events[-6:]} "
+            f"events={[(e.get('eventType'), e.get('triggerReason')) for e in events]} cp_events={ctx.cp.events[-6:]} "
             f"outbox={len(ctx.cp.outbox)} online={ctx.cp.online} errors={ctx.cp.errors[-3:]}",
         )
     else:
@@ -1038,7 +1057,7 @@ async def _offline_invalid_case(
         # One more reporting interval after the reaction, so the register the station
         # delivered up to is on the wire and not only the one it read at the invalidation.
         await ctx.settle(1.4)
-        _check_energy_cap(ctx, _tx(ctx), 0, max_energy, label)
+        _check_energy_cap(ctx, _tx(ctx), reaction if reaction is not None else 0, max_energy, label)
 
 
 @_auth_case(
