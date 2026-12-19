@@ -499,6 +499,16 @@ async def tc_l_16_cs(ctx: CaseContext) -> None:
     await ctx.settle(2.5)
     ctx.check_equal("the status notifications end with Installed", _statuses(ctx)[-1] if _statuses(ctx) else None, "Installed")
     ctx.check("no InstallRebooting is reported", "InstallRebooting" not in _statuses(ctx), f"statuses={_statuses(ctx)}")
+    if ctx.part6_edition >= 4:
+        # Edition 4 numbers the install as step 9 Installing and closes the flow with a
+        # FirmwareUpdated security event at step 14.
+        statuses = _statuses(ctx)
+        ctx.check(
+            "L16: the install is reported as Installing before Installed",
+            _has_in_order(statuses, ["Installing", "Installed"]),
+            f"statuses={statuses}",
+        )
+        _check_edition4_firmware_updated(ctx, "L16")
 
 
 @_l(

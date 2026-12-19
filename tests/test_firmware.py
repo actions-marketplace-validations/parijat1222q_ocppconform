@@ -229,3 +229,11 @@ class Edition4FirmwareTest(unittest.TestCase):
             "L15: the station reports Installed after the install",
             "L15: a SecurityEventNotification type FirmwareUpdated is sent",
         )
+
+    def test_l16_edition4_asserts_installing_and_the_firmware_updated_event(self) -> None:
+        self.assert_passes(
+            "TC_L_16_CS",
+            4,
+            "L16: the install is reported as Installing before Installed",
+            "L16: a SecurityEventNotification type FirmwareUpdated is sent",
+        )

@@ -86,7 +86,6 @@ NOT_YET_ENCODED = frozenset(
         "TC_J_06_CS",
         "TC_J_09_CS",
         # L - Firmware management
-        "TC_L_16_CS",
         # M - ISO 15118 certificate management
         "TC_M_07_CS",
         "TC_M_18_CS",
