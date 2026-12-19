@@ -437,6 +437,20 @@ class EVState:
         }
 
 
+def _one_rate_unit(value: str) -> str:
+    """One charging rate unit from a device-model value that may list several.
+
+    SmartChargingCtrlr.RateUnit holds the units the station supports as a list
+    ("A,W"); a charging schedule carries exactly one, so the first is taken rather
+    than copying the list into a field the schema types as a single enum.
+    """
+    for part in str(value or "").replace(";", ",").split(","):
+        part = part.strip()
+        if part in ("A", "W"):
+            return part
+    return "A"
+
+
 class ReferenceChargePoint:
     """Charge-point side OCPP 2.0.1 state machine over one WebSocket."""
 
@@ -1549,8 +1563,16 @@ class ReferenceChargePoint:
                 # What the station was told to report comes first, and the V2X measurands follow:
                 # an Updated event in a V2X session carries both (Q01.FR.33, Q10.FR.03).
                 configured = tuple(updated) + tuple(m for m in configured if m not in updated)
+            # ReadingContextEnum has Transaction.Begin and Transaction.End, not
+            # Transaction.Started: a context the schema does not define makes the whole
+            # TransactionEvent non-conformant, whatever the reading says.
+            reading_context = {
+                "Started": "Transaction.Begin",
+                "Ended": "Transaction.End",
+                "Updated": "Sample.Periodic",
+            }.get(event_type, "Other")
             sampled = [
-                {"value": 0.0, "measurand": measurand, "context": f"Transaction.{event_type}"}
+                {"value": 0.0, "measurand": measurand, "context": reading_context}
                 for measurand in configured
             ]
             if "Energy.Active.Import.Register" not in configured:
@@ -3162,7 +3184,7 @@ class ReferenceChargePoint:
             "timeBase": utc_now(),
             "chargingSchedule": {
                 "id": schedule.get("id", 1),
-                "chargingRateUnit": unit,
+                "chargingRateUnit": _one_rate_unit(unit),
                 "chargingSchedulePeriod": periods,
             },
         }
@@ -3284,7 +3306,9 @@ class ReferenceChargePoint:
             local = {
                 "chargingSchedule": {
                     "id": 0,
-                    "chargingRateUnit": self.device_model.get_value("SmartChargingCtrlr", "RateUnit", "A"),
+                    "chargingRateUnit": _one_rate_unit(
+                        self.device_model.get_value("SmartChargingCtrlr", "RateUnit", "A")
+                    ),
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}],
                 }
             }
@@ -3297,7 +3321,9 @@ class ReferenceChargePoint:
             chosen = {
                 "chargingSchedule": {
                     "id": 1,
-                    "chargingRateUnit": self.device_model.get_value("SmartChargingCtrlr", "RateUnit", "A"),
+                    "chargingRateUnit": _one_rate_unit(
+                        self.device_model.get_value("SmartChargingCtrlr", "RateUnit", "A")
+                    ),
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": self.cfg.local_limit_amps}],
                 }
             }
