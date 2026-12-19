@@ -2045,7 +2045,32 @@ async def tc_b_51_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_52_cs(ctx: CaseContext) -> None:
     await _offline_status_case(ctx, beyond_threshold=False)
-
+    if ctx.part6_edition >= 4:
+        # Edition 4 requires the AvailabilityState NotifyEvent to name the EVSE and connector.
+        # Its other change is that the other connectors of the same EVSE may *optionally* report
+        # Unavailable, which is an option and so cannot be asserted; the case records it instead.
+        events = [
+            event
+            for frame in ctx.cp_calls("NotifyEvent")
+            for event in (frame.payload or {}).get("eventData") or []
+            if (event.get("component") or {}).get("name") == "Connector"
+            and (event.get("variable") or {}).get("name") == "AvailabilityState"
+        ]
+        ctx.check(
+            "B52: the AvailabilityState NotifyEvent names the EVSE and connector",
+            any(
+                ((event.get("component") or {}).get("evse") or {}).get("id") is not None
+                and ((event.get("component") or {}).get("evse") or {}).get("connectorId") is not None
+                for event in events
+            ),
+            f"components={[event.get('component') for event in events]}",
+        )
+        ctx.note(
+            "Edition 4 makes the other connectors' Unavailable report optional here, so it is "
+            "recorded rather than asserted; its configuration state also changes "
+            "RetryBackOffWaitMinimum from OfflineThreshold - 2 to OfflineThreshold / 2, which this "
+            "case keeps at the Edition 3 timing because its configuration is not edition-dependent"
+        )
 
 
 @case(

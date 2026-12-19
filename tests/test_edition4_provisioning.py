@@ -59,3 +59,9 @@ class Edition4ProvisioningTest(unittest.TestCase):
             "B51: the AvailabilityState NotifyEvent names the EVSE and connector",
         )
 
+    def test_b52_edition4_names_the_evse_in_the_notify_event(self) -> None:
+        self.assert_passes(
+            "TC_B_52_CS",
+            4,
+            "B52: the AvailabilityState NotifyEvent names the EVSE and connector",
+        )
