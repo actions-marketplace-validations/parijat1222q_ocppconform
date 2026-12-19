@@ -168,13 +168,26 @@ class RunTest(unittest.TestCase):
         self.assertIn(completed.returncode, (0, 1), completed.stderr)
         return json.loads((out / "suite.json").read_text(encoding="utf-8"))
 
+    def _a_not_yet_encoded_case(self) -> str:
+        """One case still on the debt list, read from the list rather than written down.
+
+        The list may only shrink, so an example named here goes stale the moment a case's
+        Edition 4 assertion is written - which is the progress this whole file exists to
+        measure. A test that breaks when the thing it guards improves punishes it.
+        """
+        registered = {case.id for case in all_cases()}
+        candidates = sorted(part6_editions.NOT_YET_ENCODED & registered)
+        self.assertTrue(candidates, "the Edition 4 debt list is empty; there is nothing to check here")
+        return candidates[0]
+
     def test_a_not_yet_encoded_case_skips_under_edition_4_and_runs_under_3(self) -> None:
-        four = self._run("--case", "TC_A_01_CS", "--part6-edition", "4")
+        case_id = self._a_not_yet_encoded_case()
+        four = self._run("--case", case_id, "--part6-edition", "4")
         case = four["cases"][0]
-        self.assertEqual("skip", case["status"])
+        self.assertEqual("skip", case["status"], case_id)
         self.assertIn("Edition 4 assertion not implemented", case["error"])
-        three = self._run("--case", "TC_A_01_CS", "--part6-edition", "3")
-        self.assertEqual("pass", three["cases"][0]["status"])
+        three = self._run("--case", case_id, "--part6-edition", "3")
+        self.assertEqual("pass", three["cases"][0]["status"], case_id)
 
     def test_the_expected_failure_still_fails_under_edition_4(self) -> None:
         four = self._run("--case", "TC_E_22_CS", "--part6-edition", "4")
