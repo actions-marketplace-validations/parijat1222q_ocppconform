@@ -435,6 +435,18 @@ async def tc_l_14_cs(ctx: CaseContext) -> None:
     await common.stop_authorized(ctx)
     await ctx.settle(2.0)
     ctx.check("the update completes after the transaction", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+    if ctx.part6_edition >= 4:
+        # Edition 4 allows either schedule at step 9 (InstallScheduled when the install
+        # has to wait, Installing when it does not), and requires the connector
+        # Unavailable, Installed after the reboot and the FirmwareUpdated event.
+        statuses = _statuses(ctx)
+        ctx.check(
+            "L14: the install phase is reported as InstallScheduled or Installing",
+            "InstallScheduled" in statuses or "Installing" in statuses,
+            f"statuses={statuses}",
+        )
+        _check_edition4_install(ctx, "L14")
+        _check_edition4_firmware_updated(ctx, "L14")
 
 
 @_l(

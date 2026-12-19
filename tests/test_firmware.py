@@ -209,3 +209,13 @@ class Edition4FirmwareTest(unittest.TestCase):
             "L12: the station reports Installed after the install",
             "L12: a SecurityEventNotification type FirmwareUpdated is sent",
         )
+
+    def test_l14_edition4_asserts_the_schedule_choice_and_the_completion(self) -> None:
+        self.assert_passes(
+            "TC_L_14_CS",
+            4,
+            "L14: the install phase is reported as InstallScheduled or Installing",
+            "L14: the connector reports Unavailable before the install",
+            "L14: the station reports Installed after the install",
+            "L14: a SecurityEventNotification type FirmwareUpdated is sent",
+        )
