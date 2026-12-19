@@ -3953,6 +3953,9 @@ async def run_n_34_cs_21(ctx: CaseContext) -> None:
         expected_check='N04: GetMonitoringReportResponse status is NotSupported',
         station_switch='monitoring_report_unknown_criteria_accepted',
     ),
+    configure=lambda config: replace(
+        config, monitoring_criteria_supported=('ThresholdMonitoring', 'DeltaMonitoring')
+    ),
 )
 async def run_n_04_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_04_cs(ctx)
@@ -3975,6 +3978,7 @@ async def run_n_04_cs_21(ctx: CaseContext) -> None:
         expected_check='N07: SetMonitoringBaseResponse status is NotSupported',
         station_switch='monitoring_base_unknown_accepted',
     ),
+    configure=lambda config: replace(config, monitoring_bases_supported=('All', 'HardWiredOnly')),
 )
 async def run_n_07_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_07_cs(ctx)
