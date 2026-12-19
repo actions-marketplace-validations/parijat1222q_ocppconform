@@ -385,6 +385,9 @@ async def tc_l_12_cs(ctx: CaseContext) -> None:
         _has_in_order(_statuses(ctx), ["DownloadScheduled", "Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"]),
         f"statuses={_statuses(ctx)}",
     )
+    if ctx.part6_edition >= 4:
+        _check_edition4_install(ctx, "L12")
+        _check_edition4_firmware_updated(ctx, "L12")
 
 
 @_l(
