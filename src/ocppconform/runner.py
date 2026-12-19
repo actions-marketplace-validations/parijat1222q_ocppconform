@@ -431,7 +431,10 @@ class SuiteRunner:
         host = parsed.hostname or "127.0.0.1"
         port = parsed.port or 9000
         identity = parsed.path.strip("/") or self.cp_config.identity
-        csms = MockCSMS(self.csms_config, host=host, port=port, faults=self.faults)
+        # The runner's own CSMS class, not the 2.0.1 one: the subprotocol follows the
+        # config today, and a 2.1 run whose handlers live on MockCSMS21 must not be
+        # served by a 2.0.1 server in external mode either.
+        csms = self.csms_class(self.csms_config, host=host, port=port, faults=self.faults)
         await csms.start()
         started_at = _now()
         started = time.perf_counter()
