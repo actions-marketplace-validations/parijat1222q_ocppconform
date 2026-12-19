@@ -1020,7 +1020,15 @@ async def _retry_case(ctx: CaseContext, *, mode: str, attempts: int, succeed_on:
         else:
             ctx.csms.error_next("TransactionEvent", succeed_on - 1)
     await ctx.cp.start_energy_transfer()
-    await ctx.settle(8.0)
+    # Wait for the transmissions the case is about, not for a stopwatch: a fixed
+    # sleep is either wasted time or, on a loaded machine, too short. The budget is
+    # generous because the station's own retry pacing decides when they arrive.
+    wanted = succeed_on if succeed_on is not None else attempts
+    await ctx.wait_until(
+        lambda: len(ctx.cp_calls("TransactionEvent")) - before >= wanted, timeout=20.0
+    )
+    # Then give it a moment to prove it really stopped there.
+    await ctx.settle(1.5)
     sent = len(ctx.cp_calls("TransactionEvent")) - before
     if succeed_on is None:
         ctx.check_equal(f"{label}: the station sends the message {attempts} time(s)", sent, attempts)
@@ -1035,6 +1043,7 @@ async def _retry_case(ctx: CaseContext, *, mode: str, attempts: int, succeed_on:
     ("the station sends the message 3 time(s)",),
     _fault("TC_E_41_CS", "no_transaction_retry", "Sends a TransactionEvent only once.",
            "the station sends the message 3 time(s)"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_41_cs(ctx: CaseContext) -> None:
@@ -1054,6 +1063,7 @@ async def tc_e_41_cs(ctx: CaseContext) -> None:
     ("the station sends the message 3 time(s)",),
     _fault("TC_E_50_CS", "no_transaction_retry_on_call_error", "Gives up on a CallError without retrying.",
            "the station sends the message 3 time(s)"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_50_cs(ctx: CaseContext) -> None:
@@ -1075,6 +1085,7 @@ async def tc_e_50_cs(ctx: CaseContext) -> None:
     ("the station stops after 2 transmission(s)",),
     _fault("TC_E_42_CS", "retry_ignores_success", "Keeps retrying a TransactionEvent that was already answered.",
            "the station stops after 2 transmission(s)"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_42_cs(ctx: CaseContext) -> None:
