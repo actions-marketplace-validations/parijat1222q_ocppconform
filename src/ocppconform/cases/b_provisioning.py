@@ -1988,7 +1988,32 @@ async def _offline_status_case(ctx: CaseContext, *, beyond_threshold: bool) -> N
 async def tc_b_51_cs(ctx: CaseContext) -> None:
     await _offline_status_case(ctx, beyond_threshold=True)
     statuses = {(f.payload or {}).get("connectorId"): (f.payload or {}).get("connectorStatus") for f in ctx.cp_calls("StatusNotification")}
-    ctx.check_equal("the other connector is reported Available", statuses.get(2), "Available")
+    if ctx.part6_edition >= 4:
+        # Edition 4 lets the other connectors of the same EVSE report Available or Unavailable,
+        # and requires the AvailabilityState NotifyEvent to name the EVSE and connector.
+        ctx.check(
+            "B51: the other connector of the same EVSE reports Available or Unavailable",
+            statuses.get(2) in ("Available", "Unavailable"),
+            f"other connector={statuses.get(2)!r}",
+        )
+        events = [
+            event
+            for frame in ctx.cp_calls("NotifyEvent")
+            for event in (frame.payload or {}).get("eventData") or []
+            if (event.get("component") or {}).get("name") == "Connector"
+            and (event.get("variable") or {}).get("name") == "AvailabilityState"
+        ]
+        ctx.check(
+            "B51: the AvailabilityState NotifyEvent names the EVSE and connector",
+            any(
+                ((event.get("component") or {}).get("evse") or {}).get("id") is not None
+                and ((event.get("component") or {}).get("evse") or {}).get("connectorId") is not None
+                for event in events
+            ),
+            f"components={[event.get('component') for event in events]}",
+        )
+    else:
+        ctx.check_equal("the other connector is reported Available", statuses.get(2), "Available")
 
 
 @case(
@@ -2020,6 +2045,7 @@ async def tc_b_51_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_52_cs(ctx: CaseContext) -> None:
     await _offline_status_case(ctx, beyond_threshold=False)
+
 
 
 @case(

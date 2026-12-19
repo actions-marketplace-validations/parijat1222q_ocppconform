@@ -50,3 +50,12 @@ class Edition4ProvisioningTest(unittest.TestCase):
             "B41: each connector that held a transaction reports Occupied",
             "B41: the station reports the state of every connector it has",
         )
+
+    def test_b51_edition4_loosens_the_other_connector_and_names_the_evse(self) -> None:
+        self.assert_passes(
+            "TC_B_51_CS",
+            4,
+            "B51: the other connector of the same EVSE reports Available or Unavailable",
+            "B51: the AvailabilityState NotifyEvent names the EVSE and connector",
+        )
+
