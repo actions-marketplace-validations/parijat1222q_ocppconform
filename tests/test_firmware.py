@@ -172,3 +172,12 @@ class Edition4FirmwareTest(unittest.TestCase):
             4,
             "a SecurityEventNotification type InvalidFirmwareSigningCertificate is sent",
         )
+
+    def test_l08_edition4_asserts_the_failed_install_verification(self) -> None:
+        self.assert_passes(
+            "TC_L_08_CS",
+            4,
+            "L08: the connector reports Unavailable before the install",
+            "L08: the connector reports Available again before the failure",
+            "L08: the status notifications end with InstallVerificationFailed or InstallationFailed",
+        )

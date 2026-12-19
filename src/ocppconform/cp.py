@@ -3992,6 +3992,9 @@ class ReferenceChargePoint:
         ):
             plan.append("InstallScheduled")
         plan.append("Installing")
+        if self.faults.on("firmware_install_verification_failed"):
+            plan.append("InstallVerificationFailed")
+            return plan
         no_reboot = self.faults.on("firmware_no_reboot") and not self.faults.on("firmware_reboots_when_it_should_not")
         plan.append("Installed" if no_reboot else "InstallRebooting")
         return plan
@@ -4036,6 +4039,11 @@ class ReferenceChargePoint:
                     await asyncio.sleep(0.05)
             if status == "Installing" and not unavailable:
                 unavailable = await self._firmware_unavailable()
+            if status == "InstallVerificationFailed":
+                # Edition 4 (L_08 step 14) has the connector back in service before the
+                # failure is reported.
+                for evse_id, connector_id in self.cfg.connectors:
+                    await self.status_notification(evse_id, connector_id, "Available")
             self.firmware_status = status
             await self._send_firmware_status()
             # A download takes time: the status stays Downloading long enough for

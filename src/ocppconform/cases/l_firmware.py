@@ -235,6 +235,35 @@ async def tc_l_07_cs(ctx: CaseContext) -> None:
 )
 async def tc_l_08_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if ctx.part6_edition >= 4:
+        # Edition 4's scenario ends in a failed install verification, not in a reboot:
+        # Downloading, Downloaded, SignatureVerified, Unavailable, Installing, Available,
+        # then InstallVerificationFailed or InstallationFailed.
+        _force(ctx, "firmware_install_verification_failed")
+        await _run(
+            ctx,
+            ["Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallVerificationFailed"],
+            label="L08",
+        )
+        connector = [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
+        ctx.check(
+            "L08: the connector reports Unavailable before the install",
+            "Unavailable" in connector,
+            f"statuses={connector}",
+        )
+        last_unavailable = max((index for index, value in enumerate(connector) if value == "Unavailable"), default=-1)
+        ctx.check(
+            "L08: the connector reports Available again before the failure",
+            last_unavailable >= 0 and "Available" in connector[last_unavailable + 1 :],
+            f"statuses={connector}",
+        )
+        statuses = _statuses(ctx)
+        ctx.check(
+            "L08: the status notifications end with InstallVerificationFailed or InstallationFailed",
+            bool(statuses) and statuses[-1] in ("InstallVerificationFailed", "InstallationFailed"),
+            f"statuses={statuses}",
+        )
+        return
     _force(ctx, "firmware_download_scheduled")
     await _run(ctx, ["DownloadScheduled", "Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"], label="L08")
 
