@@ -1013,10 +1013,11 @@ async def tc_i_114_cs_21(ctx: CaseContext) -> None:
                 "fixedFee": {
                     "prices": [
                         {
+                            "priceFixed": 1.0,
                             "conditions": {
                                 "paymentBrand": "PayMe",
                                 "paymentRecognition": "Debit",
-                            }
+                            },
                         }
                     ]
                 },
@@ -1264,7 +1265,7 @@ async def tc_i_115_cs_21(ctx: CaseContext) -> None:
                 "energy": {"prices": [{"priceKwh": 1.0, "conditions": dict(_ALL_CONDITIONS)}]},
                 "fixedFee": {
                     "prices": [
-                        {"conditions": {"paymentBrand": "PayMe", "paymentRecognition": "Debit"}}
+                        {"priceFixed": 1.0, "conditions": {"paymentBrand": "PayMe", "paymentRecognition": "Debit"}}
                     ]
                 },
             },
