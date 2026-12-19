@@ -683,6 +683,20 @@ async def tc_e_39_cs(ctx: CaseContext) -> None:
     _check_ended(ctx, trigger="EVConnectTimeout", stopped_reason="Timeout")
 
 
+def _last_connector_status(ctx: CaseContext, label: str) -> str | None:
+    """The connector status of the last StatusNotification, or None when there is none.
+
+    A station that sends no StatusNotification at all is a finding about the station, and
+    the case has to report it as a failed check: indexing the empty list made the case end
+    as an error instead, which reads like a fault of the suite.
+    """
+    calls = ctx.cp_calls("StatusNotification")
+    if not calls:
+        ctx.check(f"{label}: a StatusNotificationRequest is sent", False, "no StatusNotificationRequest on the wire")
+        return None
+    return (calls[-1].payload or {}).get("connectorStatus")
+
+
 async def _unlock_case(ctx: CaseContext, *, unlock: bool, label: str) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
@@ -692,10 +706,11 @@ async def _unlock_case(ctx: CaseContext, *, unlock: bool, label: str) -> None:
     _check_ended(ctx, trigger="EVCommunicationLost", charging_state="Idle", label=label)
     await ctx.cp.unplug()
     await ctx.settle(0.2)
+    status = _last_connector_status(ctx, label)
     ctx.check(
         f"{label}: the connector reports Available after the cable is released",
-        ctx.cp_calls("StatusNotification")[-1].payload.get("connectorStatus") == "Available",
-        f"last={ctx.cp_calls('StatusNotification')[-1].payload.get('connectorStatus')}",
+        status == "Available",
+        f"last={status}",
     )
 
 
@@ -743,6 +758,10 @@ async def tc_e_26_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     await ctx.cp.suspend_ev()
+    # The setup plugged the cable in and started charging, so its events carry
+    # CablePluggedIn and Charging too: the reconnection this case is about is only what
+    # the second plug-in produced, and the cursor is taken before it.
+    reconnect_mark = len(_tx(ctx))
     await ctx.cp.unplug()
     await ctx.settle(0.3)
     ctx.check(
@@ -750,24 +769,21 @@ async def tc_e_26_cs(ctx: CaseContext) -> None:
         any(e.get("triggerReason") == "EVCommunicationLost" and _info(e).get("chargingState") == "Idle" for e in _tx(ctx)),
         f"events={[(e.get('triggerReason'), _info(e).get('chargingState')) for e in _tx(ctx)]}",
     )
-    ctx.check(
-        "the connector reports Available",
-        ctx.cp_calls("StatusNotification")[-1].payload.get("connectorStatus") == "Available",
-        f"last={ctx.cp_calls('StatusNotification')[-1].payload.get('connectorStatus')}",
-    )
+    status = _last_connector_status(ctx, "E26")
+    ctx.check("the connector reports Available", status == "Available", f"last={status}")
     await ctx.cp.plug_in()
     await ctx.settle(0.3)
     ctx.check(
         "the reconnected cable is reported",
-        any(e.get("triggerReason") == "CablePluggedIn" for e in _tx(ctx)),
-        f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}",
+        any(e.get("triggerReason") == "CablePluggedIn" for e in _tx(ctx, reconnect_mark)),
+        f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx, reconnect_mark)]}",
     )
     await ctx.cp.start_energy_transfer()
     await ctx.settle(0.3)
     ctx.check(
         "a later event reports chargingState Charging",
-        any(_info(e).get("chargingState") == "Charging" for e in _tx(ctx)),
-        f"states={[_info(e).get('chargingState') for e in _tx(ctx)]}",
+        any(_info(e).get("chargingState") == "Charging" for e in _tx(ctx, reconnect_mark)),
+        f"states={[_info(e).get('chargingState') for e in _tx(ctx, reconnect_mark)]}",
     )
 
 
@@ -870,23 +886,21 @@ async def tc_e_34_cs(ctx: CaseContext) -> None:
     ctx.check_equal("messagesInQueue is false", response.get("messagesInQueue"), False)
 
 
-async def _ask_on_reconnect(ctx: CaseContext, payload: dict):
-    """Send GetTransactionStatus the moment the connection is restored.
+async def _ask_on_reconnect(ctx: CaseContext, payload: dict, *, after: int) -> dict:
+    """Ask GetTransactionStatus as soon as the station's new connection is up.
 
-    The question runs inside the handling of the BootNotification the station
-    sends after reconnecting, so the station has not emptied its queue yet.
+    The question has to arrive before the station has emptied its queue, which is the
+    moment the socket is back - not the moment a BootNotification happens to arrive. A
+    station that reconnects without booting sends no BootNotification, and the case then
+    waited out its whole 15s for an answer to a question that was never asked. Waiting on
+    the connection itself is the same moment for a station that does boot, and works for
+    one that does not.
     """
-    future: asyncio.Future = asyncio.get_running_loop().create_future()
-
-    async def _hook() -> None:
-        try:
-            future.set_result(await ctx.csms.call("GetTransactionStatus", payload))
-        except Exception as exc:  # noqa: BLE001
-            if not future.done():
-                future.set_exception(exc)
-
-    ctx.csms.on_next("BootNotification", _hook)
-    return future
+    try:
+        await ctx.csms.wait_for_cp(timeout=10.0, after=after)
+    except Exception:  # noqa: BLE001 - no answer is reported by the caller's checks
+        return {}
+    return await ctx.csms.call("GetTransactionStatus", payload)
 
 
 async def _offline_queue(ctx: CaseContext, *, stop: bool, label: str):
@@ -927,9 +941,9 @@ async def tc_e_29_cs(ctx: CaseContext) -> None:
     before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(1.6)
-    future = await _ask_on_reconnect(ctx, {"transactionId": transaction_id})
+    asker = asyncio.create_task(_ask_on_reconnect(ctx, {"transactionId": transaction_id}, after=before))
     await ctx.csms.come_back(listener)
-    status = await asyncio.wait_for(future, timeout=15.0)
+    status = await asyncio.wait_for(asker, timeout=15.0)
     ctx.check_equal("ongoingIndicator is true", status.get("ongoingIndicator"), True)
     ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
     await ctx.settle(1.0)
@@ -963,9 +977,9 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     await ctx.cp.unplug()
     await ctx.cp.leave_parking_bay()
-    future = await _ask_on_reconnect(ctx, {"transactionId": transaction_id})
+    asker = asyncio.create_task(_ask_on_reconnect(ctx, {"transactionId": transaction_id}, after=before))
     await ctx.csms.come_back(listener)
-    status = await asyncio.wait_for(future, timeout=15.0)
+    status = await asyncio.wait_for(asker, timeout=15.0)
     ctx.check_equal("ongoingIndicator is false", status.get("ongoingIndicator"), False)
     ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
     await ctx.settle(1.0)
@@ -992,11 +1006,12 @@ async def tc_e_33_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(1.6)
-    future = await _ask_on_reconnect(ctx, {})
+    asker = asyncio.create_task(_ask_on_reconnect(ctx, {}, after=before))
     await ctx.csms.come_back(listener)
-    status = await asyncio.wait_for(future, timeout=15.0)
+    status = await asyncio.wait_for(asker, timeout=15.0)
     ctx.check("ongoingIndicator is omitted", "ongoingIndicator" not in status, f"response={status}")
     ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
 
@@ -1005,11 +1020,24 @@ async def tc_e_33_cs(ctx: CaseContext) -> None:
 # Table 127-134: offline behaviour and transaction message retries
 # ---------------------------------------------------------------------------
 async def _retry_case(ctx: CaseContext, *, mode: str, attempts: int, succeed_on: int | None, label: str) -> None:
-    """Drive one TransactionEvent through the retry policy and count transmissions."""
-    # An ignored call costs the station's own call timeout; shorten it so the
-    # case spends its time on the retry policy, not on waiting for a reply that
-    # is never coming. The assertion is about transmission counts, not pacing.
+    """Drive one TransactionEvent through the retry policy, with the CSMS's timeout short.
+
+    An ignored call costs the station's own call timeout, and the case needs it short so
+    its time goes on the retry policy instead of on a reply that is never coming. That
+    timeout belongs to the CSMS, not to this case: left shortened, every later case in the
+    run gives up on a reply the suite expected to wait for. It is put back whatever the
+    case does.
+    """
+    previous = ctx.csms.cfg.call_timeout
     ctx.csms.cfg.call_timeout = 1.0
+    try:
+        await _retry_run(ctx, mode=mode, attempts=attempts, succeed_on=succeed_on, label=label)
+    finally:
+        ctx.csms.cfg.call_timeout = previous
+
+
+async def _retry_run(ctx: CaseContext, *, mode: str, attempts: int, succeed_on: int | None, label: str) -> None:
+    """One retry scenario, counted from the frames the case window holds."""
     before = len(ctx.cp_calls("TransactionEvent"))
     if mode == "ignore":
         ctx.csms.ignore_next("TransactionEvent", attempts + 2)
