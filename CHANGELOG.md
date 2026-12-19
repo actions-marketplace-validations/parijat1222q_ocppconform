@@ -14,6 +14,12 @@ conformance testing, with no transition window.
   target edition does not list is refused by name, with the edition that does.
 - The report header, the suite JSON and the coverage block record the edition and its
   document, so a report cannot claim the wrong one.
+- CI runs both lists. The Edition 3 job must stay green. The Edition 4 job runs with
+  `--fail-on none` and then checks `part6-edition4-expected-failures.txt` through
+  `scripts/part6_edition4_gate.py`: a case on that list that passes fails the job, so
+  the list can only shrink, and a case off it that fails fails the job too. Under
+  `--fail-on none` the `result:` line now still says red, so a CI log cannot read
+  green over a report with a failed case in it.
 - `TC_E_22_CS` is the one case whose requirement the editions word differently. It now
   asserts Edition 4's text under `--part6-edition 4`: an Ended event with chargingState
   `EVConnected` and stoppedReason `StoppedByEV`, where Edition 3 also accepted an

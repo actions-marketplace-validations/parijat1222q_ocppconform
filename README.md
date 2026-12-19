@@ -285,6 +285,11 @@ records the edition and the document in its header and reconciles its coverage a
 that edition's list. A case the target edition does not list is refused by name, with
 the edition that does list it.
 
+CI runs both lists: the Edition 3 job must stay green, and the Edition 4 job runs the
+422-case list with `part6-edition4-expected-failures.txt`, the cases whose Edition 4
+assertions are not written yet. A case on that list that passes fails the job, so the
+list can only shrink, and a case off it that fails fails the job too.
+
 ### OCPP 2.1
 
 ```bash
