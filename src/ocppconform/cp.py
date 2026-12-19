@@ -2216,6 +2216,14 @@ class ReferenceChargePoint:
         if task is not None and not task.done():
             task.cancel()
 
+    def _restart_aligned_loop(self) -> None:
+        """Re-arm the clock-aligned schedule after the CSMS changed its interval or measurands."""
+        for task in list(self._tasks):
+            if task.get_name() == "cp-aligned":
+                task.cancel()
+                self._tasks.discard(task)
+        self._start_aligned_loop()
+
     def _start_aligned_loop(self) -> None:
         interval = self.device_model.get_int("AlignedDataCtrlr", "Interval", 0)
         if interval <= 0 or any(task.get_name() == "cp-aligned" for task in self._tasks):
@@ -5015,7 +5023,9 @@ class ReferenceChargePoint:
                 status = "Reserved" if key in covered else "Unavailable"
                 await self.status_notification(key[0], key[1], status)
         reservation.timer = self._spawn(self._reservation_expiry(reservation), name="cp-reservation-expiry")
-        return {"status": "Accepted"}
+        # The CSMS is told which reservation it now holds: the id it sent, or the one the
+        # station chose when it sent none. Without it the CSMS has no way to cancel it.
+        return {"status": "Accepted", "reservationId": reservation.id}
 
     async def _on_cancel_reservation(self, call: rpc.Call) -> dict:
         self._guard(call.action)
@@ -5250,6 +5260,16 @@ class ReferenceChargePoint:
                 item.get("attributeValue"),
                 before_values.get((component_name, variable_name)),
             )
+        if any(
+            (item.get("component") or {}).get("name") == "AlignedDataCtrlr"
+            and (item.get("variable") or {}).get("name") in ("Interval", "Measurands")
+            and result.get("attributeStatus") in ("Accepted", "RebootRequired")
+            for item, result in zip(call.payload.get("setVariableData") or [], results)
+        ):
+            # The clock-aligned schedule is the station's own timer. A station that is told a
+            # new interval or a new set of measurands re-arms it, rather than waiting for a
+            # reboot that the CSMS never asked for.
+            self._restart_aligned_loop()
         for item, result in zip(call.payload.get("setVariableData") or [], results):
             component = (item.get("component") or {}).get("name")
             variable = (item.get("variable") or {}).get("name")
