@@ -2211,6 +2211,7 @@ async def tc_n_62_cs_21(ctx: CaseContext) -> None:
 )
 async def run_d_01_cs_21(ctx: CaseContext) -> None:
     await d_local_list.run_d_01_cs(ctx)
+    check_station_payloads(ctx, "run_d_01_cs_21")
 
 @case21(
     id='TC_D_02_CS',
@@ -2236,6 +2237,7 @@ async def run_d_01_cs_21(ctx: CaseContext) -> None:
 )
 async def run_d_02_cs_21(ctx: CaseContext) -> None:
     await d_local_list.run_d_02_cs(ctx)
+    check_station_payloads(ctx, "run_d_02_cs_21")
 
 @case21(
     id='TC_D_03_CS',
@@ -2261,6 +2263,7 @@ async def run_d_02_cs_21(ctx: CaseContext) -> None:
 )
 async def run_d_03_cs_21(ctx: CaseContext) -> None:
     await d_local_list.run_d_03_cs(ctx)
+    check_station_payloads(ctx, "run_d_03_cs_21")
 
 @case21(
     id='TC_D_04_CS',
@@ -2285,6 +2288,7 @@ async def run_d_03_cs_21(ctx: CaseContext) -> None:
 )
 async def run_d_04_cs_21(ctx: CaseContext) -> None:
     await d_local_list.run_d_04_cs(ctx)
+    check_station_payloads(ctx, "run_d_04_cs_21")
 
 @case21(
     id='TC_D_05_CS',
@@ -2309,6 +2313,7 @@ async def run_d_04_cs_21(ctx: CaseContext) -> None:
 )
 async def run_d_05_cs_21(ctx: CaseContext) -> None:
     await d_local_list.run_d_05_cs(ctx)
+    check_station_payloads(ctx, "run_d_05_cs_21")
 
 @case21(
     id='TC_D_06_CS',
@@ -2333,6 +2338,7 @@ async def run_d_05_cs_21(ctx: CaseContext) -> None:
 )
 async def run_d_06_cs_21(ctx: CaseContext) -> None:
     await d_local_list.run_d_06_cs(ctx)
+    check_station_payloads(ctx, "run_d_06_cs_21")
 
 @case21(
     id='TC_D_07_CS',
@@ -2358,6 +2364,7 @@ async def run_d_06_cs_21(ctx: CaseContext) -> None:
 )
 async def run_d_07_cs_21(ctx: CaseContext) -> None:
     await d_local_list.run_d_07_cs(ctx)
+    check_station_payloads(ctx, "run_d_07_cs_21")
 
 @case21(
     id='TC_D_08_CS',
@@ -2380,6 +2387,7 @@ async def run_d_07_cs_21(ctx: CaseContext) -> None:
 )
 async def run_d_08_cs_21(ctx: CaseContext) -> None:
     await d_local_list.run_d_08_cs(ctx)
+    check_station_payloads(ctx, "run_d_08_cs_21")
 
 @case21(
     id='TC_D_10_CS',
@@ -2403,6 +2411,7 @@ async def run_d_08_cs_21(ctx: CaseContext) -> None:
 )
 async def run_d_10_cs_21(ctx: CaseContext) -> None:
     await d_local_list.run_d_10_cs(ctx)
+    check_station_payloads(ctx, "run_d_10_cs_21")
 
 @case21(
     id='TC_H_01_CS',
@@ -2428,6 +2437,7 @@ async def run_d_10_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_01_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_01_cs(ctx)
+    check_station_payloads(ctx, "run_h_01_cs_21")
 
 @case21(
     id='TC_H_02_CS',
@@ -2452,6 +2462,7 @@ async def run_h_01_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_02_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_02_cs(ctx)
+    check_station_payloads(ctx, "run_h_02_cs_21")
 
 
 
@@ -2480,6 +2491,7 @@ async def run_h_02_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_07_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_07_cs(ctx)
+    check_station_payloads(ctx, "run_h_07_cs_21")
 
 @case21(
     id='TC_H_22_CS',
@@ -2503,6 +2515,7 @@ async def run_h_07_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_22_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_22_cs(ctx)
+    check_station_payloads(ctx, "run_h_22_cs_21")
 
 
 
@@ -2530,6 +2543,7 @@ async def run_h_22_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_08_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_08_cs(ctx)
+    check_station_payloads(ctx, "run_h_08_cs_21")
 
 @case21(
     id='TC_H_09_CS',
@@ -2553,6 +2567,7 @@ async def run_h_08_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_09_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_09_cs(ctx)
+    check_station_payloads(ctx, "run_h_09_cs_21")
 
 @case21(
     id='TC_H_10_CS',
@@ -2576,6 +2591,7 @@ async def run_h_09_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_10_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_10_cs(ctx)
+    check_station_payloads(ctx, "run_h_10_cs_21")
 
 @case21(
     id='TC_H_12_CS',
@@ -2599,6 +2615,7 @@ async def run_h_10_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_12_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_12_cs(ctx)
+    check_station_payloads(ctx, "run_h_12_cs_21")
 
 @case21(
     id='TC_H_13_CS',
@@ -2622,6 +2639,7 @@ async def run_h_12_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_13_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_13_cs(ctx)
+    check_station_payloads(ctx, "run_h_13_cs_21")
 
 @case21(
     id='TC_H_14_CS',
@@ -2645,6 +2663,7 @@ async def run_h_13_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_14_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_14_cs(ctx)
+    check_station_payloads(ctx, "run_h_14_cs_21")
 
 @case21(
     id='TC_H_24_CS',
@@ -2669,6 +2688,7 @@ async def run_h_14_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_24_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_24_cs(ctx)
+    check_station_payloads(ctx, "run_h_24_cs_21")
 
 @case21(
     id='TC_H_15_CS',
@@ -2694,6 +2714,7 @@ async def run_h_24_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_15_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_15_cs(ctx)
+    check_station_payloads(ctx, "run_h_15_cs_21")
 
 @case21(
     id='TC_H_16_CS',
@@ -2717,6 +2738,7 @@ async def run_h_15_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_16_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_16_cs(ctx)
+    check_station_payloads(ctx, "run_h_16_cs_21")
 
 @case21(
     id='TC_H_17_CS',
@@ -2741,6 +2763,7 @@ async def run_h_16_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_17_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_17_cs(ctx)
+    check_station_payloads(ctx, "run_h_17_cs_21")
 
 @case21(
     id='TC_H_18_CS',
@@ -2763,6 +2786,7 @@ async def run_h_17_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_18_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_18_cs(ctx)
+    check_station_payloads(ctx, "run_h_18_cs_21")
 
 @case21(
     id='TC_H_21_CS',
@@ -2789,6 +2813,7 @@ async def run_h_18_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_21_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_21_cs(ctx)
+    check_station_payloads(ctx, "run_h_21_cs_21")
 
 @case21(
     id='TC_N_02_CS',
@@ -2884,6 +2909,7 @@ async def run_n_47_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_05_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_05_cs(ctx)
+    check_station_payloads(ctx, "run_n_05_cs_21")
 
 @case21(
     id='TC_N_06_CS',
@@ -2952,6 +2978,7 @@ async def run_n_08_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_09_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_09_cs(ctx)
+    check_station_payloads(ctx, "run_n_09_cs_21")
 
 @case21(
     id='TC_N_10_CS',
@@ -2974,6 +3001,7 @@ async def run_n_09_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_10_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_10_cs(ctx)
+    check_station_payloads(ctx, "run_n_10_cs_21")
 
 @case21(
     id='TC_N_11_CS',
@@ -2997,6 +3025,7 @@ async def run_n_10_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_11_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_11_cs(ctx)
+    check_station_payloads(ctx, "run_n_11_cs_21")
 
 @case21(
     id='TC_N_12_CS',
@@ -3018,6 +3047,7 @@ async def run_n_11_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_12_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_12_cs(ctx)
+    check_station_payloads(ctx, "run_n_12_cs_21")
 
 @case21(
     id='TC_N_13_CS',
@@ -3039,6 +3069,7 @@ async def run_n_12_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_13_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_13_cs(ctx)
+    check_station_payloads(ctx, "run_n_13_cs_21")
 
 @case21(
     id='TC_N_15_CS',
@@ -3061,6 +3092,7 @@ async def run_n_13_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_15_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_15_cs(ctx)
+    check_station_payloads(ctx, "run_n_15_cs_21")
 
 @case21(
     id='TC_N_24_CS',
@@ -3084,6 +3116,7 @@ async def run_n_15_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_24_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_24_cs(ctx)
+    check_station_payloads(ctx, "run_n_24_cs_21")
 
 @case21(
     id='TC_N_37_CS',
@@ -3106,6 +3139,7 @@ async def run_n_24_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_37_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_37_cs(ctx)
+    check_station_payloads(ctx, "run_n_37_cs_21")
 
 @case21(
     id='TC_N_39_CS',
@@ -3174,6 +3208,7 @@ async def run_n_40_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_41_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_41_cs(ctx)
+    check_station_payloads(ctx, "run_n_41_cs_21")
 
 @case21(
     id='TC_N_43_CS',
@@ -3197,6 +3232,7 @@ async def run_n_41_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_43_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_43_cs(ctx)
+    check_station_payloads(ctx, "run_n_43_cs_21")
 
 @case21(
     id='TC_N_51_CS',
@@ -3220,6 +3256,7 @@ async def run_n_43_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_51_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_51_cs(ctx)
+    check_station_payloads(ctx, "run_n_51_cs_21")
 
 @case21(
     id='TC_N_52_CS',
@@ -3243,6 +3280,7 @@ async def run_n_51_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_52_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_52_cs(ctx)
+    check_station_payloads(ctx, "run_n_52_cs_21")
 
 @case21(
     id='TC_N_16_CS',
@@ -3266,6 +3304,7 @@ async def run_n_52_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_16_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_16_cs(ctx)
+    check_station_payloads(ctx, "run_n_16_cs_21")
 
 @case21(
     id='TC_N_17_CS',
@@ -3288,6 +3327,7 @@ async def run_n_16_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_17_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_17_cs(ctx)
+    check_station_payloads(ctx, "run_n_17_cs_21")
 
 @case21(
     id='TC_N_18_CS',
@@ -3310,6 +3350,7 @@ async def run_n_17_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_18_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_18_cs(ctx)
+    check_station_payloads(ctx, "run_n_18_cs_21")
 
 @case21(
     id='TC_N_19_CS',
@@ -3331,6 +3372,7 @@ async def run_n_18_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_19_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_19_cs(ctx)
+    check_station_payloads(ctx, "run_n_19_cs_21")
 
 @case21(
     id='TC_N_44_CS',
@@ -3354,6 +3396,7 @@ async def run_n_19_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_44_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_44_cs(ctx)
+    check_station_payloads(ctx, "run_n_44_cs_21")
 
 @case21(
     id='TC_N_20_CS',
@@ -3377,6 +3420,7 @@ async def run_n_44_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_20_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_20_cs(ctx)
+    check_station_payloads(ctx, "run_n_20_cs_21")
 
 @case21(
     id='TC_N_21_CS',
@@ -3400,6 +3444,7 @@ async def run_n_20_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_21_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_21_cs(ctx)
+    check_station_payloads(ctx, "run_n_21_cs_21")
 
 @case21(
     id='TC_N_45_CS',
@@ -3423,6 +3468,7 @@ async def run_n_21_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_45_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_45_cs(ctx)
+    check_station_payloads(ctx, "run_n_45_cs_21")
 
 @case21(
     id='TC_N_48_CS',
@@ -3446,6 +3492,7 @@ async def run_n_45_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_48_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_48_cs(ctx)
+    check_station_payloads(ctx, "run_n_48_cs_21")
 
 @case21(
     id='TC_N_53_CS',
@@ -3491,6 +3538,7 @@ async def run_n_53_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_22_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_22_cs(ctx)
+    check_station_payloads(ctx, "run_n_22_cs_21")
 
 @case21(
     id='TC_N_23_CS',
@@ -3514,6 +3562,7 @@ async def run_n_22_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_23_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_23_cs(ctx)
+    check_station_payloads(ctx, "run_n_23_cs_21")
 
 @case21(
     id='TC_I_01_CS',
@@ -3540,6 +3589,7 @@ async def run_n_23_cs_21(ctx: CaseContext) -> None:
 )
 async def run_i_01_cs_21(ctx: CaseContext) -> None:
     await i_tariff.run_i_01_cs(ctx)
+    check_station_payloads(ctx, "run_i_01_cs_21")
 
 @case21(
     id='TC_I_02_CS',
@@ -3563,6 +3613,7 @@ async def run_i_01_cs_21(ctx: CaseContext) -> None:
 )
 async def run_i_02_cs_21(ctx: CaseContext) -> None:
     await i_tariff.run_i_02_cs(ctx)
+    check_station_payloads(ctx, "run_i_02_cs_21")
 
 @case21(
     id='TC_K_24_CS',
@@ -3587,6 +3638,7 @@ async def run_i_02_cs_21(ctx: CaseContext) -> None:
 )
 async def run_k_24_cs_21(ctx: CaseContext) -> None:
     await k_edition4.run_k_24_cs(ctx)
+    check_station_payloads(ctx, "run_k_24_cs_21")
 
 @case21(
     id='TC_N_63_CS',
@@ -3610,6 +3662,7 @@ async def run_k_24_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_63_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.run_n_63_cs(ctx)
+    check_station_payloads(ctx, "run_n_63_cs_21")
 
 @case21(
     id='TC_H_03_CS',
@@ -3633,6 +3686,7 @@ async def run_n_63_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_03_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_03_cs(ctx)
+    check_station_payloads(ctx, "run_h_03_cs_21")
 
 @case21(
     id='TC_H_04_CS',
@@ -3656,6 +3710,7 @@ async def run_h_03_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_04_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_04_cs(ctx)
+    check_station_payloads(ctx, "run_h_04_cs_21")
 
 @case21(
     id='TC_H_06_CS',
@@ -3680,6 +3735,7 @@ async def run_h_04_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_06_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_06_cs(ctx)
+    check_station_payloads(ctx, "run_h_06_cs_21")
 
 @case21(
     id='TC_H_19_CS',
@@ -3704,6 +3760,7 @@ async def run_h_06_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_19_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_19_cs(ctx)
+    check_station_payloads(ctx, "run_h_19_cs_21")
 
 @case21(
     id='TC_H_23_CS',
@@ -3728,6 +3785,7 @@ async def run_h_19_cs_21(ctx: CaseContext) -> None:
 )
 async def run_h_23_cs_21(ctx: CaseContext) -> None:
     await h_reservation.run_h_23_cs(ctx)
+    check_station_payloads(ctx, "run_h_23_cs_21")
 
 @case21(
     id='TC_F_27_CS',
@@ -3771,6 +3829,7 @@ async def tc_f_27_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_56_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_56_cs(ctx)
+    check_station_payloads(ctx, "run_n_56_cs_21")
 
 @case21(
     id='TC_I_07_CS',
@@ -3793,6 +3852,7 @@ async def run_n_56_cs_21(ctx: CaseContext) -> None:
 )
 async def run_i_07_cs_21(ctx: CaseContext) -> None:
     await i_tariff.run_i_07_cs(ctx)
+    check_station_payloads(ctx, "run_i_07_cs_21")
 
 @case21(
     id='TC_N_29_CS',
@@ -3813,6 +3873,7 @@ async def run_i_07_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_29_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.tc_n_29_cs(ctx)
+    check_station_payloads(ctx, "run_n_29_cs_21")
 
 @case21(
     id='TC_N_33_CS',
@@ -3833,6 +3894,7 @@ async def run_n_29_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_33_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.tc_n_33_cs(ctx)
+    check_station_payloads(ctx, "run_n_33_cs_21")
 
 @case21(
     id='TC_N_34_CS',
@@ -3853,6 +3915,7 @@ async def run_n_33_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_34_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.tc_n_34_cs(ctx)
+    check_station_payloads(ctx, "run_n_34_cs_21")
 
 @case21(
     id='TC_N_04_CS',
@@ -3871,6 +3934,7 @@ async def run_n_34_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_04_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_04_cs(ctx)
+    check_station_payloads(ctx, "run_n_04_cs_21")
 
 @case21(
     id='TC_N_07_CS',
@@ -3892,6 +3956,7 @@ async def run_n_04_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_07_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_07_cs(ctx)
+    check_station_payloads(ctx, "run_n_07_cs_21")
 
 @case21(
     id='TC_O_18_CS',
@@ -3911,6 +3976,7 @@ async def run_n_07_cs_21(ctx: CaseContext) -> None:
 )
 async def run_o_18_cs_21(ctx: CaseContext) -> None:
     await o_display.tc_o_18_cs(ctx)
+    check_station_payloads(ctx, "run_o_18_cs_21")
 
 @case21(
     id='TC_P_04_CS',
@@ -3933,6 +3999,7 @@ async def run_o_18_cs_21(ctx: CaseContext) -> None:
 )
 async def run_p_04_cs_21(ctx: CaseContext) -> None:
     await p_custom_data.tc_p_04_cs(ctx)
+    check_station_payloads(ctx, "run_p_04_cs_21")
 
 @case21(
     id='TC_K_15_CS',
@@ -3953,6 +4020,7 @@ async def run_p_04_cs_21(ctx: CaseContext) -> None:
 )
 async def run_k_15_cs_21(ctx: CaseContext) -> None:
     await k_charging_profiles.tc_k_15_cs(ctx)
+    check_station_payloads(ctx, "run_k_15_cs_21")
 
 @case21(
     id='TC_C_14_CS',
@@ -3982,6 +4050,7 @@ async def run_k_15_cs_21(ctx: CaseContext) -> None:
 )
 async def run_c_14_cs_21(ctx: CaseContext) -> None:
     await c_authorization.tc_c_14_cs(ctx)
+    check_station_payloads(ctx, "run_c_14_cs_21")
 
 @case21(
     id='TC_G_20_CS',
@@ -4005,6 +4074,7 @@ async def run_c_14_cs_21(ctx: CaseContext) -> None:
 )
 async def run_g_20_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_20_cs(ctx)
+    check_station_payloads(ctx, "run_g_20_cs_21")
 
 @case21(
     id='TC_N_61_CS',
@@ -4028,6 +4098,7 @@ async def run_g_20_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_61_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_61_cs(ctx)
+    check_station_payloads(ctx, "run_n_61_cs_21")
 
 @case21(
     id='TC_O_39_CS',
@@ -4051,6 +4122,7 @@ async def run_n_61_cs_21(ctx: CaseContext) -> None:
 )
 async def run_o_39_cs_21(ctx: CaseContext) -> None:
     await o_display.tc_o_39_cs(ctx)
+    check_station_payloads(ctx, "run_o_39_cs_21")
 
 @case21(
     id='TC_N_38_CS',
@@ -4073,3 +4145,4 @@ async def run_o_39_cs_21(ctx: CaseContext) -> None:
 )
 async def run_n_38_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_38_cs(ctx)
+    check_station_payloads(ctx, "run_n_38_cs_21")

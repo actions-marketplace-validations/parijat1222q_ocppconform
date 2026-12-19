@@ -869,6 +869,7 @@ async def tc_e_112_cs_21(ctx: CaseContext) -> None:
         ((resumed[-1].get("transactionInfo") or {}) if resumed else {}).get("chargingState"),
         "SuspendedEVSE",
     )
+    check_station_payloads(ctx, "tc_e_112_cs_21")
 
 
 @case21(
@@ -915,6 +916,7 @@ async def tc_e_113_cs_21(ctx: CaseContext) -> None:
         ((resumed[-1].get("transactionInfo") or {}) if resumed else {}).get("chargingState"),
         "Charging",
     )
+    check_station_payloads(ctx, "tc_e_113_cs_21")
 
 
 def _resumption_config_value(timeout):
@@ -975,6 +977,7 @@ async def tc_e_114_cs_21(ctx: CaseContext) -> None:
         not _resumed_events(ctx),
         f"resumed={_resumed_events(ctx)}",
     )
+    check_station_payloads(ctx, "tc_e_114_cs_21")
 
 
 @case21(
@@ -1019,6 +1022,7 @@ async def tc_e_115_cs_21(ctx: CaseContext) -> None:
         not _resumed_events(ctx),
         f"resumed={_resumed_events(ctx)}",
     )
+    check_station_payloads(ctx, "tc_e_115_cs_21")
 
 
 @case21(
@@ -1061,6 +1065,7 @@ async def tc_e_116_cs_21(ctx: CaseContext) -> None:
         ((ended[-1].get("transactionInfo") or {}) if ended else {}).get("stoppedReason"),
         "PowerLoss",
     )
+    check_station_payloads(ctx, "tc_e_116_cs_21")
 
 
 @case21(
@@ -1135,6 +1140,7 @@ async def tc_e_107_cs_21(ctx: CaseContext) -> None:
         and ((reached[-1].get("transactionInfo") or {}).get("chargingState")) == "SuspendedEVSE",
         f"reached={reached}",
     )
+    check_station_payloads(ctx, "tc_e_107_cs_21")
 
 
 @case21(
@@ -1201,6 +1207,7 @@ async def tc_e_105_cs_21(ctx: CaseContext) -> None:
         bool(reached),
         f"triggerReasons={[payload.get('triggerReason') for payload in ctx.payloads('TransactionEvent')]}",
     )
+    check_station_payloads(ctx, "tc_e_105_cs_21")
 
 
 @case21(
@@ -1272,6 +1279,7 @@ async def tc_e_106_cs_21(ctx: CaseContext) -> None:
         <= 0.01,
         f"reached={reached}",
     )
+    check_station_payloads(ctx, "tc_e_106_cs_21")
 
 
 @case21(
@@ -1357,6 +1365,7 @@ async def tc_e_101_cs_21(ctx: CaseContext) -> None:
         and "transactionLimit" not in (reached[-1].get("transactionInfo") or {}),
         f"reached={reached}",
     )
+    check_station_payloads(ctx, "tc_e_101_cs_21")
 
 
 @case21(
@@ -1461,6 +1470,7 @@ async def tc_e_108_cs_21(ctx: CaseContext) -> None:
         bool(reached) and (reached[-1].get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE",
         f"reached={reached}",
     )
+    check_station_payloads(ctx, "tc_e_108_cs_21")
 
 
 @case21(
@@ -1527,6 +1537,7 @@ async def tc_e_102_cs_21(ctx: CaseContext) -> None:
         all(float(limit.get("maxEnergy") or 0) <= 20000 for limit in reported()),
         f"limits={reported()}",
     )
+    check_station_payloads(ctx, "tc_e_102_cs_21")
 
 
 @case21(
@@ -1592,6 +1603,7 @@ async def tc_e_104_cs_21(ctx: CaseContext) -> None:
         and "transactionLimit" not in (reached[-1].get("transactionInfo") or {}),
         f"reached={reached}",
     )
+    check_station_payloads(ctx, "tc_e_104_cs_21")
 
 
 @case21(
@@ -1689,6 +1701,7 @@ async def tc_e_103_cs_21(ctx: CaseContext) -> None:
         and ((reached[-1].get("costDetails") or {}).get("totalCost") or {}).get("typeOfCost") == "NormalCost",
         f"cost details={reached[-1].get('costDetails') if reached else None}",
     )
+    check_station_payloads(ctx, "tc_e_103_cs_21")
 
 
 @case21(
@@ -1745,6 +1758,7 @@ async def tc_f_100_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "TC_F_100: a custom trigger it never reported is refused", unknown.get("status"), "NotImplemented"
     )
+    check_station_payloads(ctx, "tc_f_100_cs_21")
 
 
 @case21(
@@ -1802,3 +1816,4 @@ async def tc_o_101_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "TC_O_101: the message is shown in the driver's language", content, "ContentInCustomerLanguage1"
     )
+    check_station_payloads(ctx, "tc_o_101_cs_21")

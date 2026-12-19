@@ -93,6 +93,7 @@ def _schedule(profile: dict) -> dict:
 )
 async def tc_k_04_cs(ctx: CaseContext) -> None:
     await run_k_04_cs(ctx)
+    check_station_payloads(ctx, "tc_k_04_cs")
 
 @case21(
     id="TC_K_05_CS",
@@ -115,6 +116,7 @@ async def tc_k_04_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_05_cs(ctx: CaseContext) -> None:
     await run_k_05_cs(ctx)
+    check_station_payloads(ctx, "tc_k_05_cs")
 
 @case21(
     id="TC_K_11_CS",
@@ -134,6 +136,7 @@ async def tc_k_05_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_11_cs(ctx: CaseContext) -> None:
     await run_k_11_cs(ctx)
+    check_station_payloads(ctx, "tc_k_11_cs")
 
 @case21(
     id="TC_K_12_CS",
@@ -154,6 +157,7 @@ async def tc_k_11_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_12_cs(ctx: CaseContext) -> None:
     await run_k_12_cs(ctx)
+    check_station_payloads(ctx, "tc_k_12_cs")
 
 @case21(
     id="TC_K_14_CS",
@@ -173,6 +177,7 @@ async def tc_k_12_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_14_cs(ctx: CaseContext) -> None:
     await run_k_14_cs(ctx)
+    check_station_payloads(ctx, "tc_k_14_cs")
 
 @case21(
     id="TC_K_16_CS",
@@ -192,6 +197,7 @@ async def tc_k_14_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_16_cs(ctx: CaseContext) -> None:
     await run_k_16_cs(ctx)
+    check_station_payloads(ctx, "tc_k_16_cs")
 
 @case21(
     id="TC_K_02_CS",
@@ -212,6 +218,7 @@ async def tc_k_16_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_02_cs(ctx: CaseContext) -> None:
     await run_k_02_cs(ctx)
+    check_station_payloads(ctx, "tc_k_02_cs")
 
 @case21(
     id="TC_K_07_CS",
@@ -231,6 +238,7 @@ async def tc_k_02_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_07_cs(ctx: CaseContext) -> None:
     await run_k_07_cs(ctx)
+    check_station_payloads(ctx, "tc_k_07_cs")
 
 @case21(
     id="TC_K_08_CS",
@@ -250,6 +258,7 @@ async def tc_k_07_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_08_cs(ctx: CaseContext) -> None:
     await run_k_08_cs(ctx)
+    check_station_payloads(ctx, "tc_k_08_cs")
 
 
 @case21(
@@ -859,6 +868,7 @@ async def tc_k_28_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_53_cs(ctx: CaseContext) -> None:
     await run_k_53_cs(ctx)
+    check_station_payloads(ctx, "tc_k_53_cs")
 
 
 @case21(
@@ -893,6 +903,7 @@ async def tc_k_53_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_54_cs(ctx: CaseContext) -> None:
     await run_k_54_cs(ctx)
+    check_station_payloads(ctx, "tc_k_54_cs")
 
 
 @case21(
@@ -927,6 +938,7 @@ async def tc_k_54_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_57_cs(ctx: CaseContext) -> None:
     await run_k_57_cs(ctx)
+    check_station_payloads(ctx, "tc_k_57_cs")
 
 
 @case21(
@@ -961,6 +973,7 @@ async def tc_k_57_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_58_cs(ctx: CaseContext) -> None:
     await run_k_58_cs(ctx)
+    check_station_payloads(ctx, "tc_k_58_cs")
 
 
 @case21(
@@ -996,6 +1009,7 @@ async def tc_k_58_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_56_cs(ctx: CaseContext) -> None:
     await run_k_56_cs(ctx)
+    check_station_payloads(ctx, "tc_k_56_cs")
 
 
 @case21(
@@ -2507,6 +2521,7 @@ def _unsupported_purpose_case(case_id: str, purpose: str, table: str) -> None:
             (answer.get("statusInfo") or {}).get("reasonCode"),
             "UnsupportedPurpose",
         )
+        check_station_payloads(ctx, "body")
 
     case21(
         id=case_id,
@@ -2555,6 +2570,7 @@ def _unsupported_feature_case(case_id: str, feature: str, label: str, schedule_e
             (answer.get("statusInfo") or {}).get("reasonCode"),
             "InvalidSchedule",
         )
+        check_station_payloads(ctx, "body")
 
     case21(
         id=case_id,

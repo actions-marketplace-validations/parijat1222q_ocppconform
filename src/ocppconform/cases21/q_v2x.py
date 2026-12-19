@@ -81,6 +81,7 @@ async def tc_k_101_cs_21(ctx: CaseContext) -> None:
         (updates[0].get("transactionInfo") or {}).get("operationMode") if updates else None,
         "CentralSetpoint",
     )
+    check_station_payloads(ctx, "tc_k_101_cs_21")
 
 
 @case21(

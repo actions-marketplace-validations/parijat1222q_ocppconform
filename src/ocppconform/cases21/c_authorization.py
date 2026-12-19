@@ -91,6 +91,7 @@ async def tc_c_04_cs(ctx: CaseContext) -> None:
     ongoing = [p for p in events if p.get("eventType") in ("Started", "Updated")]
     last_id = ((ongoing[-1].get("transactionInfo") or {}).get("transactionId")) if ongoing else None
     ctx.check_equal("the transaction keeps its id", last_id, transaction_id)
+    check_station_payloads(ctx, "tc_c_04_cs")
 
 
 @case21(
@@ -114,6 +115,7 @@ async def tc_c_04_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_02_cs(ctx: CaseContext) -> None:
     await _refused_token(ctx, "C02", INVALID_TOKEN, "Invalid")
+    check_station_payloads(ctx, "tc_c_02_cs")
 
 
 @case21(
@@ -137,6 +139,7 @@ async def tc_c_02_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_06_cs(ctx: CaseContext) -> None:
     await _refused_token(ctx, "C06", BLOCKED_TOKEN, "Blocked")
+    check_station_payloads(ctx, "tc_c_06_cs")
 
 
 @case21(
@@ -160,6 +163,7 @@ async def tc_c_06_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_07_cs(ctx: CaseContext) -> None:
     await _refused_token(ctx, "C07", EXPIRED_TOKEN, "Expired")
+    check_station_payloads(ctx, "tc_c_07_cs")
 
 
 @case21(
@@ -185,6 +189,7 @@ async def tc_c_07_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_05_cs(ctx: CaseContext) -> None:
     await _refused_token(ctx, "C05", INVALID_TOKEN, "Invalid")
+    check_station_payloads(ctx, "tc_c_05_cs")
 
 
 CACHED_TOKEN = "04A1B2C3D4E5F6"
@@ -240,6 +245,7 @@ async def tc_c_08_cs(ctx: CaseContext) -> None:
         f"{len(ctx.cp_calls('Authorize')) - asked} extra AuthorizeRequest(s)",
     )
     ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")
+    check_station_payloads(ctx, "tc_c_08_cs")
 
 
 @case21(
@@ -277,6 +283,7 @@ async def tc_c_12_cs(ctx: CaseContext) -> None:
         "the station decided on the cached invalid entry",
     )
     ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")
+    check_station_payloads(ctx, "tc_c_12_cs")
 
 
 def _offline_config(stop_on_invalid: bool, max_energy: int):
@@ -386,6 +393,7 @@ async def tc_c_13_cs(ctx: CaseContext) -> None:
     await ctx.cp.start_energy_transfer()
     await ctx.settle(0.4)
     ctx.check("energy transfer is started once the cable is connected", _started(ctx), "no TransactionEvent Started")
+    check_station_payloads(ctx, "tc_c_13_cs")
 
 
 @case21(
@@ -411,6 +419,7 @@ async def tc_c_13_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_15_cs(ctx: CaseContext) -> None:
     await _offline_invalid_case(ctx, stop_on_invalid=False, label="C15")
+    check_station_payloads(ctx, "tc_c_15_cs")
 
 
 @case21(
@@ -436,6 +445,7 @@ async def tc_c_15_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_16_cs(ctx: CaseContext) -> None:
     await _offline_invalid_case(ctx, stop_on_invalid=True, label="C16")
+    check_station_payloads(ctx, "tc_c_16_cs")
 
 
 @case21(
@@ -461,6 +471,7 @@ async def tc_c_16_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_17_cs(ctx: CaseContext) -> None:
     await _offline_invalid_case(ctx, stop_on_invalid=False, label="C17")
+    check_station_payloads(ctx, "tc_c_17_cs")
 
 
 @case21(
@@ -485,6 +496,7 @@ async def tc_c_17_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_18_cs(ctx: CaseContext) -> None:
     await _offline_invalid_case(ctx, stop_on_invalid=True, label="C18")
+    check_station_payloads(ctx, "tc_c_18_cs")
 
 
 async def _cached_refusal(ctx: CaseContext, label: str, cached_status: str, csms_status: str) -> None:
@@ -529,6 +541,7 @@ async def _cached_refusal(ctx: CaseContext, label: str, cached_status: str, csms
 )
 async def tc_c_09_cs(ctx: CaseContext) -> None:
     await _cached_refusal(ctx, "C09", "Invalid", "Invalid")
+    check_station_payloads(ctx, "tc_c_09_cs")
 
 
 @case21(
@@ -554,6 +567,7 @@ async def tc_c_09_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_10_cs(ctx: CaseContext) -> None:
     await _cached_refusal(ctx, "C10", "Blocked", "Blocked")
+    check_station_payloads(ctx, "tc_c_10_cs")
 
 
 @case21(
@@ -579,6 +593,7 @@ async def tc_c_10_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_11_cs(ctx: CaseContext) -> None:
     await _cached_refusal(ctx, "C11", "Expired", "Expired")
+    check_station_payloads(ctx, "tc_c_11_cs")
 
 
 def _offline_list_config(config):
@@ -671,6 +686,7 @@ async def tc_c_21_cs(ctx: CaseContext) -> None:
         any(event.get("offline") is True for event in events),
         f"events={[(e.get('triggerReason'), e.get('offline')) for e in events]}",
     )
+    check_station_payloads(ctx, "tc_c_21_cs")
 
 
 async def _offline_list_refusal(ctx: CaseContext, label: str, status: str) -> None:
@@ -727,16 +743,19 @@ def _list_refusal_case(case_id: str, status: str, label: str, fault_name: str):
 @_list_refusal_case("TC_C_22_CS", "Invalid", "C22", "offline_starts_on_invalid_list_entry_21")
 async def tc_c_22_cs(ctx: CaseContext) -> None:
     await _offline_list_refusal(ctx, "C22", "Invalid")
+    check_station_payloads(ctx, "tc_c_22_cs")
 
 
 @_list_refusal_case("TC_C_23_CS", "Blocked", "C23", "offline_starts_on_blocked_list_entry_21")
 async def tc_c_23_cs(ctx: CaseContext) -> None:
     await _offline_list_refusal(ctx, "C23", "Blocked")
+    check_station_payloads(ctx, "tc_c_23_cs")
 
 
 @_list_refusal_case("TC_C_24_CS", "Expired", "C24", "offline_starts_on_expired_list_entry_21")
 async def tc_c_24_cs(ctx: CaseContext) -> None:
     await _offline_list_refusal(ctx, "C24", "Expired")
+    check_station_payloads(ctx, "tc_c_24_cs")
 
 
 @case21(
@@ -786,6 +805,7 @@ async def tc_c_25_cs(ctx: CaseContext) -> None:
     await ctx.settle(1.2)
     ctx.check("C25: no transaction starts after the reconnect either", not _started(ctx),
               "a TransactionEvent Started was sent")
+    check_station_payloads(ctx, "tc_c_25_cs")
 
 
 @case21(
@@ -823,6 +843,7 @@ async def tc_c_27_cs(ctx: CaseContext) -> None:
         f"{len(ctx.cp_calls('Authorize')) - seen} AuthorizeRequest(s)",
     )
     ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")
+    check_station_payloads(ctx, "tc_c_27_cs")
 
 
 async def _online_list_refusal(ctx: CaseContext, label: str, status: str) -> None:
@@ -860,16 +881,19 @@ def _online_list_refusal_case(case_id: str, status: str, label: str, fault_name:
 @_online_list_refusal_case("TC_C_28_CS", "Invalid", "C28", "online_starts_on_invalid_list_entry_21")
 async def tc_c_28_cs(ctx: CaseContext) -> None:
     await _online_list_refusal(ctx, "C28", "Invalid")
+    check_station_payloads(ctx, "tc_c_28_cs")
 
 
 @_online_list_refusal_case("TC_C_29_CS", "Blocked", "C29", "online_starts_on_blocked_list_entry_21")
 async def tc_c_29_cs(ctx: CaseContext) -> None:
     await _online_list_refusal(ctx, "C29", "Blocked")
+    check_station_payloads(ctx, "tc_c_29_cs")
 
 
 @_online_list_refusal_case("TC_C_30_CS", "Expired", "C30", "online_starts_on_expired_list_entry_21")
 async def tc_c_30_cs(ctx: CaseContext) -> None:
     await _online_list_refusal(ctx, "C30", "Expired")
+    check_station_payloads(ctx, "tc_c_30_cs")
 
 
 @case21(
@@ -908,6 +932,7 @@ async def tc_c_31_cs(ctx: CaseContext) -> None:
         "the station decided on the local list entry",
     )
     ctx.check("energy transfer is started", _started(ctx), "no TransactionEvent Started")
+    check_station_payloads(ctx, "tc_c_31_cs")
 
 
 GROUP_TOKEN = "04A1B2C3D4E5F8"
@@ -980,6 +1005,7 @@ async def tc_c_40_cs(ctx: CaseContext) -> None:
         len(ctx.cp_calls("Authorize")) == asked,
         f"{len(ctx.cp_calls('Authorize')) - asked} AuthorizeRequest(s)",
     )
+    check_station_payloads(ctx, "tc_c_40_cs")
 
 
 @case21(
@@ -1024,6 +1050,7 @@ async def tc_c_43_cs(ctx: CaseContext) -> None:
     stopped = [event for event in events if event.get("eventType") == "Ended" or event.get("triggerReason") == "StopAuthorized"]
     ctx.check("the transaction keeps running", not stopped and ctx.cp.transaction is not None,
               f"events={[event.get('triggerReason') for event in events]} transaction={ctx.cp.transaction}")
+    check_station_payloads(ctx, "tc_c_43_cs")
 
 
 @case21(
@@ -1068,6 +1095,7 @@ async def tc_c_58_cs(ctx: CaseContext) -> None:
         f"{len(ctx.cp_calls('Authorize')) - asked} AuthorizeRequest(s)",
     )
     ctx.check("no transaction starts", not _started(ctx), "a TransactionEvent Started was sent")
+    check_station_payloads(ctx, "tc_c_58_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -1110,6 +1138,7 @@ from ..cases.c_edition4 import (  # noqa: E402 - grouped with the cases they ser
 )
 async def tc_c_50_cs(ctx: CaseContext) -> None:
     await run_c_50_cs(ctx)
+    check_station_payloads(ctx, "tc_c_50_cs")
 
 
 @case21(
@@ -1135,6 +1164,7 @@ async def tc_c_50_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_51_cs(ctx: CaseContext) -> None:
     await run_c_51_cs(ctx)
+    check_station_payloads(ctx, "tc_c_51_cs")
 
 
 @case21(
@@ -1160,6 +1190,7 @@ async def tc_c_51_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_54_cs(ctx: CaseContext) -> None:
     await run_c_54_cs(ctx)
+    check_station_payloads(ctx, "tc_c_54_cs")
 
 
 @case21(
@@ -1185,6 +1216,7 @@ async def tc_c_54_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_55_cs(ctx: CaseContext) -> None:
     await run_c_55_cs(ctx)
+    check_station_payloads(ctx, "tc_c_55_cs")
 
 
 @case21(
@@ -1210,6 +1242,7 @@ async def tc_c_55_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_52_cs(ctx: CaseContext) -> None:
     await run_c_52_cs(ctx)
+    check_station_payloads(ctx, "tc_c_52_cs")
 
 
 @case21(
@@ -1235,6 +1268,7 @@ async def tc_c_52_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_53_cs(ctx: CaseContext) -> None:
     await run_c_53_cs(ctx)
+    check_station_payloads(ctx, "tc_c_53_cs")
 
 
 PREPAID_TOKEN = "04A1B2C3D4E5F8"
@@ -1490,6 +1524,7 @@ def _payment_case(case_id: str, number: int, cost_label: str) -> None:
                 limit.get("maxCost"),
                 25.0,
             )
+        check_station_payloads(ctx, "body")
 
     case21(
         id=case_id,
@@ -1989,6 +2024,7 @@ def _qr_limit_case(case_id: str, number: int, key: str, value, kwargs: dict, lab
                 ((limit_sets[-1].get("transactionInfo") or {}).get("transactionLimit") or {}).get(key),
                 value,
             )
+        check_station_payloads(ctx, "body")
 
     case21(
         id=case_id,

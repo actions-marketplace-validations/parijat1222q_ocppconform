@@ -225,6 +225,7 @@ async def tc_n_108_cs_21(ctx: CaseContext) -> None:
         not after,
         f"stream messages after the close={len(after)}",
     )
+    check_station_payloads(ctx, "tc_n_108_cs_21")
 
 
 async def _install_monitor(ctx: CaseContext, type_: str, value: float) -> None:

@@ -139,6 +139,7 @@ def _auth_log_case(case_id: str, title: str, request_id: int, protocol: str):
             "Uploading" in statuses and statuses[-1:] == ["Uploaded"],
             f"statuses={statuses}",
         )
+        check_station_payloads(ctx, "body")
 
     return body
 
@@ -212,6 +213,7 @@ def _periodic_monitor_case(case_id: str, title: str, monitor_type: str, value: i
             (result.get("component") or {}).get("name"),
             "EVSE",
         )
+        check_station_payloads(ctx, "body")
 
     return body
 
