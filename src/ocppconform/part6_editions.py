@@ -47,6 +47,13 @@ NOT_YET_ENCODED = frozenset(
     {
         # A - Security
         # B - Provisioning
+        # A - Security, B - Provisioning, C - Authorization: the A-D survey found an Edition 4
+        # assertion these five do not make.
+        "TC_A_05_CS",
+        "TC_B_53_CS",
+        "TC_C_04_CS",
+        "TC_C_17_CS",
+        "TC_C_34_CS",
         # E - Transactions, G - Availability: the E-I survey found an Edition 4 assertion
         # these cases do not make. TC_E_09_CS is the clearest: Edition 4 empties its tool
         # validations ("N/a") and moves everything into the reusable states. TC_G_14_CS is the
@@ -107,6 +114,25 @@ IDENTICAL_TEXT = {
     # The classification labels this one STATION, and that label is wrong: Edition 4 rewords
     # two assertions without adding one, which is why the case left the debt list.
     "TC_A_07_CS": "Edition 4 rewords two assertions and adds none; the classification's STATION label is a misclassification.",
+    # The A-D and J-P surveys found the wording differs and the assertion does not: OCTT is
+    # renamed to Test System, steps are renumbered and sentences reflow, but every check the
+    # case makes is the check the document asks for.
+    **{
+        case_id: "The A-D and J-P surveys found the wording differs and the assertion does not; the case asserts the same behaviour."
+        for case_id in (
+            "TC_A_04_CS", "TC_A_06_CS", "TC_A_09_CS", "TC_A_10_CS", "TC_A_21_CS", "TC_A_22_CS",
+            "TC_B_11_CS", "TC_B_26_CS", "TC_B_30_CS", "TC_B_45_CS", "TC_B_46_CS", "TC_B_47_CS",
+            "TC_B_49_CS", "TC_B_50_CS", "TC_C_06_CS", "TC_C_07_CS", "TC_C_08_CS", "TC_C_09_CS",
+            "TC_C_10_CS", "TC_C_11_CS", "TC_C_12_CS", "TC_C_13_CS", "TC_C_16_CS", "TC_C_18_CS",
+            "TC_C_32_CS", "TC_C_33_CS", "TC_C_36_CS", "TC_C_37_CS", "TC_C_38_CS", "TC_C_39_CS",
+            "TC_C_41_CS", "TC_C_42_CS", "TC_C_44_CS", "TC_C_45_CS", "TC_C_46_CS", "TC_C_48_CS",
+            "TC_C_49_CS", "TC_C_56_CS", "TC_K_38_CS", "TC_L_06_CS", "TC_L_07_CS", "TC_L_18_CS",
+            "TC_M_01_CS", "TC_M_02_CS", "TC_M_09_CS", "TC_M_12_CS", "TC_M_13_CS", "TC_M_17_CS",
+            "TC_M_19_CS", "TC_M_20_CS", "TC_M_22_CS", "TC_M_23_CS", "TC_M_30_CS", "TC_M_31_CS",
+            "TC_N_25_CS", "TC_N_27_CS", "TC_N_28_CS", "TC_N_31_CS", "TC_N_32_CS", "TC_N_35_CS",
+            "TC_N_62_CS", "TC_P_03_CS",
+        )
+    },
     # The E-I survey found no Edition 4 assertion these cases do not already make; only the
     # wording differs (OCTT renamed to Test System, steps renumbered, sentences reflowed).
     **{
@@ -184,29 +210,10 @@ IDENTICAL_TEXT = {
 #: A green Edition 4 run says nothing about them, and that is what this list is for: it is the
 #: number to watch, not the mandatory profile alone. It may only shrink. A case leaves it by
 #: gaining an Edition 4 branch, or an entry in ``IDENTICAL_TEXT`` with a reason.
-UNBRANCHED = frozenset(
-    {
-        "TC_A_04_CS", "TC_A_05_CS", "TC_A_06_CS", "TC_A_09_CS", "TC_A_10_CS", "TC_A_21_CS",
-        "TC_A_22_CS", "TC_B_11_CS", "TC_B_26_CS", "TC_B_30_CS", "TC_B_45_CS", "TC_B_46_CS",
-        "TC_B_47_CS", "TC_B_49_CS", "TC_B_50_CS", "TC_B_53_CS", "TC_C_04_CS", "TC_C_06_CS",
-        "TC_C_07_CS", "TC_C_08_CS", "TC_C_09_CS", "TC_C_10_CS", "TC_C_11_CS", "TC_C_12_CS",
-        "TC_C_13_CS", "TC_C_16_CS", "TC_C_17_CS", "TC_C_18_CS", "TC_C_32_CS", "TC_C_33_CS",
-        "TC_C_34_CS", "TC_C_36_CS", "TC_C_37_CS", "TC_C_38_CS", "TC_C_39_CS", "TC_C_41_CS",
-        "TC_C_42_CS", "TC_C_44_CS", "TC_C_45_CS", "TC_C_46_CS", "TC_C_48_CS", "TC_C_49_CS",
-        "TC_C_56_CS",
-        
-        
-        
-        
-        "TC_K_38_CS",
-        "TC_L_06_CS", "TC_L_07_CS", "TC_L_18_CS", "TC_M_01_CS", "TC_M_02_CS",
-        "TC_M_09_CS", "TC_M_12_CS", "TC_M_13_CS", "TC_M_17_CS", "TC_M_19_CS", "TC_M_20_CS",
-        "TC_M_22_CS", "TC_M_23_CS", "TC_M_30_CS", "TC_M_31_CS", "TC_N_25_CS",
-        "TC_N_27_CS", "TC_N_28_CS", "TC_N_31_CS", "TC_N_32_CS", "TC_N_35_CS", "TC_N_62_CS",
-        "TC_P_03_CS",
-    }
-)
+UNBRANCHED = frozenset()
 
-#: The size UNBRANCHED had when the invariant landed. A test fails if the list grows, so
-#: adding a case to it is a deliberate act rather than a side effect of editing a case.
-UNBRANCHED_BASELINE = 103
+#: The size UNBRANCHED had when the invariant landed, then zero once the A-D survey emptied it.
+#: A test fails if the list grows, so adding a case to it is a deliberate act rather than a side
+#: effect of editing a case, and the baseline stays at zero: every CASE ONLY row has been read
+#: against the Edition 4 text, and a new one would mean a case nobody has read.
+UNBRANCHED_BASELINE = 0
