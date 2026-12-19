@@ -17,6 +17,7 @@ from ..case import CaseContext
 from ..faults import FaultSpec
 from ..tls import ServerOptions
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "A"
 
@@ -85,6 +86,7 @@ async def tc_a_01_cs(ctx: CaseContext) -> None:
         auth.charset_ok,
         "password contains characters outside the identifierString set",
     )
+    check_station_payloads(ctx, "tc_a_01_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +174,7 @@ async def tc_a_04_cs(ctx: CaseContext) -> None:
         cert is not None and cert.matches_name(ctx.cp.cfg.server_hostname),
         f"certificate names {cert.san if cert else None}",
     )
+    check_station_payloads(ctx, "tc_a_04_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +231,7 @@ async def tc_a_05_cs(ctx: CaseContext) -> None:
         "InvalidCsmsCertificate",
         events,
     )
+    check_station_payloads(ctx, "tc_a_05_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -285,6 +289,7 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
         info is not None and info.version in ("TLSv1.2", "TLSv1.3"),
         f"final session TLS={getattr(info, 'version', None)}",
     )
+    check_station_payloads(ctx, "tc_a_06_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -340,6 +345,7 @@ async def tc_a_07_cs(ctx: CaseContext) -> None:
         f"key is {cert.key_type} {cert.key_bits} bits",
     )
     ctx.check("the client certificate is inside its validity window", cert.valid_at(), f"valid until {cert.not_after}")
+    check_station_payloads(ctx, "tc_a_07_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +396,7 @@ async def tc_a_09_cs(ctx: CaseContext) -> None:
     ctx.check_equal("the username is still the identity in the URL", session.basic_auth.username, session.identity)
     await ctx.settle(0.3)
     ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
+    check_station_payloads(ctx, "tc_a_09_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -437,6 +444,7 @@ async def tc_a_10_cs(ctx: CaseContext) -> None:
     ctx.check_equal("the new connection still uses the configured password", session.basic_auth.password, old_password)
     await ctx.settle(0.3)
     ctx.check_equal("the boot on that connection is accepted", ctx.cp.registration_status, "Accepted")
+    check_station_payloads(ctx, "tc_a_10_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -511,6 +519,7 @@ async def tc_a_11_cs(ctx: CaseContext) -> None:
         any(cert.common_name == ctx.cp.cfg.identity for cert in ctx.cp.installed.get("ChargingStationCertificate", [])),
         f"installed={[c.common_name for c in ctx.cp.installed.get('ChargingStationCertificate', [])]}",
     )
+    check_station_payloads(ctx, "tc_a_11_cs")
 
 
 
@@ -555,6 +564,7 @@ async def tc_a_14_cs(ctx: CaseContext) -> None:
         "InvalidChargingStationCertificate",
         events,
     )
+    check_station_payloads(ctx, "tc_a_14_cs")
 
 
 
@@ -602,6 +612,7 @@ async def tc_a_15_cs(ctx: CaseContext) -> None:
         not ctx.cp.installed.get("ChargingStationCertificate"),
         f"installed={[c.common_name for c in ctx.cp.installed.get('ChargingStationCertificate', [])]}",
     )
+    check_station_payloads(ctx, "tc_a_15_cs")
 
 
 
@@ -673,6 +684,7 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
         "1" not in [part.strip() for part in value.split(",")],
         f"NetworkConfigurationPriority={value!r}",
     )
+    check_station_payloads(ctx, "tc_a_19_cs")
 
 
 
@@ -722,6 +734,7 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
         ctx.csms.connection_count,
         before,
     )
+    check_station_payloads(ctx, "tc_a_20_cs")
 
 
 
@@ -772,6 +785,7 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.4)
     ctx.check_equal("the charge point keeps its current connection", ctx.csms.connection_count, before)
+    check_station_payloads(ctx, "tc_a_21_cs")
 
 
 
@@ -819,6 +833,7 @@ async def tc_a_22_cs(ctx: CaseContext) -> None:
     ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for a lower security profile", status, "Rejected")
     await ctx.settle(0.4)
     ctx.check_equal("the charge point keeps its current connection", ctx.csms.connection_count, before)
+    check_station_payloads(ctx, "tc_a_22_cs")
 
 
 
@@ -882,6 +897,7 @@ async def tc_a_23_cs(ctx: CaseContext) -> None:
         response.get("status"),
         "Accepted",
     )
+    check_station_payloads(ctx, "tc_a_23_cs")
 
 
 @case21(
@@ -957,6 +973,7 @@ async def tc_a_112_cs(ctx: CaseContext) -> None:
         bool(installed),
         f"V2G20Certificate={[cert.common_name for cert in installed]}",
     )
+    check_station_payloads(ctx, "tc_a_112_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -995,3 +1012,4 @@ def _install_root(ctx: CaseContext) -> None:
 )
 async def tc_a_12_cs(ctx: CaseContext) -> None:
     await run_a_12_cs(ctx)
+    check_station_payloads(ctx, "tc_a_12_cs")

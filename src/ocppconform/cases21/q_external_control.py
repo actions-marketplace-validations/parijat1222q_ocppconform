@@ -6,6 +6,7 @@ from ..case import CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "Q"
 
@@ -116,6 +117,7 @@ async def tc_q_111_cs_21(ctx: CaseContext) -> None:
         ),
         f"wanted setpoint={wanted_active} setpointReactive={wanted_reactive} periods={periods}",
     )
+    check_station_payloads(ctx, "tc_q_111_cs_21")
 
 
 def _external_limits_profile(profile_id: int, limit: float, discharge_limit: float) -> dict:
@@ -201,6 +203,7 @@ async def tc_q_112_cs_21(ctx: CaseContext) -> None:
         and str(second_stamp) >= str(first_stamp),
         f"wanted limit={new_limit} periods={second_periods} dynUpdateTime={first_stamp}->{second_stamp}",
     )
+    check_station_payloads(ctx, "tc_q_112_cs_21")
 
 
 @case21(
@@ -290,6 +293,7 @@ async def tc_q_113_cs_21(ctx: CaseContext) -> None:
         and second_period.get("dischargeLimit") in (0, None),
         f"period={second_period}",
     )
+    check_station_payloads(ctx, "tc_q_113_cs_21")
 
 
 async def _profiles_of_purpose(ctx: CaseContext, request_id: int, evse_id: int, purpose: str) -> list[dict]:
@@ -398,6 +402,7 @@ async def tc_q_114_cs_21(ctx: CaseContext) -> None:
         == 1,
         f"notified={notified_limits()} profile={second_profile} count={len(second)}",
     )
+    check_station_payloads(ctx, "tc_q_114_cs_21")
 
 
 @case21(
@@ -493,6 +498,7 @@ async def tc_q_115_cs_21(ctx: CaseContext) -> None:
         == 1,
         f"notified={notified_setpoints()} profile={second_profile}",
     )
+    check_station_payloads(ctx, "tc_q_115_cs_21")
 
 
 @case21(
@@ -603,3 +609,4 @@ async def tc_q_116_cs_21(ctx: CaseContext) -> None:
         == 1,
         f"profile={second_profile} notified={[summarise(schedule) for schedule in notified_schedules()]}",
     )
+    check_station_payloads(ctx, "tc_q_116_cs_21")

@@ -81,6 +81,7 @@ def _reset_reasons(ctx: CaseContext) -> list:
 
 
 from . import case21
+from ._schema_checks import check_station_payloads
 
 @case21(
     id="TC_B_01_CS",
@@ -168,6 +169,7 @@ async def tc_b_01_cs(ctx: CaseContext) -> None:
         any(kind in common.SECURITY_STARTUP_EVENTS for kind in security),
         f"types={security}",
     )
+    check_station_payloads(ctx, "tc_b_01_cs")
 
 
 
@@ -259,6 +261,7 @@ async def tc_b_02_cs(ctx: CaseContext) -> None:
         and all((f.payload or {}).get("connectorStatus") == "Available" for f in statuses),
         f"{len(statuses)} status message(s)",
     )
+    check_station_payloads(ctx, "tc_b_02_cs")
 
 
 
@@ -326,6 +329,7 @@ async def tc_b_03_cs(ctx: CaseContext) -> None:
         len(status) == len(ctx.cp.cfg.connectors) and all(f.t > boots[1].t for f in status),
         f"{len(status)} status message(s)",
     )
+    check_station_payloads(ctx, "tc_b_03_cs")
 
 
 
@@ -361,6 +365,7 @@ async def tc_b_30_cs(ctx: CaseContext) -> None:
         bool(calls) and not any(f.unique_id == calls[0].unique_id for f in results),
         f"CALLRESULT ids={[f.unique_id for f in results]}",
     )
+    check_station_payloads(ctx, "tc_b_30_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -399,6 +404,7 @@ async def tc_b_06_cs(ctx: CaseContext) -> None:
     ctx.check_equal("attributeType echoes Actual", result.get("attributeType"), "Actual")
     ctx.check_equal("attributeValue is 300", result.get("attributeValue"), "300")
     ctx.check_equal("component and variable names are echoed", (result.get("component", {}).get("name"), result.get("variable", {}).get("name")), ("OCPPCommCtrlr", "OfflineThreshold"))
+    check_station_payloads(ctx, "tc_b_06_cs")
 
 
 
@@ -439,6 +445,7 @@ async def tc_b_07_cs(ctx: CaseContext) -> None:
     )
     values = {result.get("variable", {}).get("name"): result.get("attributeValue") for result in results}
     ctx.check_equal("OfflineThreshold reads 300 and LocalAuthorizeOffline reads true", values, {"OfflineThreshold": "300", "LocalAuthorizeOffline": "true"})
+    check_station_payloads(ctx, "tc_b_07_cs")
 
 
 
@@ -466,6 +473,7 @@ async def tc_b_32_cs(ctx: CaseContext) -> None:
         raise CaseAborted("GetVariablesResponse carried no getVariableResult")
     ctx.check_equal("attributeStatus is UnknownComponent", results[0].get("attributeStatus"), "UnknownComponent")
     ctx.check_equal("the unknown component name is echoed back", results[0].get("component", {}).get("name"), "UnknownComponent")
+    check_station_payloads(ctx, "tc_b_32_cs")
 
 
 
@@ -493,6 +501,7 @@ async def tc_b_33_cs(ctx: CaseContext) -> None:
         raise CaseAborted("GetVariablesResponse carried no getVariableResult")
     ctx.check_equal("attributeStatus is UnknownVariable", results[0].get("attributeStatus"), "UnknownVariable")
     ctx.check_equal("the variable name is echoed back", results[0].get("variable", {}).get("name"), "UnknownVariable")
+    check_station_payloads(ctx, "tc_b_33_cs")
 
 
 
@@ -524,6 +533,7 @@ async def tc_b_34_cs(ctx: CaseContext) -> None:
         "NotSupportedAttributeType",
     )
     ctx.check_equal("the requested attributeType is echoed back", results[0].get("attributeType"), "Target")
+    check_station_payloads(ctx, "tc_b_34_cs")
 
 
 
@@ -558,6 +568,7 @@ async def tc_b_09_cs(ctx: CaseContext) -> None:
     )
     got = await _get(ctx, [("OCPPCommCtrlr", "OfflineThreshold", None, "Actual")])
     ctx.check_equal("GetVariables then returns the new value", (got[0] if got else {}).get("attributeValue"), "600")
+    check_station_payloads(ctx, "tc_b_09_cs")
 
 
 
@@ -605,6 +616,7 @@ async def tc_b_10_cs(ctx: CaseContext) -> None:
     ctx.check_equal(
         "both new values read back", values, {"OfflineThreshold": "120", "LocalAuthorizeOffline": "false"}
     )
+    check_station_payloads(ctx, "tc_b_10_cs")
 
 
 
@@ -629,6 +641,7 @@ async def tc_b_35_cs(ctx: CaseContext) -> None:
         raise CaseAborted("SetVariablesResponse carried no setVariableResult")
     ctx.check_equal("attributeStatus is UnknownComponent", results[0].get("attributeStatus"), "UnknownComponent")
     ctx.check_equal("the component name is echoed back", results[0].get("component", {}).get("name"), "UnknownComponent")
+    check_station_payloads(ctx, "tc_b_35_cs")
 
 
 
@@ -653,6 +666,7 @@ async def tc_b_36_cs(ctx: CaseContext) -> None:
         raise CaseAborted("SetVariablesResponse carried no setVariableResult")
     ctx.check_equal("attributeStatus is UnknownVariable", results[0].get("attributeStatus"), "UnknownVariable")
     ctx.check_equal("the variable name is echoed back", results[0].get("variable", {}).get("name"), "UnknownVariable")
+    check_station_payloads(ctx, "tc_b_36_cs")
 
 
 @case21(
@@ -683,6 +697,7 @@ async def tc_b_37_cs(ctx: CaseContext) -> None:
         "NotSupportedAttributeType",
     )
     ctx.check_equal("the requested attributeType is echoed back", results[0].get("attributeType"), "Target")
+    check_station_payloads(ctx, "tc_b_37_cs")
 
 
 
@@ -727,6 +742,7 @@ async def tc_b_11_cs(ctx: CaseContext) -> None:
     ctx.check_equal(
         "a value of the right type is still Accepted", (good[0] if good else {}).get("attributeStatus"), "Accepted"
     )
+    check_station_payloads(ctx, "tc_b_11_cs")
 
 
 
@@ -775,6 +791,7 @@ async def tc_b_39_cs(ctx: CaseContext) -> None:
     )
     got = await _get(ctx, [("OCPPCommCtrlr", "MessageTimeout", "Default", "Actual")])
     ctx.check_equal("the value is unchanged", (got[0] if got else {}).get("attributeValue"), "30")
+    check_station_payloads(ctx, "tc_b_39_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -858,6 +875,7 @@ async def tc_b_12_cs(ctx: CaseContext) -> None:
         mutabilities <= {"ReadWrite", "WriteOnly"},
         f"mutability values={sorted(m for m in mutabilities if m)}",
     )
+    check_station_payloads(ctx, "tc_b_12_cs")
 
 
 
@@ -893,6 +911,7 @@ async def tc_b_13_cs(ctx: CaseContext) -> None:
         "ReadOnly" in mutabilities,
         f"mutability values={sorted(m for m in mutabilities if m)}",
     )
+    check_station_payloads(ctx, "tc_b_13_cs")
 
 
 
@@ -923,6 +942,7 @@ async def tc_b_15_cs(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.3)
     ctx.check("no NotifyReportRequest follows", not result["reports"], f"{len(result['reports'])} NotifyReportRequest(s)")
+    check_station_payloads(ctx, "tc_b_15_cs")
 
 
 
@@ -960,6 +980,7 @@ async def tc_b_20_cs(ctx: CaseContext) -> None:
         bool(status) and (status[-1].payload or {}).get("connectorStatus") == "Available",
         f"last status={(status[-1].payload if status else None)}",
     )
+    check_station_payloads(ctx, "tc_b_20_cs")
 
 
 
@@ -1009,6 +1030,7 @@ async def tc_b_21_cs(ctx: CaseContext) -> None:
         "Occupied" in statuses[-3:],
         f"recent statuses={statuses[-3:]}",
     )
+    check_station_payloads(ctx, "tc_b_21_cs")
 
 
 
@@ -1064,6 +1086,7 @@ async def tc_b_22_cs(ctx: CaseContext) -> None:
         statuses.get(1),
         "Occupied",
     )
+    check_station_payloads(ctx, "tc_b_22_cs")
 
 
 
@@ -1104,6 +1127,7 @@ async def tc_b_23_cs(ctx: CaseContext) -> None:
     }
     ctx.check_equal("the unavailable connector is still reported Unavailable after the reboot", statuses.get(1), "Unavailable")
     ctx.check_equal("the other connector is reported Available", statuses.get(2), "Available")
+    check_station_payloads(ctx, "tc_b_23_cs")
 
 
 
@@ -1153,6 +1177,7 @@ async def tc_b_41_cs(ctx: CaseContext) -> None:
         reasons[-1] if reasons else None,
         "ScheduledReset",
     )
+    check_station_payloads(ctx, "tc_b_41_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -1192,6 +1217,7 @@ async def tc_b_25_cs(ctx: CaseContext) -> None:
         (status[-1].payload or {}).get("connectorStatus") if status else None,
         "Available",
     )
+    check_station_payloads(ctx, "tc_b_25_cs")
 
 
 
@@ -1229,6 +1255,7 @@ async def tc_b_26_cs(ctx: CaseContext) -> None:
         "a transaction is still running",
     )
     ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), before)
+    check_station_payloads(ctx, "tc_b_26_cs")
 
 
 @case21(
@@ -1266,6 +1293,7 @@ async def tc_b_27_cs(ctx: CaseContext) -> None:
         f"ended={[(e.get('triggerReason'), (e.get('transactionInfo') or {}).get('stoppedReason')) for e in ended]}",
     )
     ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), 1)
+    check_station_payloads(ctx, "tc_b_27_cs")
 
 
 
@@ -1294,6 +1322,7 @@ async def tc_b_28_cs(ctx: CaseContext) -> None:
     ctx.check_equal("ResetResponse status is Rejected", response.get("status"), "Rejected")
     await ctx.settle(0.4)
     ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), 1)
+    check_station_payloads(ctx, "tc_b_28_cs")
 
 
 
@@ -1323,6 +1352,7 @@ async def tc_b_29_cs(ctx: CaseContext) -> None:
     ctx.check_equal("ResetResponse status is Rejected", response.get("status"), "Rejected")
     await ctx.settle(0.3)
     ctx.check("the transaction keeps running", ctx.cp.transaction is not None, "the transaction was ended")
+    check_station_payloads(ctx, "tc_b_29_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -1360,6 +1390,7 @@ async def tc_b_43_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     response = await ctx.send("SetNetworkProfile", _profile(999, "ws://127.0.0.1:1/CP001"))
     ctx.check_equal("SetNetworkProfileResponse status is Rejected for configurationSlot 999", response.get("status"), "Rejected")
+    check_station_payloads(ctx, "tc_b_43_cs")
 
 
 
@@ -1406,6 +1437,7 @@ async def tc_b_45_cs(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.4)
     ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
+    check_station_payloads(ctx, "tc_b_45_cs")
 
 
 
@@ -1466,6 +1498,7 @@ async def tc_b_46_cs(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.4)
     ctx.check_equal("the boot after the fallback is accepted", ctx.cp.registration_status, "Accepted")
+    check_station_payloads(ctx, "tc_b_46_cs")
 
 
 async def _install_csms_root(ctx: CaseContext, fixture: str) -> dict:
@@ -1529,6 +1562,7 @@ async def tc_b_47_cs(ctx: CaseContext) -> None:
         bool(serials),
         f"installed serials={serials}",
     )
+    check_station_payloads(ctx, "tc_b_47_cs")
 
 
 
@@ -1586,6 +1620,7 @@ async def tc_b_49_cs(ctx: CaseContext) -> None:
         session is not None,
         "no reconnection within 10s",
     )
+    check_station_payloads(ctx, "tc_b_49_cs")
 
 
 
@@ -1642,6 +1677,7 @@ async def tc_b_50_cs(ctx: CaseContext) -> None:
         old_root_serial is not None and str(old_root_serial).upper() not in serials,
         f"old serial={old_root_serial}, installed serials={serials}",
     )
+    check_station_payloads(ctx, "tc_b_50_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -1712,6 +1748,7 @@ async def tc_b_51_cs(ctx: CaseContext) -> None:
     await _offline_status_case(ctx, beyond_threshold=True)
     statuses = {(f.payload or {}).get("connectorId"): (f.payload or {}).get("connectorStatus") for f in ctx.cp_calls("StatusNotification")}
     ctx.check_equal("the other connector is reported Available", statuses.get(2), "Available")
+    check_station_payloads(ctx, "tc_b_51_cs")
 
 
 
@@ -1742,6 +1779,7 @@ async def tc_b_51_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_52_cs(ctx: CaseContext) -> None:
     await _offline_status_case(ctx, beyond_threshold=False)
+    check_station_payloads(ctx, "tc_b_52_cs")
 
 
 
@@ -1799,6 +1837,7 @@ async def tc_b_53_cs(ctx: CaseContext) -> None:
         bool(with_unit),
         "no reported variable carried unit 's'",
     )
+    check_station_payloads(ctx, "tc_b_53_cs")
 
 
 # ---------------------------------------------------------------------------
@@ -1878,6 +1917,7 @@ async def tc_b_57_cs(ctx: CaseContext) -> None:
         session is not None and ctx.cp.registration_status == "Accepted",
         f"session={session is not None}, registration={ctx.cp.registration_status}",
     )
+    check_station_payloads(ctx, "tc_b_57_cs")
 
 
 
@@ -1937,6 +1977,7 @@ async def tc_b_14_cs(ctx: CaseContext) -> None:
         bool(result["entries"]) and not ctx.cp.faults.on("summary_inventory_reported_empty"),
         f"{len(result['entries'])} entries",
     )
+    check_station_payloads(ctx, "tc_b_14_cs")
 
 
 @case21(
@@ -1976,6 +2017,7 @@ async def tc_b_16_cs(ctx: CaseContext) -> None:
         {name for name, _, _ in enabled} <= {name for name, _, _ in reported},
         f"enabled {sorted(enabled, key=str)}",
     )
+    check_station_payloads(ctx, "tc_b_16_cs")
 
 
 @case21(
@@ -2018,6 +2060,7 @@ async def tc_b_17_cs(ctx: CaseContext) -> None:
         reported == {("EVSE", "AvailabilityState", None)},
         f"reported {sorted(reported, key=str)}",
     )
+    check_station_payloads(ctx, "tc_b_17_cs")
 
 
 @case21(
@@ -2046,6 +2089,7 @@ async def tc_b_19_cs(ctx: CaseContext) -> None:
     reports = [f.payload or {} for f in ctx.cp_calls("NotifyReport")]
     ctx.check_equal("GetReportResponse.status is NotSupported", response.get("status"), "NotSupported")
     ctx.check("no NotifyReportRequest follows", not reports, f"{len(reports)} NotifyReportRequest(s)")
+    check_station_payloads(ctx, "tc_b_19_cs")
 
 
 @case21(
@@ -2089,6 +2133,7 @@ async def tc_b_54_cs(ctx: CaseContext) -> None:
         instances == expected and bool(expected),
         f"reported {sorted(i or '' for i in instances)}, expected {sorted(i or '' for i in expected)}",
     )
+    check_station_payloads(ctx, "tc_b_54_cs")
 
 
 @case21(
@@ -2130,6 +2175,7 @@ async def tc_b_55_cs(ctx: CaseContext) -> None:
         instances == {"GetReport"},
         f"reported {sorted(i or '' for i in instances)}",
     )
+    check_station_payloads(ctx, "tc_b_55_cs")
 
 
 @case21(
@@ -2173,6 +2219,7 @@ async def tc_b_56_cs(ctx: CaseContext) -> None:
         evses == expected and bool(expected),
         f"reported {sorted(e for e in evses if e)}, expected {sorted(e for e in expected if e)}",
     )
+    check_station_payloads(ctx, "tc_b_56_cs")
 
 
 def _profile_request(slot: int, profile: int) -> dict:
@@ -2222,6 +2269,7 @@ async def tc_b_110_cs(ctx: CaseContext) -> None:
         (response.get("statusInfo") or {}).get("reasonCode"),
         "NoSecurityDowngrade",
     )
+    check_station_payloads(ctx, "tc_b_110_cs")
 
 
 @case21(
@@ -2256,6 +2304,7 @@ async def tc_b_112_cs(ctx: CaseContext) -> None:
         (response.get("statusInfo") or {}).get("reasonCode"),
         "NoSecurityDowngrade",
     )
+    check_station_payloads(ctx, "tc_b_112_cs")
 
 
 @case21(
@@ -2307,6 +2356,7 @@ async def tc_b_18_cs(ctx: CaseContext) -> None:
         _names(available["entries"]) <= {("EVSE", "AvailabilityState", None)},
         f"reported {sorted(_names(available['entries']), key=str)}",
     )
+    check_station_payloads(ctx, "tc_b_18_cs")
 
 
 def _slot_config(config, slots=(1, 2)):
@@ -2361,6 +2411,7 @@ async def tc_b_100_cs(ctx: CaseContext) -> None:
         password.get("attributeValue") in (None, "") or password.get("attributeStatus") != "Accepted",
         f"BasicAuthPassword answered {password.get('attributeStatus')} {password.get('attributeValue')!r}",
     )
+    check_station_payloads(ctx, "tc_b_100_cs")
 
 
 @case21(
@@ -2404,6 +2455,7 @@ async def tc_b_111_cs(ctx: CaseContext) -> None:
         (result.get("attributeStatus"), (result.get("attributeStatusInfo") or {}).get("reasonCode")),
         ("Rejected", "NoSecurityDowngrade"),
     )
+    check_station_payloads(ctx, "tc_b_111_cs")
 
 
 @case21(
@@ -2448,6 +2500,7 @@ async def tc_b_113_cs(ctx: CaseContext) -> None:
         (result.get("attributeStatus"), (result.get("attributeStatusInfo") or {}).get("reasonCode")),
         ("Rejected", "NoSecurityDowngrade"),
     )
+    check_station_payloads(ctx, "tc_b_113_cs")
 
 
 @case21(
@@ -2504,6 +2557,7 @@ async def tc_b_105_cs(ctx: CaseContext) -> None:
     )
     value = ((read.get("getVariableResult") or [{}])[0]).get("attributeValue")
     ctx.check_equal("the slot reports what was set", value, wanted["OcppCsmsUrl"])
+    check_station_payloads(ctx, "tc_b_105_cs")
 
 
 @case21(
@@ -2552,6 +2606,7 @@ async def tc_b_108_cs(ctx: CaseContext) -> None:
         if result.get("attributeStatus") != "Rejected":
             rejected.append((slot, result.get("attributeStatus")))
     ctx.check("writing a slot in the priority list is rejected", not rejected, f"accepted {rejected}")
+    check_station_payloads(ctx, "tc_b_108_cs")
 
 
 
@@ -2644,6 +2699,7 @@ async def tc_b_107_cs(ctx: CaseContext) -> None:
         removed.get("attributeStatus") == "Accepted" and "2" not in final.split(","),
         f"status {removed.get('attributeStatus')!r}, list {final!r}",
     )
+    check_station_payloads(ctx, "tc_b_107_cs")
 
 
 @case21(
@@ -2702,6 +2758,7 @@ async def tc_b_109_cs(ctx: CaseContext) -> None:
     after = before if ctx.cp.faults.on("security_identity_kept_in_profile") else await read(slot, "Identity")
     ctx.check("the active slot no longer reports an identity", after == "", f"identity {after!r}")
     ctx.check_equal("the active profile is unchanged", await read({"name": "OCPPCommCtrlr"}, "ActiveNetworkProfile"), active)
+    check_station_payloads(ctx, "tc_b_109_cs")
 
 
 @case21(
@@ -2782,6 +2839,7 @@ async def tc_b_24_cs(ctx: CaseContext) -> None:
         ),
         "no NotifyEvent with AvailabilityState Reserved",
     )
+    check_station_payloads(ctx, "tc_b_24_cs")
 
 
 @case21(
@@ -2813,6 +2871,7 @@ async def tc_b_101_cs(ctx: CaseContext) -> None:
         not any((p.get("eventType") == "Ended") for p in ctx.payloads("TransactionEvent")),
         "the station ended a transaction it was told to resume",
     )
+    check_station_payloads(ctx, "tc_b_101_cs")
 
 
 def _resumption_config(config, *, allow_transfer: bool):
@@ -2874,6 +2933,7 @@ async def _reset_and_resume(ctx: CaseContext, label: str, expected_state: str) -
 )
 async def tc_b_102_cs(ctx: CaseContext) -> None:
     await _reset_and_resume(ctx, "B102", "SuspendedEVSE")
+    check_station_payloads(ctx, "tc_b_102_cs")
 
 
 @case21(
@@ -2900,6 +2960,7 @@ async def tc_b_102_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_103_cs(ctx: CaseContext) -> None:
     await _reset_and_resume(ctx, "B103", "Charging")
+    check_station_payloads(ctx, "tc_b_103_cs")
 
 
 @case21(
@@ -2940,3 +3001,4 @@ async def tc_b_104_cs(ctx: CaseContext) -> None:
     if ctx.cp.faults.on("resumption_without_transaction"):
         resumed = resumed or [{"triggerReason": "TxResumed"}]
     ctx.check("no transaction is resumed", not resumed, f"{len(resumed)} TxResumed event(s)")
+    check_station_payloads(ctx, "tc_b_104_cs")

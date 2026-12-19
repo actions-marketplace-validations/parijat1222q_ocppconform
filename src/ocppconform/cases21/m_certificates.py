@@ -22,6 +22,7 @@ from ..cases.m_edition4 import (
 )
 from ..faults import FaultSpec
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "M"
 
@@ -47,6 +48,7 @@ BLOCK = "M"
 )
 async def tc_m_03_cs(ctx: CaseContext) -> None:
     await _install_then_list(ctx, "M03", "V2GRootCertificate", "root-ca-2.pem")
+    check_station_payloads(ctx, "tc_m_03_cs")
 
 
 @case21(
@@ -70,6 +72,7 @@ async def tc_m_03_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_04_cs(ctx: CaseContext) -> None:
     await _install_then_list(ctx, "M04", "MORootCertificate", "mo-root.pem")
+    check_station_payloads(ctx, "tc_m_04_cs")
 
 
 @case21(
@@ -95,6 +98,7 @@ async def tc_m_04_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_14_cs(ctx: CaseContext) -> None:
     await _list_after_memory_state(ctx, "M14", "V2GRootCertificate", "root-ca-2.pem")
+    check_station_payloads(ctx, "tc_m_14_cs")
 
 
 @case21(
@@ -119,6 +123,7 @@ async def tc_m_14_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_16_cs(ctx: CaseContext) -> None:
     await _list_after_memory_state(ctx, "M16", "MORootCertificate", "mo-root.pem")
+    check_station_payloads(ctx, "tc_m_16_cs")
 
 
 @case21(
@@ -143,6 +148,7 @@ async def tc_m_16_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_15_cs(ctx: CaseContext) -> None:
     await run_m_15_cs(ctx)
+    check_station_payloads(ctx, "tc_m_15_cs")
 
 
 @case21(
@@ -168,6 +174,7 @@ async def tc_m_15_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_26_cs(ctx: CaseContext) -> None:
     await run_certificate_installation_cs(ctx, label="M26", action="Install", accepted=True)
+    check_station_payloads(ctx, "tc_m_26_cs")
 
 
 @case21(
@@ -193,6 +200,7 @@ async def tc_m_26_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_27_cs(ctx: CaseContext) -> None:
     await run_certificate_installation_cs(ctx, label="M27", action="Install", accepted=False)
+    check_station_payloads(ctx, "tc_m_27_cs")
 
 
 @case21(
@@ -218,6 +226,7 @@ async def tc_m_27_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_28_cs(ctx: CaseContext) -> None:
     await run_certificate_installation_cs(ctx, label="M28", action="Update", accepted=True)
+    check_station_payloads(ctx, "tc_m_28_cs")
 
 
 @case21(
@@ -243,6 +252,7 @@ async def tc_m_28_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_29_cs(ctx: CaseContext) -> None:
     await run_certificate_installation_cs(ctx, label="M29", action="Update", accepted=False)
+    check_station_payloads(ctx, "tc_m_29_cs")
 
 
 @case21(
@@ -267,6 +277,7 @@ async def tc_m_29_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_24_cs(ctx: CaseContext) -> None:
     await run_certificate_status_cs(ctx, label="M24", accepted=True)
+    check_station_payloads(ctx, "tc_m_24_cs")
 
 
 @case21(
@@ -291,6 +302,7 @@ async def tc_m_24_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_25_cs(ctx: CaseContext) -> None:
     await run_certificate_status_cs(ctx, label="M25", accepted=False)
+    check_station_payloads(ctx, "tc_m_25_cs")
 
 
 @case21(
@@ -314,6 +326,7 @@ async def tc_m_25_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_23_cs_21(ctx: CaseContext) -> None:
     await _run_m_23_cs(ctx)
+    check_station_payloads(ctx, "tc_m_23_cs_21")
 
 
 #: The TLS handshake these two cases turn on is the same in both documents, so the
@@ -345,6 +358,7 @@ _M_31_TWIN = {case.id: case for case in _CASES}["TC_M_31_CS"]
 )
 async def tc_m_30_cs_21(ctx: CaseContext) -> None:
     await _run_m_30_cs(ctx)
+    check_station_payloads(ctx, "tc_m_30_cs_21")
 
 
 @case21(
@@ -366,6 +380,7 @@ async def tc_m_30_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_31_cs_21(ctx: CaseContext) -> None:
     await _run_m_31_cs(ctx)
+    check_station_payloads(ctx, "tc_m_31_cs_21")
 
 
 @case21(
@@ -433,6 +448,7 @@ async def tc_m_100_cs_21(ctx: CaseContext) -> None:
         len(results) == 3 and all(result.get("status") == "Accepted" for result in results),
         f"results={results}",
     )
+    check_station_payloads(ctx, "tc_m_100_cs_21")
 
 
 @case21(
@@ -467,3 +483,4 @@ async def tc_m_100_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_101_cs_21(ctx: CaseContext) -> None:
     await _install_then_list(ctx, "TC_M_101", "OEMRootCertificate", "mo-root.pem")
+    check_station_payloads(ctx, "tc_m_101_cs_21")
