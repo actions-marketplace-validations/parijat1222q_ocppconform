@@ -1805,8 +1805,8 @@ async def tc_o_101_cs_21(ctx: CaseContext) -> None:
             "message": {
                 "id": 101,
                 "priority": "InFront",
-                "message": {"language": "en", "content": "DefaultContent"},
-                "messageExtra": [{"language": "de", "content": "ContentInCustomerLanguage1"}],
+                "message": {"language": "en", "format": "ASCII", "content": "DefaultContent"},
+                "messageExtra": [{"language": "de", "format": "ASCII", "content": "ContentInCustomerLanguage1"}],
             }
         },
     )
