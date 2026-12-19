@@ -152,8 +152,10 @@ def _validate(node: dict, value: Any, path: str, errors: list[str], root: dict, 
 class SchemaStore:
     """Loads OCPP 2.0.1 schemas by message name and validates payloads."""
 
-    def __init__(self, directory: Path | str | None = None) -> None:
+    def __init__(self, directory: Path | str | None = None, version: str | None = None) -> None:
         self.directory = Path(directory) if directory else SCHEMA_DIR
+        #: Which document these schemas are, for the label a check prints.
+        self.version = version or ("2.1" if self.directory.name == "schemas21" else "2.0.1")
         self._cache: dict[str, dict] = {}
 
     def names(self) -> list[str]:

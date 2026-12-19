@@ -16,6 +16,7 @@ from ..case import CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
 from . import case21
+from ._schema_checks import check_csms_payloads, check_station_payloads
 
 BLOCK = "R"
 
@@ -33,7 +34,7 @@ def _control(
     priority: int = 6,
     start_in: float | None = None,
     duration: int = 300,
-    limit: float = 5000.0,
+    limit: float = 50.0,
 ) -> dict:
     payload: dict = {
         "controlId": control_id,
@@ -41,10 +42,12 @@ def _control(
         "controlType": control_type,
         "priority": priority,
     }
+    # The 2.1 schema makes priority, setpoint and unit required inside the setting, and
+    # DERUnitEnum has no watts: a setpoint is a signed percentage of a rated value.
     if control_type == "LimitMaxDischarge":
-        payload["limitMaxDischarge"] = {"pctMaxDischargePower": 50.0}
+        payload["limitMaxDischarge"] = {"priority": 0, "pctMaxDischargePower": 50.0}
     else:
-        payload["fixedVar"] = {"setpoint": limit, "unit": "W"}
+        payload["fixedVar"] = {"priority": 0, "setpoint": limit, "unit": "PctMaxW"}
     if start_in is not None:
         payload["startTime"] = _ocpp_time(start_in)
     if duration:
@@ -104,6 +107,7 @@ async def tc_r_100_cs_21(ctx: CaseContext) -> None:
         sorted(reported) == ["control1", "control2"],
         f"reported={reported}",
     )
+    check_station_payloads(ctx, "R100")
 
 
 @case21(
@@ -145,6 +149,7 @@ async def tc_r_103_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "R103: clearing an unsupported control type is NotSupported", unsupported_clear.get("status"), "NotSupported"
     )
+    check_station_payloads(ctx, "R103")
 
 
 @case21(
@@ -191,6 +196,7 @@ async def tc_r_104_cs_21(ctx: CaseContext) -> None:
         and by_id.get("control2", {}).get("isSuperseded") is False,
         f"entries={entries}",
     )
+    check_station_payloads(ctx, "R104")
 
 
 DER_VARIABLES = (
@@ -266,6 +272,7 @@ async def tc_r_105_cs_21(ctx: CaseContext) -> None:
         or ctx.cp.der_controls.get("control1", {}).get("started") is False,
         f"notifications={notifications} control1={ctx.cp.der_controls.get('control1')}",
     )
+    check_station_payloads(ctx, "R105")
 
 
 @case21(
@@ -318,6 +325,7 @@ async def tc_r_106_cs_21(ctx: CaseContext) -> None:
         and entries.get("control2", {}).get("isSuperseded") is True,
         f"entries={entries}",
     )
+    check_station_payloads(ctx, "R106")
 
 
 def _report_fields(ctx: CaseContext, request_id: int) -> dict:
@@ -391,6 +399,7 @@ async def tc_r_102_cs_21(ctx: CaseContext) -> None:
         and scheduled_fields.get("limitMaxDischarge") == ["control4"],
         f"fields={scheduled_fields}",
     )
+    check_station_payloads(ctx, "R102")
 
 
 @case21(
@@ -434,3 +443,4 @@ async def tc_r_108_cs_21(ctx: CaseContext) -> None:
         bool(ended),
         f"alarms={[f.payload for f in ctx.cp_calls('NotifyDERAlarm')]}",
     )
+    check_station_payloads(ctx, "R108")

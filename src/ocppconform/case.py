@@ -220,7 +220,7 @@ class CaseContext:
     def check_schema(self, message_name: str, payload: dict, label: str | None = None) -> bool:
         errors = self.schemas.validate(message_name, payload)
         detail = "" if not errors else "; ".join(errors[:4])
-        return self.check(label or f"{message_name} matches the 2.0.1 schema", not errors, detail)
+        return self.check(label or f"{message_name} matches the {self.schemas.version} schema", not errors, detail)
 
     def fail(self, name: str, detail: str) -> None:
         self.check(name, False, detail)
