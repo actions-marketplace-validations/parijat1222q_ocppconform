@@ -79,6 +79,46 @@ def sign_run(out_dir: Path, stem: str, seed_hex: str, tool: dict, run: dict) -> 
     return path
 
 
+def sign_document(record: dict, seed_hex: str) -> dict:
+    """Sign any JSON-shaped document the way a run record is signed.
+
+    Same construction as :func:`sign_run`: the signature covers the document without its
+    signature field, in a fixed order, and the document carries the public key so a reader
+    needs nothing else to check it.
+    """
+    seed = signing.from_hex(seed_hex)
+    public = signing.public_key(seed)
+    signed = {key: value for key, value in record.items() if key not in ("signature", "key")}
+    signed["key"] = {
+        "algorithm": "Ed25519",
+        "public_key": public.hex(),
+        "fingerprint": signing.fingerprint(public),
+    }
+    signed["signature"] = signing.sign(seed, _message(signed)).hex()
+    return signed
+
+
+def verify_document(record: dict) -> list[str]:
+    """Every reason a signed document does not hold. An empty list means it does."""
+    if not record.get("signature"):
+        return ["the document carries no signature"]
+    problems: list[str] = []
+    key = record.get("key") or {}
+    try:
+        public = signing.from_hex(str(key.get("public_key", "")))
+    except ValueError:
+        return ["the document does not carry a usable public key"]
+    if key.get("fingerprint") and key["fingerprint"] != signing.fingerprint(public):
+        problems.append("the key fingerprint in the document does not match the key it carries")
+    try:
+        signature = signing.from_hex(str(record["signature"]))
+    except ValueError:
+        return problems + ["the signature is not hexadecimal"]
+    if not signing.verify(public, _message(record), signature):
+        problems.append("the signature does not match the document it is attached to")
+    return problems
+
+
 def read_record(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 

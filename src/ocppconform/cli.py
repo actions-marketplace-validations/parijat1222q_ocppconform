@@ -993,6 +993,21 @@ def build_parser() -> argparse.ArgumentParser:
     cmp_parser.add_argument("current", metavar="CURRENT.json")
     cmp_parser.add_argument("--out", default=None, metavar="PATH", help="write the comparison as JSON")
 
+    declare_parser = sub.add_parser(
+        "declare",
+        help="write a product family declaration from a passing run: which member was tested, which are covered",
+    )
+    declare_parser.add_argument("--family", required=True, metavar="PATH",
+                                help="the family file: family name, representative, members")
+    declare_parser.add_argument("--report", required=True, metavar="DIR", help="the run's report directory")
+    declare_parser.add_argument("--name", default="suite", metavar="STEM", help="the report's file stem (default: suite)")
+    declare_parser.add_argument("--pics", default=None, metavar="PATH",
+                                help="the capability declaration the run was scoped to, to check the digest against")
+    declare_parser.add_argument("--sign-key", default=None, metavar="PATH",
+                                help="Ed25519 key to sign the declaration with; needs a signed report")
+    declare_parser.add_argument("--out", default=None, metavar="DIR",
+                                help="where to write the declaration (default: the report directory)")
+
     verify_parser = sub.add_parser(
         "verify", help="check a signed run record: that the report is the one the run wrote, unedited"
     )
@@ -1081,6 +1096,37 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+async def _cmd_declare(args: argparse.Namespace) -> int:
+    """Build a product family declaration, or refuse and say which condition failed."""
+    from . import declaration
+
+    key_path = args.sign_key
+    seed_hex = Path(key_path).read_text(encoding="utf-8").strip() if key_path else None
+    try:
+        record = declaration.build(
+            Path(args.report),
+            Path(args.family),
+            stem=args.name,
+            pics_path=Path(args.pics) if args.pics else None,
+            seed_hex=seed_hex,
+        )
+    except declaration.DeclarationRefused as exc:
+        print(f"refused: {exc}")
+        return 2
+    out_dir = Path(args.out) if args.out else Path(args.report)
+    written = declaration.write(record, out_dir, args.name)
+    for path in written:
+        print(f"declaration: {path}")
+    if record.get("signature"):
+        print(f"signed with Ed25519 key {record['key']['fingerprint']}")
+    print("")
+    print(
+        "This is not an OCA Vendor Declaration of Conformance and it certifies nothing; the "
+        "document lists what it cannot say."
+    )
+    return 0
+
+
 async def _cmd_verify(args: argparse.Namespace) -> int:
     """Check the signature and the digests of a report directory."""
     from . import signoff
@@ -1109,7 +1155,27 @@ async def _cmd_verify(args: argparse.Namespace) -> int:
         "It does not show that the station conforms, that the run is a certification, or who "
         "signed it: compare the fingerprint above with a key you already hold."
     )
-    return 0
+    # A declaration in the same directory rests on that report, so check it here too.
+    declarations = sorted(out_dir.glob(f"{args.name}-declaration.json"))
+    if not declarations:
+        return 0
+    failed = 0
+    for path in declarations:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if not document.get("signature"):
+            print(f"\n{path.name}: unsigned, so there is nothing to check")
+            continue
+        problems = signoff.verify_document(document)
+        print(f"\n{path.name}: {'verified' if not problems else 'NOT VERIFIED'} (key {document['key']['fingerprint']})")
+        for problem in problems:
+            print(f"  {problem}")
+            failed = 1
+        report = (document.get("built_from") or {}).get("report") or {}
+        recorded = (record.get("files") or {}).get("suite.json")
+        if report.get("sha256") and recorded and report["sha256"] != recorded:
+            print("  the declaration names a report digest that is not this report")
+            failed = 1
+    return failed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1122,6 +1188,7 @@ def main(argv: list[str] | None = None) -> int:
         "ci": _cmd_ci,
         "compare": _cmd_compare,
         "verify": _cmd_verify,
+        "declare": _cmd_declare,
         "list": _cmd_list,
         "faults": _cmd_faults,
         "fault-matrix": _cmd_fault_matrix,
