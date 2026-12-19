@@ -229,9 +229,35 @@ async def tc_m_17_cs(ctx: CaseContext) -> None:
     ("the chain contains both a CSMSRootCertificate and a ManufacturerRootCertificate entry",),
     _fault("TC_M_18_CS", "all_types_incomplete", "Returns only one certificate type when all were asked for.",
            "the chain contains both a CSMSRootCertificate and a ManufacturerRootCertificate entry"),
+    notes=(
+        "The mechanical classification marks this case BOTH with two new assertions. The only "
+        "difference between the editions is its Prerequisite(s) section: Edition 3 says N/a, Edition "
+        "4 requires a station that supports security profile 2 or 3 and signed firmware updates. That "
+        "is applicability rather than an assertion, so under --part6-edition 4 the case skips with a "
+        "named reason when the station does not support security profile 2 or 3. Signed firmware "
+        "updates have no capability variable in this suite, so that half is recorded as a note rather "
+        "than checked. The case leaves the not-yet-encoded list with this note so nobody reads it as "
+        "\"no change in Edition 4\"."
+    ),
 )
 async def tc_m_18_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if ctx.part6_edition >= 4:
+        # Edition 4 makes this case applicable only to a station that supports security profile
+        # 2 or 3 and signed firmware updates. That is applicability, not an assertion: a
+        # station without them skips with the reason instead of being reported as failing a
+        # case it was never meant for.
+        profiles = set(getattr(ctx.cp.cfg, "supported_security_profiles", (1,)))
+        if not ({2, 3} & profiles):
+            ctx.skip(
+                "Edition 4's prerequisite is not met: the station supports security profiles "
+                f"{sorted(profiles)} and this case only applies to a station that supports security "
+                "profile 2 or 3."
+            )
+        ctx.note(
+            "Edition 4's other prerequisite, signed firmware updates, has no capability variable in "
+            "this suite, so it is assumed for the reference station rather than checked"
+        )
     await _install(ctx, "ManufacturerRootCertificate", "root-ca-2.pem")
     listing = await _installed(ctx)
     types = _types(listing)

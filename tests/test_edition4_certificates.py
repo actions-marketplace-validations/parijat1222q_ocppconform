@@ -33,3 +33,12 @@ class Edition4CertificateTest(unittest.TestCase):
             4,
             "M07: GetInstalledCertificateIds answers NotFound, or Accepted without the refused root",
         )
+
+    def test_m18_edition4_applies_its_prerequisites(self) -> None:
+        # Edition 4 makes this case applicable only to a station supporting security profile 2
+        # or 3; the reference station supports all three, so it runs rather than skipping.
+        self.assert_passes(
+            "TC_M_18_CS",
+            4,
+            "the chain contains both a CSMSRootCertificate and a ManufacturerRootCertificate entry",
+        )
