@@ -15,6 +15,7 @@ the station under test.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 from datetime import datetime, timedelta, timezone
@@ -188,6 +189,42 @@ def _extensions() -> bytes:
     basic_constraints = _sequence(_oid(x509.OID_BASIC_CONSTRAINTS), _boolean(True), _octet_string(_sequence()))
     key_usage = _sequence(_oid(OID_EXT_KEY_USAGE), _octet_string(_sequence(_oid(OID_CLIENT_AUTH))))
     return _explicit(3, _sequence(basic_constraints, key_usage))
+
+
+def _name(common_name: str, organization: str) -> bytes:
+    def attribute(oid: str, value: str) -> bytes:
+        return _sequence(_oid(oid), _tlv(0x0C, value.encode("utf-8")))
+
+    return _sequence(
+        _tlv(0x31, attribute(x509.OID_CN, common_name)),
+        _tlv(0x31, attribute(x509.OID_O, organization)),
+    )
+
+
+def csr_for_key(
+    common_name: str,
+    spki_der: bytes,
+    private_key_pem: str,
+    *,
+    organization: str = "ocppconform test fixtures",
+) -> str:
+    """A PKCS#10 request for a key the caller holds, signed with that key.
+
+    A charge point asks for a certificate for the key it has, so a test that wants to be
+    one - a station whose key is not the reference station's - builds its request here
+    instead of shipping another fixture.
+    """
+    modulus, private_exponent = rsa_private_numbers(private_key_pem)
+    info = _sequence(
+        _integer(0),
+        _name(common_name, organization),
+        spki_der,
+        _explicit(0, b""),  # attributes, empty
+    )
+    signature = _rsa_pkcs1_sign(modulus, private_exponent, info)
+    der = _sequence(info, _signature_algorithm(), _bit_string(signature))
+    body = base64.encodebytes(der).decode("ascii")
+    return f"-----BEGIN CERTIFICATE REQUEST-----\n{body}-----END CERTIFICATE REQUEST-----\n"
 
 
 def certificate_for_csr(

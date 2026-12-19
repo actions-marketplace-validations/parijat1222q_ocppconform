@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import tls, x509
+from .. import certissue, tls, x509
 from ..case import CaseContext, case
 from ..cp import ChargePointConfig
 from ..faults import FaultSpec
@@ -488,6 +488,36 @@ async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
     return response
 
 
+def _signed_chain(ctx: CaseContext, label: str) -> str | None:
+    """A chain for the CSR the station sent, signed by the root the case installed.
+
+    A station checks that the certificate answers the request it made, and a conformant
+    one rejects a chain whose key is not the CSR's key. The fixtures ship a certificate
+    for the reference station's own CSR, so sending one of those answers a request no real
+    station made; the suite signs what actually arrived instead.
+    """
+    requests = ctx.cp_calls("SignCertificate")
+    csr_text = (requests[-1].payload or {}).get("csr") if requests else None
+    if not csr_text:
+        ctx.fail(f"{label}: the CSR the station sent is answered", "no SignCertificateRequest on the wire")
+        return None
+    ca_certificate = (tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8")
+    ca_key = (tls.CERT_DIR / "root-ca-1.key").read_text(encoding="utf-8")
+    try:
+        chain = certissue.certificate_for_csr(csr_text, ca_certificate, ca_key)
+        csr_key = certissue.csr_parts(csr_text)[1]
+    except (x509.X509Error, ValueError) as exc:
+        ctx.skip(f"{label}: the suite could not issue a certificate for the station's CSR: {exc}")
+        return None
+    leaf = x509.first_certificate(chain)
+    ctx.check(
+        f"{label}: the certificate answers the CSR the station sent",
+        leaf.spki == csr_key,
+        f"the certificate holds a {leaf.key_type} key of {leaf.key_bits} bits that is not the CSR's",
+    )
+    return chain
+
+
 @case(
     id="TC_A_11_CS",
     block=BLOCK,
@@ -500,6 +530,7 @@ async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
     assertions=(
         "TriggerMessageResponse.status is Accepted",
         "SignCertificateRequest follows with a PEM CSR of at least 2048 bits",
+        "the certificate answers the CSR the station sent",
         "CertificateSignedResponse.status is Accepted for a chain from the installed root",
         "the certificate is stored as ChargingStationCertificate",
     ),
@@ -520,7 +551,9 @@ async def tc_a_11_cs(ctx: CaseContext) -> None:
     await ctx.settle(0.2)
     if not _csr_is_acceptable(ctx, "A11"):
         return
-    chain = (tls.CERT_DIR / "chain-valid.pem").read_text(encoding="utf-8")
+    chain = _signed_chain(ctx, "A11")
+    if chain is None:
+        return
     response = await ctx.send(
         "CertificateSigned", {"certificateChain": chain, "certificateType": "ChargingStationCertificate"}
     )
@@ -639,6 +672,7 @@ async def tc_a_15_cs(ctx: CaseContext) -> None:
         "the first SignCertificateRequest is followed by a retry after CertSigningWaitMinimum",
         "a third SignCertificateRequest follows the second wait",
         "the second wait is twice the first",
+        "the certificate answers the CSR the station sent",
         "CertificateSignedResponse.status is Accepted once the CSMS finally answers",
     ),
     csms_tls=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem"),
@@ -684,7 +718,9 @@ async def tc_a_23_cs(ctx: CaseContext) -> None:
             first_gap >= 0.9 and second_gap >= 1.8 and second_gap > first_gap * 1.5,
             f"first wait {first_gap:.2f}s, second wait {second_gap:.2f}s, CertSigningWaitMinimum is 1s",
         )
-    chain = (tls.CERT_DIR / "chain-valid.pem").read_text(encoding="utf-8")
+    chain = _signed_chain(ctx, "A23")
+    if chain is None:
+        return
     response = await ctx.send(
         "CertificateSigned", {"certificateChain": chain, "certificateType": "ChargingStationCertificate"}
     )

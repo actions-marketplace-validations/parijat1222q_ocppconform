@@ -17,10 +17,11 @@ import types
 import unittest
 from unittest import mock
 
-from ocppconform import tls
+from ocppconform import certissue, tls, x509
 from ocppconform.case import CaseContext
 from ocppconform.cases import a_security, find
 from ocppconform.cp import ChargePointConfig
+from ocppconform.schema import SchemaStore
 
 
 class FakeBasicAuth:
@@ -47,6 +48,7 @@ class FakeCSMS:
     """Answers the messages a case sends, and hands out the connections the test lists."""
 
     def __init__(self, *, session=None, answers=None, connections=None) -> None:
+        self.station = None
         self.session = session if session is not None else FakeSession()
         self.answers = dict(answers or {})
         self.connections = list(connections or [])
@@ -60,6 +62,10 @@ class FakeCSMS:
 
     async def call(self, action: str, payload: dict, timeout: float | None = None) -> dict:
         self.sent.append((action, payload))
+        if action == "CertificateSigned" and self.station is not None:
+            # A station that accepts the chain stores the leaf; the case asks it what it holds.
+            leaf = x509.first_certificate(payload.get("certificateChain") or "")
+            self.station.installed.setdefault("ChargingStationCertificate", []).append(leaf)
         return self.answers.get(action, {})
 
     async def wait_for_cp(self, timeout: float = 10.0, after: int | None = None):
@@ -79,6 +85,7 @@ class FakeCP:
     def __init__(self, identity: str = "CP001", password: str = "ocppconform-Test-2026") -> None:
         self.cfg = ChargePointConfig(identity=identity, basic_auth_password=password)
         self.registration_status = "Accepted"
+        self.installed: dict = {}
 
 
 class FakeTrace:
@@ -93,7 +100,7 @@ class FakeTrace:
 
 def context(case_id: str, *, csms=None, cp=None, frames=None) -> CaseContext:
     case = next(case for case in find([case_id]))
-    return CaseContext(case, csms or FakeCSMS(), cp or FakeCP(), None, 0, FakeTrace(frames))
+    return CaseContext(case, csms or FakeCSMS(), cp or FakeCP(), SchemaStore(), 0, FakeTrace(frames))
 
 
 async def _already_booted(ctx, *, require_availability_event: bool = False) -> None:
@@ -188,6 +195,56 @@ class SignCertificateRetryCaseTest(unittest.TestCase):
         ctx, csms = self._run([1.0, 2.0], budget=0.2)
         self.assertEqual([], failed(ctx))
         self.assertIn("CertificateSigned", csms.actions())
+
+
+def station_csr(common_name: str = "CP001") -> str:
+    """A CSR for a key that is not the reference station's: what a real station sends."""
+    certificate = x509.first_certificate((tls.CERT_DIR / "csms-server.pem").read_text(encoding="utf-8"))
+    key = (tls.CERT_DIR / "csms-server.key").read_text(encoding="utf-8")
+    return certissue.csr_for_key(common_name, certificate.spki, key)
+
+
+class CertificateSignedCaseTest(unittest.TestCase):
+    """TC_A_11_CS and TC_A_23_CS answer the CSR the station sent, not a fixture.
+
+    A station rejects a certificate whose public key is not the key in the CSR it just
+    sent, so a chain from the fixtures - issued for the reference station's own CSR - made
+    a conformant station answer Rejected and the case fail a station that was right.
+    """
+
+    def _run(self, case_id: str, case_function, *, csr: str):
+        payload = {"csr": csr, "certificateType": "ChargingStationCertificate"}
+        frames = [
+            types.SimpleNamespace(direction="cp->csms", kind="CALL", action="SignCertificate", payload=payload, t=at)
+            for at in (100.0, 101.0, 103.0)
+        ]
+        csms = FakeCSMS(
+            answers={"TriggerMessage": {"status": "Accepted"}, "CertificateSigned": {"status": "Accepted"}}
+        )
+        ctx = context(case_id, csms=csms, frames=frames)
+        csms.station = ctx.cp
+        run_case(case_function, ctx)
+        return ctx, csms
+
+    def _sent_chain(self, csms: FakeCSMS) -> list:
+        payloads = [payload for action, payload in csms.sent if action == "CertificateSigned"]
+        self.assertTrue(payloads, "no CertificateSignedRequest was sent")
+        return x509.certificates_in(payloads[-1]["certificateChain"])
+
+    def test_the_chain_answers_the_csr_the_station_sent(self) -> None:
+        csr = station_csr()
+        root = x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+        for case_id, case_function in (
+            ("TC_A_11_CS", a_security.tc_a_11_cs),
+            ("TC_A_23_CS", a_security.tc_a_23_cs),
+        ):
+            with self.subTest(case=case_id):
+                ctx, csms = self._run(case_id, case_function, csr=csr)
+                self.assertEqual([], failed(ctx))
+                chain = self._sent_chain(csms)
+                self.assertEqual(chain[0].spki, certissue.csr_parts(csr)[1], "the certificate holds another key")
+                self.assertEqual(chain[0].common_name, "CP001")
+                self.assertTrue(x509.verify_chain(chain, [root]).ok, x509.verify_chain(chain, [root]).reason)
 
 
 if __name__ == "__main__":
