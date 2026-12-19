@@ -10,6 +10,7 @@ from ..case import CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "N"
 
@@ -60,6 +61,7 @@ async def tc_n_100_cs_21(ctx: CaseContext) -> None:
         "Uploading" in statuses and statuses[-1] == "Uploaded",
         f"statuses={statuses}",
     )
+    check_station_payloads(ctx, "tc_n_100_cs_21")
 
 
 async def _log_statuses(ctx: CaseContext, request_id: int) -> list[str]:
@@ -112,6 +114,7 @@ async def tc_n_101_cs_21(ctx: CaseContext) -> None:
         statuses[-1:] == ["UploadFailure"],
         f"statuses={statuses}",
     )
+    check_station_payloads(ctx, "tc_n_101_cs_21")
 
 
 def _auth_log_case(case_id: str, title: str, request_id: int, protocol: str):
@@ -301,6 +304,7 @@ async def tc_n_105_cs_21(ctx: CaseContext) -> None:
         bool(ctx.payloads("ClosePeriodicEventStream")) and bool(periodic_after),
         f"close={len(ctx.payloads('ClosePeriodicEventStream'))} periodic={len(periodic_after)}",
     )
+    check_station_payloads(ctx, "tc_n_105_cs_21")
 
 
 def _stream_monitor(ctx: CaseContext, value: float, *, interval: int, values: int) -> dict:
@@ -383,6 +387,7 @@ async def tc_n_106_cs_21(ctx: CaseContext) -> None:
         not ctx.cp_calls("NotifyPeriodicEventStream"),
         f"NotifyPeriodicEventStreams={len(ctx.cp_calls('NotifyPeriodicEventStream'))}",
     )
+    check_station_payloads(ctx, "tc_n_106_cs_21")
 
 
 @case21(
@@ -475,3 +480,4 @@ async def tc_n_109_cs_21(ctx: CaseContext) -> None:
         ),
         f"stream id={stream_id}",
     )
+    check_station_payloads(ctx, "tc_n_109_cs_21")

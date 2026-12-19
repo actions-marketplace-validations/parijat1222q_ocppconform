@@ -12,6 +12,7 @@ from ..cases import _common as common
 from ..cases.e_edition4 import _config, run_e_46_cs
 from ..faults import FaultSpec
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "E"
 
@@ -43,6 +44,7 @@ BLOCK = "E"
 )
 async def tc_e_46_cs(ctx: CaseContext) -> None:
     await run_e_46_cs(ctx)
+    check_station_payloads(ctx, "tc_e_46_cs")
 
 
 @case21(
@@ -91,3 +93,4 @@ async def tc_e_100_cs_21(ctx: CaseContext) -> None:
     )
     limit = (limit_events[0].get("transactionInfo") or {}).get("transactionLimit", {}) if limit_events else {}
     ctx.check_equal("E100: the limit is the one the CSMS set", limit.get("maxEnergy"), 2000)
+    check_station_payloads(ctx, "tc_e_100_cs_21")

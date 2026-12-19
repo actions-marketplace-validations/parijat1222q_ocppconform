@@ -13,6 +13,7 @@ from ..faults import FaultSpec
 from ..cases import _common as common
 from ..cases import o_display as _twin
 from . import case21
+from ._schema_checks import check_station_payloads
 
 
 @case21(
@@ -36,6 +37,7 @@ from . import case21
 )
 async def tc_o_01_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_01_cs(ctx)
+    check_station_payloads(ctx, "tc_o_01_cs_21")
 
 @case21(
     id='TC_O_02_CS',
@@ -57,6 +59,7 @@ async def tc_o_01_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_02_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_02_cs(ctx)
+    check_station_payloads(ctx, "tc_o_02_cs_21")
 
 @case21(
     id='TC_O_03_CS',
@@ -78,6 +81,7 @@ async def tc_o_02_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_03_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_03_cs(ctx)
+    check_station_payloads(ctx, "tc_o_03_cs_21")
 
 @case21(
     id='TC_O_04_CS',
@@ -99,6 +103,7 @@ async def tc_o_03_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_04_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_04_cs(ctx)
+    check_station_payloads(ctx, "tc_o_04_cs_21")
 
 @case21(
     id='TC_O_05_CS',
@@ -119,6 +124,7 @@ async def tc_o_04_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_05_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_05_cs(ctx)
+    check_station_payloads(ctx, "tc_o_05_cs_21")
 
 @case21(
     id='TC_O_06_CS',
@@ -142,6 +148,7 @@ async def tc_o_05_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_06_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_06_cs(ctx)
+    check_station_payloads(ctx, "tc_o_06_cs_21")
 
 @case21(
     id='TC_O_07_CS',
@@ -163,6 +170,7 @@ async def tc_o_06_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_07_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_07_cs(ctx)
+    check_station_payloads(ctx, "tc_o_07_cs_21")
 
 @case21(
     id='TC_O_08_CS',
@@ -184,6 +192,7 @@ async def tc_o_07_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_08_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_08_cs(ctx)
+    check_station_payloads(ctx, "tc_o_08_cs_21")
 
 @case21(
     id='TC_O_09_CS',
@@ -205,6 +214,7 @@ async def tc_o_08_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_09_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_09_cs(ctx)
+    check_station_payloads(ctx, "tc_o_09_cs_21")
 
 @case21(
     id='TC_O_10_CS',
@@ -226,6 +236,7 @@ async def tc_o_09_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_10_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_10_cs(ctx)
+    check_station_payloads(ctx, "tc_o_10_cs_21")
 
 @case21(
     id='TC_O_11_CS',
@@ -247,6 +258,7 @@ async def tc_o_10_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_11_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_11_cs(ctx)
+    check_station_payloads(ctx, "tc_o_11_cs_21")
 
 @case21(
     id='TC_O_12_CS',
@@ -268,6 +280,7 @@ async def tc_o_11_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_12_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_12_cs(ctx)
+    check_station_payloads(ctx, "tc_o_12_cs_21")
 
 @case21(
     id='TC_O_13_CS',
@@ -290,6 +303,7 @@ async def tc_o_12_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_13_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_13_cs(ctx)
+    check_station_payloads(ctx, "tc_o_13_cs_21")
 
 @case21(
     id='TC_O_14_CS',
@@ -312,6 +326,7 @@ async def tc_o_13_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_14_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_14_cs(ctx)
+    check_station_payloads(ctx, "tc_o_14_cs_21")
 
 @case21(
     id='TC_O_17_CS',
@@ -333,6 +348,7 @@ async def tc_o_14_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_17_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_17_cs(ctx)
+    check_station_payloads(ctx, "tc_o_17_cs_21")
 
 @case21(
     id='TC_O_19_CS',
@@ -354,6 +370,7 @@ async def tc_o_17_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_19_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_19_cs(ctx)
+    check_station_payloads(ctx, "tc_o_19_cs_21")
 
 @case21(
     id='TC_O_20_CS',
@@ -375,6 +392,7 @@ async def tc_o_19_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_20_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_20_cs(ctx)
+    check_station_payloads(ctx, "tc_o_20_cs_21")
 
 @case21(
     id='TC_O_22_CS',
@@ -397,6 +415,7 @@ async def tc_o_20_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_22_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_22_cs(ctx)
+    check_station_payloads(ctx, "tc_o_22_cs_21")
 
 @case21(
     id='TC_O_24_CS',
@@ -419,6 +438,7 @@ async def tc_o_22_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_24_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_24_cs(ctx)
+    check_station_payloads(ctx, "tc_o_24_cs_21")
 
 @case21(
     id='TC_O_27_CS',
@@ -442,6 +462,7 @@ async def tc_o_24_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_27_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_27_cs(ctx)
+    check_station_payloads(ctx, "tc_o_27_cs_21")
 
 @case21(
     id='TC_O_28_CS',
@@ -464,6 +485,7 @@ async def tc_o_27_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_28_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_28_cs(ctx)
+    check_station_payloads(ctx, "tc_o_28_cs_21")
 
 @case21(
     id='TC_O_30_CS',
@@ -487,6 +509,7 @@ async def tc_o_28_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_30_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_30_cs(ctx)
+    check_station_payloads(ctx, "tc_o_30_cs_21")
 
 @case21(
     id='TC_O_32_CS',
@@ -510,6 +533,7 @@ async def tc_o_30_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_32_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_32_cs(ctx)
+    check_station_payloads(ctx, "tc_o_32_cs_21")
 
 @case21(
     id='TC_O_33_CS',
@@ -531,6 +555,7 @@ async def tc_o_32_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_33_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_33_cs(ctx)
+    check_station_payloads(ctx, "tc_o_33_cs_21")
 
 @case21(
     id='TC_O_34_CS',
@@ -552,6 +577,7 @@ async def tc_o_33_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_34_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_34_cs(ctx)
+    check_station_payloads(ctx, "tc_o_34_cs_21")
 
 @case21(
     id='TC_O_35_CS',
@@ -573,6 +599,7 @@ async def tc_o_34_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_35_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_35_cs(ctx)
+    check_station_payloads(ctx, "tc_o_35_cs_21")
 
 @case21(
     id='TC_O_36_CS',
@@ -594,6 +621,7 @@ async def tc_o_35_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_36_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_36_cs(ctx)
+    check_station_payloads(ctx, "tc_o_36_cs_21")
 
 @case21(
     id='TC_O_37_CS',
@@ -615,6 +643,7 @@ async def tc_o_36_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_37_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_37_cs(ctx)
+    check_station_payloads(ctx, "tc_o_37_cs_21")
 
 @case21(
     id='TC_O_38_CS',
@@ -637,6 +666,7 @@ async def tc_o_37_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_o_38_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_38_cs(ctx)
+    check_station_payloads(ctx, "tc_o_38_cs_21")
 
 
 @case21(
@@ -676,3 +706,4 @@ async def tc_o_100_cs_21(ctx: CaseContext) -> None:
     ctx.check(
         "O100: the station holds no such message", 100 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}"
     )
+    check_station_payloads(ctx, "tc_o_100_cs_21")
