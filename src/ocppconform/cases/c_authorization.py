@@ -1031,6 +1031,7 @@ async def _offline_invalid_case(
     label: str,
     max_energy: int | None = None,
     cached: bool = True,
+    reconnect_state: bool = False,
 ) -> None:
     """Transaction runs offline, then the CSMS calls the token invalid on reconnect.
 
@@ -1050,11 +1051,47 @@ async def _offline_invalid_case(
     await ctx.cp.start_energy_transfer()
     await ctx.settle(0.3)
     ctx.csms.set_default("TransactionEvent", {"idTokenInfo": {"status": "Invalid"}})
+    status_before = len(ctx.cp_calls("StatusNotification"))
+    notify_before = len(ctx.cp_calls("NotifyEvent"))
     await ctx.csms.come_back(listener)
     try:
         await ctx.csms.wait_for_cp(timeout=10.0, after=before)
     except Exception:  # noqa: BLE001
         pass
+
+    if reconnect_state:
+        # The reports Edition 4 asks for at step 1 arrive with the boot that follows the
+        # reconnect, not with the connection itself, so wait for them before reading.
+        for _ in range(60):
+            reported = [frame.payload or {} for frame in ctx.cp_calls("StatusNotification")][status_before:]
+            if any(payload.get("connectorStatus") == "Occupied" for payload in reported):
+                break
+            await ctx.settle(0.1)
+        # Edition 4's step 1 asks the station to notify the CSMS of the current state of every
+        # connector when it reconnects, Occupied here because the transaction is running, with a
+        # Delta AvailabilityState NotifyEvent for the Connector component. Its extra prerequisite
+        # (authorization methods other than NoAuthorization) has no switch in this station: it
+        # authorizes with idTokens only, which the first prerequisite already requires.
+        reported = [frame.payload or {} for frame in ctx.cp_calls("StatusNotification")][status_before:]
+        occupied = [payload for payload in reported if payload.get("connectorStatus") == "Occupied"]
+        ctx.check(
+            "C26: the station reports its running connector Occupied after reconnecting",
+            bool(occupied),
+            f"statuses after the reconnect={[payload.get('connectorStatus') for payload in reported]}",
+        )
+        events = [frame.payload or {} for frame in ctx.cp_calls("NotifyEvent")][notify_before:]
+        state_data = [
+            data
+            for event in events
+            for data in (event.get("eventData") or [])
+            if (data.get("component") or {}).get("name") == "Connector"
+            and (data.get("variable") or {}).get("name") == "AvailabilityState"
+        ]
+        ctx.check(
+            "C26: the AvailabilityState NotifyEvent is a Delta reporting Occupied",
+            any(data.get("trigger") == "Delta" and data.get("actualValue") == "Occupied" for data in state_data),
+            f"AvailabilityState events={[(data.get('trigger'), data.get('actualValue')) for data in state_data]}",
+        )
 
     def done(events: list[dict]) -> bool:
         if not any(event.get("offline") is True for event in events):
@@ -1201,7 +1238,11 @@ async def tc_c_18_cs(ctx: CaseContext) -> None:
 async def tc_c_26_cs(ctx: CaseContext) -> None:
     # The memory state is "N/a": the token the driver presents is one the station has
     # never seen, which is what OfflineTxForUnknownIdEnabled is about (C15.FR.08).
-    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C26", cached=False)
+    # Edition 4's step 1 asks the station to report the state of every connector when it
+    # reconnects; Edition 3 asks nothing there, so the checks are the Edition 4 branch.
+    await _offline_invalid_case(
+        ctx, stop_on_invalid=False, label="C26", cached=False, reconnect_state=ctx.part6_edition >= 4
+    )
 
 
 @_auth_case(

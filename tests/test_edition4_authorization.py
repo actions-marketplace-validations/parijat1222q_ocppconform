@@ -34,3 +34,11 @@ class Edition4AuthorizationTest(unittest.TestCase):
             "C47: each transaction's last TransactionEventRequest is an Ended MasterPass stop",
             "C47: each stopped transaction's Ended event carries the master pass idToken once",
         )
+
+    def test_c26_edition4_reports_the_connector_state_on_reconnect(self) -> None:
+        self.assert_passes(
+            "TC_C_26_CS",
+            4,
+            "C26: the station reports its running connector Occupied after reconnecting",
+            "C26: the AvailabilityState NotifyEvent is a Delta reporting Occupied",
+        )
