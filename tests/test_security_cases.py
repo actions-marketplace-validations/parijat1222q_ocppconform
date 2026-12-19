@@ -49,6 +49,8 @@ class FakeCSMS:
 
     def __init__(self, *, session=None, answers=None, connections=None) -> None:
         self.station = None
+        #: Device-model values the station reports, by variable name, when it is asked.
+        self.variables: dict[str, str] = {}
         self.session = session if session is not None else FakeSession()
         self.answers = dict(answers or {})
         self.connections = list(connections or [])
@@ -62,6 +64,13 @@ class FakeCSMS:
 
     async def call(self, action: str, payload: dict, timeout: float | None = None) -> dict:
         self.sent.append((action, payload))
+        if action == "GetVariables" and self.variables:
+            name = payload["getVariableData"][0]["variable"]["name"]
+            return {
+                "getVariableResult": [
+                    {"attributeStatus": "Accepted", "attributeValue": self.variables.get(name, "")}
+                ]
+            }
         if action == "CertificateSigned" and self.station is not None:
             # A station that accepts the chain stores the leaf; the case asks it what it holds.
             leaf = x509.first_certificate(payload.get("certificateChain") or "")
@@ -79,6 +88,13 @@ class FakeCSMS:
 
     def actions(self) -> list[str]:
         return [action for action, _payload in self.sent]
+
+    async def add_listener(self, tls_options=None, **kwargs):
+        """A second listener, as the CSMS serves one to the security-profile cases."""
+        self.listeners = getattr(self, "listeners", [])
+        listener = types.SimpleNamespace(url="ws://127.0.0.1:9000", legacy=False)
+        self.listeners.append(listener)
+        return listener
 
 
 class FakeCP:
@@ -362,6 +378,45 @@ class KeyStrengthTest(unittest.TestCase):
         ctx = context("TC_A_11_CS", frames=frames)
         self.assertTrue(a_security._csr_is_acceptable(ctx, "EC"))
         self.assertEqual([], failed(ctx), "a P-256 key is not a weak key")
+
+
+class NetworkProfileCaseTest(unittest.TestCase):
+    """TC_A_19_CS builds its profile from the station in front of it.
+
+    The case wrote "/CP001" into the new profile's URL and put it on slot 2 with a priority
+    of "2,1". On a station whose identity is not CP001 the URL names somebody else, and on
+    a station already using slot 2 the case reconfigures the slot it is running on.
+    """
+
+    def _run(self, *, identity: str, active_slot: str):
+        answers = {
+            "SetNetworkProfile": {"status": "Accepted"},
+            "SetVariables": {"setVariableResult": [{"attributeStatus": "Accepted"}]},
+        }
+        session = FakeSession("Station-Own-Pass-2026", identity)
+        session.tls = types.SimpleNamespace(version="TLSv1.3")
+        csms = FakeCSMS(answers=answers, session=session, connections=[session])
+        csms.variables = {
+            "ActiveNetworkProfile": active_slot,
+            "SecurityProfile": "2",
+            # After the change the station reports the priority it now uses: the new slot.
+            "NetworkConfigurationPriority": "2" if active_slot == "1" else "1",
+        }
+        ctx = context("TC_A_19_CS", csms=csms, cp=FakeCP(identity=identity))
+        run_case(a_security.tc_a_19_cs, ctx)
+        return ctx, csms
+
+    def test_the_profile_names_the_station_and_a_slot_it_is_not_using(self) -> None:
+        ctx, csms = self._run(identity="STATION-XYZ", active_slot="2")
+        profile = [payload for action, payload in csms.sent if action == "SetNetworkProfile"][-1]
+        self.assertTrue(
+            profile["connectionData"]["ocppCsmsUrl"].endswith("/STATION-XYZ"),
+            profile["connectionData"]["ocppCsmsUrl"],
+        )
+        self.assertEqual(1, profile["configurationSlot"], "the profile went on the slot in use")
+        priority = [payload for action, payload in csms.sent if action == "SetVariables"][-1]
+        self.assertEqual("1,2", priority["setVariableData"][0]["attributeValue"])
+        self.assertEqual([], failed(ctx))
 
 
 if __name__ == "__main__":

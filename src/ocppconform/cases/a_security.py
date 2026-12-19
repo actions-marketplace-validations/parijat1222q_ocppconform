@@ -756,6 +756,36 @@ def _install_root(ctx: CaseContext) -> None:
     )
 
 
+def _station_identity(ctx: CaseContext) -> str:
+    """The identity the station connected with, or the configured one before it has.
+
+    A profile this suite installs points the station at a URL, and that URL has to name the
+    station itself: "/CP001" is the reference station's identity, and a station with any
+    other identity would be told to reconnect as somebody else.
+    """
+    session = ctx.csms.session
+    if session is not None and session.identity:
+        return session.identity
+    return ctx.cp.cfg.identity
+
+
+async def _network_slots(ctx: CaseContext) -> tuple[int, int]:
+    """The network configuration slot in use, and one that is not.
+
+    A new profile goes on a slot the station is not using, and the priority names both: a
+    case that writes slot 2 and a priority of "2,1" is asking the station to reconfigure
+    the slot it is running on whenever the station's active slot is 2. The active slot is
+    read from the station, with the device model's default of 1 as the fallback for a
+    station that will not say.
+    """
+    reported = await common.get_variable(ctx, "OCPPCommCtrlr", "ActiveNetworkProfile")
+    try:
+        active = int((reported or {}).get("attributeValue") or 1)
+    except (TypeError, ValueError):
+        active = 1
+    return active, (2 if active == 1 else 1)
+
+
 @case(
     id="TC_A_19_CS",
     block=BLOCK,
@@ -783,12 +813,14 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     _install_root(ctx)
     tls_listener = await ctx.csms.add_listener(tls_options=ServerOptions())
+    identity = _station_identity(ctx)
+    active_slot, new_slot = await _network_slots(ctx)
     before = ctx.csms.connection_count
     profile = {
-        "configurationSlot": 2,
+        "configurationSlot": new_slot,
         "connectionData": {
             "messageTimeout": 30,
-            "ocppCsmsUrl": f"{tls_listener.url}/CP001",
+            "ocppCsmsUrl": f"{tls_listener.url}/{identity}",
             "securityProfile": 2,
             "ocppInterface": "Wired0",
             "ocppVersion": "OCPP20",
@@ -797,7 +829,7 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
     }
     response = await ctx.send("SetNetworkProfile", profile)
     ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
-    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])
     status = results[0].get("attributeStatus") if results else None
     ctx.check(
         "SetVariablesResponse.attributeStatus is Accepted or RebootRequired",
@@ -824,7 +856,7 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
     value = (priority or {}).get("attributeValue") or ""
     ctx.check(
         "NetworkConfigurationPriority no longer contains the old slot",
-        "1" not in [part.strip() for part in value.split(",")],
+        str(active_slot) not in [part.strip() for part in value.split(",")],
         f"NetworkConfigurationPriority={value!r}",
     )
 
@@ -853,14 +885,16 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
 async def tc_a_20_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     tls_listener = await ctx.csms.add_listener(tls_options=ServerOptions())
+    identity = _station_identity(ctx)
+    active_slot, new_slot = await _network_slots(ctx)
     before = ctx.csms.connection_count
     response = await ctx.send(
         "SetNetworkProfile",
         {
-            "configurationSlot": 2,
+            "configurationSlot": new_slot,
             "connectionData": {
                 "messageTimeout": 30,
-                "ocppCsmsUrl": f"{tls_listener.url}/CP001",
+                "ocppCsmsUrl": f"{tls_listener.url}/{identity}",
                 "securityProfile": 2,
                 "ocppInterface": "Wired0",
                 "ocppVersion": "OCPP20",
@@ -869,7 +903,7 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
-    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])
     status = results[0].get("attributeStatus") if results else None
     ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for the new priority", status, "Rejected")
     await ctx.settle(0.4)
@@ -907,14 +941,16 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
     tls_listener = await ctx.csms.add_listener(
         tls_options=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem")
     )
+    identity = _station_identity(ctx)
+    active_slot, new_slot = await _network_slots(ctx)
     before = ctx.csms.connection_count
     response = await ctx.send(
         "SetNetworkProfile",
         {
-            "configurationSlot": 2,
+            "configurationSlot": new_slot,
             "connectionData": {
                 "messageTimeout": 30,
-                "ocppCsmsUrl": f"{tls_listener.url}/CP001",
+                "ocppCsmsUrl": f"{tls_listener.url}/{identity}",
                 "securityProfile": 3,
                 "ocppInterface": "Wired0",
                 "ocppVersion": "OCPP20",
@@ -923,7 +959,7 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
-    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])
     status = results[0].get("attributeStatus") if results else None
     ctx.check_equal(
         "SetVariablesResponse.attributeStatus is Rejected for the security profile 3 slot", status, "Rejected"
@@ -958,14 +994,16 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
 async def tc_a_22_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     plain = await ctx.csms.add_listener()
+    identity = _station_identity(ctx)
+    active_slot, new_slot = await _network_slots(ctx)
     before = ctx.csms.connection_count
     response = await ctx.send(
         "SetNetworkProfile",
         {
-            "configurationSlot": 2,
+            "configurationSlot": new_slot,
             "connectionData": {
                 "messageTimeout": 30,
-                "ocppCsmsUrl": f"{plain.url}/CP001",
+                "ocppCsmsUrl": f"{plain.url}/{identity}",
                 "securityProfile": 1,
                 "ocppInterface": "Wired0",
                 "ocppVersion": "OCPP20",
@@ -974,7 +1012,7 @@ async def tc_a_22_cs(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
-    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])
     status = results[0].get("attributeStatus") if results else None
     ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for a lower security profile", status, "Rejected")
     await ctx.settle(0.4)
