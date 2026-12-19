@@ -678,6 +678,35 @@ class ExternalChargePoint:
                 "here; a laboratory sets these before the run."
             )
 
+    async def restore_reservations(self) -> None:
+        """Cancel the reservations an earlier case made.
+
+        A reservation outlives the case that made it and makes the connector it holds
+        unavailable to the next case: a case that expects an empty connector meets one that
+        is already reserved, and the station answers Occupied for a reservation nobody
+        meant to leave. A lab clears the unit between cases; a CSMS cancels what it made.
+        """
+        for reservation_id in self._reservation_ids():
+            try:
+                await self.csms.call("CancelReservation", {"reservationId": reservation_id}, timeout=5)
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                self.errors.append(f"reservation restore: {type(exc).__name__}: {exc}")
+
+    def _reservation_ids(self) -> list[int]:
+        """Every reservation id this connection's CSMS was given, oldest first."""
+        actions: dict[str, str] = {}
+        for frame in getattr(self.csms.trace, "frames", []):
+            if frame.direction == "csms->cp" and frame.kind == "CALL":
+                actions[frame.unique_id] = frame.action
+        ids: list[int] = []
+        for frame in getattr(self.csms.trace, "frames", []):
+            if frame.kind != "CALLRESULT" or actions.get(frame.unique_id) != "ReserveNow":
+                continue
+            reservation_id = (frame.payload or {}).get("reservationId")
+            if isinstance(reservation_id, int) and reservation_id not in ids:
+                ids.append(reservation_id)
+        return ids
+
     async def restore_certificates(self) -> None:
         """Delete the certificates an earlier case installed.
 
@@ -838,6 +867,15 @@ class ExternalChargePoint:
                 )
         except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
             self.errors.append(f"connector restore: {type(exc).__name__}: {exc}")
+
+    def connector_states(self) -> dict[tuple[int, int], str]:
+        """The last status each connector reported on this connection.
+
+        A case that needs a connector in a particular state cannot read the station's own
+        table, but the statuses the station sent are the CSMS's record of it, and they
+        outlive the case that caused them.
+        """
+        return self._connector_states()
 
     def _connector_states(self) -> dict[tuple[int, int], str]:
         """The last status each connector reported on this connection."""

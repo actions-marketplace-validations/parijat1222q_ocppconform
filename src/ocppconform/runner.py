@@ -627,6 +627,10 @@ class SuiteRunner:
                     # a busy connector answers ChangeAvailability with Scheduled, so the
                     # connector restore below could not put anything back. End it first.
                     try:
+                        await cp.restore_reservations()
+                    except Exception as exc:
+                        cp.errors.append(f"could not cancel the reservations a case made: {exc}")
+                    try:
                         await cp.restore_certificates()
                     except Exception as exc:
                         cp.errors.append(f"could not remove the certificates a case installed: {exc}")

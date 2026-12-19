@@ -1828,6 +1828,11 @@ async def tc_k_56_cs(ctx: CaseContext) -> None:
 )
 async def run_k_24_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if 2 not in {evse_id for evse_id, _ in ctx.cp.cfg.connectors}:
+        ctx.skip(
+            "the case needs a second EVSE to hold the other profile; this station has one, "
+            "and a CSMS cannot add an EVSE to it"
+        )
     for evse_id in (1, 2):
         response = await ctx.send(
             "SetChargingProfile",
