@@ -163,6 +163,13 @@ def decode(text: str) -> Message:
             raise FrameError(f"unknown CALLERROR code {code!r}")
         if not isinstance(description, str):
             raise FrameError("CALLERROR description must be a string")
+        if not isinstance(details, dict):
+            # OCPP-J gives errorDetails a JSON object, {} when there is nothing to add.
+            # A null, a string or an array there was read without a look, so a case that
+            # only asserts the error code passed over a malformed frame.
+            raise FrameError(
+                f"CALLERROR errorDetails must be a JSON object, got {type(details).__name__}"
+            )
         return CallError(unique_id, code, description, details)
     raise FrameError(f"unknown message type {message_type!r}")
 
