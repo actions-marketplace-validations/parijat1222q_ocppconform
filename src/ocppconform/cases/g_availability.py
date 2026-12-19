@@ -493,6 +493,10 @@ async def tc_g_21_cs(ctx: CaseContext) -> None:
         expected_check="G20: no charge starts through that connector",
         station_switch="lock_failure_charges_anyway",
     ),
+    # The lock is a physical mechanism: an external station cannot be asked to fail it, and
+    # the attribute the case reaches for is not on ExternalChargePoint, so without this the
+    # case is attempted and errors instead of being marked as needing a rig.
+    needs_physical_action=True,
 )
 async def tc_g_20_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)

@@ -562,3 +562,28 @@ class ExternalStationPasswordCaseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhysicalActionFlagTest(unittest.TestCase):
+    """TC_G_20_CS needs hands, and says so instead of erroring on a station that has none.
+
+    The case fails the connector's plug retention lock. That is a physical mechanism: the
+    attribute it calls is on the suite's reference station and not on ExternalChargePoint, so
+    on a real station the case raised StationInternal and the runner turned it into an error.
+    The flag is what makes it a named skip instead, and it has to be on the case because only
+    the case knows what it asks the station to do.
+    """
+
+    def test_the_lock_failure_case_is_marked_as_needing_a_physical_action(self) -> None:
+        from ocppconform.cases import all_cases
+
+        case = next(case for case in all_cases() if case.id == "TC_G_20_CS")
+        self.assertTrue(case.needs_physical_action, "TC_G_20_CS would be attempted on a real station")
+
+    def test_an_external_station_cannot_fail_its_lock(self) -> None:
+        """The fact the flag rests on: the attribute is not on an external station."""
+        from ocppconform import external
+
+        csms = FakeCSMS()
+        station = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        self.assertFalse(hasattr(station, "connector_lock_failure"))
