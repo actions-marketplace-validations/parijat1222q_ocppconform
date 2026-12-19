@@ -34,3 +34,11 @@ class Edition4ProvisioningTest(unittest.TestCase):
             "B21: the connector that held the transaction reports Occupied",
             "B21: other connectors of the same EVSE report Available or Unavailable",
         )
+
+    def test_b22_edition4_lets_other_connectors_be_unavailable(self) -> None:
+        self.assert_passes(
+            "TC_B_22_CS",
+            4,
+            "B22: other connectors of the same EVSE report Available or Unavailable",
+            "B22: the AvailabilityState NotifyEvent covers the connector and the others",
+        )

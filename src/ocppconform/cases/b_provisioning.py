@@ -1238,6 +1238,28 @@ async def tc_b_22_cs(ctx: CaseContext) -> None:
         statuses.get(1),
         "Occupied",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 lets the other connectors of the same EVSE report Available or
+        # Unavailable at step 7; Edition 3 required Available for them, and that branch is
+        # unchanged.
+        others = {key: value for key, value in statuses.items() if key != 1}
+        ctx.check(
+            "B22: other connectors of the same EVSE report Available or Unavailable",
+            bool(others) and all(value in ("Available", "Unavailable") for value in others.values()),
+            f"other connectors={others}",
+        )
+        availability = [
+            event.get("actualValue")
+            for frame in ctx.cp_calls("NotifyEvent")
+            for event in (frame.payload or {}).get("eventData") or []
+            if (event.get("component") or {}).get("name") == "Connector"
+            and (event.get("variable") or {}).get("name") == "AvailabilityState"
+        ]
+        ctx.check(
+            "B22: the AvailabilityState NotifyEvent covers the connector and the others",
+            "Occupied" in availability and any(value in ("Available", "Unavailable") for value in availability),
+            f"availability values={availability}",
+        )
 
 
 @case(
