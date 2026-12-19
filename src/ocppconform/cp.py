@@ -7332,7 +7332,9 @@ class ReferenceChargePoint:
         )
         if chosen is None or self.faults.on("display_language_preference_ignored"):
             return
-        entries = message.get("message") or []
+        content = message.get("message")
+        # 2.1 carries one MessageContentType; 2.0.1 and 1.6 carry a list.
+        entries = content if isinstance(content, list) else ([content] if content else [])
         if entries:
             entries[0]["content"] = chosen.get("content")
             entries[0]["language"] = chosen.get("language")
