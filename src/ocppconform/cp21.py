@@ -72,7 +72,6 @@ class ReferenceChargePoint21(ReferenceChargePoint):
     validates_inbound_payloads = True
     # 2.1 schedules carry the operation mode and the discharge limit of each period.
     schedule_operation_mode = True
-    reserve_now_evse_field = "evse"
     der_variables = True
     extra_variables = VARIABLES_21
 

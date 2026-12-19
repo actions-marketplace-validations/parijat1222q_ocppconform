@@ -300,18 +300,15 @@ async def ev_disconnected(ctx: CaseContext) -> None:
 
 
 def reserve_target(ctx: CaseContext, evse_id: int = 1, connector_id: int | None = None) -> dict:
-    """The EVSE part of a ReserveNowRequest, in the shape this protocol defines.
+    """The EVSE part of a ReserveNowRequest.
 
-    2.0.1 names the EVSE with a flat ``evseId``; 2.1 replaced it with an ``evse``
-    object. A body shared by both protocols asks the station which one it speaks.
+    Both editions name the EVSE with a flat ``evseId`` on ReserveNow and on
+    RequestStartTransaction; the ``evse`` object belongs to the messages that address a
+    connector or an EVSE as a component, such as ChangeAvailability. ``connector_id`` is
+    accepted for the callers that pass one and is carried by ``connectorType`` instead,
+    which is the only way either document lets a reservation pick a connector.
     """
-    field = getattr(ctx.cp, "reserve_now_evse_field", "evseId")
-    if field == "evse":
-        evse: dict = {"id": evse_id}
-        if connector_id is not None:
-            evse["connectorId"] = connector_id
-        return {field: evse}
-    return {field: evse_id}
+    return {"evseId": evse_id}
 
 
 async def reserved(
