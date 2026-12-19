@@ -23,6 +23,15 @@ DOC = "Part 6 (2023-06-30)"
 
 NEW_PASSWORD = "ocppconform-NewPass-2026"
 
+#: How long a station may take to reboot and dial in again. A station that resets on a
+#: RemoteReset takes tens of seconds, not the six this suite used to allow: a lab waits
+#: for the unit, and a window shorter than the reboot fails a station that is doing what
+#: it was told.
+REBOOT_WINDOW_S = 120.0
+
+#: A case that waits out a reboot has to be allowed to finish after it.
+REBOOT_CASE_TIMEOUT_S = REBOOT_WINDOW_S + 60.0
+
 
 def _session_tls(ctx: CaseContext):
     session = ctx.csms.session
@@ -380,9 +389,10 @@ async def tc_a_09_cs(ctx: CaseContext) -> None:
     assertions=(
         "SetVariablesResponse.attributeStatus is Rejected for a 10-character password",
         "the charge point reconnects after a reset",
-        "the new connection still uses the configured password",
+        "the new connection still uses the password the station was configured with",
         "the boot on that connection is accepted",
     ),
+    timeout=REBOOT_CASE_TIMEOUT_S,
     fault=FaultSpec(
         name="password_short_accepted",
         description="Accepts a BasicAuthPassword shorter than the 16 characters the specification requires.",
@@ -392,7 +402,16 @@ async def tc_a_09_cs(ctx: CaseContext) -> None:
 )
 async def tc_a_10_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    old_password = ctx.cp.cfg.basic_auth_password
+    # The password is the station's own, not the suite's default: a station under test is
+    # configured by whoever runs the suite, and the only place its password is visible
+    # here is the connection it just made.
+    first_session = ctx.csms.session
+    old_password = first_session.basic_auth.password if first_session is not None else None
+    if not old_password:
+        ctx.skip(
+            "the station connected without HTTP Basic credentials, so there is no password "
+            "to compare the new connection against"
+        )
     before = ctx.csms.connection_count
     results = await common.set_variables(ctx, [("SecurityCtrlr", "BasicAuthPassword", "short-pass")])
     status = results[0].get("attributeStatus") if results else None
@@ -400,13 +419,21 @@ async def tc_a_10_cs(ctx: CaseContext) -> None:
 
     await ctx.send("Reset", {"type": "Immediate"})
     try:
-        session = await ctx.csms.wait_for_cp(timeout=6.0, after=before)
+        session = await ctx.csms.wait_for_cp(timeout=REBOOT_WINDOW_S, after=before)
     except Exception:  # noqa: BLE001
         session = None
-    ctx.check("the charge point reconnects after a reset", session is not None, "no reconnect within 6s")
+    ctx.check(
+        "the charge point reconnects after a reset",
+        session is not None,
+        f"no reconnect within {REBOOT_WINDOW_S:g}s",
+    )
     if session is None:
         return
-    ctx.check_equal("the new connection still uses the configured password", session.basic_auth.password, old_password)
+    ctx.check_equal(
+        "the new connection still uses the password the station was configured with",
+        session.basic_auth.password,
+        old_password,
+    )
     await ctx.settle(0.3)
     ctx.check_equal("the boot on that connection is accepted", ctx.cp.registration_status, "Accepted")
 

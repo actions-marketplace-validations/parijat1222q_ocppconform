@@ -115,6 +115,7 @@ def case(
     csms_tls: ServerOptions | None = None,
     prepare: Callable[[MockCSMS], Awaitable[dict | None]] | None = None,
     skips_payload_check: bool = False,
+    timeout: float | None = None,
 ):
     def decorator(fn: Callable[[CaseContext], Awaitable[None]]):
         if fault is not None:
@@ -142,6 +143,7 @@ def case(
                 csms_tls=csms_tls,
                 prepare=prepare,
                 skips_payload_check=skips_payload_check,
+                timeout=timeout,
             )
         )
         return fn

@@ -527,5 +527,38 @@ class ExternalTlsListenerCaseTest(unittest.TestCase):
         self.assertIn("TLS listener", case.error or "")
 
 
+class ExternalStationPasswordCaseTest(unittest.TestCase):
+    """TC_A_10_CS judges the password the station uses, not the suite's own default.
+
+    A station under test is configured by whoever runs the suite: its BasicAuthPassword is
+    its own, and the suite never sees it except on the connection the station opens. The
+    case used to compare the password on the new connection against
+    ``ctx.cp.cfg.basic_auth_password``, which is the reference station's fixture password
+    and means nothing on a station somebody else configured, so a conformant station
+    failed the check.
+    """
+
+    def test_the_password_the_station_kept_is_the_one_it_connected_with(self) -> None:
+        station = ChargePointConfig(identity="CP001", basic_auth_password="Station-Own-Pass-2026")
+        result = run_external_against_reference_station(
+            find(["TC_A_10_CS"]), port=9478, station_config=station
+        )
+        case = result.cases[0]
+        failed = [(check.name, check.detail) for check in case.checks if not check.ok]
+        self.assertEqual(case.status, "pass", failed)
+        self.assertIn(
+            "the new connection still uses the password the station was configured with",
+            {check.name for check in case.checks},
+        )
+
+    def test_the_reconnect_window_covers_a_real_reboot(self) -> None:
+        from ocppconform.cases import a_security
+
+        self.assertGreaterEqual(a_security.REBOOT_WINDOW_S, 60.0)
+        case = next(case for case in find(["TC_A_10_CS"]))
+        self.assertIsNotNone(case.timeout, "the case declares no timeout, so the suite default cuts the wait")
+        self.assertGreater(case.timeout or 0.0, a_security.REBOOT_WINDOW_S)
+
+
 if __name__ == "__main__":
     unittest.main()
