@@ -627,6 +627,14 @@ class SuiteRunner:
                     # a busy connector answers ChangeAvailability with Scheduled, so the
                     # connector restore below could not put anything back. End it first.
                     try:
+                        await cp.restore_certificates()
+                    except Exception as exc:
+                        cp.errors.append(f"could not remove the certificates a case installed: {exc}")
+                    try:
+                        await cp.restore_charging_profiles()
+                    except Exception as exc:
+                        cp.errors.append(f"could not clear the charging profiles a case left: {exc}")
+                    try:
                         await cp.restore_transactions()
                     except Exception as exc:
                         cp.errors.append(f"could not end a transaction an earlier case left open: {exc}")

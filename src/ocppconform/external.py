@@ -678,6 +678,62 @@ class ExternalChargePoint:
                 "here; a laboratory sets these before the run."
             )
 
+    async def restore_certificates(self) -> None:
+        """Delete the certificates an earlier case installed.
+
+        A certificate a case installs stays installed, so the next case that asks the
+        station what it holds gets a list it did not start with, and a case asserting that
+        nothing is installed fails for a reason it did not cause. Only a run that installed
+        a certificate is cleaned up: the station's own provisioned certificates are not the
+        suite's to delete, and a run that installed none leaves them alone.
+        """
+        if not self._certificates_installed_this_run():
+            return
+        try:
+            response = await self.csms.call("GetInstalledCertificateIds", {}, timeout=5)
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            self.errors.append(f"certificate restore: {type(exc).__name__}: {exc}")
+            return
+        for chain in (response or {}).get("certificateHashDataChain") or []:
+            hash_data = chain.get("certificateHashData") or {}
+            if not hash_data:
+                continue
+            try:
+                await self.csms.call("DeleteCertificate", {"certificateHashData": hash_data}, timeout=5)
+            except Exception as exc:  # noqa: BLE001
+                self.errors.append(f"certificate restore: {type(exc).__name__}: {exc}")
+
+    def _certificates_installed_this_run(self) -> bool:
+        """Whether this run sent an InstallCertificate at all."""
+        for frame in getattr(self.csms.trace, "frames", []):
+            if (
+                frame.direction == "csms->cp"
+                and frame.kind == "CALL"
+                and frame.action == "InstallCertificate"
+            ):
+                return True
+        return False
+
+    async def restore_charging_profiles(self) -> None:
+        """Clear the charging profiles an earlier case installed.
+
+        A profile outlives the case that set it: the station applies it to the next case's
+        session, which then meets a limit or a schedule nobody asked for and fails a check
+        it did not cause. A lab clears the unit between cases; a CSMS does the same with
+        ClearChargingProfile and no criteria, which the specification defines as every
+        profile the station holds.
+        """
+        try:
+            response = await self.csms.call("ClearChargingProfile", {}, timeout=5)
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            self.errors.append(f"charging profile restore: {type(exc).__name__}: {exc}")
+            return
+        status = (response or {}).get("status")
+        if status not in (None, "Accepted", "Unknown"):
+            self.errors.append(
+                f"charging profile restore: the station answered {status} to ClearChargingProfile"
+            )
+
     async def restore_transactions(self, timeout: float = 10.0) -> None:
         """End a transaction an earlier case left running, the way a lab clears the unit.
 
