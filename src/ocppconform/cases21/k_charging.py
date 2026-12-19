@@ -57,6 +57,19 @@ from . import case21
 
 BLOCK = "K"
 
+def _schedule(profile: dict) -> dict:
+    """The first charging schedule of a profile.
+
+    OCPP 2.1 made ChargingProfileType.chargingSchedule an array, so a profile a station
+    reports carries a list where 2.0.1 carried one object. The assertions here are about a
+    schedule's contents, so they read the first one whichever shape arrives.
+    """
+    schedule = (profile or {}).get("chargingSchedule")
+    if isinstance(schedule, list):
+        return schedule[0] if schedule else {}
+    return schedule or {}
+
+
 @case21(
     id="TC_K_04_CS",
     block=BLOCK,
@@ -1614,7 +1627,7 @@ async def tc_k_103_cs_21(ctx: CaseContext) -> None:
         await ctx.settle(0.3)
         reports = [frame.payload or {} for frame in ctx.cp_calls("ReportChargingProfiles")]
     starts = [
-        ((item.get("chargingSchedule") or {}).get("startSchedule"))
+        _schedule(item).get("startSchedule")
         for report in reports
         for item in (report.get("chargingProfile") or [])
         if item.get("id") == 1031
@@ -1917,7 +1930,7 @@ async def tc_k_121_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("K121: the profile is reported", report.get("status"), "Accepted")
     await ctx.settle(0.4)
     profile = _reported_profile(ctx, 12101)
-    periods = ((profile.get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
+    periods = _schedule(profile).get("chargingSchedulePeriod") or [{}]
     ctx.check_equal("K121: the reported profile carries the setpoint the CSMS sent", periods[0].get("limit"), 6.0)
     ctx.check("K121: the reported profile carries the time of the pull", bool(profile.get("dynUpdateTime")), f"profile={profile}")
 
@@ -2264,7 +2277,7 @@ async def tc_k_124_cs_21(ctx: CaseContext) -> None:
     first = await reported(12401)
     ctx.check("K124: the report carries an external constraint", bool(first), "no constraint reported")
     if first:
-        periods = ((first[0].get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
+        periods = _schedule(first[0]).get("chargingSchedulePeriod") or [{}]
         ctx.check_equal(
             "K124: the report carries the external constraint with the limit the EMS set",
             periods[0].get("limit"),
@@ -2278,7 +2291,7 @@ async def tc_k_124_cs_21(ctx: CaseContext) -> None:
         profile
         for profile in second
         if profile.get("id") != first_id
-        and (((profile.get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}])[0].get("limit")
+        and (_schedule(profile).get("chargingSchedulePeriod") or [{}])[0].get("limit")
         == 7.0
     ]
     ctx.check(
@@ -2287,7 +2300,7 @@ async def tc_k_124_cs_21(ctx: CaseContext) -> None:
         f"first_id={first_id} second={[(p.get('id'), p.get('chargingSchedule')) for p in second]}",
     )
     if fresh:
-        periods = ((fresh[0].get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
+        periods = _schedule(fresh[0]).get("chargingSchedulePeriod") or [{}]
         ctx.check_equal("K124: the new limit is the one the EMS set", periods[0].get("limit"), 7.0)
 
 
@@ -2355,7 +2368,7 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
         ctx.check_equal(f"K125: {label} is accepted", answer.get("status"), "Accepted")
     if ctx.cp.faults.on("dynamic_profile_flattened"):
         for stored in ctx.cp.charging_profiles.values():
-            for period in ((stored.get("chargingSchedule") or {}).get("chargingSchedulePeriod") or []):
+            for period in (_schedule(stored).get("chargingSchedulePeriod") or []):
                 period.pop("operationMode", None)
     answer = await ctx.send("GetChargingProfiles", {"requestId": 12501, "chargingProfile": {"evseId": 0}})
     ctx.check_equal("K125: GetChargingProfiles answers", answer.get("status"), "Accepted")
@@ -2367,7 +2380,7 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
         for profile in ((frame.payload or {}).get("chargingProfile") or [])
     }
     ctx.check_equal("K125: both profiles are reported for the station", sorted(profiles), [1251, 1252])
-    first = ((profiles.get(1251) or {}).get("chargingSchedule") or {}).get("chargingSchedulePeriod") or [{}]
+    first = _schedule(profiles.get(1251)).get("chargingSchedulePeriod") or [{}]
     ctx.check(
         "K125: the setpoint profile keeps its operation mode and its setpoint without a limit",
         first[0].get("operationMode") == "ExternalSetpoint"
@@ -2375,7 +2388,7 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
         and first[0].get("limit") is None,
         f"period={first[0]}",
     )
-    second = ((profiles.get(1252) or {}).get("chargingSchedule") or {}).get("chargingSchedulePeriod") or [{}]
+    second = _schedule(profiles.get(1252)).get("chargingSchedulePeriod") or [{}]
     ctx.check(
         "K125: the limits profile keeps its operation mode and its limit without a setpoint",
         second[0].get("operationMode") == "ExternalLimits"
@@ -2649,10 +2662,13 @@ async def tc_k_129_cs_21(ctx: CaseContext) -> None:
         reported.get("chargingProfilePurpose"),
         expected.get("chargingProfilePurpose"),
     )
+    # The reported profile carries its schedule as an array in 2.1, the set request as one
+    # object, so both sides go through _schedule(): the assertion is still "the schedule
+    # that came back is the schedule that was set".
     ctx.check_equal(
         "K129: the reported schedule is the one that was set",
-        reported.get("chargingSchedule"),
-        expected.get("chargingSchedule"),
+        _schedule(reported),
+        _schedule(expected),
     )
 
 
@@ -2746,7 +2762,7 @@ async def tc_k_136_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("K136: the profile can be read back", report.get("status"), "Accepted")
     await ctx.settle(0.3)
     reported = _reported_profile(ctx, 13601)
-    start = ((reported.get("chargingSchedule") or {}).get("startSchedule"))
+    start = _schedule(reported).get("startSchedule")
     try:
         parsed = datetime.fromisoformat(str(start).replace("Z", "+00:00")) if start else None
     except ValueError:
@@ -3146,7 +3162,7 @@ async def tc_k_113_cs_21(ctx: CaseContext) -> None:
     if schedules:
         latest = schedules[-1]
         ctx.check_equal("K113: the station names the schedule it selected", latest.get("selectedChargingScheduleId"), 2)
-        periods = ((latest.get("chargingSchedule") or {}).get("chargingSchedulePeriod")) or [{}]
+        periods = _schedule(latest).get("chargingSchedulePeriod") or [{}]
         ctx.check_equal("K113: the schedule it hands over is the one it selected", periods[0].get("limit"), 10.0)
         ctx.check_equal("K113: the schedule names the EVSE", latest.get("evseId"), ctx.cp.cfg.evse_id)
 
