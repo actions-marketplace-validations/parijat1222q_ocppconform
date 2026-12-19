@@ -1362,6 +1362,7 @@ def _profile(slot: int, url: str, security_profile: int = 1) -> dict:
     return {
         "configurationSlot": slot,
         "connectionData": {
+            "ocppTransport": "JSON",
             "messageTimeout": 30,
             "ocppCsmsUrl": url,
             "securityProfile": security_profile,

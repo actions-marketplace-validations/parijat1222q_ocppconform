@@ -791,6 +791,7 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
     profile = {
         "configurationSlot": new_slot,
         "connectionData": {
+            "ocppTransport": "JSON",
             "messageTimeout": 30,
             "ocppCsmsUrl": f"{tls_listener.url}/{identity}",
             "securityProfile": 2,
@@ -864,6 +865,7 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
         {
             "configurationSlot": new_slot,
             "connectionData": {
+                "ocppTransport": "JSON",
                 "messageTimeout": 30,
                 "ocppCsmsUrl": f"{tls_listener.url}/{identity}",
                 "securityProfile": 2,
@@ -919,6 +921,7 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
         {
             "configurationSlot": new_slot,
             "connectionData": {
+                "ocppTransport": "JSON",
                 "messageTimeout": 30,
                 "ocppCsmsUrl": f"{tls_listener.url}/{identity}",
                 "securityProfile": 3,
@@ -971,6 +974,7 @@ async def tc_a_22_cs(ctx: CaseContext) -> None:
         {
             "configurationSlot": new_slot,
             "connectionData": {
+                "ocppTransport": "JSON",
                 "messageTimeout": 30,
                 "ocppCsmsUrl": f"{plain.url}/{identity}",
                 "securityProfile": 1,
