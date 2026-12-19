@@ -587,3 +587,42 @@ class PhysicalActionFlagTest(unittest.TestCase):
         csms = FakeCSMS()
         station = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
         self.assertFalse(hasattr(station, "connector_lock_failure"))
+
+
+class LockFailureWireCheckTest(unittest.TestCase):
+    """TC_G_20_CS reads the wire, not the station's own transaction object.
+
+    The check was ctx.cp.transaction is None, which is the reference station's internal state:
+    an external station does not have it, and a station whose start point is Authorized or
+    EVConnected legitimately has a transaction open while it still refuses to charge through a
+    connector whose lock has failed. The document's assertion is about the wire - no
+    TransactionEvent reports the session charging - so the fault that charges anyway has to be
+    caught there.
+    """
+
+    def test_the_fault_that_charges_anyway_fails_the_wire_check(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import build
+        from ocppconform.runner import SuiteRunner
+
+        case = next(case for case in all_cases() if case.id == "TC_G_20_CS")
+        clean = asyncio.run(SuiteRunner(case_timeout=60).run_case(case))
+        self.assertEqual("pass", clean.status, [c.name for c in clean.checks if not c.ok])
+        faulted = asyncio.run(
+            SuiteRunner(case_timeout=60, faults=build(["lock_failure_charges_anyway"])).run_case(case)
+        )
+        self.assertEqual("fail", faulted.status)
+        self.assertIn(
+            "G20: no charge starts through that connector",
+            [check.name for check in faulted.checks if not check.ok],
+        )
+
+    def test_the_case_does_not_read_the_stations_transaction_object(self) -> None:
+        """The object that made the case error on a real station is not consulted any more."""
+        import inspect
+
+        from ocppconform.cases.g_availability import tc_g_20_cs
+
+        source = inspect.getsource(tc_g_20_cs)
+        self.assertNotIn("ctx.cp.transaction is None", source, "the case still reads the station's own transaction")
+        self.assertIn('"Charging" not in states', source, "the case no longer checks the wire for a charge")

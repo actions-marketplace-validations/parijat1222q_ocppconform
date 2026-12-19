@@ -593,8 +593,18 @@ async def tc_g_20_cs(ctx: CaseContext) -> None:
     await common.ev_connected_pre_session(ctx)
     await ctx.cp.start_energy_transfer()
     await ctx.settle(0.4)
+    # The wire, not the station's own bookkeeping: ctx.cp.transaction is the reference
+    # station's object, which an external station does not have, and a station whose start
+    # point is Authorized or EVConnected legitimately has a transaction open while it still
+    # refuses to charge through a connector whose lock has failed. What the document asks for
+    # is that no TransactionEvent reports the session charging.
+    states = [
+        (event.get("transactionInfo") or {}).get("chargingState")
+        for frame in ctx.cp_calls("TransactionEvent")
+        for event in [frame.payload or {}]
+    ]
     ctx.check(
         "G20: no charge starts through that connector",
-        ctx.cp.transaction is None,
-        f"transaction={ctx.cp.transaction}",
+        "Charging" not in states,
+        f"chargingStates={states}",
     )
