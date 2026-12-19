@@ -54,6 +54,7 @@ from ..cases.k_edition4 import (
 )
 from ..cases.k_edition4 import run_k_53_cs, run_k_54_cs, run_k_56_cs, run_k_57_cs, run_k_58_cs
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "K"
 
@@ -274,6 +275,7 @@ async def tc_k_08_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_39_cs_21(ctx: CaseContext) -> None:
     await run_k_39_cs(ctx)
+    check_station_payloads(ctx, "tc_k_39_cs_21")
 
 
 @case21(
@@ -299,6 +301,7 @@ async def tc_k_39_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_40_cs_21(ctx: CaseContext) -> None:
     await run_k_40_cs(ctx)
+    check_station_payloads(ctx, "tc_k_40_cs_21")
 
 
 @case21(
@@ -319,6 +322,7 @@ async def tc_k_40_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_47_cs_21(ctx: CaseContext) -> None:
     await run_k_47_cs(ctx)
+    check_station_payloads(ctx, "tc_k_47_cs_21")
 
 
 @case21(
@@ -344,6 +348,7 @@ async def tc_k_47_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_01_cs_21(ctx: CaseContext) -> None:
     await run_k_01_cs(ctx)
+    check_station_payloads(ctx, "tc_k_01_cs_21")
 
 
 @case21(
@@ -368,6 +373,7 @@ async def tc_k_01_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_10_cs_21(ctx: CaseContext) -> None:
     await run_k_10_cs(ctx)
+    check_station_payloads(ctx, "tc_k_10_cs_21")
 
 
 @case21(
@@ -389,6 +395,7 @@ async def tc_k_10_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_29_cs_21(ctx: CaseContext) -> None:
     await run_k_29_cs(ctx)
+    check_station_payloads(ctx, "tc_k_29_cs_21")
 
 
 @case21(
@@ -410,6 +417,7 @@ async def tc_k_29_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_30_cs_21(ctx: CaseContext) -> None:
     await run_k_30_cs(ctx)
+    check_station_payloads(ctx, "tc_k_30_cs_21")
 
 
 @case21(
@@ -430,6 +438,7 @@ async def tc_k_30_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_32_cs_21(ctx: CaseContext) -> None:
     await run_k_32_cs(ctx)
+    check_station_payloads(ctx, "tc_k_32_cs_21")
 
 
 @case21(    id="TC_K_31_CS",
@@ -449,6 +458,7 @@ async def tc_k_32_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_31_cs_21(ctx: CaseContext) -> None:
     await run_k_31_cs(ctx)
+    check_station_payloads(ctx, "tc_k_31_cs_21")
 
 
 @case21(    id="TC_K_33_CS",
@@ -468,6 +478,7 @@ async def tc_k_31_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_33_cs_21(ctx: CaseContext) -> None:
     await run_k_33_cs(ctx)
+    check_station_payloads(ctx, "tc_k_33_cs_21")
 
 
 @case21(    id="TC_K_35_CS",
@@ -487,6 +498,7 @@ async def tc_k_33_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_35_cs_21(ctx: CaseContext) -> None:
     await run_k_35_cs(ctx)
+    check_station_payloads(ctx, "tc_k_35_cs_21")
 
 
 @case21(    id="TC_K_36_CS",
@@ -506,6 +518,7 @@ async def tc_k_35_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_36_cs_21(ctx: CaseContext) -> None:
     await run_k_36_cs(ctx)
+    check_station_payloads(ctx, "tc_k_36_cs_21")
 
 
 @case21(    id="TC_K_19_CS",
@@ -525,6 +538,7 @@ async def tc_k_36_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_19_cs_21(ctx: CaseContext) -> None:
     await run_k_19_cs(ctx)
+    check_station_payloads(ctx, "tc_k_19_cs_21")
 
 
 @case21(    id="TC_K_21_CS",
@@ -545,6 +559,7 @@ async def tc_k_19_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_21_cs_21(ctx: CaseContext) -> None:
     await run_k_21_cs(ctx)
+    check_station_payloads(ctx, "tc_k_21_cs_21")
 
 
 @case21(    id="TC_K_22_CS",
@@ -565,6 +580,7 @@ async def tc_k_21_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_22_cs_21(ctx: CaseContext) -> None:
     await run_k_22_cs(ctx)
+    check_station_payloads(ctx, "tc_k_22_cs_21")
 
 
 @case21(    id="TC_K_23_CS",
@@ -584,6 +600,7 @@ async def tc_k_22_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_23_cs_21(ctx: CaseContext) -> None:
     await run_k_23_cs(ctx)
+    check_station_payloads(ctx, "tc_k_23_cs_21")
 
 
 @case21(    id="TC_K_34_CS",
@@ -603,6 +620,7 @@ async def tc_k_23_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_34_cs_21(ctx: CaseContext) -> None:
     await run_k_34_cs(ctx)
+    check_station_payloads(ctx, "tc_k_34_cs_21")
 
 
 @case21(    id="TC_K_42_CS",
@@ -622,6 +640,7 @@ async def tc_k_34_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_42_cs_21(ctx: CaseContext) -> None:
     await run_k_42_cs(ctx)
+    check_station_payloads(ctx, "tc_k_42_cs_21")
 
 
 @case21(    id="TC_K_60_CS",
@@ -644,6 +663,7 @@ async def tc_k_42_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_60_cs_21(ctx: CaseContext) -> None:
     await run_k_60_cs(ctx)
+    check_station_payloads(ctx, "tc_k_60_cs_21")
 
 
 @case21(    id="TC_K_03_CS",
@@ -663,6 +683,7 @@ async def tc_k_60_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_03_cs_21(ctx: CaseContext) -> None:
     await run_k_03_cs(ctx)
+    check_station_payloads(ctx, "tc_k_03_cs_21")
 
 
 @case21(    id="TC_K_06_CS",
@@ -686,6 +707,7 @@ async def tc_k_03_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_06_cs_21(ctx: CaseContext) -> None:
     await run_k_06_cs(ctx)
+    check_station_payloads(ctx, "tc_k_06_cs_21")
 
 
 @case21(    id="TC_K_09_CS",
@@ -710,6 +732,7 @@ async def tc_k_06_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_09_cs_21(ctx: CaseContext) -> None:
     await run_k_09_cs(ctx)
+    check_station_payloads(ctx, "tc_k_09_cs_21")
 
 
 @case21(    id="TC_K_41_CS",
@@ -733,6 +756,7 @@ async def tc_k_09_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_41_cs_21(ctx: CaseContext) -> None:
     await run_k_41_cs(ctx)
+    check_station_payloads(ctx, "tc_k_41_cs_21")
 
 
 @case21(    id="TC_K_37_CS",
@@ -753,6 +777,7 @@ async def tc_k_41_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_37_cs_21(ctx: CaseContext) -> None:
     await run_k_37_cs(ctx)
+    check_station_payloads(ctx, "tc_k_37_cs_21")
 
 
 @case21(    id="TC_K_13_CS",
@@ -772,6 +797,7 @@ async def tc_k_37_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_13_cs_21(ctx: CaseContext) -> None:
     await run_k_13_cs(ctx)
+    check_station_payloads(ctx, "tc_k_13_cs_21")
 
 
 @case21(    id="TC_K_28_CS",
@@ -796,6 +822,7 @@ async def tc_k_13_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_28_cs_21(ctx: CaseContext) -> None:
     await run_k_28_cs(ctx)
+    check_station_payloads(ctx, "tc_k_28_cs_21")
 
 
 @case21(
@@ -1017,6 +1044,7 @@ async def tc_k_105_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "K105: GetChargingProfiles reports the profile after the reboot", report.get("status"), "Accepted"
     )
+    check_station_payloads(ctx, "tc_k_105_cs_21")
 
 
 @case21(
@@ -1115,6 +1143,7 @@ async def tc_k_100_cs_21(ctx: CaseContext) -> None:
     )
     await set_profile(profile(2, 1, 4.0, max_offline=2), "the refreshed profile with maxOfflineDuration")
     ctx.check_equal("K100: a profile set again after the reconnect applies", await limit_now(), 4.0)
+    check_station_payloads(ctx, "tc_k_100_cs_21")
 
 
 @case21(
@@ -1173,6 +1202,7 @@ async def tc_k_52_cs_21(ctx: CaseContext) -> None:
         "ChargingStationExternalConstraints" in purposes,
         f"purposes={purposes}",
     )
+    check_station_payloads(ctx, "tc_k_52_cs_21")
 
 
 def _priority_profile(profile_id: int, evse_id: int, **extra) -> dict:
@@ -1255,6 +1285,7 @@ async def tc_k_104_cs_21(ctx: CaseContext) -> None:
         (discharging.get("statusInfo") or {}).get("reasonCode"),
         "InvalidSchedule",
     )
+    check_station_payloads(ctx, "tc_k_104_cs_21")
 
 
 def _delay_profile(profile_id: int, purpose: str, delay: int) -> dict:
@@ -1326,6 +1357,7 @@ async def tc_k_107_cs_21(ctx: CaseContext) -> None:
             plain.get("status"),
             "Accepted",
         )
+    check_station_payloads(ctx, "tc_k_107_cs_21")
 
 
 def _constraint_band(band: str):
@@ -1395,6 +1427,7 @@ async def tc_k_109_cs_21(ctx: CaseContext) -> None:
         all(isinstance(profile_id, int) and 0 < profile_id <= 10 for profile_id in ids),
         f"ids={ids}",
     )
+    check_station_payloads(ctx, "tc_k_109_cs_21")
 
 
 @case21(
@@ -1460,6 +1493,7 @@ async def tc_k_110_cs_21(ctx: CaseContext) -> None:
     )
     above = await ctx.send("SetChargingProfile", profile(100))
     ctx.check_equal("K110: a profile id above the band is accepted", above.get("status"), "Accepted")
+    check_station_payloads(ctx, "tc_k_110_cs_21")
 
 
 @case21(
@@ -1535,6 +1569,7 @@ async def tc_k_102_cs_21(ctx: CaseContext) -> None:
     ctx.cp.set_ev_soc(40)
     limit, _start, _unit = await composite()
     ctx.check_equal("K102: the higher limit comes back when the SoC drops below the threshold again", limit, 8.0)
+    check_station_payloads(ctx, "tc_k_102_cs_21")
 
 
 @case21(
@@ -1651,6 +1686,7 @@ async def tc_k_103_cs_21(ctx: CaseContext) -> None:
     schedule = composite.get("schedule") or {}
     ctx.check_equal("K103: the composite schedule answers with a start at the current time", composite.get("status"), "Accepted")
     ctx.check("K103: the composite schedule carries periods", bool(schedule.get("chargingSchedulePeriod")), f"schedule={schedule}")
+    check_station_payloads(ctx, "tc_k_103_cs_21")
 
 
 @case21(
@@ -1746,6 +1782,7 @@ async def tc_k_118_cs_21(ctx: CaseContext) -> None:
         any(item.get("activated") is False and item.get("transactionId") == transaction_id for item in notifications),
         f"notifications={notifications}",
     )
+    check_station_payloads(ctx, "tc_k_118_cs_21")
 
 
 @case21(
@@ -1850,6 +1887,7 @@ async def tc_k_119_cs_21(ctx: CaseContext) -> None:
         f"notifications={notifications}",
     )
     ctx.check_equal("K119: the composite schedule is back at the transaction default", await limit_now(), 6.0)
+    check_station_payloads(ctx, "tc_k_119_cs_21")
 
 
 def _reported_profile(ctx: CaseContext, request_id: int) -> dict:
@@ -1933,6 +1971,7 @@ async def tc_k_121_cs_21(ctx: CaseContext) -> None:
     periods = _schedule(profile).get("chargingSchedulePeriod") or [{}]
     ctx.check_equal("K121: the reported profile carries the setpoint the CSMS sent", periods[0].get("limit"), 6.0)
     ctx.check("K121: the reported profile carries the time of the pull", bool(profile.get("dynUpdateTime")), f"profile={profile}")
+    check_station_payloads(ctx, "tc_k_121_cs_21")
 
 
 @case21(
@@ -2022,6 +2061,7 @@ async def tc_k_122_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("K122: the composite schedule still answers", composite.get("status"), "Accepted")
     ctx.check_equal("K122: the composite schedule keeps the charging rate unit", schedule.get("chargingRateUnit"), "A")
     ctx.check_equal("K122: the composite schedule starts at period 0", (periods[0] if periods else {}).get("startPeriod"), 0)
+    check_station_payloads(ctx, "tc_k_122_cs_21")
 
 
 @case21(
@@ -2107,6 +2147,7 @@ async def tc_k_112_cs_21(ctx: CaseContext) -> None:
         third is not None and abs(third - 7200) <= 2,
         f"periods={periods}",
     )
+    check_station_payloads(ctx, "tc_k_112_cs_21")
 
 
 @case21(
@@ -2222,6 +2263,7 @@ async def tc_k_123_cs_21(ctx: CaseContext) -> None:
         "UpdateDynamicSchedule", {"chargingProfileId": 123, "scheduleUpdate": {"limit": 6.0}}
     )
     ctx.check_equal("K123: an update for a schedule that is not dynamic is rejected", update.get("status"), "Rejected")
+    check_station_payloads(ctx, "tc_k_123_cs_21")
 
 
 @case21(
@@ -2302,6 +2344,7 @@ async def tc_k_124_cs_21(ctx: CaseContext) -> None:
     if fresh:
         periods = _schedule(fresh[0]).get("chargingSchedulePeriod") or [{}]
         ctx.check_equal("K124: the new limit is the one the EMS set", periods[0].get("limit"), 7.0)
+    check_station_payloads(ctx, "tc_k_124_cs_21")
 
 
 @case21(
@@ -2401,6 +2444,7 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
         all((profiles.get(profile_id) or {}).get("dynUpdateTime") for profile_id in (1251, 1252)),
         f"profiles={sorted(profiles)}",
     )
+    check_station_payloads(ctx, "tc_k_125_cs_21")
 
 
 def _without_purpose(purpose: str):
@@ -2613,6 +2657,7 @@ async def tc_k_135_cs_21(ctx: CaseContext) -> None:
         all(value in (None, False) for value in claims) and bool(claims),
         f"evseSleep values={claims}",
     )
+    check_station_payloads(ctx, "tc_k_135_cs_21")
 
 
 @case21(
@@ -2670,6 +2715,7 @@ async def tc_k_129_cs_21(ctx: CaseContext) -> None:
         _schedule(reported),
         _schedule(expected),
     )
+    check_station_payloads(ctx, "tc_k_129_cs_21")
 
 
 @case21(
@@ -2779,6 +2825,7 @@ async def tc_k_136_cs_21(ctx: CaseContext) -> None:
         "GetCompositeSchedule", {"evseId": 0, "duration": 900, "chargingRateUnit": "A"}
     )
     ctx.check_equal("K136: the composite schedule answers", composite.get("status"), "Accepted")
+    check_station_payloads(ctx, "tc_k_136_cs_21")
 
 
 @case21(
@@ -2924,6 +2971,7 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
         bool(last_starts) and min(last_starts) >= 19200,
         f"starts={last_starts} periods={merged}",
     )
+    check_station_payloads(ctx, "tc_k_106_cs_21")
 
 
 @case21(
@@ -3010,6 +3058,7 @@ async def tc_k_108_cs_21(ctx: CaseContext) -> None:
         first is not None and second is not None and abs(second - first) > 1,
         f"first={first} second={second}",
     )
+    check_station_payloads(ctx, "tc_k_108_cs_21")
 
 
 @case21(
@@ -3086,6 +3135,7 @@ async def tc_k_120_cs_21(ctx: CaseContext) -> None:
     ctx.check(
         "K120: two notifications were sent for two limits", len(notifications) >= 2, f"count={len(notifications)}"
     )
+    check_station_payloads(ctx, "tc_k_120_cs_21")
 
 
 @case21(
@@ -3165,6 +3215,7 @@ async def tc_k_113_cs_21(ctx: CaseContext) -> None:
         periods = _schedule(latest).get("chargingSchedulePeriod") or [{}]
         ctx.check_equal("K113: the schedule it hands over is the one it selected", periods[0].get("limit"), 10.0)
         ctx.check_equal("K113: the schedule names the EVSE", latest.get("evseId"), ctx.cp.cfg.evse_id)
+    check_station_payloads(ctx, "tc_k_113_cs_21")
 
 
 @case21(
@@ -3262,6 +3313,7 @@ async def tc_k_114_cs_21(ctx: CaseContext) -> None:
             latest.get("selectedChargingScheduleId") in (None, 11),
             f"selectedChargingScheduleId={latest.get('selectedChargingScheduleId')}",
         )
+    check_station_payloads(ctx, "tc_k_114_cs_21")
 
 
 @case21(
@@ -3346,6 +3398,7 @@ async def tc_k_115_cs_21(ctx: CaseContext) -> None:
         ctx.check_equal("K115: the station names the schedule it selected", latest.get("selectedChargingScheduleId"), 10)
         handed = latest.get("chargingSchedule") or {}
         ctx.check_equal("K115: the schedule it hands over is the one the CSMS set", handed, schedule)
+    check_station_payloads(ctx, "tc_k_115_cs_21")
 
 
 @case21(
@@ -3439,3 +3492,4 @@ async def tc_k_116_cs_21(ctx: CaseContext) -> None:
         10000,
     )
     await set_profile(1162, 11, 7.0)
+    check_station_payloads(ctx, "tc_k_116_cs_21")
