@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from . import OCPP_VERSION, __version__, tls
+from . import OCPP_VERSION, __version__, part6_editions, tls
 from .actions import ActionNotSupported
 from .case import Case, CaseAborted, CaseContext, CaseSkipped, Check
 from .cp import ChargePointConfig, ReferenceChargePoint
@@ -440,6 +440,17 @@ class SuiteRunner:
             shuffle_seed=self.shuffle_seed,
         )
 
+    def _edition4_skip(self, case: Case) -> str | None:
+        """The reason this case is skipped under Edition 4, or None when it runs.
+
+        A case whose Edition 4 assertion is not written still checks Edition 3 text.
+        Reporting it as a pass under Edition 4 would claim a check the suite did not
+        make, so it is skipped with the reason, and the CI gate keeps the list honest.
+        """
+        if self.ocpp_version != OCPP_VERSION or self.part6_edition < 4:
+            return None
+        return part6_editions.edition4_skip_reason(case.id)
+
     async def run_external(
         self,
         cases: list[Case],
@@ -489,7 +500,12 @@ class SuiteRunner:
             # cable plugged, a card presented or a power cycle runs instead of skipping.
             has_rig = getattr(cp, "actions", None) is not None
             for case in cases:
-                if case.needs_physical_action and not has_rig:
+                edition_skip = self._edition4_skip(case)
+                if edition_skip is not None:
+                    result = CaseResult(
+                        case=case, status="skip", duration_s=0.0, checks=[], error=edition_skip
+                    )
+                elif case.needs_physical_action and not has_rig:
                     result = CaseResult(
                         case=case,
                         status="skip",
@@ -752,6 +768,9 @@ class SuiteRunner:
         return self.case_timeout
 
     async def run_case(self, case: Case) -> CaseResult:
+        edition_skip = self._edition4_skip(case)
+        if edition_skip is not None:
+            return CaseResult(case=case, status="skip", duration_s=0.0, checks=[], error=edition_skip)
         csms = self.csms_class(self.csms_config, tls_options=case.csms_tls, faults=self.faults)
         await csms.start()
         started = time.perf_counter()

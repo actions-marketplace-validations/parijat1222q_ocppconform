@@ -286,9 +286,10 @@ that edition's list. A case the target edition does not list is refused by name,
 the edition that does list it.
 
 CI runs both lists: the Edition 3 job must stay green, and the Edition 4 job runs the
-422-case list with `part6-edition4-expected-failures.txt`, the cases whose Edition 4
-assertions are not written yet. A case on that list that passes fails the job, so the
-list can only shrink, and a case off it that fails fails the job too.
+422-case list against two checked-in debt lists in `src/ocppconform/part6_editions.py`.
+A case whose Edition 4 assertion is not written yet is skipped under Edition 4, never
+reported as a pass, and a case whose Edition 4 assertion is written but unmet must fail;
+the gate fails the job if either list rots or a skip goes unaccounted for.
 
 ### OCPP 2.1
 

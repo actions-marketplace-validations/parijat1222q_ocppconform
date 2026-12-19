@@ -50,15 +50,16 @@ class SmokeTest(unittest.TestCase):
         idToken and no device-model variable, and they pass only if the station accepts the
         group token the CSMS returns.
         """
-        report = run_suite("TC_C_14_CS", "TC_C_45_CS", "TC_C_47_CS", "TC_C_48_CS", "TC_C_49_CS", edition=4)
-        statuses = {case["id"]: case["status"] for case in report["cases"]}
+        # TC_C_14_CS is one of the cases Edition 4 added, so it runs under Edition 4.
+        # TC_C_47_CS is on the not-yet-encoded list: its Edition 4 assertion is not
+        # written, so an Edition 4 run skips it and its Edition 3 run is the evidence.
+        report = run_suite("TC_C_45_CS", "TC_C_47_CS", "TC_C_48_CS", "TC_C_49_CS", edition=3)
+        added = run_suite("TC_C_14_CS", edition=4)
+        cases = report["cases"] + added["cases"]
+        statuses = {case["id"]: case["status"] for case in cases}
         for case_id, status in statuses.items():
             self.assertEqual(status, "pass", f"{case_id} did not pass")
-        checks = {
-            check["name"]
-            for case in report["cases"]
-            for check in case["checks"]
-        }
+        checks = {check["name"] for case in cases for check in case["checks"]}
         self.assertIn(
             "C14: the station takes the master pass group idToken from the AuthorizeResponse", checks
         )

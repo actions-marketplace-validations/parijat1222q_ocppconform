@@ -231,7 +231,7 @@ class Part6EditionTest(unittest.TestCase):
 
     def test_a_run_records_the_edition_it_tested_against(self) -> None:
         out = Path(tempfile.mkdtemp())
-        completed = run_ci("--case", "TC_A_01_CS", "--part6-edition", "4", "--out", str(out))
+        completed = run_ci("--case", "TC_B_02_CS", "--part6-edition", "4", "--out", str(out))
         self.assertEqual(completed.returncode, 0, completed.stderr)
         document = json.loads((out / "suite.json").read_text(encoding="utf-8"))
         self.assertEqual(4, document["suite"]["part6_edition"])

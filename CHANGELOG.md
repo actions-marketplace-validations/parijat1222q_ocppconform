@@ -14,11 +14,17 @@ conformance testing, with no transition window.
   target edition does not list is refused by name, with the edition that does.
 - The report header, the suite JSON and the coverage block record the edition and its
   document, so a report cannot claim the wrong one.
-- CI runs both lists. The Edition 3 job must stay green. The Edition 4 job runs with
-  `--fail-on none` and then checks `part6-edition4-expected-failures.txt` through
-  `scripts/part6_edition4_gate.py`: a case on that list that passes fails the job, so
-  the list can only shrink, and a case off it that fails fails the job too. Under
-  `--fail-on none` the `result:` line now still says red, so a CI log cannot read
+- An Edition 4 run no longer passes a case whose Edition 4 assertion is not written.
+  `src/ocppconform/part6_editions.py` carries two checked-in lists, both of which may
+  only shrink: `EXPECTED_FAILURES` (the Edition 4 assertion is written and the station
+  does not meet it, so the case runs and fails) and `NOT_YET_ENCODED` (the assertion is
+  not written, so the runner skips the case under Edition 4 with that reason instead of
+  claiming a pass it cannot support). An Edition 3 run is untouched by both.
+- CI runs both editions. The Edition 3 job must stay green. The Edition 4 job runs with
+  `--fail-on none` and then checks the run against both lists through
+  `scripts/part6_edition4_gate.py`: an expected failure that does not fail, a
+  not-yet-encoded case that runs at all, or any unlisted red or skip fails the job.
+  Under `--fail-on none` the `result:` line now still says red, so a CI log cannot read
   green over a report with a failed case in it.
 - `TC_E_22_CS` is the one case whose requirement the editions word differently. It now
   asserts Edition 4's text under `--part6-edition 4`: an Ended event with chargingState

@@ -66,8 +66,8 @@ jobs:
         # --fail-on none leaves the verdict to the gate below, so an expected red is not a
         # failed step and an unexpected one is named instead of only changing an exit code.
         run: ocppconform ci --part6-edition 4 --concurrency 8 --fail-on none --out reports/part6-edition4
-      - name: Every red is listed, and every listed case is red
-        run: python scripts/part6_edition4_gate.py reports/part6-edition4/suite.json part6-edition4-expected-failures.txt
+      - name: Every red is listed, every listed case is red, and every skip is accounted for
+        run: python scripts/part6_edition4_gate.py reports/part6-edition4/suite.json
 
   packaging:
     name: install path
