@@ -368,5 +368,5 @@ class CaseContext:
         try:
             return await self.csms.call(action, payload, timeout=timeout)
         except rpc.CallErrorResponse as exc:
-            self.cp.errors.append(f"{action} answered CALLERROR {exc.code}")
+            self.cp.errors.append(f"{action} answered CALLERROR {exc.code}: {exc.description}")
             return {"__error__": exc.code, "__description__": exc.description}
