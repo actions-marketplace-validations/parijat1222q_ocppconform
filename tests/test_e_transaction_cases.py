@@ -173,6 +173,83 @@ class OfflineFlushWindowTest(unittest.TestCase):
             self.assertIn(name, names)
 
 
+class OfflineFlushFlagTest(unittest.TestCase):
+    """A message queued after the socket dropped is flushed marked offline.
+
+    TransactionEventRequest.offline says the message was queued while the station was
+    offline. The station builds an event while it still believes it is online and only
+    learns otherwise when the send fails, so the flag has to be set where the message
+    comes off the queue, not where it was built.
+    """
+
+    def test_a_queued_event_is_flushed_with_the_offline_flag(self) -> None:
+        from ocppconform.cp import ChargePointConfig, ReferenceChargePoint
+        from ocppconform.faults import Faults
+
+        async def main():
+            cp = ReferenceChargePoint(ChargePointConfig(), Faults())
+            # No peer, so this is the queue path, and the payload is one the station built
+            # while it still thought it had a connection: no offline flag on it.
+            payload = {"eventType": "Updated", "transactionInfo": {"transactionId": "T1"}}
+            await cp._call("TransactionEvent", payload)
+            self.assertNotIn("offline", payload, "the payload was built marked offline, so this is not the race")
+
+            sent = []
+
+            async def fake_call(action, payload, **kwargs):
+                sent.append((action, dict(payload)))
+                return {}
+
+            cp._call = fake_call
+            cp._online.set()
+            await cp.flush_outbox()
+            return sent
+
+        sent = asyncio.run(main())
+        self.assertEqual(
+            [("TransactionEvent", True)],
+            [(action, payload.get("offline")) for action, payload in sent],
+            f"the flushed message was not marked offline: {sent}",
+        )
+
+
+class OfflineBatchBoundaryTest(unittest.TestCase):
+    """The flushed batch is found by its offline flags, not by the window's first event.
+
+    The case's window opens before the connection is dropped, so an event the station
+    sent a moment earlier sits at its head. Reading the batch from the head made that a
+    failure of "the flushed batch is not empty" - the intermittent red this test holds.
+    """
+
+    def _batch(self, window):
+        from ocppconform.cases.e_transactions import _offline_batch
+
+        return _offline_batch(window)
+
+    def test_a_live_event_before_the_drop_does_not_empty_the_batch(self) -> None:
+        window = [
+            {"eventType": "Updated"},
+            {"eventType": "Updated", "offline": True},
+            {"eventType": "Updated", "offline": True},
+            {"eventType": "Updated"},
+        ]
+        batch = self._batch(window)
+        self.assertEqual(2, len(batch), f"the batch was read as {batch}")
+        self.assertTrue(all(event.get("offline") is True for event in batch))
+
+    def test_a_window_with_no_offline_event_is_an_empty_batch(self) -> None:
+        self.assertEqual([], self._batch([{"eventType": "Updated"}, {"eventType": "Updated"}]))
+
+    def test_an_event_without_the_flag_inside_the_run_ends_the_batch(self) -> None:
+        window = [
+            {"eventType": "Updated", "offline": True},
+            {"eventType": "Updated", "offline": True},
+            {"eventType": "Updated"},
+            {"eventType": "Updated", "offline": True},
+        ]
+        self.assertEqual(2, len(self._batch(window)))
+
+
 if __name__ == "__main__":
     unittest.main()
 

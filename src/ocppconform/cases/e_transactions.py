@@ -1385,17 +1385,28 @@ async def tc_e_51_cs(ctx: CaseContext) -> None:
 
 
 def _offline_batch(window: list[dict]) -> list[dict]:
-    """The run of queued events at the head of the window, up to the first live event.
+    """The run of queued events in the window, from the first event marked offline.
 
     Everything the station sends after the reconnect carries offline true until it is back
-    in touch; the first event without the flag is live traffic. That run is the flushed
-    batch the case is about, and offline true is what delimits it. Part 2 leaves send order
-    to seqNo, so this only bounds the batch; what the batch contains is checked separately.
+    in touch; the first event without the flag after that run is live traffic. That run is
+    the flushed batch the case is about, and offline true is what delimits it. Part 2
+    leaves send order to seqNo, so this only bounds the batch; what the batch contains is
+    checked separately.
+
+    The window opens before the connection is dropped, so it can hold an event the station
+    sent a moment earlier, while it still had a socket: that event is live traffic and has
+    no flag, and it must not be read as "the batch is empty". Anchoring on the first
+    offline event finds the batch the flags describe; an event without the flag *inside*
+    the run still ends it, so a station that stops marking its queue is still caught.
     """
     batch: list[dict] = []
+    started = False
     for event in window:
         if event.get("offline") is not True:
-            break
+            if started:
+                break
+            continue
+        started = True
         batch.append(event)
     return batch
 
