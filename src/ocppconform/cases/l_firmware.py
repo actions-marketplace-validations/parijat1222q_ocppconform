@@ -285,6 +285,35 @@ async def tc_l_10_cs(ctx: CaseContext) -> None:
     ctx.check_equal("the second UpdateFirmwareResponse status is AcceptedCanceled", second.get("status"), "AcceptedCanceled")
     await ctx.settle(2.5)
     ctx.check("the flow completes with InstallRebooting", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+    if ctx.part6_edition >= 4:
+        # Edition 4 (L_10 tool validations) ties every status notification to the request
+        # that owns the flow: id 1 before the second request, id 2 after it, and the
+        # second update ends with Installed and FirmwareUpdated.
+        frames = ctx.frames()
+        updates = [
+            frame for frame in frames
+            if frame.action == "UpdateFirmware" and frame.direction == "csms->cp" and frame.kind == "CALL"
+        ]
+        notifications = [
+            frame for frame in frames
+            if frame.action == "FirmwareStatusNotification" and frame.direction == "cp->csms" and frame.kind == "CALL"
+        ]
+        second_at = updates[1].index if len(updates) > 1 else None
+        before = [f.payload.get("requestId") for f in notifications if second_at is not None and f.index < second_at]
+        after = [f.payload.get("requestId") for f in notifications if second_at is not None and f.index > second_at]
+        ctx.check(
+            "L10: the status notifications before the second request name requestId 1",
+            bool(before) and set(before) == {1},
+            f"requestIds={before}",
+        )
+        ctx.check(
+            "L10: the status notifications after it name requestId 2",
+            bool(after) and set(after) == {2},
+            f"requestIds={after}",
+        )
+        ctx.check("L10: the update ends with Installed", _statuses(ctx)[-1:] == ["Installed"], f"statuses={_statuses(ctx)}")
+        types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+        ctx.check("L10: a SecurityEventNotification type FirmwareUpdated is sent", "FirmwareUpdated" in types, f"types={types}")
 
 
 @_l(

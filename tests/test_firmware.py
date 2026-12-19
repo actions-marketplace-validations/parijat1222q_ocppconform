@@ -181,3 +181,13 @@ class Edition4FirmwareTest(unittest.TestCase):
             "L08: the connector reports Available again before the failure",
             "L08: the status notifications end with InstallVerificationFailed or InstallationFailed",
         )
+
+    def test_l10_edition4_asserts_the_request_id_and_the_final_status(self) -> None:
+        self.assert_passes(
+            "TC_L_10_CS",
+            4,
+            "L10: the status notifications before the second request name requestId 1",
+            "L10: the status notifications after it name requestId 2",
+            "L10: the update ends with Installed",
+            "L10: a SecurityEventNotification type FirmwareUpdated is sent",
+        )

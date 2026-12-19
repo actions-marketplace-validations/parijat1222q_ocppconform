@@ -3933,7 +3933,13 @@ class ReferenceChargePoint:
         await self._send("LogStatusNotification", payload)
 
     async def _send_firmware_status(self) -> None:
-        await self._send("FirmwareStatusNotification", {"status": self.firmware_status})
+        payload: dict = {"status": self.firmware_status}
+        request_id = getattr(self, "_firmware_request_id", None)
+        if request_id is not None:
+            # The schema makes requestId mandatory for a status that belongs to an update,
+            # and Edition 4's L_10 asserts the id follows the request that owns the flow.
+            payload["requestId"] = request_id
+        await self._send("FirmwareStatusNotification", payload)
 
     async def _on_update_firmware(self, call: rpc.Call) -> dict:
         """UpdateFirmware: the station starts (or restarts) the firmware flow."""
@@ -3955,6 +3961,8 @@ class ReferenceChargePoint:
             # refuses the certificate; Edition 3 asked only for the response.
             self._spawn(self._firmware_signing_certificate_refused())
             return {"status": "InvalidCertificate"}
+        if call.payload.get("requestId") is not None:
+            self._firmware_request_id = int(call.payload["requestId"])
         running = self._firmware_task is not None and not self._firmware_task.done()
         if running:
             if self.faults.on("firmware_claims_cancel_it_cannot_do"):
@@ -4021,11 +4029,22 @@ class ReferenceChargePoint:
 
     async def _firmware_flow(self) -> None:
         """Download, verify, install: one FirmwareStatusNotification per step."""
+        request_id = getattr(self, "_firmware_request_id", None)
         busy = bool(self.transactions)
         # A transaction is running, so the connector goes out of service before the
         # download is scheduled: that is what L_13 and L_15 assert while it waits.
         unavailable = await self._firmware_unavailable() if busy else False
         plan = self._firmware_plan(busy)
+        try:
+            await self._firmware_steps(plan, unavailable)
+        finally:
+            # The id belongs to the update that just ended, so a status triggered with no
+            # update ongoing does not carry a stale one. A flow that was cancelled by a
+            # second UpdateFirmware must not clear the id that request installed.
+            if getattr(self, "_firmware_request_id", None) == request_id:
+                self._firmware_request_id = None
+
+    async def _firmware_steps(self, plan: list[str], unavailable: bool) -> None:
         for index, status in enumerate(plan):
             # Downloading waits only when the download itself was scheduled; the
             # installation always waits for the transaction to finish.
