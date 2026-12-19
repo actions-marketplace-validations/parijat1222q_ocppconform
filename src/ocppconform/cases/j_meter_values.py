@@ -290,6 +290,9 @@ async def tc_j_09_cs(ctx: CaseContext) -> None:
     ctx.check("an Updated event has triggerReason MeterValuePeriodic", bool(periodic),
               f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}")
     ctx.check_equal("its sampled values have context Sample.Periodic", (_contexts(periodic[-1]) if periodic else [None])[0], "Sample.Periodic")
+    if ctx.part6_edition >= 4:
+        # Edition 4's added post-scenario rule for this case.
+        _check_no_ev_location(ctx, "J09")
 
 
 async def _sampled_ended(ctx: CaseContext) -> dict:
