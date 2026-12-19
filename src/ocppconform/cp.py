@@ -7534,6 +7534,14 @@ class ReferenceChargePoint:
         ):
             return {"status": "NotSupported"}
         control = dict(payload)
+        # 2.1 carries the priority inside the setting object; 1.6 and the station's own
+        # bookkeeping use one at the top level, so lift it out of the setting.
+        if "priority" not in control:
+            for key in ("limitMaxDischarge", "fixedVar", "fixedPFInject", "fixedPFAbsorb", "curve", "gradient"):
+                setting = control.get(key)
+                if isinstance(setting, dict) and setting.get("priority") is not None:
+                    control["priority"] = setting["priority"]
+                    break
         superseded = self._der_superseded(control)
         if self.faults.on("der_supersede_not_reported"):
             superseded = []

@@ -40,18 +40,15 @@ def _control(
         "controlId": control_id,
         "isDefault": is_default,
         "controlType": control_type,
-        "priority": priority,
     }
-    # The 2.1 schema makes priority, setpoint and unit required inside the setting, and
-    # DERUnitEnum has no watts: a setpoint is a signed percentage of a rated value.
+    # 2.1 carries the priority inside the setting object, and has no top-level priority,
+    # duration or startTime: a control takes effect when it is set, and the next one of the
+    # same type supersedes it. The schema also makes setpoint and unit required inside the
+    # setting, and DERUnitEnum has no watts, so a setpoint is a percentage of a rated value.
     if control_type == "LimitMaxDischarge":
-        payload["limitMaxDischarge"] = {"priority": 0, "pctMaxDischargePower": 50.0}
+        payload["limitMaxDischarge"] = {"priority": priority, "pctMaxDischargePower": 50.0}
     else:
-        payload["fixedVar"] = {"priority": 0, "setpoint": limit, "unit": "PctMaxW"}
-    if start_in is not None:
-        payload["startTime"] = _ocpp_time(start_in)
-    if duration:
-        payload["duration"] = duration
+        payload["fixedVar"] = {"priority": priority, "setpoint": limit, "unit": "PctMaxW"}
     return payload
 
 
