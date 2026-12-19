@@ -1495,10 +1495,11 @@ class ReferenceChargePoint:
             transaction_info["stoppedReason"] = stopped_reason
         if remote_start_id is not None:
             transaction_info["remoteStartId"] = remote_start_id
+        evse_sleep: bool | None = None
         if self.faults.on("evse_sleep_claimed_when_unsupported"):
-            transaction_info["evseSleep"] = True
+            evse_sleep = True
         elif self.cfg.evse_sleep_supported:
-            transaction_info["evseSleep"] = self.evse_sleep
+            evse_sleep = self.evse_sleep
         if self.operation_mode != "ChargingOnly" and not self.faults.on("operation_mode_missing_from_tx"):
             transaction_info["operationMode"] = self.operation_mode
         if not self.faults.on("tariff_id_missing_from_tx"):
@@ -1519,6 +1520,10 @@ class ReferenceChargePoint:
             "transactionInfo": transaction_info,
             "evse": {"id": transaction.evse_id, "connectorId": transaction.connector_id},
         }
+        if evse_sleep is not None:
+            # 2.1 puts evseSleep on the event, not inside transactionInfo: a field in the
+            # wrong place is rejected by the schema and ignored by a real CSMS.
+            payload["evseSleep"] = evse_sleep
         if id_token:
             if id_token.startswith("PAY-") or id_token.startswith("QR-"):
                 # A payment terminal's authorization names the card, not the driver (C05).
@@ -4449,7 +4454,7 @@ class ReferenceChargePoint:
             for period in periods:
                 if (period.get("operationMode") or "") != "LocalFrequency":
                     continue
-                if (period.get("v2x") or {}).get("v2xSignalWattCurve"):
+                if period.get("v2xSignalWattCurve"):
                     return True
         return False
 
@@ -6272,9 +6277,8 @@ class ReferenceChargePoint:
         for period in periods:
             if (period.get("operationMode") or "") != "LocalFrequency":
                 continue
-            v2x = period.get("v2x") or {}
-            curve = v2x.get("v2xFreqWattCurve") or []
-            if not v2x.get("v2xBaseline") or len(curve) < 2:
+            curve = period.get("v2xFreqWattCurve") or []
+            if period.get("v2xBaseline") is None or len(curve) < 2:
                 return {"status": "Rejected", "statusInfo": {"reasonCode": "NoFreqWattCurve"}}
             if any(period.get(field) is not None for field in forbidden):
                 return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidSchedule"}}
@@ -6463,9 +6467,30 @@ class ReferenceChargePoint:
         for profile in profiles:
             by_evse.setdefault(int(profile.get("evseId") or 0), []).append(profile)
         for evse_id, items in by_evse.items():
+            entries = []
+            for profile in items:
+                schedule = profile.get("chargingSchedule")
+                if isinstance(schedule, dict):
+                    schedule = [schedule]
+                # Everything the profile carries goes back, except the two fields that
+                # belong to the request in 2.1; the schedule becomes an array.
+                entry = {
+                    key: value
+                    for key, value in profile.items()
+                    if key not in ("evseId", "chargingLimitSource")
+                }
+                entry["chargingSchedule"] = schedule or []
+                entries.append(entry)
+            source = items[0].get("chargingLimitSource") or "CSO"
             await self._send(
                 "ReportChargingProfiles",
-                {"requestId": request_id, "evseId": evse_id, "chargingProfile": items, "tbc": False},
+                {
+                    "requestId": request_id,
+                    "evseId": evse_id,
+                    "chargingLimitSource": source,
+                    "chargingProfile": entries,
+                    "tbc": False,
+                },
             )
 
     def _profile_window(self, profile: dict, start: datetime) -> tuple[float, float]:

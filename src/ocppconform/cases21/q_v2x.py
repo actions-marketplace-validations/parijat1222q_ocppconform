@@ -148,6 +148,19 @@ async def tc_q_100_cs_21(ctx: CaseContext) -> None:
         )
 
 
+def _schedule(profile: dict) -> dict:
+    """The first charging schedule of a reported profile.
+
+    OCPP 2.1 made ChargingProfileType.chargingSchedule an array, so a report carries a list
+    where 2.0.1 carried one object. The assertions below are about the schedule's contents,
+    so they read the first one either way.
+    """
+    schedule = profile.get("chargingSchedule")
+    if isinstance(schedule, list):
+        return schedule[0] if schedule else {}
+    return schedule or {}
+
+
 def _reported_profile(ctx: CaseContext, request_id: int) -> dict:
     for frame in ctx.cp_calls("ReportChargingProfiles"):
         payload = frame.payload or {}
@@ -383,7 +396,7 @@ async def tc_q_110_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("Q110: the profile is reported", report.get("status"), "Accepted")
     await ctx.settle(0.4)
     profile = _reported_profile(ctx, 11001)
-    periods = ((profile.get("chargingSchedule") or {}).get("chargingSchedulePeriod") or [{}])
+    periods = _schedule(profile).get("chargingSchedulePeriod") or [{}]
     ctx.check_equal("Q110: the report carries the setpoint the CSMS sent", periods[0].get("limit"), 6.0)
     ctx.check(
         "Q110: the report carries the time of the pull",
@@ -666,14 +679,14 @@ def _local_frequency_profile(
     extra: dict | None = None,
 ) -> dict:
     """A LocalFrequency TxProfile: a frequency curve, optionally with a field that conflicts."""
-    v2x: dict = {}
+    # 2.1 carries the baseline and the curve on the period itself; there is no "v2x" block.
+    period: dict = {"startPeriod": 0, "operationMode": "LocalFrequency"}
     if baseline:
-        v2x["v2xBaseline"] = 5000.0
+        period["v2xBaseline"] = 5000.0
     if curve_points:
-        v2x["v2xFreqWattCurve"] = [
+        period["v2xFreqWattCurve"] = [
             {"frequency": 49.0 + index, "power": 5000.0 - index * 1000.0} for index in range(curve_points)
         ]
-    period = {"startPeriod": 0, "operationMode": "LocalFrequency", "v2x": v2x}
     period.update(extra or {})
     return {
         "id": profile_id,
@@ -808,7 +821,7 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
             profile = _local_frequency_profile(profile_id=profile_id, transaction_id=transaction_id, evse_id=evse_id)
             period = profile["chargingSchedule"]["chargingSchedulePeriod"][0]
             if signal_curve:
-                period["v2x"]["v2xSignalWattCurve"] = [
+                period["v2xSignalWattCurve"] = [
                     {"frequency": 49.0, "power": 3000.0},
                     {"frequency": 51.0, "power": -3000.0},
                 ]
