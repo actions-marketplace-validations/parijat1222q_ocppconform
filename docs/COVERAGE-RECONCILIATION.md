@@ -100,3 +100,17 @@ validation bullets, same expected values. Edition 4 adds no assertion to this ca
 Edition 3 checks are its Edition 4 checks. It was removed from the not-yet-encoded list as a
 classification error rather than as encoded work, and an independent read of the block is what
 confirms that removal.
+
+## Where Part 2 and Part 6 disagree
+
+**`TC_B_06_CS` and `TC_B_09_CS`** (Tables 20 and 26) assert `attributeType = Actual` in the
+answer to GetVariables and SetVariables. Part 2 makes that field optional: in
+`GetVariableResultType` and `SetVariableResultType` the only required members are
+`attributeStatus`, `component` and `variable`, and `AttributeEnumType` says "Defaults to
+Actual if absent." Part 6's tool validations require the field itself. Table 20:
+"- attributeStatus = Accepted - attributeType = Actual - attributeValue = "300"". Table 26:
+"- setVariableResult[0].attributeStatus = Accepted - setVariableResult[0].attributeType =
+Actual". The suite follows Part 6, because Part 6 is the test basis it claims to implement.
+A station that leaves `attributeType` out is therefore failed by these two cases, and that
+failure is a difference between the two documents, not by itself evidence that the station
+does not conform.
