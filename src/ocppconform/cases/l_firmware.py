@@ -466,6 +466,19 @@ async def tc_l_15_cs(ctx: CaseContext) -> None:
     await _run(ctx, ["Downloading", "Downloaded", "SignatureVerified", "InstallScheduled"], label="L15")
     statuses = [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
     ctx.check("the connectors report Unavailable", "Unavailable" in statuses, f"statuses={statuses}")
+    if ctx.part6_edition >= 4:
+        # Edition 4's step 9 is InstallScheduled or Installing, and the update still ends
+        # with Installed and FirmwareUpdated once the transaction has finished.
+        flow = _statuses(ctx)
+        ctx.check(
+            "L15: the install phase is reported as InstallScheduled or Installing",
+            "InstallScheduled" in flow or "Installing" in flow,
+            f"statuses={flow}",
+        )
+        await common.stop_authorized(ctx)
+        await ctx.settle(2.0)
+        _check_edition4_install(ctx, "L15")
+        _check_edition4_firmware_updated(ctx, "L15")
 
 
 @_l(
