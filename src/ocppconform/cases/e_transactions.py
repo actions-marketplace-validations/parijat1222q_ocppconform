@@ -1110,6 +1110,57 @@ async def _retry_case(ctx: CaseContext, *, mode: str, attempts: int, succeed_on:
         ctx.csms.cfg.call_timeout = previous
 
 
+async def _retry_case_edition4(
+    ctx: CaseContext, *, mode: str, attempts: int, succeed_on: int | None, label: str
+) -> None:
+    """The retry scenario Errata 2026-11 section 6.2.13 moved onto the suspend event.
+
+    The errata replaced the message under test: because TxStartPoint combinations differ
+    between stations, the retry is exercised on the TransactionEventRequest sent after the EV
+    suspends energy transfer, which is step 3 of the case (triggerReason ChargingStateChanged,
+    chargingState SuspendedEVSE) rather than the start event.
+    """
+    previous = ctx.csms.cfg.call_timeout
+    ctx.csms.cfg.call_timeout = 15.0 if mode == "error" else 1.0
+    try:
+        before = len(ctx.cp_calls("TransactionEvent"))
+        if mode == "ignore":
+            ctx.csms.ignore_next("TransactionEvent", attempts + 2)
+        else:
+            ctx.csms.error_next("TransactionEvent", attempts + 2)
+        if succeed_on is not None:
+            # answer the n-th transmission only
+            ctx.csms.reset_script()
+            if mode == "ignore":
+                ctx.csms.ignore_next("TransactionEvent", succeed_on - 1)
+            else:
+                ctx.csms.error_next("TransactionEvent", succeed_on - 1)
+        await ctx.cp.suspend_evse()
+        wanted = succeed_on if succeed_on is not None else attempts
+        await ctx.wait_until(
+            lambda: len(ctx.cp_calls("TransactionEvent")) - before >= wanted, timeout=20.0
+        )
+        await ctx.settle(1.5)
+        sent = len(ctx.cp_calls("TransactionEvent")) - before
+        if succeed_on is None:
+            ctx.check_equal(f"{label}: the station sends the message {attempts} time(s)", sent, attempts)
+        else:
+            ctx.check_equal(f"{label}: the station stops after {succeed_on} transmission(s)", sent, succeed_on)
+        first = (ctx.cp_calls("TransactionEvent")[before].payload or {}) if sent else {}
+        ctx.check_equal(
+            f"{label}: the retried message has triggerReason ChargingStateChanged",
+            first.get("triggerReason"),
+            "ChargingStateChanged",
+        )
+        ctx.check_equal(
+            f"{label}: the retried message reports chargingState SuspendedEVSE",
+            (first.get("transactionInfo") or {}).get("chargingState"),
+            "SuspendedEVSE",
+        )
+    finally:
+        ctx.csms.cfg.call_timeout = previous
+
+
 async def _retry_run(ctx: CaseContext, *, mode: str, attempts: int, succeed_on: int | None, label: str) -> None:
     """One retry scenario, counted from the frames the case window holds."""
     before = len(ctx.cp_calls("TransactionEvent"))
@@ -1159,6 +1210,14 @@ async def tc_e_41_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.ev_connected_pre_session(ctx)
     await common.authorized(ctx)
+    if ctx.part6_edition >= 4:
+        # Errata 2026-11 section 6.2.13: the same retry rule, exercised on the
+        # TransactionEvent sent after the EV suspends energy transfer. Its reusable states are
+        # Authorized, EVConnectedPreSession and EnergyTransferStarted, so the session is in
+        # energy transfer before the suspend event is the one under test.
+        await common.energy_transfer_started(ctx)
+        await _retry_case_edition4(ctx, mode="ignore", attempts=3, succeed_on=None, label="E41")
+        return
     await _retry_case(ctx, mode="ignore", attempts=3, succeed_on=None, label="E41")
 
 

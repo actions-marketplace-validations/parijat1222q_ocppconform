@@ -232,3 +232,12 @@ class Edition4TransactionTest(unittest.TestCase):
             4,
             "an Ended event reports chargingState EVConnected and stoppedReason StoppedByEV",
         )
+
+    def test_e41_edition4_retries_the_suspend_event(self) -> None:
+        self.assert_passes(
+            "TC_E_41_CS",
+            4,
+            "E41: the station sends the message 3 time(s)",
+            "E41: the retried message has triggerReason ChargingStateChanged",
+            "E41: the retried message reports chargingState SuspendedEVSE",
+        )
