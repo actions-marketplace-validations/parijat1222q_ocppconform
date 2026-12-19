@@ -572,8 +572,10 @@ async def run_o_17_cs(ctx: CaseContext) -> None:
 )
 async def run_o_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    # The schema names four formats; this display shows three of them, so HTML is a format
+    # it does not support, which is what the case is about.
     unsupported = next(
-        (fmt for fmt in ("QRCODE", "HTML", "URI", "ASCII") if fmt not in ctx.cp.cfg.display_formats), "QRCODE"
+        (fmt for fmt in ("HTML", "URI", "ASCII", "UTF8") if fmt not in ctx.cp.cfg.display_formats), "HTML"
     )
     message = _message(19, _normal_priority(ctx), "Unsupported format")
     message["message"]["format"] = unsupported
@@ -1078,6 +1080,11 @@ async def run_o_38_cs(ctx: CaseContext) -> None:
         expected_case="TC_O_18_CS",
         expected_check="O18: SetDisplayMessageResponse status is NotSupportedState",
     ),
+    # The schema names four states; this display shows three of them, so Unavailable is a
+    # state it cannot show, which is what the case is about.
+    configure=lambda config: replace(
+        config, display_message_states_supported=("Charging", "Faulted", "Idle")
+    ),
 )
 async def tc_o_18_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
@@ -1087,7 +1094,7 @@ async def tc_o_18_cs(ctx: CaseContext) -> None:
             "message": {
                 "id": 1801,
                 "priority": "InFront",
-                "state": "Discharging",
+                "state": "Unavailable",
                 "message": {"format": "UTF8", "content": "Not a state this station shows"},
             }
         },

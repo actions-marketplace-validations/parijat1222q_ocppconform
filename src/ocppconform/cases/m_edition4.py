@@ -277,7 +277,9 @@ async def run_certificate_installation_cs(ctx: CaseContext, *, label: str, actio
         ctx.csms.set_default("Get15118EVCertificate", _accepted_install_response())
         ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}, "certificateStatus": "Accepted"})
     else:
-        ctx.csms.set_default("Get15118EVCertificate", {"status": "Failed"})
+        # The response requires exiResponse whatever the status says, so a refused
+        # exchange answers with an empty one.
+        ctx.csms.set_default("Get15118EVCertificate", {"status": "Failed", "exiResponse": ""})
     result = await ctx.cp.request_contract_certificate(action=action)
     calls = ctx.cp_calls("Get15118EVCertificate")
     ctx.check(

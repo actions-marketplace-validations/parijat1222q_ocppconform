@@ -59,8 +59,12 @@ def check_payloads(ctx: CaseContext, label: str) -> None:
         if (name, ctx.payload_fingerprint(payload)) in ctx.schema_checked:
             # The case validated this exact payload itself, at the point it made it.
             continue
+        # The message type is recorded whether or not it is valid: a valid message is a
+        # check that held, which is what the report is for.
+        found = bucket.setdefault(name, [])
         for error in ctx.schemas.validate(name, payload):
-            _add(bucket, name, error)
+            if error not in found:
+                found.append(error)
     for name, errors in station.items():
         ctx.check(f"{label}: {name} matches the {version} schema", not errors, "; ".join(errors[:4]))
     for name, errors in csms.items():

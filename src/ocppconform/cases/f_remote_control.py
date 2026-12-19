@@ -446,7 +446,10 @@ async def _firmware_trigger(ctx: CaseContext, *, with_update: bool, label: str) 
         )
         ctx.check_equal(f"{label}: UpdateFirmwareResponse status is Accepted", update.get("status"), "Accepted")
         await ctx.settle(0.4)
-    response = await _trigger(ctx, "FirmwareStatusNotification", evse={"id": 1, "connectorId": 1} if label == "F17" else {})
+    # F17 is the case that names an EVSE; an empty evse object is not an EVSE the schema
+    # defines, so every other label leaves the field out.
+    trigger_evse = {"evse": {"id": 1, "connectorId": 1}} if label == "F17" else {}
+    response = await _trigger(ctx, "FirmwareStatusNotification", **trigger_evse)
     ctx.check_equal(f"{label}: TriggerMessageResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.4)
     statuses = [f.payload.get("status") for f in ctx.cp_calls("FirmwareStatusNotification")]

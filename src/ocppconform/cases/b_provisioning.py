@@ -2014,7 +2014,9 @@ async def tc_b_57_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    response = await ctx.send("GetReport", {"requestId": 191, "componentCriteria": ["NotACriterion"]})
+    # The schema names four criteria; this station supports three of them, so Active is a
+    # criterion it does not know, which is what the case is about.
+    response = await ctx.send("GetReport", {"requestId": 191, "componentCriteria": ["Active"]})
     ctx.check_equal("B19: GetReportResponse status is NotSupported", response.get("status"), "NotSupported")
     info = response.get("statusInfo") or {}
     ctx.check(

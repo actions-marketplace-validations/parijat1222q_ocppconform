@@ -68,7 +68,7 @@ def _started_event(ctx: CaseContext) -> dict:
         "the station shows the personal message from the AuthorizeResponse",
         "the station shows the updated personal message from the TransactionEventResponse",
         "the station shows the running total from the CostUpdatedRequest",
-        "CostUpdatedResponse carries the total cost the station was sent",
+        "CostUpdatedResponse is the response the document defines",
     ),
     FaultSpec(
         name="personal_message_not_displayed",
@@ -117,7 +117,9 @@ async def run_i_01_cs(ctx: CaseContext) -> None:
     response = await ctx.send(
         "CostUpdated", {"totalCost": 2.5, "transactionId": ctx.cp.transaction.transaction_id}
     )
-    ctx.check_equal("I01: CostUpdatedResponse carries the total cost the station was sent", response.get("totalCost"), 2.5)
+    ctx.check_schema(
+        "CostUpdatedResponse", response, label="I01: CostUpdatedResponse is the response the document defines"
+    )
     ctx.check_equal("I01: the station shows the running total from the CostUpdatedRequest", _shown(ctx).get("total_cost"), 2.5)
 
 

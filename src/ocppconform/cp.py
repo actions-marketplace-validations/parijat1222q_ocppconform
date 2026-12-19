@@ -33,6 +33,7 @@ from .authstore import AuthCache, AuthEntry, AuthStore, LocalAuthList
 from .device_model import Component, DeviceModel, normalise, now_iso
 from .monitoring import MonitorStore, _component_from_json, default_monitors
 from .outbox import Outbox
+from .schema import SCHEMA_DIR, SchemaStore
 
 CERT_DIR = Path(__file__).parent / "certs"
 
@@ -54,7 +55,6 @@ CSMS_ACTIONS = (
     "UpdateDynamicSchedule",
     "ChangeAvailability",
     "ClearCache",
-    "ClearCustomerInformation",
     "ClearChargingProfile",
     "ClearDisplayMessage",
     "CostUpdated",
@@ -65,7 +65,6 @@ CSMS_ACTIONS = (
     "GetBaseReport",
     "GetChargingProfiles",
     "GetCompositeSchedule",
-    "GetCustomerInformation",
     "GetDisplayMessages",
     "GetInstalledCertificateIds",
     "GetLocalListVersion",
@@ -84,7 +83,6 @@ CSMS_ACTIONS = (
     "SendLocalList",
     "SetChargingProfile",
     "SetDisplayMessage",
-    "ClearMonitoring",
     "ClearVariableMonitoring",
     "SetMonitoringBase",
     "SetMonitoringLevel",
@@ -321,6 +319,9 @@ class ChargePointConfig:
     base_reports: tuple[str, ...] = ("ConfigurationInventory", "FullInventory")
     #: Component criteria this station can filter a custom report by.
     component_criteria_supported: tuple[str, ...] = ("Enabled", "Available", "Problem")
+    #: The monitoring bases the station can select (N03.FR.02). The schema names three, and
+    #: a station that does not implement one answers NotSupported for it.
+    monitoring_bases_supported: tuple[str, ...] = ("All", "FactoryDefault", "HardWiredOnly")
     #: The monitoring criteria the station understands (N02.FR.02).
     monitoring_criteria_supported: tuple[str, ...] = (
         "ThresholdMonitoring",
@@ -437,6 +438,13 @@ class EVState:
         }
 
 
+def _as_list(value):
+    """A criterion field the schema types as an array, read as a list either way."""
+    if value is None:
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
 def _one_rate_unit(value: str) -> str:
     """One charging rate unit from a device-model value that may list several.
 
@@ -457,6 +465,13 @@ class ReferenceChargePoint:
     #: Actions the CSMS may send to this station. A protocol with more messages
     #: replaces this, so one station implementation serves every version.
     csms_actions: tuple[str, ...] = CSMS_ACTIONS
+    #: The document whose schemas this station checks the CSMS's requests against. A
+    #: later protocol names its own set.
+    schema_directory = SCHEMA_DIR
+    #: Whether the station refuses a request its document does not define. A station that
+    #: answers a message it cannot parse is not conformant, so this is on unless a protocol's
+    #: own cases are not yet written to their schemas.
+    validates_inbound_payloads = True
     #: Whether the station reports the DER controller component (2.1 only).
     der_variables: bool = False
     #: Device-model variables only this protocol version declares.
@@ -468,6 +483,9 @@ class ReferenceChargePoint:
     def __init__(self, config: ChargePointConfig | None = None, faults: "faults_mod.Faults" | None = None) -> None:
         self.cfg = config or ChargePointConfig()
         self.faults = faults or faults_mod.Faults()
+        #: The message schemas this station holds the CSMS to. The files are read once per
+        #: message name, so a station per case costs one parse of each schema it is sent.
+        self.schemas = SchemaStore(self.schema_directory)
         self.peer: rpc.RpcPeer | None = None
         self.socket: ws.WebSocket | None = None
         self.url: str | None = None
@@ -794,7 +812,7 @@ class ReferenceChargePoint:
                 # An action whose name carries an acronym binds under the other spelling.
                 handler = getattr(self, f"_on_{_snake_action(action)}", None)
             if handler is not None:
-                self.peer.on_call(action, handler)
+                self.peer.on_call(action, self._checked(action, handler))
         self.peer.start()
         self._online.set()
         self._apply_max_offline_duration()
@@ -3697,6 +3715,27 @@ class ReferenceChargePoint:
         }
     )
 
+    def _checked(self, action: str, handler):
+        """Wrap a handler so a request that is not the document's message is refused.
+
+        A station answers FormationViolation to a request that does not match the message
+        schema, and that is the only answer that tells the CSMS its message was wrong
+        rather than the request being unacceptable in itself.
+        """
+
+        if not self.validates_inbound_payloads:
+            return handler
+
+        async def checked(call: rpc.Call) -> dict:
+            # The handler keeps its own registration guard, and one that answers a request
+            # while the boot is Pending answers before the guard, as the document asks.
+            errors = self.schemas.validate(f"{action}Request", call.payload or {})
+            if errors:
+                raise rpc.CallErrorResponse("FormationViolation", "; ".join(errors[:3]))
+            return await handler(call)
+
+        return checked
+
     def _guard(self, action: str) -> None:
         """Refuse what a station may not answer until the CSMS accepted the boot.
 
@@ -4568,14 +4607,14 @@ class ReferenceChargePoint:
         return {"clearMonitoringResult": results}
 
     async def _on_clear_variable_monitoring(self, call: rpc.Call) -> dict:
-        """The 2.1 name of the same request (N06)."""
+        """Remove monitors by id (N06); the document's name for the action."""
         return await self._on_clear_monitoring(call)
 
     async def _on_set_monitoring_base(self, call: rpc.Call) -> dict:
         """Select a monitoring base; the monitors outside it are removed (N03.FR.05)."""
         self._guard(call.action)
         base = (call.payload or {}).get("monitoringBase")
-        if base not in ("All", "FactoryDefault", "HardWiredOnly") and not self.faults.on(
+        if base not in self.cfg.monitoring_bases_supported and not self.faults.on(
             "monitoring_base_unknown_accepted"
         ):
             # An unknown base type is a parameter the station cannot support (N03.FR.02).
@@ -4764,7 +4803,9 @@ class ReferenceChargePoint:
         if total is not None:
             self.csms_cost[key] = float(total)
         await self._check_cost_limit(key)
-        return {"totalCost": total}
+        # The response the document defines carries no field of its own: the cost the CSMS
+        # sent is shown to the driver, and the answer says nothing more.
+        return {}
 
     async def _check_cost_limit(self, key: tuple[int, int]) -> None:
         """Suspend the session when the cost reaches the limit that applies to it (E16.FR.05)."""
@@ -5415,10 +5456,12 @@ class ReferenceChargePoint:
             if target_profile > self.cfg.security_profile:
                 if self.faults.on("accept_upgrade_without_root"):
                     continue
+                # StatusInfoType.reasonCode is at most 20 characters, so the station's own
+                # codes are written to fit it.
                 if not self._has_valid_root():
-                    return "NoValidCsmsRootCertificate"
+                    return "NoValidCsmsRoot"
                 if target_profile >= 3 and not self._has_charging_station_certificate():
-                    return "NoValidChargingStationCertificate"
+                    return "NoValidStationCert"
             if target_profile < self.cfg.security_profile and not self.faults.on("allow_downgrade"):
                 return "DowngradeNotAllowed"
         return None
@@ -5871,18 +5914,26 @@ class ReferenceChargePoint:
             "chargingRateUnit": "A",
             "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
         }
+        # 2.1 named a purpose and a flag for a limit a locally connected system imposes;
+        # 2.0.1 has neither, and a limit from outside the CSMS is an external constraint.
+        modern = self.cfg.subprotocol.startswith("ocpp2.1")
         self.charging_profiles[profile_id] = {
             "id": profile_id,
             "stackLevel": 0,
-            "chargingProfilePurpose": "LocalGeneration",
+            "chargingProfilePurpose": "LocalGeneration" if modern else "ChargingStationExternalConstraints",
             "chargingProfileKind": "Absolute",
             "evseId": 0,
+            # Where the limit came from, which ReportChargingProfiles has to name.
+            "chargingLimitSource": source,
             "chargingSchedule": schedule,
         }
         if not self.faults.on("charging_limit_not_notified"):
+            limit: dict = {"chargingLimitSource": source}
+            if modern:
+                limit["isLocalGeneration"] = True
             payload: dict = {
                 "evseId": self.cfg.evse_id,
-                "chargingLimit": {"chargingLimitSource": source, "isLocalGeneration": True},
+                "chargingLimit": limit,
             }
             if self.cfg.notify_charging_limit_with_schedules:
                 payload["chargingSchedule"] = [schedule]
@@ -6499,7 +6550,7 @@ class ReferenceChargePoint:
         for profile in held:
             if (
                 criteria.get("chargingProfileId") is not None
-                and profile.get("id") != criteria["chargingProfileId"]
+                and profile.get("id") not in _as_list(criteria["chargingProfileId"])
                 and not self.faults.on("charging_profile_id_filter_ignored")
             ):
                 continue
@@ -6518,7 +6569,8 @@ class ReferenceChargePoint:
                 continue
             if (
                 criteria.get("chargingLimitSource")
-                and profile.get("chargingLimitSource") != criteria["chargingLimitSource"]
+                and (profile.get("chargingLimitSource") or "CSO")
+                not in _as_list(criteria["chargingLimitSource"])
                 and not self.faults.on("charging_limit_source_filter_ignored")
             ):
                 continue
@@ -7064,7 +7116,29 @@ class ReferenceChargePoint:
         rows = [t for t in self.transaction_history if token in (None, t.id_token)]
         return ";".join(f"{t.transaction_id}:{t.energy_wh:.0f}Wh" for t in rows)
 
-    async def _on_get_customer_information(self, call: rpc.Call) -> dict:
+    async def _on_customer_information(self, call: rpc.Call) -> dict:
+        """The one action for a customer's data: report it, clear it, or both (N09, N10).
+
+        ``report`` asks for what the station holds, ``clear`` removes it, and a request may
+        ask for both, which is why the document has one action and not two.
+        """
+        payload = call.payload or {}
+        if payload.get("clear"):
+            return await self._clear_customer_information(call)
+        if payload.get("customerCertificate") is not None:
+            # Report only, for a certificate: the same path with nothing to clear.
+            return await self._clear_customer_information(call)
+        return await self._report_customer_information(call)
+
+    @staticmethod
+    def _customer_reference(payload: dict) -> str | None:
+        """Which customer the request names: an idToken, a certificate, or its own identifier."""
+        token = (payload.get("idToken") or {}).get("idToken")
+        if token:
+            return token
+        return payload.get("customerIdentifier")
+
+    async def _report_customer_information(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         if not self.cfg.customer_information_supported and not self.faults.on(
             "customer_information_processed_anyway"
@@ -7072,7 +7146,7 @@ class ReferenceChargePoint:
             # The station cannot process the request, and says so rather than pretending (N09.FR.03).
             return {"status": "Invalid"}
         request_id = call.payload.get("requestId")
-        token = (call.payload.get("idToken") or {}).get("idToken")
+        token = self._customer_reference(call.payload)
         data = "" if self.faults.on("customer_information_empty") else self._customer_record(token)
         if not (self.faults.on("no_data_notification_missing") and not data):
             self._spawn(self._notify_customer_information(request_id, data), name="cp-customer-information")
@@ -7105,7 +7179,7 @@ class ReferenceChargePoint:
         for emaid in emaids:
             self.contract_certificates.entries.pop(emaid, None)
 
-    async def _on_clear_customer_information(self, call: rpc.Call) -> dict:
+    async def _clear_customer_information(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         if not self.cfg.customer_information_supported and not self.faults.on(
             "customer_information_processed_anyway"
@@ -7114,7 +7188,7 @@ class ReferenceChargePoint:
             return {"status": "Invalid"}
         report = bool(call.payload.get("report"))
         request_id = call.payload.get("requestId")
-        token = (call.payload.get("idToken") or {}).get("idToken")
+        token = self._customer_reference(call.payload)
         certificate = call.payload.get("customerCertificate")
         if certificate is not None:
             # N10.FR.09: report what the station holds for the certificate, then drop it.
@@ -7674,6 +7748,3 @@ class ReferenceChargePoint:
             return {"status": "Accepted"}
         return {"status": "UnknownVendorId"}
 
-    async def _on_customer_information(self, call: rpc.Call) -> dict:
-        self._guard(call.action)
-        return {"status": "Rejected"}

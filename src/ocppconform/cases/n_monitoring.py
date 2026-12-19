@@ -750,7 +750,7 @@ async def run_n_15_cs(ctx: CaseContext) -> None:
     "A monitor that exists is removed and the station no longer reports it.",
     "N06.FR.01",
     (
-        "ClearMonitoring answers Accepted for the monitor",
+        "ClearVariableMonitoring answers Accepted for the monitor",
         "the station no longer reports the monitor",
     ),
     FaultSpec(
@@ -767,9 +767,9 @@ async def run_n_18_cs(ctx: CaseContext) -> None:
     _clear_monitors(ctx, Component("EVSE", ctx.cp.cfg.evse_id), AVAILABILITY)
     installed = await _set_monitors(ctx, _monitoring_data(component, AVAILABILITY, "Delta", 1, 8))
     monitor_id = (installed[0] if installed else {}).get("id")
-    response = await ctx.send("ClearMonitoring", {"id": [monitor_id]})
+    response = await ctx.send("ClearVariableMonitoring", {"id": [monitor_id]})
     results = response.get("clearMonitoringResult") or []
-    ctx.check_equal("N18: ClearMonitoring answers Accepted for the monitor", (results[0] if results else {}).get("status"), "Accepted")
+    ctx.check_equal("N18: ClearVariableMonitoring answers Accepted for the monitor", (results[0] if results else {}).get("status"), "Accepted")
     await _report(ctx, 1801, component_variables=[{"component": component, "variable": {"name": AVAILABILITY}}])
     ctx.check(
         "N18: the station no longer reports the monitor",
@@ -796,7 +796,7 @@ async def run_n_18_cs(ctx: CaseContext) -> None:
 )
 async def run_n_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    response = await ctx.send("ClearMonitoring", {"id": [9999]})
+    response = await ctx.send("ClearVariableMonitoring", {"id": [9999]})
     results = response.get("clearMonitoringResult") or []
     ctx.check_equal("N19: an unknown monitor id is answered NotFound", (results[0] if results else {}).get("status"), "NotFound")
 
@@ -808,14 +808,14 @@ async def run_n_19_cs(ctx: CaseContext) -> None:
     "N06.FR.02",
     (
         "the station holds the hard-wired monitor",
-        "ClearMonitoring is rejected for it",
+        "ClearVariableMonitoring is rejected for it",
         "the station still holds it",
     ),
     FaultSpec(
         name="clear_monitoring_removes_hardwired",
         description="Removes a hard-wired monitor when the CSMS asks.",
         expected_case="TC_N_44_CS",
-        expected_check="N44: ClearMonitoring is rejected for it",
+        expected_check="N44: ClearVariableMonitoring is rejected for it",
     ),
     preconditions="the station implements device model monitoring",
 )
@@ -829,9 +829,9 @@ async def run_n_44_cs(ctx: CaseContext) -> None:
         monitor in ctx.cp.monitors.for_variable(component, "Power"),
         f"monitors={[(m.id, m.config) for m in ctx.cp.monitors.for_variable(component, 'Power')]}",
     )
-    response = await ctx.send("ClearMonitoring", {"id": [monitor.id]})
+    response = await ctx.send("ClearVariableMonitoring", {"id": [monitor.id]})
     results = response.get("clearMonitoringResult") or []
-    ctx.check_equal("N44: ClearMonitoring is rejected for it", (results[0] if results else {}).get("status"), "Rejected")
+    ctx.check_equal("N44: ClearVariableMonitoring is rejected for it", (results[0] if results else {}).get("status"), "Rejected")
     ctx.check(
         "N44: the station still holds it",
         monitor in ctx.cp.monitors.for_variable(component, "Power"),
@@ -1148,7 +1148,7 @@ async def run_n_51_cs(ctx: CaseContext) -> None:
     "N07.FR.12",
     (
         "the monitor raises an Alerting event before it is cleared",
-        "ClearMonitoring accepts the monitor",
+        "ClearVariableMonitoring accepts the monitor",
         "the cleared monitor raises nothing afterwards",
     ),
     FaultSpec(
@@ -1173,9 +1173,9 @@ async def run_n_52_cs(ctx: CaseContext) -> None:
         any(event.get("variableMonitoringId") == monitor_id for event in _alert_events(ctx, seen)),
         f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in _alert_events(ctx, seen)]}",
     )
-    cleared = await ctx.send("ClearMonitoring", {"id": [monitor_id]})
+    cleared = await ctx.send("ClearVariableMonitoring", {"id": [monitor_id]})
     results = cleared.get("clearMonitoringResult") or []
-    ctx.check_equal("N52: ClearMonitoring accepts the monitor", (results[0] if results else {}).get("status"), "Accepted")
+    ctx.check_equal("N52: ClearVariableMonitoring accepts the monitor", (results[0] if results else {}).get("status"), "Accepted")
     seen = len(ctx.cp_calls("NotifyEvent"))
     # The station stops and starts delivering power again: a monitor that is really
     # gone says nothing about it, and one that is still there fires again.
@@ -1623,11 +1623,16 @@ async def run_n_23_cs(ctx: CaseContext) -> None:
         expected_case="TC_N_04_CS",
         expected_check="N04: GetMonitoringReportResponse status is NotSupported",
     ),
+    configure=lambda config: replace(
+        config, monitoring_criteria_supported=("ThresholdMonitoring", "DeltaMonitoring")
+    ),
 )
 async def run_n_04_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    # The schema names three criteria; this station supports two of them, so
+    # PeriodicMonitoring is a criterion it does not know, which is what the case is about.
     response = await ctx.send(
-        "GetMonitoringReport", {"requestId": 41, "monitoringCriteria": ["NotACriterion"]}
+        "GetMonitoringReport", {"requestId": 41, "monitoringCriteria": ["PeriodicMonitoring"]}
     )
     ctx.check_equal(
         "N04: GetMonitoringReportResponse status is NotSupported", response.get("status"), "NotSupported"
@@ -1649,10 +1654,13 @@ async def run_n_04_cs(ctx: CaseContext) -> None:
         expected_case="TC_N_07_CS",
         expected_check="N07: SetMonitoringBaseResponse status is NotSupported",
     ),
+    configure=lambda config: replace(config, monitoring_bases_supported=("All", "HardWiredOnly")),
 )
 async def run_n_07_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    response = await ctx.send("SetMonitoringBase", {"monitoringBase": "NotABase"})
+    # The schema names three bases; this station implements two of them, so FactoryDefault
+    # is a base it does not know, which is what the case is about.
+    response = await ctx.send("SetMonitoringBase", {"monitoringBase": "FactoryDefault"})
     ctx.check_equal("N07: SetMonitoringBaseResponse status is NotSupported", response.get("status"), "NotSupported")
     info = response.get("statusInfo") or {}
     ctx.check(

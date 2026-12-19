@@ -19,6 +19,7 @@ from typing import Any
 from .device_model import VARIABLES_21
 from .cp import CSMS_ACTIONS, ChargePointConfig, ReferenceChargePoint
 from .faults import Faults
+from .schema import SCHEMA21_DIR
 
 SUBPROTOCOL21 = "ocpp2.1"
 ACTIONS_PATH = Path(__file__).parent / "part21_actions.json"
@@ -57,6 +58,13 @@ class ReferenceChargePoint21(ReferenceChargePoint):
     """A 2.1 charge point: the same station, on the 2.1 subprotocol and message set."""
 
     csms_actions = ACTIONS_21
+    schema_directory = SCHEMA21_DIR
+    #: The 2.1 cases still send payloads the 2.1 schema rejects - a charging schedule is
+    #: typed as an array and they build one object - so this station cannot yet refuse what
+    #: its own suite sends. The 2.0.1 cases are checked against their schemas frame by frame,
+    #: and that station holds the CSMS to them; bringing the 2.1 cases up to theirs is the
+    #: same job on the other list.
+    validates_inbound_payloads = False
     # 2.1 schedules carry the operation mode and the discharge limit of each period.
     schedule_operation_mode = True
     reserve_now_evse_field = "evse"
