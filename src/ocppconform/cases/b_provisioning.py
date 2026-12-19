@@ -1663,6 +1663,9 @@ async def _install_csms_root(ctx: CaseContext, fixture: str) -> dict:
 )
 async def tc_b_47_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    # The table asks for the hash of the configured old CSMS root, so the case has to know
+    # which serial that is before the new root is installed.
+    old_root_serial = ctx.cp.roots[0].serial if ctx.cp.roots else None
     response = await _install_csms_root(ctx, "root-ca-2.pem")
     ctx.check_equal("InstallCertificate of the new root is Accepted", response.get("status"), "Accepted")
     second = await ctx.csms.add_listener(tls_options=ServerOptions())
@@ -1686,10 +1689,11 @@ async def tc_b_47_cs(ctx: CaseContext) -> None:
         entry.get("certificateHashData", {}).get("serialNumber")
         for entry in installed.get("certificateHashDataChain") or []
     ]
+    listed = {str(serial).upper() for serial in serials if serial}
     ctx.check(
         "GetInstalledCertificateIds still lists the old CSMS root",
-        bool(serials),
-        f"installed serials={serials}",
+        old_root_serial is not None and str(old_root_serial).upper() in listed,
+        f"old serial={old_root_serial}, installed serials={serials}",
     )
 
 
