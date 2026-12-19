@@ -347,12 +347,24 @@ async def tc_c_12_cs(ctx: CaseContext) -> None:
     _seed_cache(ctx, INVALID, "Invalid")
     await common.ev_connected_pre_session(ctx)
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    events_before = len(ctx.cp_calls("TransactionEvent"))
     status = await ctx.cp.present_token(INVALID)
     ctx.check_equal("the CSMS accepts the token", status, "Accepted")
+    await ctx.settle(0.4)
+    events = _tx(ctx, events_before)
+    started = [event for event in events if event.get("eventType") == "Started"]
+    refused = [event for event in events if event.get("triggerReason") in ("Deauthorized", "StopAuthorized")]
+    # A station whose TxStartPoint already started the transaction at the cable does not
+    # send a second Started; the question then is whether the transaction is still running.
+    before = _tx(ctx)[:events_before]
+    running_before = sum(1 for e in before if e.get("eventType") == "Started") > sum(
+        1 for e in before if e.get("eventType") == "Ended"
+    )
     ctx.check(
         "the transaction starts",
-        any(event.get("eventType") in ("Started", "Updated") for event in _tx(ctx)),
-        f"events={[e.get('eventType') for e in _tx(ctx)]}",
+        not refused and (bool(started) or running_before),
+        f"events after the token={[(e.get('eventType'), e.get('triggerReason')) for e in events]}, "
+        f"a transaction was already running={running_before}",
     )
 
 

@@ -542,5 +542,31 @@ class CableLockCaseTest(unittest.TestCase):
         )
 
 
+class TransactionStartCursorTest(unittest.TestCase):
+    """TC_C_12_CS judges the whole window, so the setup's own events satisfy it.
+
+    A station that starts a transaction when the cable is plugged and then deauthorizes
+    the token the CSMS has just accepted passes today, because some TransactionEvent is
+    in the window and Updated is accepted as well as Started.
+    """
+
+    def test_c12_does_not_pass_on_the_setup_event(self) -> None:
+        result = run_with(
+            ["TC_C_12_CS"],
+            DeauthorizesTheAcceptedTokenStation,
+            transform=lambda config: replace(
+                config,
+                variables={**config.variables, ("TxCtrlr", "TxStartPoint"): "EVConnected"},
+            ),
+        )
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "TC_C_12_CS passed a station that deauthorized the token the CSMS accepted: "
+            f"checks={[(c.name, c.ok, c.detail) for c in case.checks]}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
