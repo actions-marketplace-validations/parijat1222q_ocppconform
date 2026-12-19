@@ -42,3 +42,11 @@ class Edition4ProvisioningTest(unittest.TestCase):
             "B22: other connectors of the same EVSE report Available or Unavailable",
             "B22: the AvailabilityState NotifyEvent covers the connector and the others",
         )
+
+    def test_b41_edition4_splits_step_thirteen_by_connector(self) -> None:
+        self.assert_passes(
+            "TC_B_41_CS",
+            4,
+            "B41: each connector that held a transaction reports Occupied",
+            "B41: the station reports the state of every connector it has",
+        )

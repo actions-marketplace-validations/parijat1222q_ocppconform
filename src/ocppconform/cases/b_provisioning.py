@@ -1351,6 +1351,37 @@ async def tc_b_41_cs(ctx: CaseContext) -> None:
         reasons[-1] if reasons else None,
         "ScheduledReset",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 splits step 13 by connector the same way it splits step 9 in
+        # TC_B_21_CS: the connector of each EVSE that held a transaction reports Occupied, the
+        # other connectors of those EVSEs may report Available or Unavailable.
+        latest: dict[tuple, str | None] = {}
+        for frame in ctx.cp_calls("StatusNotification"):
+            payload = frame.payload or {}
+            latest[(payload.get("evseId"), payload.get("connectorId"))] = payload.get("connectorStatus")
+        involved = {(1, 1), (2, 1)}
+        ctx.check(
+            "B41: each connector that held a transaction reports Occupied",
+            all(latest.get(key) == "Occupied" for key in involved),
+            f"involved connectors={ {key: latest.get(key) for key in sorted(involved)} }",
+        )
+        ctx.check(
+            "B41: the station reports the state of every connector it has",
+            all(key in latest for key in involved),
+            f"reported connectors={sorted(latest)}",
+        )
+        others = {key: value for key, value in latest.items() if key not in involved and key[0] in (1, 2)}
+        if others:
+            ctx.check(
+                "B41: other connectors of those EVSEs report Available or Unavailable",
+                all(value in ("Available", "Unavailable") for value in others.values()),
+                f"other connectors={others}",
+            )
+        else:
+            ctx.note(
+                "Edition 4's other-connector clause has no subject in this case: the configured "
+                "station has one connector per EVSE, so there is no other connector to report"
+            )
 
 
 # ---------------------------------------------------------------------------
