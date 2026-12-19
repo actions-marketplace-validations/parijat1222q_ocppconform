@@ -693,16 +693,17 @@ class ExternalChargePoint:
                 self.errors.append(f"reservation restore: {type(exc).__name__}: {exc}")
 
     def _reservation_ids(self) -> list[int]:
-        """Every reservation id this connection's CSMS was given, oldest first."""
-        actions: dict[str, str] = {}
-        for frame in getattr(self.csms.trace, "frames", []):
-            if frame.direction == "csms->cp" and frame.kind == "CALL":
-                actions[frame.unique_id] = frame.action
+        """Every reservation id this connection's CSMS asked for, oldest first.
+
+        The id comes from the ReserveNow request, not the response: ReserveNowResponse
+        defines only status, statusInfo and customData, so the station cannot answer with
+        the id, and the CSMS is the one that chose it.
+        """
         ids: list[int] = []
         for frame in getattr(self.csms.trace, "frames", []):
-            if frame.kind != "CALLRESULT" or actions.get(frame.unique_id) != "ReserveNow":
+            if frame.direction != "csms->cp" or frame.kind != "CALL" or frame.action != "ReserveNow":
                 continue
-            reservation_id = (frame.payload or {}).get("reservationId")
+            reservation_id = (frame.payload or {}).get("id")
             if isinstance(reservation_id, int) and reservation_id not in ids:
                 ids.append(reservation_id)
         return ids

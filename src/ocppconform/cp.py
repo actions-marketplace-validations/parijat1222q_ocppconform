@@ -5062,9 +5062,10 @@ class ReferenceChargePoint:
                 status = "Reserved" if key in covered else "Unavailable"
                 await self.status_notification(key[0], key[1], status)
         reservation.timer = self._spawn(self._reservation_expiry(reservation), name="cp-reservation-expiry")
-        # The CSMS is told which reservation it now holds: the id it sent, or the one the
-        # station chose when it sent none. Without it the CSMS has no way to cancel it.
-        return {"status": "Accepted", "reservationId": reservation.id}
+        # The response carries no reservation id: 2.0.1 and 2.1 both define only status,
+        # statusInfo and customData on ReserveNowResponse. The CSMS already holds the id it
+        # sent in the request, and that is the handle it cancels the reservation with.
+        return {"status": "Accepted"}
 
     async def _on_cancel_reservation(self, call: rpc.Call) -> dict:
         self._guard(call.action)
