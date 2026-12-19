@@ -2130,11 +2130,27 @@ async def tc_b_57_cs(ctx: CaseContext) -> None:
         pass
     second_gap = asyncio.get_running_loop().time() - second_drop
     session = ctx.csms.session
-    ctx.check(
-        "after a refused attempt the next reconnection waits longer",
-        second_gap >= first_gap * 2.5,
-        f"second reconnection took {second_gap:.2f}s versus {first_gap:.2f}s",
-    )
+    if ctx.part6_edition >= 4:
+        # Edition 4's step 7 asks for at least 2 times the step-2 reconnection time where
+        # Edition 3 asked for 3 times, and its configuration state adds
+        # OCPPCommCtrlr.NetworkProfileConnectionAttempts is 3.
+        ctx.check(
+            "B57: the next reconnection waits at least twice the step-2 time",
+            second_gap >= first_gap * 2.0,
+            f"second reconnection took {second_gap:.2f}s versus {first_gap:.2f}s",
+        )
+        attempts = ctx.cp.device_model.get_int("OCPPCommCtrlr", "NetworkProfileConnectionAttempts")
+        ctx.check(
+            "B57: NetworkProfileConnectionAttempts is 3",
+            attempts == 3,
+            f"NetworkProfileConnectionAttempts={attempts}",
+        )
+    else:
+        ctx.check(
+            "after a refused attempt the next reconnection waits longer",
+            second_gap >= first_gap * 2.5,
+            f"second reconnection took {second_gap:.2f}s versus {first_gap:.2f}s",
+        )
     for _ in range(60):
         if ctx.cp.registration_status == "Accepted":
             break

@@ -65,3 +65,11 @@ class Edition4ProvisioningTest(unittest.TestCase):
             4,
             "B52: the AvailabilityState NotifyEvent names the EVSE and connector",
         )
+
+    def test_b57_edition4_waits_twice_the_step_two_time(self) -> None:
+        self.assert_passes(
+            "TC_B_57_CS",
+            4,
+            "B57: the next reconnection waits at least twice the step-2 time",
+            "B57: NetworkProfileConnectionAttempts is 3",
+        )
