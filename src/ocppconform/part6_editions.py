@@ -50,6 +50,32 @@ NOT_YET_ENCODED = frozenset(
         "TC_B_51_CS",
         "TC_B_52_CS",
         "TC_B_57_CS",
+        # E - Transactions, G - Availability: the E-I survey found an Edition 4 assertion
+        # these cases do not make. TC_E_09_CS is the clearest: Edition 4 empties its tool
+        # validations ("N/a") and moves everything into the reusable states. TC_G_14_CS is the
+        # same assertion as TC_G_11_CS, which already has a branch. TC_E_14_CS has the shape of
+        # TC_E_37_CS, whose branch widens stoppedReason to a second accepted value.
+        "TC_E_01_CS",
+        "TC_E_09_CS",
+        "TC_E_10_CS",
+        "TC_E_12_CS",
+        "TC_E_13_CS",
+        "TC_E_14_CS",
+        "TC_E_31_CS",
+        "TC_E_52_CS",
+        "TC_G_14_CS",
+        # J - Meter values, L - Firmware management, N - Diagnostics: the J-P survey found
+        # these carry an Edition 4 assertion that is not written here. TC_J_03_CS and
+        # TC_J_08_CS carry more than the location rule their siblings have; TC_L_13_CS also
+        # needs a relaxation, because Edition 4 no longer asks for InstallRebooting.
+        "TC_J_03_CS",
+        "TC_J_04_CS",
+        "TC_J_07_CS",
+        "TC_J_08_CS",
+        "TC_J_10_CS",
+        "TC_J_11_CS",
+        "TC_L_13_CS",
+        "TC_N_26_CS",
         # C - Authorization
         "TC_C_15_CS",
         "TC_C_26_CS",
@@ -86,6 +112,17 @@ IDENTICAL_TEXT = {
     # The classification labels this one STATION, and that label is wrong: Edition 4 rewords
     # two assertions without adding one, which is why the case left the debt list.
     "TC_A_07_CS": "Edition 4 rewords two assertions and adds none; the classification's STATION label is a misclassification.",
+    # The E-I survey found no Edition 4 assertion these cases do not already make; only the
+    # wording differs (OCTT renamed to Test System, steps renumbered, sentences reflowed).
+    **{
+        case_id: "The E-I survey found the wording differs and the assertion does not; the case asserts the same behaviour."
+        for case_id in (
+            "TC_E_16_CS", "TC_E_17_CS", "TC_E_19_CS", "TC_E_27_CS", "TC_E_43_CS", "TC_E_44_CS",
+            "TC_E_45_CS", "TC_F_05_CS", "TC_F_06_CS", "TC_F_07_CS", "TC_F_10_CS", "TC_G_09_CS",
+            "TC_G_10_CS", "TC_G_12_CS", "TC_G_13_CS", "TC_G_15_CS", "TC_G_16_CS", "TC_G_18_CS",
+            "TC_G_21_CS",
+        )
+    },
     # Edition 4 prints the same out-of-scope sentence under a different heading; the behaviour
     # steps and the tool validations are unchanged, so there is no new assertion to write.
     "TC_F_19_CS": "Edition 4 quotes the same out-of-scope sentence for the behaviour steps; the steps and validations are unchanged.",
@@ -161,15 +198,15 @@ UNBRANCHED = frozenset(
         "TC_C_13_CS", "TC_C_16_CS", "TC_C_17_CS", "TC_C_18_CS", "TC_C_32_CS", "TC_C_33_CS",
         "TC_C_34_CS", "TC_C_36_CS", "TC_C_37_CS", "TC_C_38_CS", "TC_C_39_CS", "TC_C_41_CS",
         "TC_C_42_CS", "TC_C_44_CS", "TC_C_45_CS", "TC_C_46_CS", "TC_C_48_CS", "TC_C_49_CS",
-        "TC_C_56_CS", "TC_E_01_CS", "TC_E_09_CS", "TC_E_10_CS", "TC_E_12_CS", "TC_E_13_CS",
-        "TC_E_14_CS", "TC_E_16_CS", "TC_E_17_CS", "TC_E_19_CS", "TC_E_27_CS", "TC_E_31_CS",
-        "TC_E_43_CS", "TC_E_44_CS", "TC_E_45_CS", "TC_E_52_CS", "TC_F_05_CS", "TC_F_06_CS",
-        "TC_F_07_CS", "TC_F_10_CS", "TC_G_09_CS", "TC_G_10_CS", "TC_G_12_CS", "TC_G_13_CS",
-        "TC_G_14_CS", "TC_G_15_CS", "TC_G_16_CS", "TC_G_18_CS", "TC_G_21_CS", "TC_J_03_CS",
-        "TC_J_04_CS", "TC_J_07_CS", "TC_J_08_CS", "TC_J_10_CS", "TC_J_11_CS", "TC_K_38_CS",
-        "TC_L_06_CS", "TC_L_07_CS", "TC_L_13_CS", "TC_L_18_CS", "TC_M_01_CS", "TC_M_02_CS",
+        "TC_C_56_CS",
+        
+        
+        
+        
+        "TC_K_38_CS",
+        "TC_L_06_CS", "TC_L_07_CS", "TC_L_18_CS", "TC_M_01_CS", "TC_M_02_CS",
         "TC_M_09_CS", "TC_M_12_CS", "TC_M_13_CS", "TC_M_17_CS", "TC_M_19_CS", "TC_M_20_CS",
-        "TC_M_22_CS", "TC_M_23_CS", "TC_M_30_CS", "TC_M_31_CS", "TC_N_25_CS", "TC_N_26_CS",
+        "TC_M_22_CS", "TC_M_23_CS", "TC_M_30_CS", "TC_M_31_CS", "TC_N_25_CS",
         "TC_N_27_CS", "TC_N_28_CS", "TC_N_31_CS", "TC_N_32_CS", "TC_N_35_CS", "TC_N_62_CS",
         "TC_P_03_CS",
     }
