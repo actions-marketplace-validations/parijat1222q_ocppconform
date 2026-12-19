@@ -75,6 +75,23 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("station", "model", "ReferenceCP", "Model reported in BootNotification."),
     Setting("station", "serial_number", "SN-0001", "SerialNumber reported in BootNotification."),
     Setting("station", "firmware_version", "1.0.0", "FirmwareVersion reported in BootNotification."),
+    Setting(
+        "station",
+        "firmware_location",
+        "ftp://firmware.example/cp.bin",
+        "Location an UpdateFirmware names. The default is a host that does not exist: the "
+        "simulated suite never downloads anything. A rig must set this to a URL its station "
+        "can reach, or the station is right to refuse the update and TC_F_19_CS tests only "
+        "the FirmwareStatusNotification trigger.",
+    ),
+    Setting(
+        "station",
+        "firmware_signing_certificate",
+        "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+        "signingCertificate an UpdateFirmware names, PEM. The default is a placeholder no "
+        "station can validate. A rig must set this to a certificate its station trusts, or "
+        "the station is right to answer InvalidCertificate.",
+    ),
     Setting("station", "connectors", [[1, 1], [1, 2]], "EVSE/connector pairs the station offers.", "pairs"),
     Setting(
         "station",
@@ -314,6 +331,8 @@ class Config:
             model=s["model"],
             serial_number=s["serial_number"],
             firmware_version=s["firmware_version"],
+            firmware_location=s["firmware_location"],
+            firmware_signing_certificate=s["firmware_signing_certificate"],
             connectors=s["connectors"],
             connector_types=tuple(s["connector_types"]),
             display_priorities=tuple(s["display_priorities"]),

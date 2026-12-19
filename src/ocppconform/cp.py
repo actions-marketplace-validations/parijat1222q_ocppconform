@@ -175,6 +175,11 @@ class ChargePointConfig:
     model: str = "ReferenceCP"
     serial_number: str = "SN-0001"
     firmware_version: str = "1.0.0"
+    #: Location and signing certificate TC_F_19_CS names in its UpdateFirmware. Both default to
+    #: values no station can accept: the simulated suite downloads nothing, and a rig supplies
+    #: its own in the configuration.
+    firmware_location: str = "ftp://firmware.example/cp.bin"
+    firmware_signing_certificate: str = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
     connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2))
     #: ConnectorType of each connector, in the order of ``connectors``. A station
     #: offers what it offers; a case that reserves by connector type says which.

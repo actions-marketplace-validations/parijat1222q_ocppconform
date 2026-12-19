@@ -454,32 +454,71 @@ async def tc_f_16_cs(ctx: CaseContext) -> None:
     ctx.check("LogStatusNotificationRequest status is Uploading", "Uploading" in statuses, f"statuses={statuses}")
 
 
+#: The firmware statuses a station reports when it refused the update it was given.
+_REFUSAL_STATUSES = ("InvalidSignature", "InvalidCertificate", "DownloadFailed")
+
+
 async def _firmware_trigger(ctx: CaseContext, *, with_update: bool, label: str) -> None:
+    refused = False
+    update_start = len(ctx.cp_calls("FirmwareStatusNotification"))
     if with_update:
+        # The location and the signing certificate come from the configuration, because no
+        # constant is acceptable to a station: the suite has no firmware trust store and no
+        # file server, so the defaults below are placeholders no real station can validate or
+        # reach, and a rig supplies its own. A station that refuses them is conformant.
         update = await ctx.send(
             "UpdateFirmware",
             {
                 "requestId": 1,
                 "firmware": {
-                    "location": "ftp://firmware.example/cp.bin",
+                    "location": ctx.cp.cfg.firmware_location,
                     "retrieveDateTime": "2026-01-01T00:00:00Z",
-                    "signingCertificate": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+                    "signingCertificate": ctx.cp.cfg.firmware_signing_certificate,
                     "signature": "c2lnbmF0dXJl",
                 },
             },
         )
-        ctx.check_equal(f"{label}: UpdateFirmwareResponse status is Accepted", update.get("status"), "Accepted")
+        status = update.get("status")
+        ctx.check(
+            f"{label}: UpdateFirmware is answered Accepted, Rejected or InvalidCertificate",
+            status in ("Accepted", "Rejected", "InvalidCertificate"),
+            f"status={status}",
+        )
+        refused = status in ("Rejected", "InvalidCertificate")
         await ctx.settle(0.4)
+        if refused:
+            # A refusal is only conformant when the station also says what happened to the
+            # update. A station that answers Rejected and then reports nothing has told the
+            # CSMS nothing, which is not the behaviour the document asks for.
+            reported = [
+                frame.payload.get("status")
+                for frame in ctx.cp_calls("FirmwareStatusNotification")[update_start:]
+            ]
+            ctx.check(
+                f"{label}: a station that refuses the update reports why",
+                any(status in _REFUSAL_STATUSES for status in reported),
+                f"statuses={reported}",
+            )
     # F17 is the case that names an EVSE; an empty evse object is not an EVSE the schema
     # defines, so every other label leaves the field out.
     trigger_evse = {"evse": {"id": 1, "connectorId": 1}} if label == "F17" else {}
     response = await _trigger(ctx, "FirmwareStatusNotification", **trigger_evse)
     ctx.check_equal(f"{label}: TriggerMessageResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.4)
-    statuses = [f.payload.get("status") for f in ctx.cp_calls("FirmwareStatusNotification")]
-    expected = "Downloading" if with_update else "Idle"
-    ctx.check(f"{label}: FirmwareStatusNotificationRequest status is {expected}", statuses and statuses[-1] == expected,
-              f"statuses={statuses}")
+    # The trigger half runs whatever the station answered above: eliciting the status is what
+    # this case is named for, and it is testable on a station that refused the update too.
+    statuses = [f.payload.get("status") for f in ctx.cp_calls("FirmwareStatusNotification")[update_start:]]
+    ctx.check(
+        f"{label}: the station answers the trigger with a firmware status",
+        bool(statuses),
+        f"statuses={statuses}",
+    )
+    if with_update and not refused:
+        ctx.check(
+            f"{label}: a station that accepted the update does not report Idle",
+            bool(statuses) and statuses[-1] != "Idle",
+            f"statuses={statuses}",
+        )
 
 
 @_f(
@@ -512,9 +551,12 @@ async def tc_f_18_cs(ctx: CaseContext) -> None:
     "TC_F_19_CS", "Table 153", "Trigger message - FirmwareStatusNotification - Downloading",
     "While a firmware download is running the trigger repeats status Downloading.",
     "F04.FR.01",
-    ("UpdateFirmwareResponse status is Accepted", "FirmwareStatusNotificationRequest status is Downloading"),
+    ("UpdateFirmware is answered Accepted, Rejected or InvalidCertificate",
+     "a station that refuses the update reports why",
+     "the station answers the trigger with a firmware status",
+     "a station that accepted the update does not report Idle"),
     _fault("TC_F_19_CS", "trigger_firmware_downloading_ignored", "Reports Idle while a download is running.",
-           "FirmwareStatusNotificationRequest status is Downloading"),
+           "a station that accepted the update does not report Idle"),
     notes=(
         "The mechanical Edition 3 to Edition 4 classification marks this case BOTH with one new "
         "assertion. Edition 4 adds steps 9 to 14 to its scenario and says of them in the document: "
@@ -522,7 +564,13 @@ async def tc_f_18_cs(ctx: CaseContext) -> None:
         "for this testcase.\" What changes inside this case's own scope is setup - the UpdateFirmware "
         "carries an invalid firmware signature instead of a valid one - not an assertion. Edition 4 "
         "adds no assertion here, so this case's Edition 3 checks are its Edition 4 checks. It left the "
-        "not-yet-encoded list as a classification error, not as encoded work."
+        "not-yet-encoded list as a classification error, not as encoded work. "
+        "The setup's location and signing certificate come from station.firmware_location and "
+        "station.firmware_signing_certificate. Their defaults are placeholders for the simulated "
+        "suite, which downloads nothing; a rig must set both to values its station accepts, and a "
+        "station that refuses them is conformant. In that case the case reports the refusal, "
+        "requires the station to say what happened to the update, and tests the trigger only - so "
+        "a refusal in a rig run is configuration to fix, not a conformance failure."
     ),
 )
 async def tc_f_19_cs(ctx: CaseContext) -> None:

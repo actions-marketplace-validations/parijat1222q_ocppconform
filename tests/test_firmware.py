@@ -8,6 +8,7 @@ pin that "unknown" never becomes a placeholder that reads like a hash.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ocppconform.runner import SuiteResult
+from ocppconform.runner import SuiteResult, SuiteRunner
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -236,4 +237,46 @@ class Edition4FirmwareTest(unittest.TestCase):
             4,
             "L16: the install is reported as Installing before Installed",
             "L16: a SecurityEventNotification type FirmwareUpdated is sent",
+        )
+
+
+class FirmwareSetupConfigurationTest(unittest.TestCase):
+    """TC_F_19_CS takes its update from the configuration, and tolerates a refusal.
+
+    The case used to send a placeholder certificate and an ftp:// location no station can
+    reach, then require the station to accept. A conformant station validates the certificate
+    or fails to reach the host and refuses, so the case failed real hardware for being right.
+    The suite has no firmware trust store and no file server, so no constant would fix it: the
+    location and the certificate are settings, and the defaults stay placeholders because the
+    simulated suite never downloads anything.
+    """
+
+    def test_the_defaults_are_placeholders_and_a_rig_supplies_its_own(self) -> None:
+        from ocppconform.config import SETTINGS
+
+        keys = {setting.dotted for setting in SETTINGS}
+        self.assertIn("station.firmware_location", keys)
+        self.assertIn("station.firmware_signing_certificate", keys)
+        from ocppconform.cp import ChargePointConfig
+
+        station = ChargePointConfig()
+        self.assertEqual("ftp://firmware.example/cp.bin", station.firmware_location)
+        self.assertIn("BEGIN CERTIFICATE", station.firmware_signing_certificate)
+
+    def test_a_station_that_refuses_and_reports_nothing_fails(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import Faults
+
+        case = next(case for case in all_cases() if case.id == "TC_F_19_CS")
+        clean = asyncio.run(SuiteRunner(case_timeout=60).run_case(case))
+        self.assertEqual("pass", clean.status, [c.name for c in clean.checks if not c.ok])
+        silent = asyncio.run(
+            SuiteRunner(
+                case_timeout=60, faults=Faults(frozenset({"update_firmware_rejected"}))
+            ).run_case(case)
+        )
+        self.assertEqual("fail", silent.status)
+        self.assertIn(
+            "F19: a station that refuses the update reports why",
+            [check.name for check in silent.checks if not check.ok],
         )
