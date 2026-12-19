@@ -113,7 +113,13 @@ def _parse_head(head: bytes) -> tuple[str, str, dict[str, str]]:
         if ":" not in line:
             raise HandshakeError(f"malformed header line: {line!r}")
         name, _, value = line.partition(":")
-        headers[name.strip().lower()] = value.strip()
+        key = name.strip().lower()
+        value = value.strip()
+        # A header may arrive on more than one line, and RFC 7230 3.2.2 reads those as
+        # one field with the values joined by commas. Keeping only the last value lost
+        # a station's first Sec-WebSocket-Protocol line, and with it a subprotocol it
+        # offered ahead of the one the CSMS then negotiated.
+        headers[key] = f"{headers[key]}, {value}" if key in headers else value
     return parts[0], parts[1], headers
 
 
