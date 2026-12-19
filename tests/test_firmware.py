@@ -280,3 +280,32 @@ class FirmwareSetupConfigurationTest(unittest.TestCase):
             "F19: a station that refuses the update reports why",
             [check.name for check in silent.checks if not check.ok],
         )
+
+
+class FirmwareTriggerWindowTest(unittest.TestCase):
+    """TC_F_19_CS reads only what its TriggerMessage produced.
+
+    The status list came from the update, so the Downloading the UpdateFirmware had already
+    sent sat at the end and satisfied the check whether or not the station answered the
+    trigger. The station switch trigger_firmware_evse_ignored makes it answer Accepted and send
+    nothing: before the fix the case passed on the earlier frame, after it fails on
+    "the station answers the trigger with a firmware status".
+    """
+
+    def test_a_station_that_ignores_the_trigger_fails(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import Faults
+
+        case = next(case for case in all_cases() if case.id == "TC_F_19_CS")
+        clean = asyncio.run(SuiteRunner(case_timeout=60).run_case(case))
+        self.assertEqual("pass", clean.status, [c.name for c in clean.checks if not c.ok])
+        ignored = asyncio.run(
+            SuiteRunner(
+                case_timeout=60, faults=Faults(frozenset({"trigger_firmware_evse_ignored"}))
+            ).run_case(case)
+        )
+        self.assertEqual("fail", ignored.status)
+        self.assertIn(
+            "F19: the station answers the trigger with a firmware status",
+            [check.name for check in ignored.checks if not check.ok],
+        )

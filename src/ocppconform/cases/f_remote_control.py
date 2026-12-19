@@ -502,12 +502,16 @@ async def _firmware_trigger(ctx: CaseContext, *, with_update: bool, label: str) 
     # F17 is the case that names an EVSE; an empty evse object is not an EVSE the schema
     # defines, so every other label leaves the field out.
     trigger_evse = {"evse": {"id": 1, "connectorId": 1}} if label == "F17" else {}
+    # Only what the trigger produced counts. Reading from the update let the Downloading the
+    # UpdateFirmware had already sent satisfy the check, so a station that ignored the
+    # TriggerMessage passed on a frame it had sent before the trigger was asked for.
+    before = len(ctx.cp_calls("FirmwareStatusNotification"))
     response = await _trigger(ctx, "FirmwareStatusNotification", **trigger_evse)
     ctx.check_equal(f"{label}: TriggerMessageResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.4)
     # The trigger half runs whatever the station answered above: eliciting the status is what
     # this case is named for, and it is testable on a station that refused the update too.
-    statuses = [f.payload.get("status") for f in ctx.cp_calls("FirmwareStatusNotification")[update_start:]]
+    statuses = [f.payload.get("status") for f in ctx.cp_calls("FirmwareStatusNotification")[before:]]
     ctx.check(
         f"{label}: the station answers the trigger with a firmware status",
         bool(statuses),
