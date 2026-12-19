@@ -563,6 +563,8 @@ class ReferenceChargePoint:
         self._controlled_disconnect = False
         self._reconnecting = False
         self._tasks: set[asyncio.Task] = set()
+        #: The EV connection timeout each authorized-without-a-cable session is running on.
+        self._ev_connect_timeouts: dict[tuple[int, int], asyncio.Task] = {}
         self._boot_interval: float = float(self.cfg.heartbeat_interval)
         self._online = asyncio.Event()
         self._closing = False
@@ -2305,6 +2307,7 @@ class ReferenceChargePoint:
         ev = self.evs[key]
         ev.connected = True
         ev.power_path_closed = False
+        self._cancel_ev_connect_timeout(key)
         await self.status_notification(
             key[0], key[1], "Available" if self.faults.on("occupied_not_reported") else "Occupied"
         )
@@ -4019,28 +4022,66 @@ class ReferenceChargePoint:
         return {"status": "Accepted", "transactionId": transaction.transaction_id}
 
     async def _remote_start(self, key: tuple[int, int], remote_start_id, token) -> None:
-        self.evs[key].connected = True
-        await self.status_notification(key[0], key[1], "Occupied")
+        """Start the session a RequestStartTransaction asked for.
+
+        With the cable already in, that is a session that charges. Without one, a station
+        whose TxStartPoint is Authorized starts the transaction on the authorization and
+        waits for the EV: the connector stays Available, nothing charges, and a session no
+        EV joins ends on TxCtrlr.EVConnectionTimeOut with triggerReason EVConnectTimeout.
+        Claiming an EV that is not there would let the station pass a case about a cable
+        that never arrives.
+        """
+        ev = self.evs[key]
+        if ev.connected:
+            await self.status_notification(key[0], key[1], "Occupied")
+        else:
+            self._arm_ev_connect_timeout(key)
         transaction = self.transactions.get(key)
         if transaction is None:
             return
-        charging_state = "Charging" if self.evs[key].energy_transfer else "EVConnected"
         await self._tx_event(
             transaction,
             "Started",
             "Authorized" if self.faults.on("remote_start_wrong_trigger") else "RemoteStart",
-            charging_state=charging_state,
+            charging_state=self._charging_state_now(key),
             id_token=token,
             remote_start_id=remote_start_id,
         )
+        if not ev.connected:
+            # The session waits for the cable; plug_in continues it.
+            return
         self._start_meter_loop(key)
         self._start_cost_loop(key)
         self._start_limit_loop(key)
-        if self.evs[key].energy_transfer:
+        if ev.energy_transfer:
             return
-        self.evs[key].energy_transfer = True
-        self.evs[key].power_path_closed = True
+        ev.energy_transfer = True
+        ev.power_path_closed = True
         await self._tx_update(key, "ChargingStateChanged", "Charging")
+
+    def _arm_ev_connect_timeout(self, key: tuple[int, int]) -> None:
+        """Run the station's own EV connection timer for a session that has no EV yet."""
+        previous = self._ev_connect_timeouts.get(key)
+        if previous is not None and not previous.done():
+            previous.cancel()
+        self._ev_connect_timeouts[key] = self._spawn(
+            self._ev_connect_timeout_later(key), name="cp-ev-connect-timeout"
+        )
+
+    async def _ev_connect_timeout_later(self, key: tuple[int, int]) -> None:
+        timeout = self.device_model.get_int("TxCtrlr", "EVConnectionTimeOut", 30)
+        try:
+            await asyncio.sleep(max(0, timeout))
+        except asyncio.CancelledError:
+            return
+        if self.evs[key].connected:
+            return
+        await self.ev_connect_timeout(key[0], key[1])
+
+    def _cancel_ev_connect_timeout(self, key: tuple[int, int]) -> None:
+        task = self._ev_connect_timeouts.pop(key, None)
+        if task is not None and not task.done():
+            task.cancel()
 
     async def _on_request_stop_transaction(self, call: rpc.Call) -> dict:
         self._guard(call.action)
