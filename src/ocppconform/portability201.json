@@ -16,8 +16,8 @@
  },
  "summary": {
   "total": 194,
-  "portable": 194,
-  "2_1_only": 0,
+  "portable": 193,
+  "2_1_only": 1,
   "undetermined": 0,
   "with_2_1_field_note": 2
  },
@@ -2187,13 +2187,15 @@
   {
    "id": "TC_N_63_CS",
    "block": "N",
-   "verdict": "portable",
+   "verdict": "2.1-only-field",
    "actions": [
     "CustomerInformation",
     "GetInstalledCertificateIds"
    ],
-   "reason": "every action exists in 2.0.1",
-   "notes": []
+   "reason": "the case names customerCertificate, a field OCPP 2.1 defines and the OCPP 2.0.1 FINAL schema set does not",
+   "notes": [
+    "mentions_2_1_field:customerCertificate"
+   ]
   },
   {
    "id": "TC_O_01_CS",

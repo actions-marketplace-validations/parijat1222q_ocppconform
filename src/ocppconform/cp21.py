@@ -59,11 +59,16 @@ class ReferenceChargePoint21(ReferenceChargePoint):
 
     csms_actions = ACTIONS_21
     schema_directory = SCHEMA21_DIR
-    #: The 2.1 cases still send payloads the 2.1 schema rejects - a charging schedule is
-    #: typed as an array and they build one object - so this station cannot yet refuse what
-    #: its own suite sends. The 2.0.1 cases are checked against their schemas frame by frame,
-    #: and that station holds the CSMS to them; bringing the 2.1 cases up to theirs is the
-    #: same job on the other list.
+    #: The 2.1 cases still send payloads the 2.1 schema rejects, so this station cannot yet
+    #: refuse what its own suite sends without failing cases that are about something else.
+    #: Measured by turning it on: ReserveNow and RequestStartTransaction send an ``evse``
+    #: object where the 2.1 schema has ``evseId`` (16 messages, block H), SetDERControl sends
+    #: ``priority``, ``duration`` and ``startTime`` the schema does not have (14, block R),
+    #: SetNetworkProfile omits ``ocppTransport`` (4, block A), SetDisplayMessage sends
+    #: ``message`` as a list where the schema has one object (2, block O), and the CSMS does
+    #: not implement NotifyDisplayMessages (10, block O). The 2.0.1 cases are checked against
+    #: their schemas frame by frame and that station holds the CSMS to them; bringing the 2.1
+    #: cases up to theirs is the same job on the other list, and it is its own round.
     validates_inbound_payloads = False
     # 2.1 schedules carry the operation mode and the discharge limit of each period.
     schedule_operation_mode = True

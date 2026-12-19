@@ -88,8 +88,11 @@ class CoverageDocTest(unittest.TestCase):
         totals = coverage_mod.edition4_totals(coverage)
         self.assertIsNotNone(totals)
         self.assertEqual(totals["document_cases"], 423)
-        self.assertEqual(totals["implemented"], 423)
+        # TC_N_63_CS names customerCertificate, which only 2.1 defines, so it is registered in
+        # the 2.1 list and the 2.0.1 line implements 422 of the 423.
+        self.assertEqual(totals["implemented"], 422)
         self.assertEqual(totals["portable_pending"], 0)
+        self.assertEqual(totals["not_countable"], 1)
         self.assertEqual(coverage["summary"]["document_cases"], 230)
         self.assertEqual(coverage["summary"]["implemented"], 230)
 
@@ -247,8 +250,11 @@ class ReconciliationNumbersTest(unittest.TestCase):
             rows = profiles.matrix(protocol)["rows"]
             cs_ids = {row["id"] for row in rows if (row.get("cs") or "").strip() in (M, C)}
             any_ids = {row["id"] for row in rows}
+            # The matrix row is about the document's case list, not about the registry: a case
+            # the suite does not carry is still a case the matrix assigns. For 2.0.1 that is
+            # the Edition 4 list, which holds TC_N_63_CS even though it now runs in the 2.1 list.
             part6 = (
-                {case.id for case in all_cases()} if protocol == "2.0.1"
+                set(portability["edition4_ids"]) if protocol == "2.0.1"
                 else {row["id"] for row in coverage21.inventory()}
             )
             out[f"{key}_matrix_cs"] = len(part6 & {i for i in part6 if bare(i) in cs_ids})

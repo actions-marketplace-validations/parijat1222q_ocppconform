@@ -303,46 +303,16 @@ async def tc_n_62_cs(ctx: CaseContext) -> None:
     ctx.check("a later CustomerInformation request reports no data", not latest.get("data"), f"notification={latest}")
 
 
-@_n(
-    "TC_N_63_CS",
-    "Table 228",
-    "Clear Customer Information - Clear and report - customerCertificate",
-    "A request that names a contract certificate reports it, clears it, and the next report carries nothing.",
-    "N10.FR.09",
-    (
-        "the first report carries the certificate data",
-        "the second report carries no data",
-    ),
-    FaultSpec(
-        name="customer_certificate_not_cleared",
-        description="Reports the customer certificate but leaves it in the station.",
-        expected_case="TC_N_63_CS",
-        expected_check="N63: the second report carries no data",
-    ),
-    configure=lambda config: replace(
-        config,
-        variables={
-            ("ISO15118Ctrlr", "PnCEnabled"): "true",
-            ("ISO15118Ctrlr", "CentralContractValidationAllowed"): "false",
-            ("ISO15118Ctrlr", "V2GCertificateInstallationEnabled"): "true",
-            ("ISO15118Ctrlr", "ContractCertificateInstallationEnabled"): "true",
-            ("AuthCtrlr", "AuthEnabled"): "true",
-            ("AuthCtrlr", "DisableRemoteAuthorization"): "false",
-        },
-    ),
-    preconditions="the station holds a contract certificate from a plug and charge session",
-    notes=(
-        "The request names the customer by customerCertificate. The OCPP 2.1 message set has "
-        "that field and the vendored 2.0.1 FINAL set does not, while the case is registered "
-        "for 2.0.1 as an Edition 4 addition: either the Edition 4 message set carries the field "
-        "and this schema set is older than the document, or the case does not belong in the "
-        "2.0.1 list. Until that is settled the case keeps its own assertions and is left out "
-        "of the payload sweep, rather than the identifier being rewritten and the case losing "
-        "what it tests."
-    ),
-    skips_payload_check=True,
-)
 async def run_n_63_cs(ctx: CaseContext) -> None:
+    """Clear Customer Information - Clear and report - customerCertificate (2.1 only).
+
+    The request names the customer by ``customerCertificate``. That field is in the OCPP 2.1
+    message set and in ``part21_inventory.json``, and it is not in the vendored OCPP 2.0.1
+    FINAL schema set or in ``part6_inventory.json``, so the case cannot run against a real
+    2.0.1 station: it would be answered FormationViolation. It is registered in the 2.1 list
+    only. If an Edition 4 schema set is ever vendored for 2.0.1 and it carries the field, the
+    case returns to the 2.0.1 list as it stands.
+    """
     await common.booted(ctx)
     for certificate_type, name in (("V2GRootCertificate", "root-ca-1"), ("MORootCertificate", "mo-root")):
         response = await ctx.send(

@@ -33,10 +33,10 @@ ocppconform run --case TC_A_01_CS --out reports/clean
 ```
 
 ```
-PASS  TC_A_01_CS   12/12 checks  Basic Authentication - Valid username/password combination
+PASS  TC_A_01_CS   16/16 checks  Basic Authentication - Valid username/password combination
 ```
 
-That is nine checks of one behaviour: the charge point connects with the identity in
+That is sixteen checks of one behaviour, the three extra being the message types the case sends checked against the 2.0.1 schema: the charge point connects with the identity in
 the URL as its HTTP Basic username and the right password, and the mock CSMS accepts
 it. Nothing was plugged in, because the suite brings its own reference charge point
 for this.
@@ -58,7 +58,7 @@ ocppconform run --case TC_A_01_CS --fault basic_auth_wrong_username --out report
 ```
 
 ```
-FAIL  TC_A_01_CS   11/12 checks  Basic Authentication - Valid username/password combination
+FAIL  TC_A_01_CS   15/16 checks  Basic Authentication - Valid username/password combination
         failed: Authorization username equals the identity in the URL - expected 'CP001', got 'CP-NOT-THE-IDENTITY'
 ```
 
@@ -76,7 +76,7 @@ ocppconform ci --concurrency 8 --out reports/ci --quiet
 ```
 
 ```
-ocppconform 1.2.1 - 424 cases, 424 passed, 0 failed, 0 errors, 0 skipped, 5291/5291 assertions, 38.0s
+ocppconform 1.2.1 - 423 cases, 423 passed, 0 failed, 0 errors, 0 skipped, 8375/8375 assertions, 38.1s
 junit: reports/ci/junit.xml
 json:  reports/ci/suite.json
 profiles: 163/163 mandatory cases passed
@@ -84,9 +84,10 @@ profiles: 163/163 mandatory cases passed
 result: green
 ```
 
-424 cases is the charge-point side of OCPP 2.0.1 Part 6, Edition 4: the 230 cases of
-the 2023 list plus the 194 Edition 4 added, and `TC_B_08_CS`, which Edition 4 no longer
-lists. The 2.1 and 1.6 documents are one flag away:
+423 cases is the charge-point side of OCPP 2.0.1 Part 6, Edition 4: the 230 cases of
+the 2023 list plus the 193 Edition 4 cases the suite carries, and `TC_B_08_CS`, which
+Edition 4 no longer lists. The 423rd Edition 4 case, `TC_N_63_CS`, needs a field only
+2.1 defines and runs in the 2.1 list. The 2.1 and 1.6 documents are one flag away:
 
 ```bash
 ocppconform ci --protocol 2.1 --concurrency 8 --out reports/21

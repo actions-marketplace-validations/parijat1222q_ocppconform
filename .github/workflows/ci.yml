@@ -59,8 +59,9 @@ jobs:
           /tmp/wheel/bin/python -c "import ocppconform; print('import ok', ocppconform.__version__)"
           /tmp/wheel/bin/ocppconform --version
           # The registries the package carries, counted by case id rather than by line:
-          # 424 2.0.1 (423 Edition 4 cases plus TC_B_08_CS), 577 2.1, 107 1.6.
-          test "$(/tmp/wheel/bin/ocppconform list --protocol 2.0.1 | grep -cE '^(P6 |EXT )')" -eq 424
+          # 423 2.0.1 (422 Edition 4 cases plus TC_B_08_CS; the 423rd Edition 4 case needs
+          # a 2.1 field and runs in the 2.1 list), 577 2.1, 107 1.6.
+          test "$(/tmp/wheel/bin/ocppconform list --protocol 2.0.1 | grep -cE '^(P6 |EXT )')" -eq 423
           test "$(/tmp/wheel/bin/ocppconform list --protocol 2.1 | grep -c '^P6 ')" -eq 577
           test "$(/tmp/wheel/bin/ocppconform list --protocol 1.6 | grep -c '^P6 ')" -eq 107
           /tmp/wheel/bin/ocppconform run --case TC_A_01_CS --out /tmp/wheel-run --quiet

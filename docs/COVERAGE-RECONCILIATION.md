@@ -12,10 +12,10 @@ ids are exact.
 | --- | --- | --- |
 | Part 6 charge-point cases (headings ending `_CS`), Errata 2026-11 applied | 423 | 577 |
 | Distinct charge-point cases in the Part 5 matrix | 407 | 560 |
-| Cases this suite implements | 424 | 577 |
+| Cases this suite implements | 423 | 577 |
 | Part 6 cases not implemented | 0 | 0 |
 
-The 424 is 423 Edition 4 cases plus `TC_B_08_CS`, which is a charge-point case in
+The 423 is 422 Edition 4 cases plus `TC_B_08_CS`, which is a charge-point case in
 the 2023-06-30 list at table 25 and has no Edition 4 counterpart: Edition 4 puts
 a CSMS-side case, `TC_B_08_CSMS`, at that table number.
 
@@ -35,23 +35,25 @@ instead of 2.1 Part 6. From the 2.1 errata, section 5.1 (page 20) and 6.2.18
 `TC_A_111_CSMS` and `TC_A_112_CS`/`TC_A_112_CSMS` added. `TC_A_112_CS` is the one
 case not yet implemented, and this report names it rather than rounding it away.
 
-## Why 407 and 424 are both right
+## Why 407 and 423 are both right
 
 The Part 5 matrix assigns 407 distinct charge-point cases to the certification
-profiles; the other 17 Part 6 cases are in no profile, so no certification run
+profiles; the other 16 Part 6 cases are in no profile, so no certification run
 ever executes them. `COVERAGE-PART5.md` counts the matrix, which is why it can
 say every mandatory and every conditional case in a profile is implemented while
 Part 6 still has cases the suite does not carry. For 2.0.1 those two statements
 are both true and this table is the reconciliation.
 
-Neither document has a charge-point case left unimplemented: 424 of 424 for
-2.0.1 Edition 4 and 577 of 577 for 2.1 Edition 2. The figures in
+Neither document has a charge-point case left unimplemented that the suite can carry:
+422 of 423 for 2.0.1 Edition 4 (the 423rd needs a field only 2.1 defines) and 577 of 577
+for 2.1 Edition 2. The figures in
 `COVERAGE-PART5.md` and `COVERAGE-PART5-21.md` count the matrix instead, so they
 are lower than the Part 6 totals by the cases no profile runs.
 
 ## 2.0.1 Edition 4
 
-Every charge-point case the document defines is implemented: 424 of 424, and the
+Every charge-point case the document defines is implemented except `TC_N_63_CS`, which
+needs `customerCertificate` and therefore runs in the 2.1 list: 422 of 423, and the
 407 the Part 5 matrix assigns are among them.
 
 ## 2.1 Edition 2

@@ -15,6 +15,8 @@ in the same way and are not ported yet.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..case import CaseContext
 from ..case import CASES as _CASES
 from ..faults import FaultSpec
@@ -3666,7 +3668,19 @@ async def run_k_24_cs_21(ctx: CaseContext) -> None:
         expected_check='N63: the second report carries no data',
         station_switch='customer_certificate_not_cleared',
     ),
-    configure=_TWINS['TC_N_63_CS'].configure,
+    # The 2.0.1 list no longer registers this case (customerCertificate is 2.1 only), so its
+    # configuration lives here rather than in the twin it used to borrow.
+    configure=lambda config: replace(
+        config,
+        variables={
+            ('ISO15118Ctrlr', 'PnCEnabled'): 'true',
+            ('ISO15118Ctrlr', 'CentralContractValidationAllowed'): 'false',
+            ('ISO15118Ctrlr', 'V2GCertificateInstallationEnabled'): 'true',
+            ('ISO15118Ctrlr', 'ContractCertificateInstallationEnabled'): 'true',
+            ('AuthCtrlr', 'AuthEnabled'): 'true',
+            ('AuthCtrlr', 'DisableRemoteAuthorization'): 'false',
+        },
+    ),
 )
 async def run_n_63_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.run_n_63_cs(ctx)

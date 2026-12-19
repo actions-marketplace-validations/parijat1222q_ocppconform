@@ -77,7 +77,7 @@ reports every fault caught and none missed:
 | Document | Faults caught | Not run |
 | --- | --- | --- |
 | 1.6 OCTT 2026-02 | 107 of 107 | - |
-| 2.0.1 Part 6 Edition 4 | 424 of 424 | - |
+| 2.0.1 Part 6 Edition 4 | 423 of 423 | - |
 | 2.1 Part 6 Edition 2 | 577 of 577 | - |
 
 All three rows were measured on this tree. The 2.1 matrix does not complete inside

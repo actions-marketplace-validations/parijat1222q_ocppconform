@@ -238,7 +238,8 @@ def render_edition4_markdown(coverage: dict, portability: dict) -> list[str]:
     only_21 = sorted(record["id"] for record in records if record["verdict"] != "portable")
     flagged = sorted(
         record["id"] for record in records
-        if any(note.startswith("mentions_2_1_field:") for note in record.get("notes") or [])
+        if record["verdict"] == "portable"
+        and any(note.startswith("mentions_2_1_field:") for note in record.get("notes") or [])
     )
     lines = [
         "## Coverage of the Edition 4 case list",
@@ -251,13 +252,22 @@ def render_edition4_markdown(coverage: dict, portability: dict) -> list[str]:
         "",
         f"- {len(portable_pending)} can run against 2.0.1 unchanged, and count toward this line as "
         "they are written;",
-        f"- {len(only_21)} needs 2.1 messages and does not count here"
+        f"- {len(only_21)} needs a message or field only 2.1 defines, and does not count here"
         + (": " + ", ".join(only_21) + "." if only_21 else "."),
     ]
     if flagged:
         lines.append(
             f"- {len(flagged)} of the portable ones name a field that only 2.1 defines; each is "
             "checked before it is written: " + ", ".join(flagged) + "."
+        )
+    for record in records:
+        if record["verdict"] != "2.1-only-field":
+            continue
+        lines.append(
+            f"- `{record['id']}` is registered in the 2.1 list only: {record['reason']}. It cannot run "
+            "against a real 2.0.1 station as the vendored schema set stands, so it is not in the 2.0.1 "
+            "registry and its assertions are unchanged; it returns to the 2.0.1 list if an Edition 4 "
+            "schema set that carries the field is ever vendored."
         )
     lines.extend(
         [
@@ -274,7 +284,7 @@ def render_edition4_markdown(coverage: dict, portability: dict) -> list[str]:
             "on the 2023 line; Edition 4 puts a CSMS-side case at that table number instead, "
             "`TC_B_08_CSMS`, which no charge-point implementation can satisfy and which is not in the "
             "Edition 4 charge-point list. So the 2023 line counts 230 cases and the Edition 4 line "
-            "counts 424, and the 2023 case has no Edition 4 counterpart.",
+            f"counts {len(edition4)}, and the 2023 case has no Edition 4 counterpart.",
             "",
         ]
     )
