@@ -329,5 +329,40 @@ class SecurityCases21Test(unittest.TestCase):
         self.assertEqual([], failed(ctx))
 
 
+class KeyStrengthTest(unittest.TestCase):
+    """The key check is a strength check per family, not a bit floor.
+
+    A bit floor passes any 2048-bit key whatever its family and fails the P-256 key an
+    ISO 15118 V2G certificate carries, which is the key a 2.1 station sends.
+    """
+
+    def test_a_strong_key_of_either_family_passes(self) -> None:
+        self.assertTrue(a_security.key_is_strong("RSA", 2048))
+        self.assertTrue(a_security.key_is_strong("RSA", 4096))
+        self.assertTrue(a_security.key_is_strong("EC", 256))
+        self.assertTrue(a_security.key_is_strong("EC", 384))
+
+    def test_a_weak_or_unknown_key_fails(self) -> None:
+        self.assertFalse(a_security.key_is_strong("RSA", 1024))
+        self.assertFalse(a_security.key_is_strong("EC", 224))
+        self.assertFalse(a_security.key_is_strong("", 4096))
+        self.assertFalse(a_security.key_is_strong("Ed25519", 256))
+
+    def test_the_ec_csr_the_2_1_station_sends_is_accepted(self) -> None:
+        csr = (tls.CERT_DIR / "cp-v2g-csr.pem").read_text(encoding="utf-8")
+        frames = [
+            types.SimpleNamespace(
+                direction="cp->csms",
+                kind="CALL",
+                action="SignCertificate",
+                payload={"csr": csr, "certificateType": "ChargingStationCertificate"},
+                t=100.0,
+            )
+        ]
+        ctx = context("TC_A_11_CS", frames=frames)
+        self.assertTrue(a_security._csr_is_acceptable(ctx, "EC"))
+        self.assertEqual([], failed(ctx), "a P-256 key is not a weak key")
+
+
 if __name__ == "__main__":
     unittest.main()

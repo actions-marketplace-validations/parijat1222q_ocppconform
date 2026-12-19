@@ -32,6 +32,22 @@ REBOOT_WINDOW_S = 120.0
 #: A case that waits out a reboot has to be allowed to finish after it.
 REBOOT_CASE_TIMEOUT_S = REBOOT_WINDOW_S + 60.0
 
+#: The key strength a certificate has to reach, by family. The document asks for a key
+#: length on RSA, and a V2G certificate is an elliptic curve key, so one bit floor is
+#: wrong in both directions: 2048 bits says nothing about a 2048-bit EC key that does not
+#: exist, and fails the P-256 key ISO 15118 asks for.
+MIN_RSA_KEY_BITS = 2048
+MIN_EC_KEY_BITS = 256
+
+
+def key_is_strong(key_type: str, key_bits: int) -> bool:
+    """True when a key of this family and length meets the strength the suite requires."""
+    if key_type == "RSA":
+        return key_bits >= MIN_RSA_KEY_BITS
+    if key_type == "EC":
+        return key_bits >= MIN_EC_KEY_BITS
+    return False
+
 #: TC_A_23_CS configures CertSigningWaitMinimum 1s and CertSigningRepeatTimes 2, so the
 #: second retry comes after 1 + 2 seconds. The budget is what the case waits for that
 #: third request: long enough for a loaded machine, bounded so a station that never
@@ -291,7 +307,7 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
     assertions=(
         "the TLS handshake completes with a client certificate presented",
         "the client certificate commonName is the charging station serial number",
-        "the client certificate key is at least 2048 bits",
+        "the client certificate key meets the strength the document asks for",
         "the client certificate is inside its validity window",
         "the boot on that connection is accepted",
     ),
@@ -324,8 +340,8 @@ async def tc_a_07_cs(ctx: CaseContext) -> None:
         ctx.cp.cfg.identity,
     )
     ctx.check(
-        "the client certificate key is at least 2048 bits",
-        cert.key_bits >= 2048,
+        "the client certificate key meets the strength the document asks for",
+        key_is_strong(cert.key_type, cert.key_bits),
         f"key is {cert.key_type} {cert.key_bits} bits",
     )
     ctx.check("the client certificate is inside its validity window", cert.valid_at(), f"valid until {cert.not_after}")
@@ -474,8 +490,8 @@ def _csr_is_acceptable(ctx: CaseContext, label: str) -> bool:
         return False
     ctx.check(f"{label}: the csr field holds a PEM certificate signing request", True)
     ctx.check(
-        f"{label}: the CSR public key is at least 2048 bits",
-        csr.key_bits >= 2048,
+        f"{label}: the CSR public key meets the strength the document asks for",
+        key_is_strong(csr.key_type, csr.key_bits),
         f"key is {csr.key_type} {csr.key_bits} bits",
     )
     return True
@@ -529,7 +545,7 @@ def _signed_chain(ctx: CaseContext, label: str) -> str | None:
     preconditions="security profile 3",
     assertions=(
         "TriggerMessageResponse.status is Accepted",
-        "SignCertificateRequest follows with a PEM CSR of at least 2048 bits",
+        "SignCertificateRequest follows with a PEM CSR whose key meets the strength the document asks for",
         "the certificate answers the CSR the station sent",
         "CertificateSignedResponse.status is Accepted for a chain from the installed root",
         "the certificate is stored as ChargingStationCertificate",
