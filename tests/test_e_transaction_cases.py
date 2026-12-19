@@ -69,24 +69,36 @@ class AskOnReconnectTest(unittest.TestCase):
             self.calls.append((action, payload))
             return {"messagesInQueue": True, "ongoingIndicator": True}
 
-    def _ask(self, csms):
-        from ocppconform.cases import e_transactions
+    def _ask(self, csms, *, boot: bool):
+        from ocppconform.cases import _common as common
 
         ctx = type("Ctx", (), {"csms": csms})()
 
         async def scenario():
-            return await asyncio.wait_for(
-                e_transactions._ask_on_reconnect(ctx, {"transactionId": "T1"}, after=1), timeout=1.0
-            )
+            answers = common.ask_while_queued(ctx, {"transactionId": "T1"})
+            # The hook is installed on the BootNotification, so nothing is asked until the
+            # station boots: that is the moment the CSMS knows the queue is still intact.
+            await asyncio.sleep(0.05)
+            asked_before_boot = list(csms.calls)
+            if boot:
+                for hook in csms.boot_hooks:
+                    await hook()
+            return asked_before_boot, await common.wait_for_answer(answers, timeout=1.0)
 
         return asyncio.run(scenario())
 
-    def test_a_station_that_reconnects_without_booting_is_still_asked(self) -> None:
+    def test_the_question_is_asked_only_once_the_station_boots(self) -> None:
         csms = self.FakeCSMS(connects=True)
-        status = self._ask(csms)
+        asked_before_boot, status = self._ask(csms, boot=True)
+        self.assertEqual([], asked_before_boot, "the question went out before the station booted")
         self.assertEqual({"messagesInQueue": True, "ongoingIndicator": True}, status)
         self.assertEqual(["GetTransactionStatus"], [action for action, _payload in csms.calls])
-        self.assertEqual([], csms.boot_hooks, "the question still waits for a BootNotification")
+
+    def test_a_station_that_never_boots_is_never_asked(self) -> None:
+        csms = self.FakeCSMS(connects=False)
+        _asked, status = self._ask(csms, boot=False)
+        self.assertEqual({}, status)
+        self.assertEqual([], [action for action, _payload in csms.calls])
 
 
 class CallTimeoutRestoreTest(unittest.TestCase):
