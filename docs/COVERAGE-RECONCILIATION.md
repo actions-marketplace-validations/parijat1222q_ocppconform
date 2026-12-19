@@ -117,6 +117,14 @@ what this case asserts, so `--part6-edition 4` requires Ended. Accepting either 
 make the case unable to catch a wrong answer, so it does not. This is a drafting error in the
 document and worth reporting to the Open Charge Alliance as an erratum candidate.
 
+**`TC_F_19_CS`** is the second case the mechanical classification marks as changed where the
+change is not an assertion. Edition 4 adds steps 9 to 14 to its scenario, and the document
+itself says of them: "The behavior part of these steps is part of TC_L_06_CS and therefore not
+part of the scope for this testcase." What changes within this case's own scope is setup - the
+UpdateFirmwareRequest carries an invalid firmware signature instead of a valid one - so Edition
+4 adds no assertion here and the case's Edition 3 checks are its Edition 4 checks. It was
+removed from the not-yet-encoded list as a classification error rather than as encoded work.
+
 **`TC_A_07_CS`** (Table 5) is the one case the Edition 3 to Edition 4 classification marks as
 changed where a manual read finds no change. The mechanical classification lists it as STATION
 with two new assertions; comparing the two editions' Main test scenario and Tool validations

@@ -34,3 +34,13 @@ class Edition4RemoteControlTest(unittest.TestCase):
             "F04: the EVConnectTimeout event is an Ended event",
             "triggerReason is EVConnectTimeout",
         )
+
+    def test_f19_passes_under_edition4_because_edition4_adds_no_assertion(self) -> None:
+        # The classification calls this case BOTH, but Edition 4 declares the added steps out of
+        # scope, so there is no Edition 4 check to name. Under Edition 4 the case used to be
+        # skipped for that reason.
+        self.assert_passes(
+            "TC_F_19_CS",
+            4,
+            "F19: FirmwareStatusNotificationRequest status is Downloading",
+        )

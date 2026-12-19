@@ -503,6 +503,15 @@ async def tc_f_18_cs(ctx: CaseContext) -> None:
     ("UpdateFirmwareResponse status is Accepted", "FirmwareStatusNotificationRequest status is Downloading"),
     _fault("TC_F_19_CS", "trigger_firmware_downloading_ignored", "Reports Idle while a download is running.",
            "FirmwareStatusNotificationRequest status is Downloading"),
+    notes=(
+        "The mechanical Edition 3 to Edition 4 classification marks this case BOTH with one new "
+        "assertion. Edition 4 adds steps 9 to 14 to its scenario and says of them in the document: "
+        "\"The behavior part of these steps is part of TC_L_06_CS and therefore not part of the scope "
+        "for this testcase.\" What changes inside this case's own scope is setup - the UpdateFirmware "
+        "carries an invalid firmware signature instead of a valid one - not an assertion. Edition 4 "
+        "adds no assertion here, so this case's Edition 3 checks are its Edition 4 checks. It left the "
+        "not-yet-encoded list as a classification error, not as encoded work."
+    ),
 )
 async def tc_f_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
