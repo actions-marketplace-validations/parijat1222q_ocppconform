@@ -13,7 +13,11 @@ import types
 import unittest
 
 from ocppconform import external, rpc
-from ocppconform.cp import ChargePointConfig
+from ocppconform.case import Case
+from ocppconform.cases import _common as common
+from ocppconform.cases import find
+from ocppconform.cp import ChargePointConfig, ReferenceChargePoint
+from ocppconform.runner import SuiteRunner
 
 
 class FakeSession:
@@ -403,6 +407,83 @@ class StationMemberTest(unittest.TestCase):
         with self.assertRaises(AttributeError) as caught:
             cp._asyncio_future_blocking
         self.assertNotIsInstance(caught.exception, external.ActionUnavailable)
+
+
+class ExternalRunStationMemberTest(unittest.TestCase):
+    """A 2.0.1 external run skips, and never errors, on what a real station does not expose.
+
+    ``unplug``, ``transaction``, ``auth_status`` and ``start_energy_transfer`` belong to
+    the reference station. A charge point under test does not expose them to a CSMS, so a
+    case that reaches one is a case that cannot run against that station: the run has to
+    record a skip that names the member. Before the driver answered a plain AttributeError
+    the runner recorded an error, which a reader takes for a fault of the station.
+    """
+
+    def _run(self, cases: list[Case], port: int):
+        async def main():
+            runner = SuiteRunner(case_timeout=10)
+            url = f"ws://127.0.0.1:{port}/CP001"
+            cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
+
+            async def station() -> None:
+                await asyncio.sleep(0.5)
+                await cp.connect(url)
+                await cp.boot()
+
+            task = asyncio.create_task(station())
+            try:
+                return await runner.run_external(cases, url, connect_timeout=20)
+            finally:
+                task.cancel()
+                await cp.close()
+
+        return asyncio.run(main())
+
+    @staticmethod
+    def _case(case_id: str, run) -> Case:
+        return Case(id=case_id, title=case_id, part6="test", purpose="test", run=run)
+
+    def test_a_member_the_station_does_not_expose_is_a_skip_that_names_it(self) -> None:
+        async def unplug(ctx) -> None:
+            await common.ev_disconnected(ctx)
+
+        async def transaction(ctx) -> None:
+            ctx.check("the transaction is running", ctx.cp.transaction is not None, "no transaction")
+
+        async def auth_status(ctx) -> None:
+            ctx.check_equal("the station authorized the token", ctx.cp.auth_status, "Accepted")
+
+        async def start_energy_transfer(ctx) -> None:
+            await ctx.cp.start_energy_transfer()
+
+        expected = {
+            "TC_X_01_CS": "unplug",
+            "TC_X_02_CS": "transaction",
+            "TC_X_03_CS": "auth_status",
+            "TC_X_04_CS": "start_energy_transfer",
+        }
+        result = self._run(
+            [
+                self._case("TC_X_01_CS", unplug),
+                self._case("TC_X_02_CS", transaction),
+                self._case("TC_X_03_CS", auth_status),
+                self._case("TC_X_04_CS", start_energy_transfer),
+            ],
+            port=9475,
+        )
+        self.assertEqual([item.case.id for item in result.cases], list(expected))
+        for item in result.cases:
+            self.assertEqual(item.status, "skip", f"{item.case.id}: {item.error}")
+            self.assertIn(expected[item.case.id], item.error or "")
+            self.assertNotIn("AttributeError", item.error or "")
+
+    def test_the_2_0_1_cases_that_need_the_station_report_skips_and_no_error(self) -> None:
+        ids = ["TC_E_06_CS", "TC_E_14_CS", "TC_E_32_CS", "TC_I_02_CS", "TC_G_11_CS"]
+        result = self._run(find(ids), port=9476)
+        self.assertEqual([item.case.id for item in result.cases], ids)
+        for item in result.cases:
+            self.assertEqual(item.status, "skip", f"{item.case.id}: {item.error}")
+        self.assertEqual([item.case.id for item in result.cases if item.status == "error"], [])
 
 
 if __name__ == "__main__":
