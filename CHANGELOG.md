@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.2.1 - 19 December 2026
+
+Three checks were verifying the wrong field, so a station that claimed the EVSE was
+sleeping would have passed them. No case, assertion, fault or report format changed.
+
+### The three checks
+
+When the reference station was corrected to put `evseSleep` on the `TransactionEvent`
+itself, where OCPP 2.1 defines it, two checks went on reading
+`transactionInfo.evseSleep`. Nothing writes that field there any more, so both saw
+`None` on every event and passed whether or not the station claimed to sleep:
+`TC_K_135_CS`, whose declared fault the nightly run caught, and `TC_Q_126_CS`, which
+the nightly had not reached because a run stops at the first case that fails.
+
+Both read the field where it is now, and with the fault injected `TC_K_135_CS` fails
+and names the values it saw.
+
+`TC_E_01_CS`'s 2.1 fault still declared the check text from before `triggerReason` was
+renamed, so its guarantee would have failed next once the first two were fixed. It
+names the check the case makes now.
+
+Nothing was weakened to make a run green. The faults are the same faults, and the two
+checks assert what they were written to assert.
+
 ## 1.2.0 - 19 December 2026
 
 The suite now validates what a 2.1 station sends against the 2.1 schemas themselves,

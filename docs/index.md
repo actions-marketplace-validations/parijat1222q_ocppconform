@@ -28,7 +28,7 @@ ocppconform run --external ws://0.0.0.0:9000/CP001  # your station instead of th
 ## Install
 
 ```bash
-pip install https://github.com/parijat1222q/ocppconform/releases/download/v1.2.0/ocppconform-1.2.0-py3-none-any.whl
+pip install https://github.com/parijat1222q/ocppconform/releases/download/v1.2.1/ocppconform-1.2.1-py3-none-any.whl
 ```
 
 Python 3.10 or newer, and nothing else: no runtime dependencies beyond `tomli`, which

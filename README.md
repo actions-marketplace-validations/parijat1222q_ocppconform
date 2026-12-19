@@ -45,7 +45,7 @@ Run against a real station, with a rig that can answer the physical actions:
 ocppconform run --external ws://0.0.0.0:9000/CP001 --wait 60 --actions http://127.0.0.1:9100
 ```
 
-The wheel for this release is `ocppconform-1.2.0-py3-none-any.whl` on the
+The wheel for this release is `ocppconform-1.2.1-py3-none-any.whl` on the
 [releases page](https://github.com/parijat1222q/ocppconform/releases), if you would
 rather install a fixed file.
 
@@ -606,9 +606,9 @@ others, stated with what was actually done.
 
 - **The install path was tested, both ways, in fresh virtual environments.** On
   Python 3.10.12 with `hatchling` 1.33.0: `python3 -m hatchling build` produced
-  `ocppconform-1.2.0-py3-none-any.whl` and `ocppconform-1.2.0.tar.gz`; `pip install`
+  `ocppconform-1.2.1-py3-none-any.whl` and `ocppconform-1.2.1.tar.gz`; `pip install`
   of that wheel into a clean venv imported the package, printed
-  `ocppconform 1.2.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
+  `ocppconform 1.2.1 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
   2.1 cases; `pip install` of the source tree into another clean venv imported the
   package and ran one case end to end (`TC_A_01_CS`, 9 of 9 assertions, PASS), which
   is what proves the certificates, schemas and inventories ship inside the package.
