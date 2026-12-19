@@ -344,6 +344,7 @@ async def tc_a_07_cs(ctx: CaseContext) -> None:
         "the username is still the identity in the URL",
         "the boot on the new connection is accepted",
     ),
+    timeout=REBOOT_CASE_TIMEOUT_S,
     fault=FaultSpec(
         name="password_change_no_reconnect",
         description="Accepts the new BasicAuthPassword but keeps the old connection instead of reconnecting with it.",
@@ -361,11 +362,23 @@ async def tc_a_09_cs(ctx: CaseContext) -> None:
         status in ("Accepted", "RebootRequired"),
         f"attributeStatus={status}",
     )
+    if status == "RebootRequired":
+        # A station that answers RebootRequired will not use the new password until it
+        # reboots, and waiting for a reboot nobody asked for is not a step of the case:
+        # the station is told to reset, and the reconnect is what is measured.
+        ctx.note("the station answered RebootRequired, so a Reset is sent before the reconnect is expected")
+        answer = await ctx.send("Reset", {"type": "Immediate"})
+        if answer.get("status") != "Accepted":
+            ctx.note(f"the station answered Reset with {answer.get('status')!r}")
     try:
-        session = await ctx.csms.wait_for_cp(timeout=6.0, after=before)
+        session = await ctx.csms.wait_for_cp(timeout=REBOOT_WINDOW_S, after=before)
     except Exception:  # noqa: BLE001 - reported as a check below
         session = None
-    ctx.check("the charge point opens a new WebSocket upgrade", session is not None, "no reconnect within 6s")
+    ctx.check(
+        "the charge point opens a new WebSocket upgrade",
+        session is not None,
+        f"no reconnect within {REBOOT_WINDOW_S:g}s",
+    )
     if session is None:
         return
     ctx.check_equal("the new upgrade authenticates with the new password", session.basic_auth.password, NEW_PASSWORD)
