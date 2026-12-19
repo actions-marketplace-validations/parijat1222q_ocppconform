@@ -215,3 +215,10 @@ class Edition4TransactionTest(unittest.TestCase):
             "stoppedReason is EVDisconnected or StoppedByEV",
             "triggerReason is EVCommunicationLost",
         )
+
+    def test_e38_edition4_asserts_the_trigger_not_the_softened_state(self) -> None:
+        self.assert_passes(
+            "TC_E_38_CS",
+            4,
+            "E38: an event is sent with triggerReason ChargingStateChanged",
+        )

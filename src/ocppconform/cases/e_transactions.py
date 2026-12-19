@@ -367,11 +367,26 @@ async def tc_e_38_cs(ctx: CaseContext) -> None:
     await ctx.cp.suspend_ev()
     await ctx.settle(0.3)
     states = [(e.get("eventType"), _info(e).get("chargingState")) for e in _tx(ctx)]
-    ctx.check(
-        "an Updated event reports chargingState SuspendedEV",
-        any(event == "Updated" and state == "SuspendedEV" for event, state in states),
-        f"events={states}",
-    )
+    if ctx.part6_edition >= 4:
+        # Edition 4 softens chargingState SuspendedEV from must to should, so it is recorded
+        # rather than asserted; triggerReason ChargingStateChanged stays a must in both
+        # editions, and that is what the case asserts under Edition 4.
+        events = _tx(ctx)
+        ctx.check(
+            "E38: an event is sent with triggerReason ChargingStateChanged",
+            any(event.get("triggerReason") == "ChargingStateChanged" for event in events),
+            f"triggerReasons={[event.get('triggerReason') for event in events]}",
+        )
+        ctx.note(
+            "Edition 4 makes chargingState SuspendedEV a should, not a must; observed "
+            f"{[state for _, state in states]}"
+        )
+    else:
+        ctx.check(
+            "an Updated event reports chargingState SuspendedEV",
+            any(event == "Updated" and state == "SuspendedEV" for event, state in states),
+            f"events={states}",
+        )
 
 
 @_e(
