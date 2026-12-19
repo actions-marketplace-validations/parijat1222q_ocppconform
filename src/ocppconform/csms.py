@@ -205,13 +205,16 @@ class Session:
         for _ in range(count):
             self.forced_errors[action].append(rpc.CallErrorResponse(code, description))
 
-    async def _handle(self, call: rpc.Call) -> dict:
+    async def _handle(self, call: rpc.Call) -> dict | None:
         self.calls.append(call)
         if self.ignored[call.action] > 0:
             self.ignored[call.action] -= 1
-            # Never answered: the charge point has to time out and retry.
-            await asyncio.sleep(self.csms.cfg.call_timeout + 0.5)
-            raise rpc.RpcTimeout(f"injected: {call.action} left unanswered")
+            # Never answered: the charge point has to time out and retry on its own.
+            # Returning is what leaves the request unanswered. Raising RpcTimeout here
+            # reached the peer's catch-all, which put CALLERROR(InternalError) on the
+            # wire: the station was told the CSMS had failed instead of being left to
+            # time out, and a station that gives up on an error never retries.
+            return None
         if self.forced_errors[call.action]:
             raise self.forced_errors[call.action].popleft()
         response: ResponseSpec | None = None
