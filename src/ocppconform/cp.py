@@ -1372,7 +1372,12 @@ class ReferenceChargePoint:
             ("EVConnected", ev.connected, "CablePluggedIn"),
             ("Authorized", authorised, "Authorized"),
             ("DataSigned", ev.data_signed, "SignedDataReceived"),
-            ("PowerPathClosed", ev.power_path_closed, "PowerPathClosed"),
+            # OCPP 2.1 Part 2, use case C20 ("TxStartPoint = PowerPathClosed and
+            # charging does not start"): the station sends a Started event with
+            # "triggerReason = CablePluggedIn". TriggerReasonEnumType has no
+            # PowerPathClosed in either document, so that is the value the start
+            # point can express.
+            ("PowerPathClosed", ev.power_path_closed, "CablePluggedIn"),
             ("EnergyTransfer", ev.energy_transfer, "ChargingStateChanged"),
         )
         if self.faults.on("cable_first_no_start") or self.faults.on("auth_first_no_start"):

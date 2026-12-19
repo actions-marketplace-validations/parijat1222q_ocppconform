@@ -71,9 +71,9 @@ def _fault(case_id: str, name: str, description: str, check: str) -> FaultSpec:
     "TC_E_01_CS", "Table 89", "Start transaction options - PowerPathClosed",
     "With TxStartPoint PowerPathClosed the transaction starts when the power path closes.",
     "E01.FR.01",
-    ("a TransactionEventRequest with eventType Started is sent", "its triggerReason is PowerPathClosed"),
+    ("a TransactionEventRequest with eventType Started is sent", "its triggerReason is CablePluggedIn"),
     _fault("TC_E_01_CS", "start_on_power_path_closed_ignored", "Starts the transaction before the power path closes.",
-           "its triggerReason is PowerPathClosed"),
+           "its triggerReason is CablePluggedIn"),
     configure=_cfg(**{"TxCtrlr.TxStartPoint": "PowerPathClosed"}),
     preconditions="EVConnectedPreSession",
 )
@@ -85,7 +85,10 @@ async def tc_e_01_cs(ctx: CaseContext) -> None:
     await ctx.settle(0.3)
     started = _started(ctx)
     ctx.check("a TransactionEventRequest with eventType Started is sent", started is not None, f"events={[e.get('eventType') for e in _tx(ctx)]}")
-    ctx.check_equal("its triggerReason is PowerPathClosed", (started or {}).get("triggerReason"), "PowerPathClosed")
+    # A power-path-closed start is reported with triggerReason CablePluggedIn:
+    # TriggerReasonEnumType has no PowerPathClosed in either document, and OCPP
+    # 2.1 Part 2 use case C20 says so explicitly for TxStartPoint = "PowerPathClosed".
+    ctx.check_equal("its triggerReason is CablePluggedIn", (started or {}).get("triggerReason"), "CablePluggedIn")
 
 
 @_e(
