@@ -562,12 +562,13 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         if not comparison.ok and args.fail_on_regression:
             exit_code = 2
     verdict = "green" if exit_code == 0 else ("regression" if exit_code == 2 else "red")
+    suppressed = args.fail_on == "none" and verdict != "green"
     if args.fail_on == "none":
         # The exit status is the pipeline's business; the line still says what the run found,
         # or a CI log would read "green" over a report with a failed case in it.
         exit_code = 0
     print("")
-    print(f"result: {verdict}" + (" (fail-on none: the exit status stays 0)" if verdict != "green" else ""))
+    print(f"result: {verdict}" + (" (fail-on none: the exit status stays 0)" if suppressed else ""))
     return exit_code
 
 

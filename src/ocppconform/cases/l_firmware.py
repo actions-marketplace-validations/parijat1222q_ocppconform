@@ -75,6 +75,28 @@ async def _update(ctx: CaseContext, request_id: int = 1) -> dict:
     return await ctx.send("UpdateFirmware", {"requestId": request_id, "firmware": dict(FIRMWARE)})
 
 
+def _check_edition4_install(ctx: CaseContext, label: str) -> None:
+    """The two assertions Edition 4 added to a successful install, on any path.
+
+    Edition 4 has the connector go Unavailable before the install (L_01 step 9) and the
+    station report Installed once the reboot is done (step 18). Edition 3 asked for
+    neither on the plain path: it had no Unavailable bullet, and it stopped at
+    InstallRebooting.
+    """
+    connector = [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
+    ctx.check(
+        f"{label}: the connector reports Unavailable before the install",
+        "Unavailable" in connector,
+        f"statuses={connector}",
+    )
+    statuses = _statuses(ctx)
+    ctx.check(
+        f"{label}: the station reports Installed after the install",
+        _has_in_order(statuses, ["Installing", "Installed"]),
+        f"statuses={statuses}",
+    )
+
+
 async def _run(ctx: CaseContext, expected: list[str], *, label: str) -> None:
     response = await _update(ctx)
     ctx.check_equal(f"{label}: UpdateFirmwareResponse status is Accepted", response.get("status"), "Accepted")
@@ -110,6 +132,8 @@ async def tc_l_01_cs(ctx: CaseContext) -> None:
     ctx.check("a SecurityEventNotification type FirmwareUpdated is sent", "FirmwareUpdated" in types, f"types={types}")
     ctx.check("the connectors report Available again", ctx.cp_calls("StatusNotification")[-1].payload.get("connectorStatus") == "Available",
               f"last={ctx.cp_calls('StatusNotification')[-1].payload.get('connectorStatus')}")
+    if ctx.part6_edition >= 4:
+        _check_edition4_install(ctx, "L01")
 
 
 @_l(

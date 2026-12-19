@@ -3993,12 +3993,25 @@ class ReferenceChargePoint:
         plan.append("Installed" if no_reboot else "InstallRebooting")
         return plan
 
+    async def _firmware_unavailable(self) -> bool:
+        """Take the connectors out of service for the install; False when a fault suppresses it.
+
+        Edition 4 requires the Unavailable report on every path (L_01 step 9, and step 11
+        of the cases that run during a transaction), where Edition 3 only asked about it
+        on the scheduled path. The two faults that used to drive it suppress it instead.
+        """
+        if self.faults.on("firmware_no_unavailable") or self.faults.on("firmware_unavailable_and_schedule_lost"):
+            return False
+        for evse_id, connector_id in self.cfg.connectors:
+            await self.status_notification(evse_id, connector_id, "Unavailable")
+        return True
+
     async def _firmware_flow(self) -> None:
         """Download, verify, install: one FirmwareStatusNotification per step."""
         busy = bool(self.transactions)
-        if self.faults.on("firmware_marks_unavailable") and busy and not self.faults.on("firmware_no_unavailable") and not self.faults.on("firmware_unavailable_and_schedule_lost"):
-            for evse_id, connector_id in self.cfg.connectors:
-                await self.status_notification(evse_id, connector_id, "Unavailable")
+        # A transaction is running, so the connector goes out of service before the
+        # download is scheduled: that is what L_13 and L_15 assert while it waits.
+        unavailable = await self._firmware_unavailable() if busy else False
         plan = self._firmware_plan(busy)
         for index, status in enumerate(plan):
             # Downloading waits only when the download itself was scheduled; the
@@ -4011,6 +4024,8 @@ class ReferenceChargePoint:
             if waits and self.transactions:
                 while self.transactions:
                     await asyncio.sleep(0.05)
+            if status == "Installing" and not unavailable:
+                unavailable = await self._firmware_unavailable()
             self.firmware_status = status
             await self._send_firmware_status()
             # A download takes time: the status stays Downloading long enough for
@@ -4021,6 +4036,12 @@ class ReferenceChargePoint:
                     await self.security_event("InvalidFirmwareSignature", "firmware signature invalid")
                 return
         await self.boot(reason="FirmwareUpdate")
+        if plan and plan[-1] == "InstallRebooting":
+            # Edition 4 (L_01 step 18) has the station report Installed once the reboot is
+            # done; Edition 3 stopped at InstallRebooting. Both are on the wire now, so a
+            # case of either edition finds what it asserts.
+            self.firmware_status = "Installed"
+            await self._send_firmware_status()
         await self.security_event("FirmwareUpdated", "firmware installed")
         for evse_id, connector_id in self.cfg.connectors:
             await self.status_notification(evse_id, connector_id, "Available")
