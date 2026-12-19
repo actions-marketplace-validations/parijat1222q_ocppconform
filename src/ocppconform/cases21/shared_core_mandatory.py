@@ -22,6 +22,7 @@ from ..cases import (
     p_data_transfer as p_data_transfer,
 )
 from . import case21
+from ._schema_checks import check_station_payloads
 
 #: The 2.0.1 case each 2.1 case here runs; its configure belongs to the case, not the body.
 _TWINS = {case.id: case for case in _CASES}
@@ -47,6 +48,7 @@ _TWINS = {case.id: case for case in _CASES}
 )
 async def tc_e_41_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_41_cs(ctx)
+    check_station_payloads(ctx, "tc_e_41_cs_21")
 
 @case21(
     id='TC_E_42_CS',
@@ -68,6 +70,7 @@ async def tc_e_41_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_42_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_42_cs(ctx)
+    check_station_payloads(ctx, "tc_e_42_cs_21")
 
 @case21(
     id='TC_E_50_CS',
@@ -89,6 +92,7 @@ async def tc_e_42_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_50_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_50_cs(ctx)
+    check_station_payloads(ctx, "tc_e_50_cs_21")
 
 @case21(
     id='TC_E_51_CS',
@@ -110,6 +114,7 @@ async def tc_e_50_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_51_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_51_cs(ctx)
+    check_station_payloads(ctx, "tc_e_51_cs_21")
 
 @case21(
     id='TC_E_40_CS',
@@ -133,6 +138,7 @@ async def tc_e_51_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_40_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_40_cs(ctx)
+    check_station_payloads(ctx, "tc_e_40_cs_21")
 
 @case21(
     id='TC_E_28_CS',
@@ -154,6 +160,7 @@ async def tc_e_40_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_28_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_28_cs(ctx)
+    check_station_payloads(ctx, "tc_e_28_cs_21")
 
 @case21(
     id='TC_E_29_CS',
@@ -178,6 +185,7 @@ async def tc_e_28_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_29_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_29_cs(ctx)
+    check_station_payloads(ctx, "tc_e_29_cs_21")
 
 @case21(
     id='TC_E_30_CS',
@@ -200,6 +208,7 @@ async def tc_e_29_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_30_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_30_cs(ctx)
+    check_station_payloads(ctx, "tc_e_30_cs_21")
 
 @case21(
     id='TC_E_32_CS',
@@ -222,6 +231,7 @@ async def tc_e_30_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_32_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_32_cs(ctx)
+    check_station_payloads(ctx, "tc_e_32_cs_21")
 
 @case21(
     id='TC_E_33_CS',
@@ -245,6 +255,7 @@ async def tc_e_32_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_33_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_33_cs(ctx)
+    check_station_payloads(ctx, "tc_e_33_cs_21")
 
 @case21(
     id='TC_E_34_CS',
@@ -266,6 +277,7 @@ async def tc_e_33_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_34_cs_21(ctx: CaseContext) -> None:
     await e_transactions.tc_e_34_cs(ctx)
+    check_station_payloads(ctx, "tc_e_34_cs_21")
 
 @case21(
     id='TC_F_08_CS',
@@ -288,6 +300,7 @@ async def tc_e_34_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_f_08_cs_21(ctx: CaseContext) -> None:
     await f_remote_control.tc_f_08_cs(ctx)
+    check_station_payloads(ctx, "tc_f_08_cs_21")
 
 @case21(
     id='TC_F_09_CS',
@@ -309,6 +322,7 @@ async def tc_f_08_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_f_09_cs_21(ctx: CaseContext) -> None:
     await f_remote_control.tc_f_09_cs(ctx)
+    check_station_payloads(ctx, "tc_f_09_cs_21")
 
 @case21(
     id='TC_F_20_CS',
@@ -330,6 +344,7 @@ async def tc_f_09_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_f_20_cs_21(ctx: CaseContext) -> None:
     await f_remote_control.tc_f_20_cs(ctx)
+    check_station_payloads(ctx, "tc_f_20_cs_21")
 
 @case21(
     id='TC_G_01_CS',
@@ -351,6 +366,7 @@ async def tc_f_20_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_01_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_01_cs(ctx)
+    check_station_payloads(ctx, "tc_g_01_cs_21")
 
 @case21(
     id='TC_G_02_CS',
@@ -373,6 +389,7 @@ async def tc_g_01_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_02_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_02_cs(ctx)
+    check_station_payloads(ctx, "tc_g_02_cs_21")
 
 @case21(
     id='TC_G_03_CS',
@@ -395,6 +412,7 @@ async def tc_g_02_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_03_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_03_cs(ctx)
+    check_station_payloads(ctx, "tc_g_03_cs_21")
 
 @case21(
     id='TC_G_09_CS',
@@ -416,6 +434,7 @@ async def tc_g_03_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_09_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_09_cs(ctx)
+    check_station_payloads(ctx, "tc_g_09_cs_21")
 
 @case21(
     id='TC_G_04_CS',
@@ -439,6 +458,7 @@ async def tc_g_09_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_04_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_04_cs(ctx)
+    check_station_payloads(ctx, "tc_g_04_cs_21")
 
 @case21(
     id='TC_G_10_CS',
@@ -461,6 +481,7 @@ async def tc_g_04_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_10_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_10_cs(ctx)
+    check_station_payloads(ctx, "tc_g_10_cs_21")
 
 @case21(
     id='TC_G_11_CS',
@@ -483,6 +504,7 @@ async def tc_g_10_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_11_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_11_cs(ctx)
+    check_station_payloads(ctx, "tc_g_11_cs_21")
 
 @case21(
     id='TC_G_18_CS',
@@ -505,6 +527,7 @@ async def tc_g_11_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_18_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_18_cs(ctx)
+    check_station_payloads(ctx, "tc_g_18_cs_21")
 
 @case21(
     id='TC_G_05_CS',
@@ -527,6 +550,7 @@ async def tc_g_18_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_05_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_05_cs(ctx)
+    check_station_payloads(ctx, "tc_g_05_cs_21")
 
 @case21(
     id='TC_G_12_CS',
@@ -548,6 +572,7 @@ async def tc_g_05_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_12_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_12_cs(ctx)
+    check_station_payloads(ctx, "tc_g_12_cs_21")
 
 @case21(
     id='TC_G_06_CS',
@@ -571,6 +596,7 @@ async def tc_g_12_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_06_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_06_cs(ctx)
+    check_station_payloads(ctx, "tc_g_06_cs_21")
 
 @case21(
     id='TC_G_13_CS',
@@ -593,6 +619,7 @@ async def tc_g_06_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_13_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_13_cs(ctx)
+    check_station_payloads(ctx, "tc_g_13_cs_21")
 
 @case21(
     id='TC_G_21_CS',
@@ -615,6 +642,7 @@ async def tc_g_13_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_21_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_21_cs(ctx)
+    check_station_payloads(ctx, "tc_g_21_cs_21")
 
 @case21(
     id='TC_G_14_CS',
@@ -637,6 +665,7 @@ async def tc_g_21_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_14_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_14_cs(ctx)
+    check_station_payloads(ctx, "tc_g_14_cs_21")
 
 @case21(
     id='TC_G_07_CS',
@@ -659,6 +688,7 @@ async def tc_g_14_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_07_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_07_cs(ctx)
+    check_station_payloads(ctx, "tc_g_07_cs_21")
 
 @case21(
     id='TC_G_15_CS',
@@ -680,6 +710,7 @@ async def tc_g_07_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_15_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_15_cs(ctx)
+    check_station_payloads(ctx, "tc_g_15_cs_21")
 
 @case21(
     id='TC_G_08_CS',
@@ -703,6 +734,7 @@ async def tc_g_15_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_08_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_08_cs(ctx)
+    check_station_payloads(ctx, "tc_g_08_cs_21")
 
 @case21(
     id='TC_G_16_CS',
@@ -725,6 +757,7 @@ async def tc_g_08_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_16_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_16_cs(ctx)
+    check_station_payloads(ctx, "tc_g_16_cs_21")
 
 @case21(
     id='TC_G_17_CS',
@@ -747,6 +780,7 @@ async def tc_g_16_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_17_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_17_cs(ctx)
+    check_station_payloads(ctx, "tc_g_17_cs_21")
 
 @case21(
     id='TC_G_19_CS',
@@ -769,6 +803,7 @@ async def tc_g_17_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_g_19_cs_21(ctx: CaseContext) -> None:
     await g_availability.tc_g_19_cs(ctx)
+    check_station_payloads(ctx, "tc_g_19_cs_21")
 
 @case21(
     id='TC_J_01_CS',
@@ -791,6 +826,7 @@ async def tc_g_19_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_j_01_cs_21(ctx: CaseContext) -> None:
     await j_meter_values.tc_j_01_cs(ctx)
+    check_station_payloads(ctx, "tc_j_01_cs_21")
 
 @case21(
     id='TC_J_02_CS',
@@ -813,6 +849,7 @@ async def tc_j_01_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_j_02_cs_21(ctx: CaseContext) -> None:
     await j_meter_values.tc_j_02_cs(ctx)
+    check_station_payloads(ctx, "tc_j_02_cs_21")
 
 @case21(
     id='TC_J_03_CS',
@@ -836,6 +873,7 @@ async def tc_j_02_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_j_03_cs_21(ctx: CaseContext) -> None:
     await j_meter_values.tc_j_03_cs(ctx)
+    check_station_payloads(ctx, "tc_j_03_cs_21")
 
 @case21(
     id='TC_J_07_CS',
@@ -859,6 +897,7 @@ async def tc_j_03_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_j_07_cs_21(ctx: CaseContext) -> None:
     await j_meter_values.tc_j_07_cs(ctx)
+    check_station_payloads(ctx, "tc_j_07_cs_21")
 
 @case21(
     id='TC_J_09_CS',
@@ -882,6 +921,7 @@ async def tc_j_07_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_j_09_cs_21(ctx: CaseContext) -> None:
     await j_meter_values.tc_j_09_cs(ctx)
+    check_station_payloads(ctx, "tc_j_09_cs_21")
 
 @case21(
     id='TC_J_10_CS',
@@ -905,6 +945,7 @@ async def tc_j_09_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_j_10_cs_21(ctx: CaseContext) -> None:
     await j_meter_values.tc_j_10_cs(ctx)
+    check_station_payloads(ctx, "tc_j_10_cs_21")
 
 @case21(
     id='TC_L_01_CS',
@@ -928,6 +969,7 @@ async def tc_j_10_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_l_01_cs_21(ctx: CaseContext) -> None:
     await l_firmware.tc_l_01_cs(ctx)
+    check_station_payloads(ctx, "tc_l_01_cs_21")
 
 @case21(
     id='TC_L_02_CS',
@@ -949,6 +991,7 @@ async def tc_l_01_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_l_02_cs_21(ctx: CaseContext) -> None:
     await l_firmware.tc_l_02_cs(ctx)
+    check_station_payloads(ctx, "tc_l_02_cs_21")
 
 @case21(
     id='TC_L_03_CS',
@@ -969,6 +1012,7 @@ async def tc_l_02_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_l_03_cs_21(ctx: CaseContext) -> None:
     await l_firmware.tc_l_03_cs(ctx)
+    check_station_payloads(ctx, "tc_l_03_cs_21")
 
 @case21(
     id='TC_L_05_CS',
@@ -989,6 +1033,7 @@ async def tc_l_03_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_l_05_cs_21(ctx: CaseContext) -> None:
     await l_firmware.tc_l_05_cs(ctx)
+    check_station_payloads(ctx, "tc_l_05_cs_21")
 
 @case21(
     id='TC_L_06_CS',
@@ -1010,6 +1055,7 @@ async def tc_l_05_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_l_06_cs_21(ctx: CaseContext) -> None:
     await l_firmware.tc_l_06_cs(ctx)
+    check_station_payloads(ctx, "tc_l_06_cs_21")
 
 @case21(
     id='TC_L_07_CS',
@@ -1031,6 +1077,7 @@ async def tc_l_06_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_l_07_cs_21(ctx: CaseContext) -> None:
     await l_firmware.tc_l_07_cs(ctx)
+    check_station_payloads(ctx, "tc_l_07_cs_21")
 
 @case21(
     id='TC_L_08_CS',
@@ -1051,6 +1098,7 @@ async def tc_l_07_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_l_08_cs_21(ctx: CaseContext) -> None:
     await l_firmware.tc_l_08_cs(ctx)
+    check_station_payloads(ctx, "tc_l_08_cs_21")
 
 @case21(
     id='TC_L_18_CS',
@@ -1071,6 +1119,7 @@ async def tc_l_08_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_l_18_cs_21(ctx: CaseContext) -> None:
     await l_firmware.tc_l_18_cs(ctx)
+    check_station_payloads(ctx, "tc_l_18_cs_21")
 
 @case21(
     id='TC_M_12_CS',
@@ -1092,6 +1141,7 @@ async def tc_l_18_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_12_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_12_cs(ctx)
+    check_station_payloads(ctx, "tc_m_12_cs_21")
 
 @case21(
     id='TC_M_13_CS',
@@ -1113,6 +1163,7 @@ async def tc_m_12_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_13_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_13_cs(ctx)
+    check_station_payloads(ctx, "tc_m_13_cs_21")
 
 @case21(
     id='TC_M_17_CS',
@@ -1134,6 +1185,7 @@ async def tc_m_13_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_17_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_17_cs(ctx)
+    check_station_payloads(ctx, "tc_m_17_cs_21")
 
 @case21(
     id='TC_M_18_CS',
@@ -1154,6 +1206,7 @@ async def tc_m_17_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_18_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_18_cs(ctx)
+    check_station_payloads(ctx, "tc_m_18_cs_21")
 
 @case21(
     id='TC_M_19_CS',
@@ -1175,6 +1228,7 @@ async def tc_m_18_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_19_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_19_cs(ctx)
+    check_station_payloads(ctx, "tc_m_19_cs_21")
 
 @case21(
     id='TC_M_20_CS',
@@ -1196,6 +1250,7 @@ async def tc_m_19_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_20_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_20_cs(ctx)
+    check_station_payloads(ctx, "tc_m_20_cs_21")
 
 @case21(
     id='TC_M_22_CS',
@@ -1216,6 +1271,7 @@ async def tc_m_20_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_22_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_22_cs(ctx)
+    check_station_payloads(ctx, "tc_m_22_cs_21")
 
 @case21(
     id='TC_M_01_CS',
@@ -1237,6 +1293,7 @@ async def tc_m_22_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_01_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_01_cs(ctx)
+    check_station_payloads(ctx, "tc_m_01_cs_21")
 
 @case21(
     id='TC_M_02_CS',
@@ -1258,6 +1315,7 @@ async def tc_m_01_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_02_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_02_cs(ctx)
+    check_station_payloads(ctx, "tc_m_02_cs_21")
 
 @case21(
     id='TC_M_07_CS',
@@ -1279,6 +1337,7 @@ async def tc_m_02_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_m_07_cs_21(ctx: CaseContext) -> None:
     await m_certificates.tc_m_07_cs(ctx)
+    check_station_payloads(ctx, "tc_m_07_cs_21")
 
 @case21(
     id='TC_N_25_CS',
@@ -1300,6 +1359,7 @@ async def tc_m_07_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_n_25_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.tc_n_25_cs(ctx)
+    check_station_payloads(ctx, "tc_n_25_cs_21")
 
 @case21(
     id='TC_N_26_CS',
@@ -1321,6 +1381,7 @@ async def tc_n_25_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_n_26_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.tc_n_26_cs(ctx)
+    check_station_payloads(ctx, "tc_n_26_cs_21")
 
 @case21(
     id='TC_N_35_CS',
@@ -1342,6 +1403,7 @@ async def tc_n_26_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_n_35_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.tc_n_35_cs(ctx)
+    check_station_payloads(ctx, "tc_n_35_cs_21")
 
 @case21(
     id='TC_N_32_CS',
@@ -1364,6 +1426,7 @@ async def tc_n_35_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_n_32_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.tc_n_32_cs(ctx)
+    check_station_payloads(ctx, "tc_n_32_cs_21")
 
 @case21(
     id='TC_P_01_CS',
@@ -1384,6 +1447,7 @@ async def tc_n_32_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_p_01_cs_21(ctx: CaseContext) -> None:
     await p_data_transfer.tc_p_01_cs(ctx)
+    check_station_payloads(ctx, "tc_p_01_cs_21")
 
 @case21(
     id='TC_P_03_CS',
@@ -1405,3 +1469,4 @@ async def tc_p_01_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_p_03_cs_21(ctx: CaseContext) -> None:
     await p_data_transfer.tc_p_03_cs(ctx)
+    check_station_payloads(ctx, "tc_p_03_cs_21")
