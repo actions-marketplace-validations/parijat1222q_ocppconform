@@ -695,7 +695,7 @@ async def tc_o_100_cs_21(ctx: CaseContext) -> None:
             "message": {
                 "id": 100,
                 "priority": "NormalCycle",
-                "message": [{"language": ctx.cp.cfg.display_languages[0], "format": "ASCII", "content": "supported"}],
+                "message": {"language": ctx.cp.cfg.display_languages[0], "format": "ASCII", "content": "supported"},
                 "messageExtra": [{"language": unsupported, "format": "ASCII", "content": "not supported"}],
             }
         },

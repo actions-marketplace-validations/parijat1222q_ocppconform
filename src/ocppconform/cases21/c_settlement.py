@@ -1805,14 +1805,15 @@ async def tc_o_101_cs_21(ctx: CaseContext) -> None:
             "message": {
                 "id": 101,
                 "priority": "InFront",
-                "message": [{"language": "en", "content": "DefaultContent"}],
+                "message": {"language": "en", "content": "DefaultContent"},
                 "messageExtra": [{"language": "de", "content": "ContentInCustomerLanguage1"}],
             }
         },
     )
     ctx.check_equal("TC_O_101: the message is accepted", answer.get("status"), "Accepted")
     stored = ctx.cp.display_messages.get(101) or {}
-    content = ((stored.get("message") or [{}])[0]).get("content")
+    carried = stored.get("message") or {}
+    content = (carried[0] if isinstance(carried, list) else carried).get("content")
     ctx.check_equal(
         "TC_O_101: the message is shown in the driver's language", content, "ContentInCustomerLanguage1"
     )
