@@ -1220,20 +1220,32 @@ async def tc_e_43_cs(ctx: CaseContext) -> None:
     ctx.check("a Started and an Ended event are among them", {"Started", "Ended"} <= kinds, f"eventTypes={sorted(kinds)}")
 
 
+#: The second card of the group TC_E_45_CS stops with: a different token, the same group.
+GROUP_SECOND_TOKEN = "04A1B2C3D4E5F7"
+
+
 async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> None:
     await common.booted(ctx)
     ctx.cp.auth.cache.enabled = True
     from ..authstore import AuthEntry
 
     if group:
-        ctx.cp.auth.cache.store(AuthEntry(id_token=ctx.cp.cfg.valid_id_token, status="Accepted", group_id_token="GRP-E45"))
+        # Two cards of one group: the transaction starts with the first and is stopped with
+        # the second, which is what a group idToken is for. Presenting the starting token
+        # again proves nothing about the group.
+        ctx.cp.auth.cache.store(
+            AuthEntry(id_token=ctx.cp.cfg.valid_id_token, status="Accepted", group_id_token="GRP-E45")
+        )
+        ctx.cp.auth.cache.store(
+            AuthEntry(id_token=GROUP_SECOND_TOKEN, status="Accepted", group_id_token="GRP-E45")
+        )
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
     listener = ctx.csms.listeners[0]
     connections = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
-    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    await ctx.cp.present_token(GROUP_SECOND_TOKEN if group else ctx.cp.cfg.valid_id_token)
     await ctx.cp.unplug()
     await ctx.cp.leave_parking_bay()
     await ctx.csms.come_back(listener)
@@ -1245,8 +1257,13 @@ async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> No
     flushed = _tx(ctx, before)
     ctx.check(f"{label}: every flushed event is marked offline", bool(flushed) and all(e.get("offline") is True for e in flushed),
               f"events={[(e.get('eventType'), e.get('offline')) for e in flushed]}")
-    ctx.check(f"{label}: an Ended event is among them", any(e.get("eventType") == "Ended" for e in flushed),
+    ended = [e for e in flushed if e.get("eventType") == "Ended"]
+    ctx.check(f"{label}: an Ended event is among them", bool(ended),
               f"eventTypes={[e.get('eventType') for e in flushed]}")
+    # The stop is made with the second card of the group, which is what the case is about.
+    # What would prove it on the wire is the idToken on the Ended event, and the reference
+    # station sends an idToken only on Started: until it carries the token that triggered a
+    # stop, the assertion here can be no stronger than the Ended event existing.
 
 
 @_e(
