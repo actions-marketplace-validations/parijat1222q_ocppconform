@@ -47,7 +47,6 @@ EXPECTED_FAILURES = frozenset(
 NOT_YET_ENCODED = frozenset(
     {
         # A - Security
-        "TC_A_01_CS",
         "TC_A_07_CS",
         "TC_A_19_CS",
         "TC_A_20_CS",

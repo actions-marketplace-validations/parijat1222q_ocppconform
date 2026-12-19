@@ -123,6 +123,17 @@ async def tc_a_01_cs(ctx: CaseContext) -> None:
         auth.charset_ok,
         "password contains characters outside the identifierString set",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 changes the BasicAuthPassword datatype from identifierString to
+        # passwordString. OCPP 2.0.1 Part 2 Errata defines passwordString as the same
+        # characters as identifierString but case-sensitive, so the station has to send
+        # the configured password byte for byte, case included, rather than a normalised
+        # form. The character set the Edition 3 check makes is unchanged.
+        ctx.check_equal(
+            "A01: BasicAuthPassword is sent exactly as configured, case included",
+            auth.password,
+            ctx.cp.cfg.basic_auth_password,
+        )
 
 
 # ---------------------------------------------------------------------------
