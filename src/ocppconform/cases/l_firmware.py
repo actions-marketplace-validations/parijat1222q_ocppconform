@@ -97,6 +97,16 @@ def _check_edition4_install(ctx: CaseContext, label: str) -> None:
     )
 
 
+def _check_edition4_firmware_updated(ctx: CaseContext, label: str) -> None:
+    """The FirmwareUpdated security event Edition 4 ends a completed update with."""
+    types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+    ctx.check(
+        f"{label}: a SecurityEventNotification type FirmwareUpdated is sent",
+        "FirmwareUpdated" in types,
+        f"types={types}",
+    )
+
+
 async def _run(ctx: CaseContext, expected: list[str], *, label: str) -> None:
     response = await _update(ctx)
     ctx.check_equal(f"{label}: UpdateFirmwareResponse status is Accepted", response.get("status"), "Accepted")
@@ -333,6 +343,9 @@ async def tc_l_11_cs(ctx: CaseContext) -> None:
     ctx.check_equal("the second UpdateFirmwareResponse status is Rejected", second.get("status"), "Rejected")
     await ctx.settle(2.5)
     ctx.check("the first update still completes", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+    if ctx.part6_edition >= 4:
+        _check_edition4_install(ctx, "L11")
+        _check_edition4_firmware_updated(ctx, "L11")
 
 
 async def _busy_firmware(ctx: CaseContext, expected: list[str], *, label: str) -> None:

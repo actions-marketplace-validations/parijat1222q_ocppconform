@@ -191,3 +191,12 @@ class Edition4FirmwareTest(unittest.TestCase):
             "L10: the update ends with Installed",
             "L10: a SecurityEventNotification type FirmwareUpdated is sent",
         )
+
+    def test_l11_edition4_asserts_the_unavailable_installed_and_event(self) -> None:
+        self.assert_passes(
+            "TC_L_11_CS",
+            4,
+            "L11: the connector reports Unavailable before the install",
+            "L11: the station reports Installed after the install",
+            "L11: a SecurityEventNotification type FirmwareUpdated is sent",
+        )
