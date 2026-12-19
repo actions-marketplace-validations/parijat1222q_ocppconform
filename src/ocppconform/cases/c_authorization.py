@@ -1081,10 +1081,10 @@ async def tc_c_26_cs(ctx: CaseContext) -> None:
         },
     ),
     notes=(
-        "The document asks for triggerReason StopAuthorized on the stopping event. The station reports "
-        "triggerReason MasterPass, which the message schema defines for exactly this event, and keeps the "
-        "stoppedReason the document names. The case therefore accepts either trigger reason and asserts the "
-        "token and the stopped reason the document specifies."
+        "The document asks for triggerReason StopAuthorized on the stopping event and the station sends it. "
+        "The event carries stoppedReason MasterPass, the reason the document names for a stop by the master "
+        "pass, and the idToken that ended the transaction. MasterPass is a stoppedReason in the message "
+        "schema, not a triggerReason."
     ),
 )
 async def tc_c_14_cs(ctx: CaseContext) -> None:
@@ -1108,11 +1108,7 @@ async def tc_c_14_cs(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.5)
     events = _tx(ctx)[seen:]
-    stops = [
-        event
-        for event in events
-        if event.get("triggerReason") in ("StopAuthorized", "MasterPass")
-    ]
+    stops = [event for event in events if event.get("triggerReason") == "StopAuthorized"]
     ctx.check("C14: the running transaction is stopped", bool(stops) and ctx.cp.transaction is None, f"events={[e.get('triggerReason') for e in events]}")
     if stops:
         token = (stops[-1].get("idToken") or {}).get("idToken")

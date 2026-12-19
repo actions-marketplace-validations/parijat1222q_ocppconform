@@ -44,9 +44,9 @@ def _profile(*, profile_id: int = 1, purpose: str = "TxDefaultProfile", unit: st
 async def run_k_04_cs(ctx: CaseContext) -> None:
     """The case body, shared with the 2.1 list."""
     await common.booted(ctx)
-    first = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": _profile(limit=10.0)})
+    first = await ctx.send("SetChargingProfile", {"evseId": 0, "chargingProfile": _profile(limit=10.0)})
     ctx.check_equal("the first profile is accepted", first.get("status"), "Accepted")
-    second = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": _profile(limit=20.0)})
+    second = await ctx.send("SetChargingProfile", {"evseId": 0, "chargingProfile": _profile(limit=20.0)})
     ctx.check_equal("the replacement is accepted", second.get("status"), "Accepted")
     stored = ctx.cp.charging_profiles
     limit = None
@@ -65,7 +65,7 @@ async def run_k_04_cs(ctx: CaseContext) -> None:
 async def run_k_05_cs(ctx: CaseContext) -> None:
     """The case body, shared with the 2.1 list."""
     await common.booted(ctx)
-    await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": _profile()})
+    await ctx.send("SetChargingProfile", {"evseId": 0, "chargingProfile": _profile()})
     cleared = await ctx.send("ClearChargingProfile", {"chargingProfileId": 1})
     ctx.check_equal("the clear is accepted", cleared.get("status"), "Accepted")
     found = await ctx.send(
@@ -82,7 +82,7 @@ async def run_k_11_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
     response = await ctx.send(
         "SetChargingProfile",
-        {"evseId": 0, "csChargingProfiles": _profile(purpose="TxProfile", limit=16.0)},
+        {"evseId": 0, "chargingProfile": _profile(purpose="TxProfile", limit=16.0)},
     )
     ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
     ctx.check("the station stores nothing", not ctx.cp.charging_profiles, f"profiles={list(ctx.cp.charging_profiles)}")
@@ -91,7 +91,7 @@ async def run_k_12_cs(ctx: CaseContext) -> None:
     """The case body, shared with the 2.1 list."""
     await common.booted(ctx)
     response = await ctx.send(
-        "SetChargingProfile", {"evseId": 0, "csChargingProfiles": _profile(unit="W", limit=6000.0)}
+        "SetChargingProfile", {"evseId": 0, "chargingProfile": _profile(unit="W", limit=6000.0)}
     )
     ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
 
@@ -100,7 +100,7 @@ async def run_k_14_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     response = await ctx.send(
         "SetChargingProfile",
-        {"evseId": max((key[0] for key in ctx.cp.evs), default=1) + 1, "csChargingProfiles": _profile()},
+        {"evseId": max((key[0] for key in ctx.cp.evs), default=1) + 1, "chargingProfile": _profile()},
     )
     ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
 
@@ -111,7 +111,7 @@ async def run_k_16_cs(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": ctx.cp.cfg.evse_id,
-            "csChargingProfiles": _profile(purpose="TxProfile", transaction_id="UNKNOWN-TRANSACTION-ID"),
+            "chargingProfile": _profile(purpose="TxProfile", transaction_id="UNKNOWN-TRANSACTION-ID"),
         },
     )
     ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
@@ -125,7 +125,7 @@ async def run_k_02_cs(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": ctx.cp.cfg.evse_id,
-            "csChargingProfiles": _profile(purpose="TxProfile", transaction_id="UNKNOWN-TRANSACTION-ID"),
+            "chargingProfile": _profile(purpose="TxProfile", transaction_id="UNKNOWN-TRANSACTION-ID"),
         },
     )
     ctx.check_equal("the profile is rejected", response.get("status"), "Rejected")
@@ -390,7 +390,7 @@ async def run_k_40_cs(ctx: CaseContext) -> None:
         {"startPeriod": 100, "limit": 9.0, "numberPhases": 3},
     ]
     for profile in (base, higher):
-        response = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+        response = await ctx.send("SetChargingProfile", {"evseId": 1, "chargingProfile": profile})
         ctx.check_equal("each profile is accepted", response.get("status"), "Accepted")
     response = await ctx.send("GetCompositeSchedule", {"evseId": 1, "duration": 350})
     ctx.check_equal("the composite request is accepted", response.get("status"), "Accepted")
@@ -466,7 +466,7 @@ def _reports(ctx: CaseContext) -> list[dict]:
 async def _install(ctx: CaseContext, *, profile_id: int, evse_id: int, purpose: str = "TxDefaultProfile",
                    stack_level: int = 0, limit: float = 16.0) -> None:
     profile = _profile(profile_id=profile_id, purpose=purpose, limit=limit, stack_level=stack_level)
-    response = await ctx.send("SetChargingProfile", {"evseId": evse_id, "csChargingProfiles": profile})
+    response = await ctx.send("SetChargingProfile", {"evseId": evse_id, "chargingProfile": profile})
     assert response.get("status") == "Accepted", response
 
 
@@ -801,7 +801,7 @@ async def run_k_19_cs(ctx: CaseContext) -> None:
     profile = _profile(profile_id=51, purpose="TxDefaultProfile", limit=16.0)
     profile["chargingProfileKind"] = "Recurring"
     profile["recurrencyKind"] = "Daily"
-    response = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": profile})
+    response = await ctx.send("SetChargingProfile", {"evseId": 0, "chargingProfile": profile})
     ctx.check_equal("the recurring profile is accepted", response.get("status"), "Accepted")
     ctx.check(
         "the station keeps the profile and its kind",
@@ -854,7 +854,7 @@ async def run_k_21_cs(ctx: CaseContext) -> None:
     profile = _profile(profile_id=61, purpose="TxDefaultProfile", limit=6.0)
     profile["chargingProfileKind"] = "Relative"
     profile["validFrom"] = _future(300)
-    response = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    response = await ctx.send("SetChargingProfile", {"evseId": 1, "chargingProfile": profile})
     ctx.check_equal("the profile is accepted", response.get("status"), "Accepted")
     periods = await _composite(ctx, 400)
     ctx.check(
@@ -896,7 +896,7 @@ async def run_k_22_cs(ctx: CaseContext) -> None:
     profile["chargingProfileKind"] = "Absolute"
     profile["validFrom"] = _past(60)
     profile["validTo"] = _future(300)
-    response = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    response = await ctx.send("SetChargingProfile", {"evseId": 1, "chargingProfile": profile})
     ctx.check_equal("the profile is accepted", response.get("status"), "Accepted")
     periods = await _composite(ctx, 400)
     ctx.check(
@@ -937,7 +937,7 @@ async def run_k_23_cs(ctx: CaseContext) -> None:
     profile = _profile(profile_id=63, purpose="TxDefaultProfile", limit=6.0)
     profile["chargingProfileKind"] = "Absolute"
     profile["chargingSchedule"]["startSchedule"] = _future(60)
-    response = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    response = await ctx.send("SetChargingProfile", {"evseId": 1, "chargingProfile": profile})
     ctx.check_equal("the profile is accepted", response.get("status"), "Accepted")
     periods = await _composite(ctx, 300)
     ctx.check(
@@ -977,7 +977,7 @@ async def run_k_34_cs(ctx: CaseContext) -> None:
     second = _profile(profile_id=72, purpose="TxDefaultProfile", limit=10.0)
     second["chargingLimitSource"] = "EMS"
     for profile in (first, second):
-        response = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+        response = await ctx.send("SetChargingProfile", {"evseId": 1, "chargingProfile": profile})
         ctx.check_equal("each profile is accepted", response.get("status"), "Accepted")
     response = await ctx.send(
         "GetChargingProfiles",
@@ -1044,7 +1044,7 @@ async def run_k_60_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
     transaction_id = getattr(ctx.cp.transaction, "transaction_id", None)
     profile = _profile(profile_id=81, purpose="TxProfile", limit=8.0, transaction_id=transaction_id)
-    response = await ctx.send("SetChargingProfile", {"evseId": ctx.cp.cfg.evse_id, "csChargingProfiles": profile})
+    response = await ctx.send("SetChargingProfile", {"evseId": ctx.cp.cfg.evse_id, "chargingProfile": profile})
     ctx.check_equal("the TxProfile for the running transaction is accepted", response.get("status"), "Accepted")
     periods = await _composite(ctx, 300)
     ctx.check(
@@ -1083,7 +1083,7 @@ async def run_k_03_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     profile = _profile(profile_id=91, purpose="ChargingStationMaxProfile", limit=10.0)
     profile["chargingProfileKind"] = "Absolute"
-    response = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": profile})
+    response = await ctx.send("SetChargingProfile", {"evseId": 0, "chargingProfile": profile})
     ctx.check_equal("the max profile is accepted", response.get("status"), "Accepted")
     periods = await _composite(ctx, 300)
     ctx.check(
@@ -1212,13 +1212,13 @@ async def run_k_41_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
     evse = ctx.cp.cfg.evse_id
     max_profile = _profile(profile_id=121, purpose="ChargingStationMaxProfile", limit=32.0)
-    await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": max_profile})
+    await ctx.send("SetChargingProfile", {"evseId": 0, "chargingProfile": max_profile})
     await _install(ctx, profile_id=122, evse_id=evse, limit=16.0)
     two = await _composite(ctx, 300)
     ctx.check("the lower of the max and TxDefault limits wins", all(limit == 16.0 for _o, limit in two), f"periods={two}")
     transaction_id = getattr(ctx.cp.transaction, "transaction_id", None)
     tx_profile = _profile(profile_id=123, purpose="TxProfile", limit=8.0, transaction_id=transaction_id)
-    await ctx.send("SetChargingProfile", {"evseId": evse, "csChargingProfiles": tx_profile})
+    await ctx.send("SetChargingProfile", {"evseId": evse, "chargingProfile": tx_profile})
     three = await _composite(ctx, 300)
     ctx.check("the transaction profile caps them both", all(limit == 8.0 for _o, limit in three), f"periods={three}")
 
@@ -1341,7 +1341,7 @@ async def run_k_28_cs(ctx: CaseContext) -> None:
     profile["chargingProfileKind"] = "Absolute"
     profile["chargingSchedule"]["duration"] = 400
     profile["chargingSchedule"]["startSchedule"] = _past(5)
-    response = await ctx.send("SetChargingProfile", {"evseId": evse, "csChargingProfiles": profile})
+    response = await ctx.send("SetChargingProfile", {"evseId": evse, "chargingProfile": profile})
     ctx.check_equal("the profile is accepted while the transaction runs", response.get("status"), "Accepted")
     composite = await ctx.send("GetCompositeSchedule", {"evseId": evse, "duration": 300})
     ctx.check_equal("the composite request is accepted", composite.get("status"), "Accepted")
@@ -1436,7 +1436,7 @@ async def run_k_53_cs(ctx: CaseContext) -> None:
     if transaction is None:
         return
     profile = _tx_profile(transaction_id=transaction.transaction_id, limit=96.0)
-    reply = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    reply = await ctx.send("SetChargingProfile", {"evseId": 1, "chargingProfile": profile})
     ctx.check_equal("K53: SetChargingProfileResponse status is Accepted", reply.get("status"), "Accepted")
     await ctx.settle(0.8)
     schedules = ctx.cp_calls("NotifyEVChargingSchedule")
@@ -1587,7 +1587,7 @@ async def run_k_57_cs(ctx: CaseContext) -> None:
         ctx.fail("K57: the transaction is still running", "no transaction")
         return
     profile = _tx_profile(transaction_id=transaction.transaction_id, limit=64.0, profile_id=9)
-    reply = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    reply = await ctx.send("SetChargingProfile", {"evseId": 1, "chargingProfile": profile})
     ctx.check_equal("K57: SetChargingProfileResponse status is Accepted", reply.get("status"), "Accepted")
     await ctx.settle(0.8)
     schedules = ctx.cp_calls("NotifyEVChargingSchedule")
@@ -1617,7 +1617,7 @@ async def run_k_58_cs(ctx: CaseContext) -> None:
         ctx.fail("K58: the transaction is running", "no transaction")
         return
     profile = _tx_profile(transaction_id=transaction.transaction_id, limit=64.0, profile_id=11)
-    reply = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": profile})
+    reply = await ctx.send("SetChargingProfile", {"evseId": 1, "chargingProfile": profile})
     ctx.check_equal("K58: SetChargingProfileResponse status is Accepted", reply.get("status"), "Accepted")
     await ctx.settle(0.8)
     schedules = ctx.cp_calls("NotifyEVChargingSchedule")
@@ -1731,7 +1731,7 @@ async def run_k_56_cs(ctx: CaseContext) -> None:
             "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 96.0, "numberPhases": 3}],
         },
     }
-    stored = await ctx.send("SetChargingProfile", {"evseId": 1, "csChargingProfiles": default_profile})
+    stored = await ctx.send("SetChargingProfile", {"evseId": 1, "chargingProfile": default_profile})
     ctx.check_equal("setup: the default profile is accepted", stored.get("status"), "Accepted")
     listener = ctx.csms.listeners[0]
     before = ctx.csms.connection_count
@@ -1838,7 +1838,7 @@ async def run_k_24_cs(ctx: CaseContext) -> None:
             "SetChargingProfile",
             {
                 "evseId": evse_id,
-                "csChargingProfiles": _profile(
+                "chargingProfile": _profile(
                     profile_id=evse_id, purpose="TxDefaultProfile", stack_level=3, limit=16.0
                 ),
             },

@@ -181,7 +181,7 @@ class ChargePointConfig:
     #: ConnectorType of each connector, in the order of ``connectors``. A station
     #: offers what it offers; a case that reserves by connector type says which.
     connector_types: tuple[str, ...] = ()
-    display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "Normal")
+    display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "NormalCycle")
     display_formats: tuple[str, ...] = ("ASCII", "UTF8", "URI")
     display_languages: tuple[str, ...] = ("en", "de")
     der_control_types: tuple[str, ...] = ("FixedVar", "LimitMaxDischarge")
@@ -464,9 +464,6 @@ class ReferenceChargePoint:
     #: How ReserveNowRequest names the EVSE. 2.0.1 has a flat ``evseId``; 2.1
     #: replaced it with an ``evse`` object, so the field follows the protocol.
     reserve_now_evse_field: str = "evseId"
-    #: How a sampled value is typed. Both documents type SampledValue.value as a
-    #: number in their own JSON schema, so both send a number.
-    sampled_value_is_number: bool = True
 
     def __init__(self, config: ChargePointConfig | None = None, faults: "faults_mod.Faults" | None = None) -> None:
         self.cfg = config or ChargePointConfig()
@@ -1739,9 +1736,10 @@ class ReferenceChargePoint:
         """Meter values for the Ended event: clock-aligned when configured, else sampled."""
         aligned = self.device_model.get_list("AlignedDataCtrlr", "TxEndedMeasurands")
         if aligned:
+            reading = transaction.meter_start + transaction.energy_wh
             values = [
                 {
-                    "value": f"{transaction.meter_start + transaction.energy_wh:.1f}",
+                    "value": self._sampled_number(reading),
                     "context": "Sample.Clock",
                     "measurand": measurand,
                     "unitOfMeasure": {"unit": "Wh"},
@@ -1752,15 +1750,15 @@ class ReferenceChargePoint:
                 self.faults.on("aligned_ended_values_not_signed") or self.faults.on("sampled_ended_values_not_signed")
             ):
                 for value in values:
-                    value["signedMeterValue"] = self._signed_meter_value(value["value"])
+                    value["signedMeterValue"] = self._signed_meter_value(f"{reading:.1f}")
             return [{"timestamp": utc_now(), "sampledValue": values}]
         if self.device_model.get_list("SampledDataCtrlr", "TxEndedMeasurands"):
             return self._meter_values(transaction, "Transaction.End")
         return None
 
-    def _sampled_number(self, value: float) -> float | str:
-        """A sampled value in the type this protocol uses. 2.1 made it a number."""
-        return round(value, 1) if self.sampled_value_is_number else f"{value:.1f}"
+    def _sampled_number(self, value: float) -> float:
+        """A sampled value, in the type both documents' schemas give it: a number."""
+        return round(value, 1)
 
     def _meter_values(self, transaction: Transaction | None, context: str) -> list[dict]:
         if transaction is None:
@@ -1780,7 +1778,7 @@ class ReferenceChargePoint:
             value = transaction.meter_start + transaction.energy_wh
             reading = round(value, 1)
             sampled: dict = {
-                "value": reading if self.sampled_value_is_number else f"{value:.1f}",
+                "value": reading,
                 "context": context,
                 "measurand": measurand,
                 "unitOfMeasure": {"unit": "Wh"},
@@ -2270,7 +2268,7 @@ class ReferenceChargePoint:
                 "eventId": self._next_event_id(),
                 "timestamp": utc_now(),
                 "trigger": "Periodic",
-                "cause": "Periodic",
+                "eventNotificationType": "HardWiredNotification",
                 "actualValue": "0",
                 "component": {"name": "FiscalMetering", "evse": {"id": evse_id, "connectorId": connector_id}},
                 "variable": {"name": "Energy.Active.Import.Register"},
@@ -3667,7 +3665,7 @@ class ReferenceChargePoint:
         keys = [key for key in self.transactions if evse_id is None or key[0] == evse_id]
         for key in keys:
             # The event names the token that ended the transaction (C16.FR.03).
-            await self._tx_stop(key, "MasterPass", reason, charging_state="EVConnected", id_token=token)
+            await self._tx_stop(key, "StopAuthorized", reason, charging_state="EVConnected", id_token=token)
 
     async def stop_local(
         self, token: str | None = None, evse_id: int | None = None, connector_id: int | None = None
@@ -5633,9 +5631,11 @@ class ReferenceChargePoint:
 
     async def _send_notify_report(self, request_id, entries: list[dict], chunk: int = 200) -> None:
         if not entries:
+            # Nothing matched the selection. reportData is optional but cannot be an empty
+            # array (minItems 1), so the report says so by leaving it out.
             await self._send(
                 "NotifyReport",
-                {"requestId": request_id, "generatedAt": utc_now(), "seqNo": 0, "tbc": False, "reportData": []},
+                {"requestId": request_id, "generatedAt": utc_now(), "seqNo": 0, "tbc": False},
             )
             return
         seq = 0
@@ -6966,7 +6966,12 @@ class ReferenceChargePoint:
 
     async def _on_get_installed_certificate_ids(self, call: rpc.Call) -> dict:
         self._guard(call.action)
-        requested = call.payload.get("certificateType")
+        # The 2.0.1 schema types certificateType as an array, and omitting it asks for every
+        # type. A bare string is what an older caller sends, and is read as one type.
+        requested_types = call.payload.get("certificateType")
+        requested = (
+            {requested_types} if isinstance(requested_types, str) else set(requested_types or [])
+        )
         chains = []
         sources = {key: list(value) for key, value in self.installed.items()}
         # The configured roots and the installed ones are the same list to a caller.
@@ -6984,7 +6989,7 @@ class ReferenceChargePoint:
             for key in list(sources):
                 if key != "CSMSRootCertificate":
                     sources.pop(key, None)
-        if not requested or requested == "V2GCertificateChain":
+        if not requested or "V2GCertificateChain" in requested:
             for chain in self.installed_chains.get("V2GCertificateChain", []):
                 leaf, children = chain[0], chain[1:]
                 entry: dict = {
@@ -7008,7 +7013,7 @@ class ReferenceChargePoint:
                     ]
                 chains.append(entry)
         for certificate_type, certs in sources.items():
-            if requested and certificate_type != requested:
+            if requested and certificate_type not in requested:
                 continue
             for cert in certs:
                 chains.append(

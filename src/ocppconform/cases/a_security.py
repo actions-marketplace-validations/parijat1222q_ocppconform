@@ -687,6 +687,7 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
             "securityProfile": 2,
             "ocppInterface": "Wired0",
             "ocppVersion": "OCPP20",
+            "ocppTransport": "JSON",
         },
     }
     response = await ctx.send("SetNetworkProfile", profile)
@@ -758,6 +759,7 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
                 "securityProfile": 2,
                 "ocppInterface": "Wired0",
                 "ocppVersion": "OCPP20",
+                "ocppTransport": "JSON",
             },
         },
     )
@@ -811,6 +813,7 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
                 "securityProfile": 3,
                 "ocppInterface": "Wired0",
                 "ocppVersion": "OCPP20",
+                "ocppTransport": "JSON",
             },
         },
     )
@@ -861,6 +864,7 @@ async def tc_a_22_cs(ctx: CaseContext) -> None:
                 "securityProfile": 1,
                 "ocppInterface": "Wired0",
                 "ocppVersion": "OCPP20",
+                "ocppTransport": "JSON",
             },
         },
     )

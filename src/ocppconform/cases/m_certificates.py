@@ -52,7 +52,7 @@ async def _install(ctx: CaseContext, certificate_type: str, name: str) -> dict:
 
 
 async def _installed(ctx: CaseContext, certificate_type: str | None = None) -> dict:
-    payload = {"certificateType": certificate_type} if certificate_type else {}
+    payload = {"certificateType": [certificate_type]} if certificate_type else {}
     return await ctx.send("GetInstalledCertificateIds", payload)
 
 
@@ -342,8 +342,8 @@ async def _install_and_migrate(ctx: CaseContext, *, new_root_works: bool) -> Non
         "SetNetworkProfile",
         {
             "configurationSlot": 2,
-            "connectionData": [{"ocppVersion": "OCPP20", "ocppTransport": "JSON", "ocppCsmsUrl": f"{second.url}/CP001",
-                                "messageTimeout": 30, "securityProfile": 2, "identity": "CP001"}],
+            "connectionData": {"ocppVersion": "OCPP20", "ocppTransport": "JSON", "ocppCsmsUrl": f"{second.url}/CP001",
+                               "messageTimeout": 30, "securityProfile": 2, "ocppInterface": "Wired0"},
         },
     )
     priority = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])

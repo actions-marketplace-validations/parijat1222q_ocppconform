@@ -38,7 +38,7 @@ async def _install(ctx: CaseContext, certificate_type: str, name: str) -> dict:
 
 
 async def _installed(ctx: CaseContext, certificate_type: str) -> dict:
-    return await ctx.send("GetInstalledCertificateIds", {"certificateType": certificate_type})
+    return await ctx.send("GetInstalledCertificateIds", {"certificateType": [certificate_type]})
 
 
 def _chain_for(response: dict, certificate_type: str) -> dict | None:

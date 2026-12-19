@@ -51,9 +51,6 @@ class ChargePoint21Config(ChargePointConfig):
     """The 2.0.1 structural facts, on the 2.1 subprotocol."""
 
     subprotocol: str = SUBPROTOCOL21
-    # 2.1 renamed the display priority Normal to NormalCycle; a station that
-    # advertised the 2.0.1 name would refuse the message the document sends.
-    display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "NormalCycle")
 
 
 class ReferenceChargePoint21(ReferenceChargePoint):
@@ -63,8 +60,6 @@ class ReferenceChargePoint21(ReferenceChargePoint):
     # 2.1 schedules carry the operation mode and the discharge limit of each period.
     schedule_operation_mode = True
     reserve_now_evse_field = "evse"
-    # 2.1 typed the sampled value as a number; 2.0.1 sent a string.
-    sampled_value_is_number = True
     der_variables = True
     extra_variables = VARIABLES_21
 

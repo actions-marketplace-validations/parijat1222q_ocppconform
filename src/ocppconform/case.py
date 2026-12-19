@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass, field, replace
 from typing import Awaitable, Callable
 
@@ -58,6 +59,9 @@ class Case:
     prepare: Callable[[MockCSMS], Awaitable[dict | None]] | None = None
     #: A case that has to watch real time for longer than the suite default says so here.
     timeout: float | None = None
+    #: A case whose subject is a malformed message sends one on purpose, so the runner
+    #: leaves it out of the payload sweep: the case asserts on that message itself.
+    skips_payload_check: bool = False
 
     def __post_init__(self) -> None:
         # A note written as a parenthesised tuple of strings is one note with paragraphs,
@@ -110,6 +114,7 @@ def case(
     notes: str = "",
     csms_tls: ServerOptions | None = None,
     prepare: Callable[[MockCSMS], Awaitable[dict | None]] | None = None,
+    skips_payload_check: bool = False,
 ):
     def decorator(fn: Callable[[CaseContext], Awaitable[None]]):
         if fault is not None:
@@ -136,6 +141,7 @@ def case(
                 notes=notes,
                 csms_tls=csms_tls,
                 prepare=prepare,
+                skips_payload_check=skips_payload_check,
             )
         )
         return fn
@@ -191,6 +197,12 @@ class CaseContext:
         self.trace = trace
         self.frames_start = frames_start
         self.checks: list[Check] = []
+        #: (message name, payload) pairs this case validated itself, so the runner's
+        #: payload sweep does not report the same message twice.
+        self.schema_checked: set[tuple[str, str]] = set()
+        #: Violations in messages the suite's own CSMS sent. A defect in this tool, not a
+        #: finding about the station, so the runner reports it as an error.
+        self.suite_errors: list[str] = []
 
     # ------------------------------------------------------------- assertions
     def check(self, name: str, ok: bool, detail: str = "") -> bool:
@@ -220,7 +232,13 @@ class CaseContext:
     def check_schema(self, message_name: str, payload: dict, label: str | None = None) -> bool:
         errors = self.schemas.validate(message_name, payload)
         detail = "" if not errors else "; ".join(errors[:4])
+        self.schema_checked.add((message_name, self.payload_fingerprint(payload)))
         return self.check(label or f"{message_name} matches the {self.schemas.version} schema", not errors, detail)
+
+    @staticmethod
+    def payload_fingerprint(payload) -> str:
+        """A payload as a stable string, so the same message is recognised when it repeats."""
+        return json.dumps(payload, sort_keys=True, default=str)
 
     def fail(self, name: str, detail: str) -> None:
         self.check(name, False, detail)

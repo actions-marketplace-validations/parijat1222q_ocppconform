@@ -1487,6 +1487,7 @@ def _profile(slot: int, url: str, security_profile: int = 1) -> dict:
             "securityProfile": security_profile,
             "ocppInterface": "Wired0",
             "ocppVersion": "OCPP20",
+            "ocppTransport": "JSON",
         },
     }
 
@@ -1673,7 +1674,7 @@ async def tc_b_47_cs(ctx: CaseContext) -> None:
     except Exception:  # noqa: BLE001
         pass
     await ctx.settle(0.4)
-    installed = await ctx.send("GetInstalledCertificateIds", {"certificateType": "CSMSRootCertificate"})
+    installed = await ctx.send("GetInstalledCertificateIds", {"certificateType": ["CSMSRootCertificate"]})
     serials = [
         entry.get("certificateHashData", {}).get("serialNumber")
         for entry in installed.get("certificateHashDataChain") or []
@@ -1788,7 +1789,7 @@ async def tc_b_50_cs(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.4)
     ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
-    installed = await ctx.send("GetInstalledCertificateIds", {"certificateType": "CSMSRootCertificate"})
+    installed = await ctx.send("GetInstalledCertificateIds", {"certificateType": ["CSMSRootCertificate"]})
     serials = [
         entry.get("certificateHashData", {}).get("serialNumber")
         for entry in installed.get("certificateHashDataChain") or []

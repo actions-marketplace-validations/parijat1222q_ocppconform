@@ -8,6 +8,7 @@ transaction id. The station keeps them in ``display_messages`` by id.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from ..case import CaseContext, case
@@ -22,13 +23,14 @@ DOC = "OCPP 2.0.1 Part 6, Edition 4 (2025-12-03)"
 def _normal_priority(ctx) -> str:
     """The display priority this list calls "normal".
 
-    2.1 renamed the enum value Normal to NormalCycle, and a station's own
-    capability list says which of the two this protocol uses.
+    The message schema names it NormalCycle, in both editions, and a station's own
+    capability list says which priorities it supports: the first one that is neither
+    AlwaysFront nor InFront is the one a normal message goes out with.
     """
     for name in ctx.cp.cfg.display_priorities:
         if name not in ("AlwaysFront", "InFront"):
             return name
-    return "Normal"
+    return "NormalCycle"
 
 def _message(message_id: int = 1, priority: str = "", content: str = "Welcome", ctx=None) -> dict:
     return {
@@ -305,7 +307,7 @@ async def run_o_08_cs(ctx: CaseContext) -> None:
             "SetDisplayMessage", {"message": _message(message_id, priority, f"message {message_id}")}
         )
         ctx.check_equal(f"setup: message {message_id} is accepted", response.get("status"), "Accepted")
-    response = await ctx.send("GetDisplayMessages", {"requestId": 108, "priority": [_normal_priority(ctx)]})
+    response = await ctx.send("GetDisplayMessages", {"requestId": 108, "priority": _normal_priority(ctx)})
     ctx.check_equal("O08: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.3)
     messages = [message for report in _notified(ctx, 108) for message in report.get("messageInfo") or []]
@@ -341,7 +343,7 @@ async def run_o_09_cs(ctx: CaseContext) -> None:
         message["state"] = state
         response = await ctx.send("SetDisplayMessage", {"message": message})
         ctx.check_equal(f"setup: message {message_id} is accepted", response.get("status"), "Accepted")
-    response = await ctx.send("GetDisplayMessages", {"requestId": 109, "state": ["Faulted"]})
+    response = await ctx.send("GetDisplayMessages", {"requestId": 109, "state": "Faulted"})
     ctx.check_equal("O09: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.3)
     messages = [message for report in _notified(ctx, 109) for message in report.get("messageInfo") or []]
@@ -535,13 +537,16 @@ async def run_o_14_cs(ctx: CaseContext) -> None:
         expected_case="TC_O_17_CS",
         expected_check="O17: SetDisplayMessageResponse status is NotSupportedPriority",
     ),
+    # A priority the display does not support has to be one the message schema allows:
+    # the schema defines three, so the station is configured to advertise two of them and
+    # the third is the one it must refuse. A value outside the enum would be answered
+    # FormationViolation by a conformant station, which is a different answer than the one
+    # this case asserts.
+    configure=lambda config: replace(config, display_priorities=("AlwaysFront", "InFront")),
 )
 async def run_o_17_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    unsupported = next(
-        (priority for priority in ("AlwaysFront", "Urgent", "InFront", "Normal") if priority not in ctx.cp.cfg.display_priorities),
-        "Urgent",
-    )
+    unsupported = "NormalCycle"
     response = await ctx.send("SetDisplayMessage", {"message": _message(17, unsupported, "Unsupported priority")})
     ctx.check_equal(
         "O17: SetDisplayMessageResponse status is NotSupportedPriority", response.get("status"), "NotSupportedPriority"
@@ -644,7 +649,7 @@ async def run_o_22_cs(ctx: CaseContext) -> None:
         first.get("status") == "Accepted" and second.get("status") == "Accepted",
         f"statuses={first.get('status')}, {second.get('status')}",
     )
-    response = await ctx.send("GetDisplayMessages", {"requestId": 122, "priority": ["InFront"]})
+    response = await ctx.send("GetDisplayMessages", {"requestId": 122, "priority": "InFront"})
     ctx.check_equal("O22: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.3)
     messages = [message for report in _notified(ctx, 122) for message in report.get("messageInfo") or []]
@@ -688,7 +693,7 @@ async def run_o_24_cs(ctx: CaseContext) -> None:
         first.get("status") == "Accepted" and second.get("status") == "Accepted",
         f"statuses={first.get('status')}, {second.get('status')}",
     )
-    response = await ctx.send("GetDisplayMessages", {"requestId": 124, "priority": ["AlwaysFront"]})
+    response = await ctx.send("GetDisplayMessages", {"requestId": 124, "priority": "AlwaysFront"})
     ctx.check_equal("O24: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.3)
     messages = [message for report in _notified(ctx, 124) for message in report.get("messageInfo") or []]
@@ -812,7 +817,7 @@ async def run_o_30_cs(ctx: CaseContext) -> None:
         first.get("status") == "Accepted" and second.get("status") == "Accepted",
         f"statuses={first.get('status')}, {second.get('status')}",
     )
-    response = await ctx.send("GetDisplayMessages", {"requestId": 130, "priority": ["InFront"]})
+    response = await ctx.send("GetDisplayMessages", {"requestId": 130, "priority": "InFront"})
     ctx.check_equal("O30: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.3)
     messages = [message for report in _notified(ctx, 130) for message in report.get("messageInfo") or []]
@@ -856,7 +861,7 @@ async def run_o_32_cs(ctx: CaseContext) -> None:
         first.get("status") == "Accepted" and second.get("status") == "Accepted",
         f"statuses={first.get('status')}, {second.get('status')}",
     )
-    response = await ctx.send("GetDisplayMessages", {"requestId": 132, "priority": ["AlwaysFront"]})
+    response = await ctx.send("GetDisplayMessages", {"requestId": 132, "priority": "AlwaysFront"})
     ctx.check_equal("O32: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.3)
     messages = [message for report in _notified(ctx, 132) for message in report.get("messageInfo") or []]
@@ -911,7 +916,7 @@ async def run_o_34_cs(ctx: CaseContext) -> None:
     message["state"] = "Charging"
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("setup: the message is accepted", response.get("status"), "Accepted")
-    report = await ctx.send("GetDisplayMessages", {"requestId": 134, "id": [34], "state": ["Idle"]})
+    report = await ctx.send("GetDisplayMessages", {"requestId": 134, "id": [34], "state": "Idle"})
     ctx.check_equal("O34: GetDisplayMessagesResponse status is Unknown", report.get("status"), "Unknown")
     await ctx.settle(0.2)
     ctx.check("O34: no message is reported", not _notified(ctx, 134), f"reports={_notified(ctx, 134)}")
@@ -936,7 +941,7 @@ async def run_o_34_cs(ctx: CaseContext) -> None:
 async def run_o_35_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _installed(ctx, 35)
-    report = await ctx.send("GetDisplayMessages", {"requestId": 135, "id": [35], "priority": ["AlwaysFront"]})
+    report = await ctx.send("GetDisplayMessages", {"requestId": 135, "id": [35], "priority": "AlwaysFront"})
     ctx.check_equal("O35: GetDisplayMessagesResponse status is Unknown", report.get("status"), "Unknown")
     await ctx.settle(0.2)
     ctx.check("O35: no message is reported", not _notified(ctx, 135), f"reports={_notified(ctx, 135)}")

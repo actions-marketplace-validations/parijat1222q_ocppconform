@@ -18,6 +18,7 @@ from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
 from .external import ActionUnavailable, ExternalChargePoint
 from .faults import Faults
+from .payload_checks import check_payloads
 from .schema import SchemaStore
 from .trace import FrameRecord
 
@@ -324,6 +325,12 @@ class SuiteRunner:
     #: The message schemas this runner validates against. A 2.1 run overrides it.
     schema_directory = None
 
+    #: Whether every message a case carried is checked against those schemas after the
+    #: case's body. The 2.0.1 cases do not sweep their own window; the 2.1 cases do, at
+    #: the end of each body (``cases21/_schema_checks.py``), so their runner leaves this off
+    #: rather than reporting every message twice.
+    payload_sweep = True
+
     #: The station and CSMS a protocol runs against. A later protocol replaces these,
     #: so the runner, the reporting and the checks stay one implementation.
     cp_class = ReferenceChargePoint
@@ -582,6 +589,7 @@ class SuiteRunner:
         status = "pass"
         error: str | None = None
         checks: list[Check] = []
+        suite_errors: list[str] = []
         try:
             if case.configure is not None:
                 # The case's configure hook sets the reference station's device model in
@@ -601,8 +609,10 @@ class SuiteRunner:
             ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
             try:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
+                self._check_payloads(case, ctx)
             finally:
                 checks = ctx.checks
+                suite_errors = ctx.suite_errors
                 # A case that makes the CSMS go away (an offline period, a reconnection)
                 # closes the listener on purpose. In external mode the station is not the
                 # suite's to restart, so the endpoint has to be listening again before the
@@ -673,6 +683,10 @@ class SuiteRunner:
                 traceback.print_exc()
         duration = time.perf_counter() - started
         frames = csms.trace.since(frames_start)
+        if status == "pass" and suite_errors:
+            # A defect in this tool's own CSMS, not a finding about the station.
+            status = "error"
+            error = "the suite's own CSMS sent a message the schema does not allow: " + "; ".join(suite_errors[:3])
         if status == "pass" and any(not check.ok for check in checks):
             status = "fail"
         if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:
@@ -689,6 +703,12 @@ class SuiteRunner:
             cp_events=_station_events(cp),
         )
 
+    def _check_payloads(self, case: Case, ctx: CaseContext) -> None:
+        """Every message this case carried, against the document's schemas."""
+        if not self.payload_sweep or case.skips_payload_check:
+            return
+        check_payloads(ctx, case.id.lower())
+
     def _case_timeout(self, case: Case) -> float:
         """A case that watches real time for longer than the suite default brings its own timeout."""
         if case.timeout is not None and case.timeout > self.case_timeout:
@@ -704,6 +724,7 @@ class SuiteRunner:
         checks: list[Check] = []
         cp: ReferenceChargePoint | None = None
         frames: list[FrameRecord] = []
+        suite_errors: list[str] = []
         duration = 0.0
         csms.trace.case_id = case.id
         frames_start = csms.trace.mark()
@@ -738,8 +759,12 @@ class SuiteRunner:
             ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
             try:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
+                # A case that raised is already a failure or a skip, and a verdict over a
+                # window that stopped halfway is not one a reader can use.
+                self._check_payloads(case, ctx)
             finally:
                 checks = ctx.checks
+                suite_errors = ctx.suite_errors
         except _SetupFailed as exc:
             status = "error"
             error = str(exc)
@@ -766,6 +791,11 @@ class SuiteRunner:
                 await cp.close()
             await csms.stop()
 
+        if status == "pass" and suite_errors:
+            # The suite's own CSMS sent a message its own schema does not allow: that is a
+            # defect in this tool, and calling it a failed case would blame the station.
+            status = "error"
+            error = "the suite's own CSMS sent a message the schema does not allow: " + "; ".join(suite_errors[:3])
         if status == "pass" and any(not check.ok for check in checks):
             status = "fail"
         if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:

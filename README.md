@@ -230,14 +230,14 @@ again with a plausible way for a station to get it wrong:
 ocppconform run --case TC_B_01_CS
 ```
 ```
-PASS  TC_B_01_CS   15/15 checks  Cold Boot Charging Station - Accepted
+PASS  TC_B_01_CS   18/18 checks  Cold Boot Charging Station - Accepted
 ```
 
 ```bash
 ocppconform run --case TC_B_01_CS --fault status_before_boot
 ```
 ```
-FAIL  TC_B_01_CS   15/18 checks  Cold Boot Charging Station - Accepted
+FAIL  TC_B_01_CS   18/21 checks  Cold Boot Charging Station - Accepted
         failed: the first charge-point message is a BootNotificationRequest - first was 'StatusNotification'
         failed: no other charge-point message arrives before the BootNotificationResponse - sent in between: ['NotifyEvent', 'BootNotification']
         failed: every configured connector is reported once - expected 2, got 3
@@ -610,7 +610,7 @@ others, stated with what was actually done.
   of that wheel into a clean venv imported the package, printed
   `ocppconform 1.2.1 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
   2.1 cases; `pip install` of the source tree into another clean venv imported the
-  package and ran one case end to end (`TC_A_01_CS`, 9 of 9 assertions, PASS), which
+  package and ran one case end to end (`TC_A_01_CS`, 12 of 12 assertions, PASS), which
   is what proves the certificates, schemas and inventories ship inside the package.
   The release workflow runs the same check on the wheel it publishes. The one thing
   not exercised is a machine with no network at all, since the build backend is
@@ -620,8 +620,8 @@ others, stated with what was actually done.
   complete inside one command here, so it was run in seven passes by block; the seven
   faults belonging to the cases that need minutes of real charging time were measured
   one case at a time, clean and then with the fault, in a detached process.
-- **The whole documents run green in one sweep.** 2.0.1: 424 of 424 cases, 3712 of
-  3712 assertions, 38.0 seconds at `--concurrency 8`. 2.1: the 570 cases that do not
+- **The whole documents run green in one sweep.** 2.0.1: 424 of 424 cases, 5291 of
+  5291 assertions, 38.0 seconds at `--concurrency 8`. 2.1: the 570 cases that do not
   need minutes of real charging time, all green in one sweep. 1.6: 107 of 107. The
   same runs pass shuffled (`--shuffle 20261217`), and the seed is recorded in the
   report so a randomised run can be repeated exactly.

@@ -33,7 +33,7 @@ ocppconform run --case TC_A_01_CS --out reports/clean
 ```
 
 ```
-PASS  TC_A_01_CS     9/9 checks  Basic Authentication - Valid username/password combination
+PASS  TC_A_01_CS   12/12 checks  Basic Authentication - Valid username/password combination
 ```
 
 That is nine checks of one behaviour: the charge point connects with the identity in
@@ -58,7 +58,7 @@ ocppconform run --case TC_A_01_CS --fault basic_auth_wrong_username --out report
 ```
 
 ```
-FAIL  TC_A_01_CS     8/9 checks  Basic Authentication - Valid username/password combination
+FAIL  TC_A_01_CS   11/12 checks  Basic Authentication - Valid username/password combination
         failed: Authorization username equals the identity in the URL - expected 'CP001', got 'CP-NOT-THE-IDENTITY'
 ```
 
@@ -76,7 +76,7 @@ ocppconform ci --concurrency 8 --out reports/ci --quiet
 ```
 
 ```
-ocppconform 1.2.1 - 424 cases, 424 passed, 0 failed, 0 errors, 0 skipped, 3712/3712 assertions, 38.0s
+ocppconform 1.2.1 - 424 cases, 424 passed, 0 failed, 0 errors, 0 skipped, 5291/5291 assertions, 38.0s
 junit: reports/ci/junit.xml
 json:  reports/ci/suite.json
 profiles: 163/163 mandatory cases passed
