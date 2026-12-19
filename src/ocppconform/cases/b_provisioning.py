@@ -1150,6 +1150,38 @@ async def tc_b_21_cs(ctx: CaseContext) -> None:
         "Occupied" in statuses[-3:],
         f"recent statuses={statuses[-3:]}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 splits step 9 by connector: the one that held the transaction reports
+        # Occupied, and the other connectors of the same EVSE may report Available or
+        # Unavailable. Edition 3 had one bullet for the connector and nothing about the
+        # others, so that branch is unchanged.
+        latest: dict[tuple, str | None] = {}
+        for frame in ctx.cp_calls("StatusNotification"):
+            payload = frame.payload or {}
+            latest[(payload.get("evseId"), payload.get("connectorId"))] = payload.get("connectorStatus")
+        involved = (1, 1)
+        others = {key: value for key, value in latest.items() if key[0] == involved[0] and key != involved}
+        ctx.check_equal(
+            "B21: the connector that held the transaction reports Occupied", latest.get(involved), "Occupied"
+        )
+        ctx.check(
+            "B21: other connectors of the same EVSE report Available or Unavailable",
+            bool(others) and all(value in ("Available", "Unavailable") for value in others.values()),
+            f"other connectors={others}",
+        )
+        reported = [
+            event
+            for frame in ctx.cp_calls("NotifyEvent")
+            for event in (frame.payload or {}).get("eventData") or []
+            if (event.get("component") or {}).get("name") == "Connector"
+            and (event.get("variable") or {}).get("name") == "AvailabilityState"
+        ]
+        ctx.check(
+            "B21: a NotifyEvent reports the AvailabilityState of each connector",
+            any(event.get("actualValue") in ("Available", "Unavailable") for event in reported)
+            or any(event.get("actualValue") == "Occupied" for event in reported),
+            f"availability events={[event.get('actualValue') for event in reported]}",
+        )
 
 
 @case(

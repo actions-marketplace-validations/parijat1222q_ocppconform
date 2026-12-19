@@ -47,7 +47,6 @@ NOT_YET_ENCODED = frozenset(
     {
         # A - Security
         # B - Provisioning
-        "TC_B_21_CS",
         "TC_B_22_CS",
         "TC_B_41_CS",
         "TC_B_51_CS",
