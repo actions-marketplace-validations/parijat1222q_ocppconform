@@ -678,6 +678,55 @@ class ExternalChargePoint:
                 "here; a laboratory sets these before the run."
             )
 
+    async def restore_transactions(self, timeout: float = 10.0) -> None:
+        """End a transaction an earlier case left running, the way a lab clears the unit.
+
+        One connection carries the whole run. A case that ends early - a check it failed, a
+        station that ignored a stop, a fault the case injected - leaves its transaction open
+        on the station, and every case after it meets a busy connector: ChangeAvailability
+        answers Scheduled instead of Accepted, the connector never reports Available, and a
+        case about availability fails for a reason it did not cause. A CSMS cannot see the
+        station's transaction table, but it does have its own record of the TransactionEvents
+        this connection carried, so the ones that started and never ended are the ones to
+        stop. What the station refuses to stop is recorded in ``errors`` rather than failing
+        the run: the next case's own checks are where the station is judged.
+        """
+        for transaction_id in self._open_transactions():
+            try:
+                await self.csms.call(
+                    "RequestStopTransaction", {"transactionId": transaction_id}, timeout=5
+                )
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                self.errors.append(
+                    f"transaction restore: RequestStopTransaction for {transaction_id} failed: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                continue
+            deadline = asyncio.get_running_loop().time() + timeout
+            while asyncio.get_running_loop().time() < deadline:
+                if transaction_id not in self._open_transactions():
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                self.errors.append(
+                    f"transaction restore: the station did not end transaction {transaction_id}"
+                )
+
+    def _open_transactions(self) -> list[str]:
+        """The transactions this connection saw start and never saw end, oldest first."""
+        open_ids: dict[str, None] = {}
+        for call in self.connection_calls("TransactionEvent"):
+            payload = call.payload or {}
+            info = payload.get("transactionInfo") or {}
+            transaction_id = info.get("transactionId")
+            if not isinstance(transaction_id, str):
+                continue
+            if payload.get("eventType") == "Ended":
+                open_ids.pop(transaction_id, None)
+            else:
+                open_ids[transaction_id] = None
+        return list(open_ids)
+
     async def restore_connectors(self) -> None:
         """Put every connector back in service after a case, whatever the case left behind.
 

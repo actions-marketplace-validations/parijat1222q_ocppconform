@@ -623,6 +623,13 @@ class SuiteRunner:
                         await cp.restore_configuration()
                     except Exception as exc:
                         cp.errors.append(f"could not restore device model: {exc}")
+                    # A transaction an earlier case left open keeps the connector busy, and
+                    # a busy connector answers ChangeAvailability with Scheduled, so the
+                    # connector restore below could not put anything back. End it first.
+                    try:
+                        await cp.restore_transactions()
+                    except Exception as exc:
+                        cp.errors.append(f"could not end a transaction an earlier case left open: {exc}")
                     try:
                         await cp.restore_connectors()
                     except Exception as exc:
