@@ -86,6 +86,12 @@ IDENTICAL_TEXT = {
     # The classification labels this one STATION, and that label is wrong: Edition 4 rewords
     # two assertions without adding one, which is why the case left the debt list.
     "TC_A_07_CS": "Edition 4 rewords two assertions and adds none; the classification's STATION label is a misclassification.",
+    # Edition 4 prints the same out-of-scope sentence under a different heading; the behaviour
+    # steps and the tool validations are unchanged, so there is no new assertion to write.
+    "TC_F_19_CS": "Edition 4 quotes the same out-of-scope sentence for the behaviour steps; the steps and validations are unchanged.",
+    # Edition 4 moves the state line from Memory state to Reusable state(s); the scenario and
+    # the validations are identical.
+    "TC_G_19_CS": "Edition 4 moves the state line from Memory state to Reusable state(s); the scenario and validations are identical.",
     **{
         case_id: "The classification records no material change for this case."
         for case_id in (
