@@ -2854,10 +2854,14 @@ async def tc_k_136_cs_21(ctx: CaseContext) -> None:
     except ValueError:
         parsed = None
     expected = datetime.now(timezone.utc) + timedelta(minutes=10)
+    # The zone has to be gone, not merely named: a station that reads the local start as UTC
+    # and keeps its +02:00 reports the same instant, so comparing instants alone passes a
+    # station that never applied the zone. The converted start is the Zulu one.
     ctx.check(
         "K136: the profile the station reports carries the Zulu instant the local start named",
         parsed is not None
         and parsed.tzinfo is not None
+        and parsed.utcoffset() == timedelta(0)
         and abs((parsed - expected).total_seconds()) < 60,
         f"reported={start} expected about {expected.isoformat()}",
     )
