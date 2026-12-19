@@ -718,6 +718,13 @@ Please do not paste text from the OCA test-case document into the repository: ca
 and table numbers are references, the descriptions and assertions here are written for
 this project.
 
+Two notes for a local run. The unit tests take about two and a half minutes, longer than
+some tooling allows one command to run: `python3 -m unittest discover -s tests -q` works
+from a shell, and splitting `tests/test_*.py` into two halves works where a command is
+capped. Seven 2.1 cases watch minutes of real clock time and declare timeouts of 180 to
+240 seconds, so a full 2.1 run needs a budget above four minutes; CI runs those seven one
+at a time in its slow sweep for exactly that reason.
+
 The design, and why each decision was taken, is in
 [`docs/DESIGN.md`](docs/DESIGN.md) and [`docs/PROJECT.md`](docs/PROJECT.md). Changes
 between releases are in [`CHANGELOG.md`](CHANGELOG.md).
