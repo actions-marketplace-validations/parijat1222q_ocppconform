@@ -53,8 +53,8 @@ vendored OCPP 2.0.1 schemas (128 files, unmodified) and the vendored 2.1 set, wh
 every case can reach through its context. The 2.1 cases that carry a schema
 assertion have every request the charge point sends validated against its official
 schema, so "the payload is wrong" is caught by the spec's own definition of wrong,
-not by a hand-written checklist. 566 of the 577 2.1 cases carry that assertion
-today; the rest, and the 2.0.1 cases, still assert structure only.
+not by a hand-written checklist. All 577 2.1 cases carry that assertion today; the
+2.0.1 cases still assert structure only.
 
 **`csms.py` - the driver.** A WebSocket server with one session per charge point.
 Inbound CALLs are answered from three places, in order: a one-shot override
