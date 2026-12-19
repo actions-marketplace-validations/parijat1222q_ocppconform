@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ocppconform import signing, signoff
 
-TOOL = {"name": "ocppconform", "version": "1.1.0"}
+TOOL = {"name": "ocppconform", "version": "1.2.0"}
 RUN = {
     "started_at": "2026-12-18T18:00:00Z",
     "finished_at": "2026-12-18T18:01:00Z",

@@ -1,61 +1,180 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 - 19 December 2026
 
-A case's frames are its own, and a run where nothing executed is not a pass.
+The suite now validates what a 2.1 station sends against the 2.1 schemas themselves,
+and that check found real payload defects. Two commands are new (`declare`, `verify`),
+two run options record what a report needs before it leaves the machine (`--sign-key`,
+`--firmware-image`), and one behaviour changed: a run in which every case skipped is
+NO RESULT and exits 3, where it used to print PASS.
 
-- In external mode one connection carries the whole run, and `CaseContext.cp_calls()`
-  used to prepend the connection's whole call history to every case's window. One
-  `TransactionEvent` or `StatusNotification` from an earlier case satisfied every later
-  case that asserted `any(...)` over it, even when the station sent nothing. `cp_calls()`
-  now returns the case's own window; the reusable Booted state reads the connection
-  record through `cp.connection_calls()` as it already did, and the EV-timeout wait reads
-  the case's window rather than the run's. `tests/test_external_frames.py` runs three
-  cases against one station: the third asserts on a frame the station never sent for it
-  and must fail.
-- A run where every case skipped printed PASS, because the verdict only looked at
-  failed and errors. `SuiteResult.verdict` is now `pass`, `fail` or `no-result`, the
-  JSON carries it, the Markdown and HTML reports print `NO RESULT` with the count of
-  skipped cases, and `ocppconform run` exits 3 for it. `tests/test_verdict.py` covers
-  the three formats and the exit code.
+### The 2.1 schemas, vendored, and every 2.1 case validating against them
 
-Certificate chains are now verified, not just described.
+- 181 files from the OCPP 2.1 Part 3 set (90 actions, request and response, plus the
+  one-way NotifyPeriodicEventStream payload), unmodified, with `NOTICE.md` recording
+  the source commit, the edition and the second mirror every file was compared against
+  byte for byte. Until now the 2.1 runner inherited the 2.0.1 `SchemaStore`, so a 2.1
+  payload was validated against the wrong document: `TransactionEventRequest.evseSleep`
+  validates against 2.1 and is rejected by 2.0.1.
+- All 19 blocks and all 577 2.1 cases validate every request the station sends against
+  its schema. 576 were measured in a sweep; `TC_I_116` needs 130 seconds of real
+  charging time and carries the check, run on its own. The 2.0.1 cases still assert
+  structure only, and `docs/DESIGN.md` now says so instead of claiming every request is
+  validated.
+- The validator checks `format: date-time`, and evaluates the JSON Schema combinators
+  (`allOf`, `anyOf`, `oneOf`, `not`, `if`/`then`/`else`) instead of accepting them
+  unread.
 
-- `x509.verify_chain` verifies every signature in the chain, the installed root's
-  self-signature included: RSA PKCS#1 v1.5 with SHA-1, SHA-256, SHA-384 and SHA-512,
-  and ECDSA over P-256 with SHA-256, in pure Python and with no new dependency. A
-  chain whose names line up but whose signature was made by another key now fails,
-  and the reason names the certificate, the issuer and the algorithm. An algorithm or
-  curve the module does not implement is reported as unverifiable rather than
-  accepted. The arithmetic is pinned to Google's Wycheproof vectors (0.9rc5) in
-  `tests/test_x509_signatures.py`, and two new fixtures, `chain-forged.pem` and the
-  ECDSA `chain-ec.pem`, cover the forgery and the EC path.
-- The plug-and-charge decision path still uses its own name-based rule and does not
-  verify signatures; README, DESIGN.md and the `pnc` docstring say so, and point at
-  the path that does. Signed meter values stay structural: the reference station
-  holds no signing key.
+### What the schema checks found
 
-External mode now says what it covers, and stops reporting work it did not do.
+Fifteen payload defects across eight blocks, every one fixed at the station that sent
+it, five of them wrong in both protocols. The cases carry the assertion that caught
+each:
 
-- `--protocol 1.6 --external` is refused with exit code 2 and an error that names the
-  limit. The 1.6 cases have no external path: the run used to fall through to the
-  suite's own 1.6 station and report a pass for a charge point it never spoke to.
+- **R, DER.** `SetDERControl` settings went out without the priority the 2.1 schema
+  requires and with unit `W`, which `DERUnitEnum` does not contain; the station then
+  reported the same malformed settings back.
+- **S, battery swap.** `SampledValue.value` was a string where 2.1 types it a number.
+- **Q, V2X.** `chargingRateUnit` carried the controller's supported list (`"A,W"`)
+  instead of one unit; a meter reading used reading context `Transaction.Started`,
+  which is not in the enum; `ReportChargingProfiles` was sent without
+  `chargingLimitSource`, with `evseId` inside each entry and a single schedule object
+  where 2.1 has an array; `evseSleep` sat inside `transactionInfo`; and a
+  `LocalFrequency` period carried its V2X data in a `v2x` object instead of
+  `v2xBaseline`, `v2xFreqWattCurve` and `v2xSignalWattCurve`.
+- **O, display.** The priority was `Normal`, which 2.1 renamed `NormalCycle`.
+- **C, authorization and settlement.** `TransactionLimitType` carried a currency field
+  2.1 does not have, and `NotifySettlement` went out without the required
+  `settlementAmount`.
+- **J, meter values.** `MeterValuesRequest` carried a top-level `timestamp` that
+  neither document defines and string values where 2.1 types a number. Wrong in both
+  protocols.
+- **E, transactions.** `triggerReason` was `PowerPathClosed`, which
+  `TriggerReasonEnumType` does not contain in either document. Wrong in both protocols.
+- **N, diagnostics.** `NotifyCustomerInformation` was sent without the required
+  `seqNo` and `generatedAt` (both documents), and `NotifyMonitoringReport` carried a
+  `config` field no schema defines and was missing 2.1's `eventNotificationType`
+  (both schemas).
+- **C, in a 2.0.1 run.** Five 2.0.1 Core cases share their body with their 2.1
+  counterparts, so they carry the schema assertion too, and it found what the 2.0.1
+  cases could not: the 2.0.1 station sent `SampledValue.value` as a string, and the
+  2.0.1 schema types it a number as well. The station sends a number in both protocols
+  now, and a clean 2.0.1 sweep is 424 of 424.
+- **K, smart charging.** No payload defect. Ten assertions read a reported
+  `chargingSchedule` as one object where 2.1 has an array; they read the first entry
+  now and assert the same period, limits and start time.
+
+### Two commands and two options for a report that leaves the machine
+
+- `--sign-key` writes `suite.sig.json`, an Ed25519 signature over the report files, and
+  `ocppconform verify DIR` recomputes the digests and names every reason the report
+  does not hold: an edited file, a missing file, a swapped key. A signature proves the
+  report came from that run and has not been edited, and nothing more.
+- `--firmware-image` records the image's name, size and SHA-256 beside the
+  `FirmwareVersion` the station itself reported. Without it the report says the hash is
+  unknown, and why: the CSMS never holds the bytes. No placeholder that a reader could
+  mistake for a hash.
+- `ocppconform declare --family family.json --report DIR` writes a product family
+  declaration (`suite-declaration.json` and `.md`): the representative that was tested,
+  every member and whether it was tested, and what produced it - suite version and
+  commit, protocol, schema set, capability declaration digest, report digest and
+  signing key, dates, mode and case counts. It refuses to be built on a run with a
+  failing or error case, on a capability declaration whose digest is not the one the
+  run used, on a representative that is not among the members, and on a signature over
+  an unsigned report. Both formats carry the same sentences about what it cannot say,
+  and a test fails if the artefact ever calls itself a vendor declaration.
+
+### A run where nothing executed is not a pass
+
+A run in which every case skipped printed PASS, because the verdict looked only at
+failed and errors. `SuiteResult.verdict` is now `pass`, `fail` or `no-result`; the JSON
+carries it, the Markdown and HTML reports print `NO RESULT` with the count of skipped
+cases, and `ocppconform run` exits 3 for it (0 pass, 1 fail, 2 refused before running).
+`tests/test_verdict.py` covers the three formats and the exit code.
+
+### A case sees only its own frames
+
+In external mode one connection carries the whole run, and `CaseContext.cp_calls()`
+used to prepend the connection's whole call history to every case's window. One
+`TransactionEvent` or `StatusNotification` from an earlier case satisfied every later
+case that asserted `any(...)` over it, even when the station sent nothing.
+`cp_calls()` now returns the case's own window; the reusable Booted state reads the
+connection record through `cp.connection_calls()` as it already did, and the EV-timeout
+wait reads the case's window rather than the run's. `tests/test_external_frames.py`
+runs three cases against one station over a real socket: the third asserts on a frame
+the station never sent for it and must fail, and the test fails on the old code.
+
+### Certificates: the chain is verified, not just described
+
+`x509.verify_chain` now verifies every signature in the chain, the installed root's
+self-signature included: RSA PKCS#1 v1.5 with SHA-1, SHA-256, SHA-384 and SHA-512, and
+ECDSA over P-256 with SHA-256, in pure Python with no new dependency. A chain whose
+names line up but whose signature was made by another key now fails, and the reason
+names the certificate, the issuer and the algorithm. An algorithm or curve the module
+does not implement is reported as unverifiable rather than accepted. The arithmetic is
+pinned to Google's Wycheproof vectors (0.9rc5) in `tests/test_x509_signatures.py`, and
+two new fixtures, `chain-forged.pem` and the ECDSA `chain-ec.pem`, cover the forgery
+and the EC path. The plug-and-charge decision path still uses its own name-based rule
+and does not verify signatures; the README, `docs/DESIGN.md` and the `pnc` docstring
+say so and point at the path that does. Signed meter values stay structural: the
+reference station holds no signing key.
+
+### External mode
+
+- A station's state is put back between cases: a connector a case left Inoperative, or
+  a device-model value a configure hook set, no longer becomes the next case's starting
+  state.
+- `--protocol 1.6 --external` is refused with exit 2 and an error that names the limit.
+  The 1.6 cases have no external path, and the run used to fall through to the suite's
+  own 1.6 station and report a pass for a charge point it never spoke to.
 - A case that reaches a member only the reference station has (its reservations, its
-  display, its charging-profile store, the running transaction) now skips with that
-  member named, in every protocol, instead of failing as an error that reads like a
-  station fault. Against the reference station in external mode, the 16 2.0.1 cases
-  that reported `AttributeError` are now skips, and the 2.1 list reports none. The
-  exception is still an `AttributeError`, so `getattr(cp, name, default)` and
-  `hasattr` keep working on the driver.
-- The 2.1 cases that script the station's boot response (TC_B_02_CS, TC_B_03_CS,
-  TC_B_30_CS) carry `needs_controlled_boot`, as their 2.0.1 counterparts already did,
-  so they skip in external mode instead of failing on a boot the suite did not trigger.
+  display, its charging-profile store, the running transaction) skips with that member
+  named, in every protocol, instead of failing as an error that reads like a station
+  fault. Against the reference station in external mode the 16 2.0.1 cases that
+  reported `AttributeError` are now skips, and the 2.1 list reports none.
+- The 2.1 cases that script the station's boot response (`TC_B_02_CS`, `TC_B_03_CS`,
+  `TC_B_30_CS`) carry `needs_controlled_boot`, as their 2.0.1 counterparts did, so they
+  skip in external mode instead of failing on a boot the suite did not trigger.
 - The V2X power the cases assert is the EV's configured power
   (`ChargePointConfig.v2x_max_charge_power` and `v2x_max_discharge_power`), not a
   literal 10000/5000. Against a real station the cases check that a charge power and a
-  discharge power were forwarded at all, instead of requiring the suite's own rating.
-- README and `docs/DESIGN.md` say that external mode covers 2.0.1 and 2.1, that 1.6 is
-  simulated only, and where a 2.1 external run gives less than a 2.0.1 one.
+  discharge power were forwarded at all.
+- A case can make the CSMS the decider, reversibly, before touching any cache, and can
+  clear a station's authorization cache behind a flag when the case needs the CSMS to
+  answer.
+- A case's `configure` values are applied to a station that is not ours, and the
+  station's own EV connection timeout is driven and the answer it causes is read.
+- A station that refuses `SetVariables` with a CALLERROR makes the case skip with the
+  code and description instead of `RpcError`, and a failed read back is recorded
+  instead of passing for an unknown value.
+- The 2.0.1 mock CSMS honours `require_basic_auth`: it closes the upgrade and records
+  the refusal, as the 1.6 mock already did.
+- Frames keep the CALLERROR `errorDetails` element with a `details_ok` verdict, and
+  what the suite sends is always an object, never `null`.
+- An external report's footer names the charge point that was tested instead of saying
+  it was the suite's own reference simulator.
+- The four transaction-retry cases wait on the transmissions they assert about instead
+  of sleeping a fixed eight seconds: block E went from 110 s to 85 s and the assertions
+  are unchanged. `tests/test_no_hang.py` runs two of them inside `asyncio.wait_for`, so
+  a case that never finishes fails in under a minute.
+- README, `docs/DESIGN.md` and the quickstart say what external mode covers: 2.0.1 and
+  2.1, never 1.6, and where a 2.1 external run gives less than a 2.0.1 one.
+
+### Limits that are still real
+
+- The 2.0.1 cases assert structure only. They carry no schema assertion, so a payload
+  wrong by the 2.0.1 document's own definition is not caught by the specification's
+  definition of wrong.
+- Seven 2.1 cases need between 48 and 131 seconds of real charging time. Their faults
+  were measured one case at a time, in a detached process, and the README says which
+  ones.
+- 1.6 is simulated only: there is no external path for it.
+- The six performance parameters are measurements on the machine that ran the suite,
+  not a laboratory's numbers.
+- The plug-and-charge decision path is name-based, and signed meter values are
+  structural.
+- `declare` is not an OCA Vendor Declaration of Conformance, carries no performance
+  measurement and certifies nothing.
 
 ## 1.1.0 - 18 December 2026
 

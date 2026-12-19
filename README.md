@@ -45,7 +45,7 @@ Run against a real station, with a rig that can answer the physical actions:
 ocppconform run --external ws://0.0.0.0:9000/CP001 --wait 60 --actions http://127.0.0.1:9100
 ```
 
-The wheel for this release is `ocppconform-1.1.0-py3-none-any.whl` on the
+The wheel for this release is `ocppconform-1.2.0-py3-none-any.whl` on the
 [releases page](https://github.com/parijat1222q/ocppconform/releases), if you would
 rather install a fixed file.
 
@@ -606,9 +606,9 @@ others, stated with what was actually done.
 
 - **The install path was tested, both ways, in fresh virtual environments.** On
   Python 3.10.12 with `hatchling` 1.33.0: `python3 -m hatchling build` produced
-  `ocppconform-1.1.0-py3-none-any.whl` and `ocppconform-1.1.0.tar.gz`; `pip install`
+  `ocppconform-1.2.0-py3-none-any.whl` and `ocppconform-1.2.0.tar.gz`; `pip install`
   of that wheel into a clean venv imported the package, printed
-  `ocppconform 1.1.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
+  `ocppconform 1.2.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
   2.1 cases; `pip install` of the source tree into another clean venv imported the
   package and ran one case end to end (`TC_A_01_CS`, 9 of 9 assertions, PASS), which
   is what proves the certificates, schemas and inventories ship inside the package.
@@ -620,11 +620,11 @@ others, stated with what was actually done.
   complete inside one command here, so it was run in seven passes by block; the seven
   faults belonging to the cases that need minutes of real charging time were measured
   one case at a time, clean and then with the fault, in a detached process.
-- **The whole documents run green in one sweep.** 2.0.1: 424 of 424 cases, 4030 of
-  4030 assertions, 42.2 seconds at `--concurrency 8`. 2.1: the 570 cases that do not
-  need minutes of real charging time, 5739 of 5739 assertions, 89.6 seconds. 1.6: 107
-  of 107. The same runs pass shuffled (`--shuffle 20261217`), and the seed is recorded
-  in the report so a randomised run can be repeated exactly.
+- **The whole documents run green in one sweep.** 2.0.1: 424 of 424 cases, 3712 of
+  3712 assertions, 38.0 seconds at `--concurrency 8`. 2.1: the 570 cases that do not
+  need minutes of real charging time, all green in one sweep. 1.6: 107 of 107. The
+  same runs pass shuffled (`--shuffle 20261217`), and the seed is recorded in the
+  report so a randomised run can be repeated exactly.
 - **Seven 2.1 cases are too slow for one sweep here, so each was run alone.** Each
   needs between 48 and 131 seconds of real charging time and the environment this work
   ran in allows a command of about 120 seconds, so a sweep carrying 570 other cases

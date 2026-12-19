@@ -32,7 +32,7 @@ def check_station_payloads(ctx: CaseContext, label: str) -> None:
         if name is None or name in seen or name not in known:
             continue
         seen.add(name)
-        ctx.check_schema(name, frame.payload or {}, label=f"{label}: {name} matches the 2.1 schema")
+        ctx.check_schema(name, frame.payload or {}, label=f"{label}: {name} matches the {ctx.schemas.version} schema")
 
 
 def check_csms_payloads(ctx: CaseContext, label: str) -> None:
@@ -50,4 +50,4 @@ def check_csms_payloads(ctx: CaseContext, label: str) -> None:
         if name is None or name in seen or name not in known:
             continue
         seen.add(name)
-        ctx.check_schema(name, frame.payload or {}, label=f"{label}: {name} matches the 2.1 schema")
+        ctx.check_schema(name, frame.payload or {}, label=f"{label}: {name} matches the {ctx.schemas.version} schema")

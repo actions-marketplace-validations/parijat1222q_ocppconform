@@ -131,7 +131,7 @@ the action, copy that file into your workflow as a `run:` step, or call the CLI
 directly:
 
 ```bash
-pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.1.0"
+pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.2.0"
 ocppconform ci --concurrency 8 --junit junit.xml --out reports
 ```
 

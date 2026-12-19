@@ -464,8 +464,9 @@ class ReferenceChargePoint:
     #: How ReserveNowRequest names the EVSE. 2.0.1 has a flat ``evseId``; 2.1
     #: replaced it with an ``evse`` object, so the field follows the protocol.
     reserve_now_evse_field: str = "evseId"
-    #: How a sampled value is typed. 2.0.1 sends it as a string; 2.1 made it a number.
-    sampled_value_is_number: bool = False
+    #: How a sampled value is typed. Both documents type SampledValue.value as a
+    #: number in their own JSON schema, so both send a number.
+    sampled_value_is_number: bool = True
 
     def __init__(self, config: ChargePointConfig | None = None, faults: "faults_mod.Faults" | None = None) -> None:
         self.cfg = config or ChargePointConfig()
