@@ -43,6 +43,18 @@ The CSMS column of the same matrix is not covered here: this suite tests charge 
 - Smart Charging: nothing missing.
 
 
+## Message coverage that the schema set does not imply
+
+The suite vendors the 181 OCPP 2.1 message schemas, which says what a conformant
+message looks like, not that every message is exercised. Three 2.1 actions have no
+case at all:
+
+- `GetCertificateChainStatus` - the CSMS asks for the status of certificate chains.
+- `GetPeriodicEventStream` - the CSMS reads the parameters of an open stream.
+- `NotifyWebPaymentStarted` - the station tells the CSMS a payment terminal flow started.
+
+A run that reports these blocks green is not saying anything about those three messages.
+
 ## How the matrix was read
 
 The matrix comes from the Edition 2 document's section 4. In 644 of 653 rows the section's own header row supplied the column bands, so the flags were read by position and checked against the document's own totals. The other 9 rows (DER Control) are spot-checked: the section header could not be read, the previous section's band was inherited, and the flags were then checked by eye against the page. They agree, but treat those rows as spot-checked rather than machine-verified.
