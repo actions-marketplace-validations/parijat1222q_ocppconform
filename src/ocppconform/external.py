@@ -702,29 +702,18 @@ class ExternalChargePoint:
         return ids
 
     async def restore_variable_monitors(self) -> None:
-        """Clear the variable monitors an earlier case set.
+        """Put the station's monitors back to the set it was born with.
 
-        A monitor changes what a report of every monitor contains, so a case that asks for
-        all of them gets the ones an earlier case added and fails on a set it did not
-        install. The CSMS knows the ids it set and clears exactly those.
+        A monitor a case installs changes what a report of every monitor contains, and a
+        case that selects another monitoring base drops monitors it did not mean to lose -
+        including the station's own availability monitors. The specification's way back is
+        SetMonitoringBase FactoryDefault: the station removes the monitors outside that base
+        and restores the ones it shipped with.
         """
-        ids = self._variable_monitor_ids()
-        if not ids:
-            return
         try:
-            await self.csms.call("ClearVariableMonitoring", {"id": ids}, timeout=5)
+            await self.csms.call("SetMonitoringBase", {"monitoringBase": "FactoryDefault"}, timeout=5)
         except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
             self.errors.append(f"monitor restore: {type(exc).__name__}: {exc}")
-
-    def _variable_monitor_ids(self) -> list[int]:
-        ids: list[int] = []
-        for frame in getattr(self.csms.trace, "frames", []):
-            if frame.direction == "csms->cp" and frame.kind == "CALL" and frame.action == "SetVariableMonitoring":
-                for item in (frame.payload or {}).get("setMonitoringData") or []:
-                    monitor_id = item.get("id")
-                    if isinstance(monitor_id, int) and monitor_id not in ids:
-                        ids.append(monitor_id)
-        return ids
 
     async def restore_reservations(self) -> None:
         """Cancel the reservations an earlier case made.
