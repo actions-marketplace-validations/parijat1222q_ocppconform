@@ -1404,6 +1404,9 @@ async def tc_b_26_cs(ctx: CaseContext) -> None:
 async def tc_b_27_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
+    # A station that dialled in booted before this case started, so the count is of the
+    # boots the case itself saw: none, rather than one.
+    boots = len(ctx.cp_calls("BootNotification"))
     before = len(ctx.cp_calls("TransactionEvent"))
     response = await ctx.send("Reset", {"type": "Immediate", "evseId": 1})
     ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
@@ -1416,7 +1419,7 @@ async def tc_b_27_cs(ctx: CaseContext) -> None:
         and (ended[-1].get("transactionInfo") or {}).get("stoppedReason") == "ImmediateReset",
         f"ended={[(e.get('triggerReason'), (e.get('transactionInfo') or {}).get('stoppedReason')) for e in ended]}",
     )
-    ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), 1)
+    ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), boots)
 
 
 @case(
@@ -1442,10 +1445,11 @@ async def tc_b_27_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_28_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    boots = len(ctx.cp_calls("BootNotification"))
     response = await ctx.send("Reset", {"type": "OnIdle", "evseId": 1})
     ctx.check_equal("ResetResponse status is Rejected", response.get("status"), "Rejected")
     await ctx.settle(0.4)
-    ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), 1)
+    ctx.check_equal("the station does not reboot", len(ctx.cp_calls("BootNotification")), boots)
 
 
 @case(
