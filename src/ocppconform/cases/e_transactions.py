@@ -335,12 +335,41 @@ async def tc_e_04_cs(ctx: CaseContext) -> None:
     _fault("TC_E_05_CS", "no_ev_connect_timeout_stop", "Leaves the transaction open when the EV connection times out.",
            "triggerReason is EVConnectTimeout"),
     configure=_cfg(**{"TxCtrlr.TxStartPoint": "Authorized", "TxCtrlr.TxStopPoint": "Authorized",
-                      "TxCtrlr.EVConnectionTimeOut": "1"}),
+                      "TxCtrlr.EVConnectionTimeOut": "1",
+                      "LocalAuthListCtrlr.Enabled": "true", "LocalAuthListCtrlr.Available": "true"}),
     preconditions="State is Authorized (local)",
+    notes=(
+        "The reusable state is \"State is Authorized (local)\", so the setup puts the token on the "
+        "local authorization list and the station authorizes from there. It used to call the shared "
+        "authorized() helper, which presents the token to the CSMS and asserts an AuthorizeRequest "
+        "and its Accepted answer; those two checks are gone because a local start makes neither, and "
+        "keeping them would have asserted the wrong state. The case's own findings - the timeout "
+        "ending the session and a later session still starting - are unchanged."
+    ),
 )
 async def tc_e_05_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    await common.authorized(ctx)
+    # Reusable state "State is Authorized (local)": the token is on the local authorization
+    # list, which is a standing authorization the station does not have to ask the CSMS about.
+    seeded = await ctx.send(
+        "SendLocalList",
+        {
+            "versionNumber": 1,
+            "updateType": "Full",
+            "localAuthorizationList": [
+                {"idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"},
+                 "idTokenInfo": {"status": "Accepted"}}
+            ],
+        },
+    )
+    ctx.check_equal("setup: the station accepts the local authorization list", seeded.get("status"), "Accepted")
+    status = await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check_equal("Authorized (local): the station accepts the token from the local list", status, "Accepted")
+    ctx.check(
+        "Authorized (local): no AuthorizeRequest is sent for a local authorization",
+        not ctx.cp_calls("Authorize"),
+        f"AuthorizeRequests={len(ctx.cp_calls('Authorize'))}",
+    )
     await ctx.cp.ev_connect_timeout()
     await ctx.settle(0.3)
     _check_ended(ctx, trigger="EVConnectTimeout", stopped_reason="Timeout")
