@@ -1694,7 +1694,14 @@ async def tc_k_103_cs_21(ctx: CaseContext) -> None:
         except ValueError:
             reported = None
         expected = datetime.now(timezone.utc) + timedelta(minutes=10)
-        converted = reported is not None and reported.tzinfo is not None
+        # The offset is not enough: a station that keeps the local start and its +02:00 names
+        # the same instant, so comparing instants alone cannot see whether it converted
+        # anything. The converted start is the Zulu one, which is what "minus the offset" means.
+        converted = (
+            reported is not None
+            and reported.tzinfo is not None
+            and reported.utcoffset() == timedelta(0)
+        )
         ctx.check(
             "K103: the converted start is the local time minus the offset",
             converted and abs((reported - expected).total_seconds()) < 60,
