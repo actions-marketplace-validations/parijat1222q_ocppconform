@@ -283,10 +283,11 @@ refused with an error rather than quietly running the simulated suite and report
 pass.
 
 OCPP 2.1 in external mode carries fewer guarantees than 2.0.1. The 2.1 cases run
-through the same mock CSMS as 2.0.1, and every 2.1 case now validates each message the
-station sends against the vendored 2.1 schema set - all 19 blocks and all 577 cases -
-but the 2.1 cases that script the station's own boot, EV or display state skip with the
-reason named instead of running. A 2.1 external run is a check of the messages the station sends, not the
+through the same mock CSMS as 2.0.1, and the blocks wired to the vendored 2.1 schema
+set validate each message the station sends against it: 417 of the 577 cases record a
+schema assertion today, and the rest still assert structure only. The 2.1 cases that
+script the station's own boot, EV or display state skip with the reason named instead
+of running. A 2.1 external run is a check of the messages the station sends, not the
 coverage a 2.0.1 external run gives.
 
 To run the cases against a real charge point, start the mock CSMS on its own and point
