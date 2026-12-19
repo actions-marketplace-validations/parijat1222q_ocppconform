@@ -819,6 +819,20 @@ async def tc_c_49_cs(ctx: CaseContext) -> None:
         await ctx.cp.present_token(ctx.cp.cfg.valid_id_token, evse, 1)
         await ctx.cp.start_energy_transfer(evse, 1)
     await _master_pass_stops(ctx, evse=None, label="C49")
+    # Step 3 of Table 86 sends a TransactionEventRequest for EVSE 1 and 2, each with
+    # stoppedReason MasterPass: the master pass stops every transaction, not one of them.
+    stopped = [
+        event
+        for event in _tx(ctx)
+        if (event.get("transactionInfo") or {}).get("stoppedReason") == "MasterPass"
+    ]
+    stopped_evses = {(event.get("evse") or {}).get("id") for event in stopped}
+    ctx.check(
+        "C49: every transaction ends with stoppedReason MasterPass",
+        {1, 2} <= stopped_evses,
+        f"EVSEs with a MasterPass stop={sorted(e for e in stopped_evses if e is not None)}, "
+        f"events={[(e.get('evse'), (e.get('transactionInfo') or {}).get('stoppedReason')) for e in _tx(ctx)]}",
+    )
 
 
 @_auth_case(
