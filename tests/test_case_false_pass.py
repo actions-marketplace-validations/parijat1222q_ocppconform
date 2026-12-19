@@ -428,5 +428,89 @@ class SimulatedSkipTest(unittest.TestCase):
         self.assertIn("precondition not met", result.error or "")
 
 
+class SilentAfterResetStation(ReferenceChargePoint):
+    """Reports no connector status once a reset has been handled.
+
+    Everything a case that never takes a mark can see is the setup's own traffic.
+    """
+
+    resets = 0
+
+    async def _on_reset(self, call):
+        self.resets += 1
+        return await super()._on_reset(call)
+
+    async def status_notification(self, *args, **kwargs):
+        if self.resets:
+            return {}
+        return await super().status_notification(*args, **kwargs)
+
+
+class EveryConnectorOccupiedStation(ReferenceChargePoint):
+    """Reports every connector Occupied after a reset, cable or not."""
+
+    resets = 0
+
+    async def _on_reset(self, call):
+        self.resets += 1
+        return await super()._on_reset(call)
+
+    async def status_notification(self, evse_id, connector_id, status, **kwargs):
+        if self.resets:
+            status = "Occupied"
+        return await super().status_notification(evse_id, connector_id, status, **kwargs)
+
+
+class DeauthorizesTheAcceptedTokenStation(ReferenceChargePoint):
+    """Accepts the token the CSMS accepted, then deauthorizes the transaction."""
+
+    async def present_token(self, token, evse_id=None, connector_id=None):
+        status = await super().present_token(token, evse_id, connector_id)
+        key = self._key(evse_id, connector_id)
+        if status == "Accepted" and self.transactions.get(key) is not None:
+            await self._tx_stop(key, "Deauthorized", "DeAuthorized", charging_state="EVConnected")
+        return status
+
+
+class ResetStatusWindowTest(unittest.TestCase):
+    """TC_B_21_CS, TC_B_22_CS and TC_B_25_CS read statuses from before the reset.
+
+    None of them takes a mark before the ResetRequest, so the setup's own frames - the
+    boot's Available, the plug-in's Occupied - satisfy a check about what the station
+    reports after the reset. TC_B_22_CS goes further: its text claims the other
+    connectors are reported Available, and the body only looks at connector 1.
+    """
+
+    def test_b21_does_not_pass_on_the_setup_statuses(self) -> None:
+        result = run_with(["TC_B_21_CS"], SilentAfterResetStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "TC_B_21_CS passed a station that reported nothing after the reset: "
+            f"checks={[(c.name, c.ok) for c in case.checks]}",
+        )
+
+    def test_b25_does_not_pass_on_the_boot_status(self) -> None:
+        result = run_with(["TC_B_25_CS"], SilentAfterResetStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "TC_B_25_CS passed a station that reported nothing after the EVSE reset, on the "
+            f"boot-time Available: checks={[(c.name, c.ok) for c in case.checks]}",
+        )
+
+    def test_b22_checks_the_other_connector(self) -> None:
+        result = run_with(["TC_B_22_CS"], EveryConnectorOccupiedStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "TC_B_22_CS passed a station that reported the other connector Occupied, which its "
+            f"own assertion text says it checks: checks={[(c.name, c.ok) for c in case.checks]}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1128,6 +1128,7 @@ async def tc_b_21_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     events_before = len(ctx.cp_calls("TransactionEvent"))
+    statuses_before = len(ctx.cp_calls("StatusNotification"))
     response = await ctx.send("Reset", {"type": "OnIdle"})
     ctx.check_equal("ResetResponse status is Scheduled", response.get("status"), "Scheduled")
     await ctx.settle(0.3)
@@ -1144,11 +1145,16 @@ async def tc_b_21_cs(ctx: CaseContext) -> None:
         reasons[-1] if reasons else None,
         "ScheduledReset",
     )
-    statuses = [(f.payload or {}).get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
+    # Step 9 of Table 37 is about what the station reports after the reset, so the setup's
+    # own frames - the boot's Available, the plug-in's Occupied - are not evidence for it.
+    statuses = [
+        (f.payload or {}).get("connectorStatus")
+        for f in ctx.cp_calls("StatusNotification")[statuses_before:]
+    ]
     ctx.check(
         "the connector is reported Occupied because the cable is still plugged in",
         "Occupied" in statuses[-3:],
-        f"recent statuses={statuses[-3:]}",
+        f"statuses after the reset={statuses}",
     )
     if ctx.part6_edition >= 4:
         # Edition 4 splits step 9 by connector: the one that held the transaction reports
@@ -1198,7 +1204,8 @@ async def tc_b_21_cs(ctx: CaseContext) -> None:
         "a TransactionEventRequest ends the transaction with triggerReason ResetCommand and stoppedReason ImmediateReset",
         "the Ended event carries no idToken",
         "the boot reason is RemoteReset",
-        "the connector that had the cable is reported Occupied, the others Available",
+        "the connector that had the cable is reported Occupied",
+        "the other connector is reported Available",
     ),
     configure=lambda config: replace(config, connectors=((1, 1), (1, 2))),
     fault=FaultSpec(
@@ -1212,6 +1219,7 @@ async def tc_b_22_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
+    statuses_before = len(ctx.cp_calls("StatusNotification"))
     response = await ctx.send("Reset", {"type": "Immediate"})
     ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.6)
@@ -1229,12 +1237,14 @@ async def tc_b_22_cs(ctx: CaseContext) -> None:
         f"idToken={ended[-1].get('idToken') if ended else None}",
     )
     ctx.check_equal("the boot reason is RemoteReset", _reset_reasons(ctx)[-1] if _reset_reasons(ctx) else None, "RemoteReset")
+    # Step 7 of Table 38 asks for both halves: the connector with the cable Occupied and
+    # the other connectors Available. The statuses are the ones reported after the reset.
     statuses = {
         (f.payload or {}).get("connectorId"): (f.payload or {}).get("connectorStatus")
-        for f in ctx.cp_calls("StatusNotification")[-4:]
+        for f in ctx.cp_calls("StatusNotification")[statuses_before:]
     }
     ctx.check_equal(
-        "the connector that had the cable is reported Occupied, the others Available",
+        "the connector that had the cable is reported Occupied",
         statuses.get(1),
         "Occupied",
     )
@@ -1260,6 +1270,8 @@ async def tc_b_22_cs(ctx: CaseContext) -> None:
             "Occupied" in availability and any(value in ("Available", "Unavailable") for value in availability),
             f"availability values={availability}",
         )
+    else:
+        ctx.check_equal("the other connector is reported Available", statuses.get(2), "Available")
 
 
 @case(
@@ -1291,13 +1303,14 @@ async def tc_b_23_cs(ctx: CaseContext) -> None:
         {"operationalStatus": "Inoperative", "evse": {"id": 1, "connectorId": 1}},
     )
     await ctx.settle(0.3)
+    statuses_before = len(ctx.cp_calls("StatusNotification"))
     response = await ctx.send("Reset", {"type": "OnIdle"})
     ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.6)
     ctx.check_equal("the boot reason is RemoteReset", _reset_reasons(ctx)[-1] if _reset_reasons(ctx) else None, "RemoteReset")
     statuses = {
         (f.payload or {}).get("connectorId"): (f.payload or {}).get("connectorStatus")
-        for f in ctx.cp_calls("StatusNotification")[-4:]
+        for f in ctx.cp_calls("StatusNotification")[statuses_before:]
     }
     ctx.check_equal("the unavailable connector is still reported Unavailable after the reboot", statuses.get(1), "Unavailable")
     ctx.check_equal("the other connector is reported Available", statuses.get(2), "Available")
@@ -1410,11 +1423,12 @@ async def tc_b_41_cs(ctx: CaseContext) -> None:
 async def tc_b_25_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     before = len(ctx.cp_calls("BootNotification"))
+    statuses_before = len(ctx.cp_calls("StatusNotification"))
     response = await ctx.send("Reset", {"type": "OnIdle", "evseId": 1})
     ctx.check_equal("ResetResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.5)
     ctx.check_equal("no BootNotificationRequest follows: only the EVSE restarted", len(ctx.cp_calls("BootNotification")), before)
-    status = ctx.cp_calls("StatusNotification")
+    status = ctx.cp_calls("StatusNotification")[statuses_before:]
     ctx.check_equal(
         "the EVSE connectors are reported Available",
         (status[-1].payload or {}).get("connectorStatus") if status else None,
