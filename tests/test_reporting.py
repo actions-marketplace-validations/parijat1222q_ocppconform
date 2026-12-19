@@ -158,32 +158,107 @@ class ReportHeaderTest(unittest.TestCase):
 class RunCaseAccountTest(unittest.TestCase):
     """The coverage block and the run count must not contradict each other."""
 
-    def _result(self, executed: int):
+    def _result(self, executed: int, edition: int = 3):
         from ocppconform import coverage, report
         from ocppconform.cases import all_cases
 
-        coverage_block = coverage.build(all_cases())
+        coverage_block = coverage.build(all_cases(), edition)
         return report, types.SimpleNamespace(
             cases=[types.SimpleNamespace(duration_s=0.0, case=types.SimpleNamespace(id=f"C{n}")) for n in range(executed)],
             coverage=coverage_block,
         )
 
-    def test_a_full_run_explains_the_union_with_its_arithmetic(self) -> None:
-        report, result = self._result(0)
-        result.cases = [None] * 424
+    def test_a_full_edition_3_run_names_its_list_and_what_it_leaves_out(self) -> None:
+        report, result = self._result(230)
         account = report.run_case_account(result)
         self.assertIsNotNone(account)
-        self.assertIn("executed all 424 cases", account)
-        self.assertIn("230 + 194 = 424", account)
-        self.assertIn("TC_B_08_CS", account)
+        self.assertIn("executed all 230 charge-point cases of the 2023-06-30 list", account)
+        self.assertIn("193 of the 194 cases Edition 4 added", account)
 
-    def test_a_scoped_run_says_only_what_it_ran(self) -> None:
+    def test_a_scoped_edition_3_run_says_only_what_it_ran(self) -> None:
         report, result = self._result(2)
         account = report.run_case_account(result)
         self.assertIsNotNone(account)
-        self.assertIn("executed 2 of the 424 cases", account)
+        self.assertIn("executed 2 of the 230 charge-point cases", account)
         self.assertNotIn("executed all", account)
-        self.assertNotIn("= 424", account)
+
+    def test_a_full_edition_4_run_names_the_case_it_does_not_carry(self) -> None:
+        report, result = self._result(422, edition=4)
+        account = report.run_case_account(result)
+        self.assertIsNotNone(account)
+        self.assertIn("executed all 422 cases the suite carries of the 423", account)
+        self.assertIn("TC_N_63_CS", account)
+
+    def test_a_scoped_edition_4_run_says_only_what_it_ran(self) -> None:
+        report, result = self._result(2, edition=4)
+        account = report.run_case_account(result)
+        self.assertIsNotNone(account)
+        self.assertIn("executed 2 of the 422 cases", account)
+        self.assertNotIn("executed all", account)
+
+    def test_a_report_without_an_edition_says_nothing_about_one(self) -> None:
+        from ocppconform import coverage, report
+
+        coverage_block = coverage.build([], 3)
+        coverage_block.pop("part6_edition", None)
+        result = types.SimpleNamespace(cases=[], coverage=coverage_block)
+        self.assertIsNone(report.run_case_account(result))
+
+
+class Part6EditionTest(unittest.TestCase):
+    """The Part 6 edition is an axis: it picks the document's case list and says so."""
+
+    def test_the_two_lists_differ_by_what_each_edition_retired_and_added(self) -> None:
+        from ocppconform.cli import _cases_for
+
+        three = {case.id for case in _cases_for("2.0.1", None, 3)}
+        four = {case.id for case in _cases_for("2.0.1", None, 4)}
+        self.assertEqual(230, len(three))
+        self.assertEqual(422, len(four))
+        self.assertIn("TC_B_08_CS", three)  # the 2023 list has it at table 25
+        self.assertNotIn("TC_B_08_CS", four)  # Edition 4 puts a CSMS-side case there
+        self.assertIn("TC_A_12_CS", four)  # Edition 4 added it to 2.0.1
+        self.assertNotIn("TC_A_12_CS", three)
+
+    def test_the_default_edition_is_3(self) -> None:
+        out = Path(tempfile.mkdtemp())
+        completed = run_ci("--case", "TC_A_01_CS", "--out", str(out))
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        document = json.loads((out / "suite.json").read_text(encoding="utf-8"))
+        self.assertEqual(3, document["suite"]["part6_edition"])
+        self.assertEqual(3, document["coverage"]["part6_edition"])
+        self.assertIn("FINAL, 2023-06-30", document["suite"]["part6_document"])
+
+    def test_a_run_records_the_edition_it_tested_against(self) -> None:
+        out = Path(tempfile.mkdtemp())
+        completed = run_ci("--case", "TC_A_01_CS", "--part6-edition", "4", "--out", str(out))
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        document = json.loads((out / "suite.json").read_text(encoding="utf-8"))
+        self.assertEqual(4, document["suite"]["part6_edition"])
+        self.assertIn("Edition 4, 2025-12-03", document["suite"]["part6_document"])
+        # The coverage block describes the same document the header names.
+        self.assertEqual(document["suite"]["part6_document"], document["coverage"]["document"])
+        self.assertEqual(4, document["coverage"]["part6_edition"])
+
+    def test_a_case_outside_the_target_edition_is_refused_by_name(self) -> None:
+        completed = run_ci("--case", "TC_A_12_CS", "--out", str(Path(tempfile.mkdtemp())))
+        self.assertEqual(completed.returncode, 2, completed.stdout)
+        self.assertIn("--part6-edition 4", completed.stderr)
+
+    def test_the_case_the_editions_word_differently_branches_on_the_edition(self) -> None:
+        """TC_E_22_CS: Edition 3 accepts an Updated/SuspendedEV event, Edition 4 requires Ended."""
+        for edition, expected, status in (
+            (3, "SuspendedEV or stoppedReason StoppedByEV", "pass"),
+            (4, "Ended event reports chargingState EVConnected", "fail"),
+        ):
+            with self.subTest(edition=edition):
+                out = Path(tempfile.mkdtemp())
+                completed = run_ci("--case", "TC_E_22_CS", "--part6-edition", str(edition), "--out", str(out))
+                document = json.loads((out / "suite.json").read_text(encoding="utf-8"))
+                case = document["cases"][0]
+                self.assertEqual(status, case["status"])
+                self.assertIn(expected, " ".join(check["name"] for check in case["checks"]))
+                self.assertEqual(0 if status == "pass" else 1, completed.returncode)
 
 
 class ProfileBlockTest(unittest.TestCase):
@@ -260,7 +335,7 @@ class NotesInReportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             completed = subprocess.run(
                 [sys.executable, "-m", "ocppconform", "run", "--case", "TC_A_12_CS",
-                 "--out", tmp, "--format", "md,html", "--quiet"],
+                 "--part6-edition", "4", "--out", tmp, "--format", "md,html", "--quiet"],
                 cwd=str(ROOT),
                 env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
                 capture_output=True,

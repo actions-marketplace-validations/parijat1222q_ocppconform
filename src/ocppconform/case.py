@@ -191,6 +191,7 @@ class CaseContext:
         schemas: SchemaStore,
         frames_start: int,
         trace,
+        part6_edition: int = 3,
     ) -> None:
         self.case = case
         self.csms = csms
@@ -198,6 +199,10 @@ class CaseContext:
         self.schemas = schemas
         self.trace = trace
         self.frames_start = frames_start
+        #: The Part 6 edition this run tests against: 3 (FINAL 2023-06-30) or 4
+        #: (2025-12-03). A case whose requirement the editions word differently reads
+        #: it here and asserts the target edition's text, rather than accepting either.
+        self.part6_edition = int(part6_edition)
         self.checks: list[Check] = []
         #: (message name, payload) pairs this case validated itself, so the runner's
         #: payload sweep does not report the same message twice.

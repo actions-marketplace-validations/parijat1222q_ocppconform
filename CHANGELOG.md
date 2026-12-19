@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+A 2.0.1 run now says which edition of Part 6 it tested against, and can test against
+either. `--part6-edition 3|4` (or `run.part6_edition`) selects the document: Edition 3
+is the FINAL 2023-06-30 list and stays the default; Edition 4 is the 2025-12-03
+revision that OCA's Test Procedure v3.2.1 section 7.2.1 makes the basis for
+conformance testing, with no transition window.
+
+- The flag picks the edition's case list. Edition 3 runs its 230 charge-point cases;
+  Edition 4 runs the 422 the suite carries of that edition's 423 (`TC_B_08_CS` is
+  retired in Edition 4 and `TC_N_63_CS` needs a field only 2.1 defines). A case the
+  target edition does not list is refused by name, with the edition that does.
+- The report header, the suite JSON and the coverage block record the edition and its
+  document, so a report cannot claim the wrong one.
+- `TC_E_22_CS` is the one case whose requirement the editions word differently. It now
+  asserts Edition 4's text under `--part6-edition 4`: an Ended event with chargingState
+  `EVConnected` and stoppedReason `StoppedByEV`, where Edition 3 also accepted an
+  Updated event with `SuspendedEV`. The reference station does not meet that, so an
+  Edition 4 run is red on this one case until it does. Nothing else in the case set
+  changed: the remaining Edition 4 assertion changes are not encoded yet.
+
 ## 1.2.1 - 19 December 2026
 
 Three checks were verifying the wrong field, so a station that claimed the EVSE was

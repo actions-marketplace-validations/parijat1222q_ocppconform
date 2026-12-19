@@ -30,6 +30,14 @@ class ConfigTest(unittest.TestCase):
             max(1, min(os.cpu_count() or 1, config.AUTO_CONCURRENCY_CAP)),
         )
 
+    def test_part6_edition_defaults_to_3_and_takes_4(self) -> None:
+        cfg = config.load(None)
+        self.assertEqual(3, cfg.get("run", "part6_edition"))
+        self.assertEqual("default", cfg.source["run.part6_edition"])
+        cfg = config.load(None, overrides={"run.part6_edition": 4})
+        self.assertEqual(4, cfg.get("run", "part6_edition"))
+        self.assertEqual("command line", cfg.source["run.part6_edition"])
+
     def test_auto_concurrency_follows_the_documented_rule_on_any_machine(self) -> None:
         """A CI runner with 1, 4 or 16 cores must each get the documented value."""
         from unittest import mock

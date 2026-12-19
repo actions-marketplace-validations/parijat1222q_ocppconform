@@ -18,10 +18,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_suite(*cases: str, protocol: str = "2.0.1", config: Path | None = None) -> dict:
+def run_suite(*cases: str, protocol: str = "2.0.1", config: Path | None = None, edition: int = 3) -> dict:
     out = Path(tempfile.mkdtemp())
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
     args = [sys.executable, "-m", "ocppconform", "run", "--quiet", "--out", str(out), "--protocol", protocol]
+    if protocol == "2.0.1":
+        args += ["--part6-edition", str(edition)]
     if config is not None:
         args += ["--config", str(config)]
     for case in cases:
@@ -48,7 +50,7 @@ class SmokeTest(unittest.TestCase):
         idToken and no device-model variable, and they pass only if the station accepts the
         group token the CSMS returns.
         """
-        report = run_suite("TC_C_14_CS", "TC_C_45_CS", "TC_C_47_CS", "TC_C_48_CS", "TC_C_49_CS")
+        report = run_suite("TC_C_14_CS", "TC_C_45_CS", "TC_C_47_CS", "TC_C_48_CS", "TC_C_49_CS", edition=4)
         statuses = {case["id"]: case["status"] for case in report["cases"]}
         for case_id, status in statuses.items():
             self.assertEqual(status, "pass", f"{case_id} did not pass")
@@ -207,8 +209,8 @@ class SmokeTest(unittest.TestCase):
         tree would describe itself differently each time it is run.
         """
         cases = ("TC_A_11_CS", "TC_B_06_CS", "TC_C_50_CS", "TC_C_54_CS", "TC_E_10_CS", "TC_K_04_CS")
-        first = run_suite(*cases)
-        second = run_suite(*cases)
+        first = run_suite(*cases, edition=4)
+        second = run_suite(*cases, edition=4)
         counts = lambda report: {case["id"]: len(case["checks"]) for case in report["cases"]}
         self.assertEqual(counts(first), counts(second), "a case asserted a different number of things on the second run")
         self.assertEqual(first["summary"]["checks"], second["summary"]["checks"])

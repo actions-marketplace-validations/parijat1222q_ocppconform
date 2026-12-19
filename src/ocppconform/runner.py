@@ -22,12 +22,12 @@ from .payload_checks import check_payloads
 from .schema import SchemaStore
 from .trace import FrameRecord
 
-def _coverage() -> dict:
-    """Reconcile the document's case list against the registered cases."""
+def _coverage(edition: int = 3) -> dict:
+    """Reconcile one Part 6 edition's case list against the registered cases."""
     from . import coverage as coverage_mod
     from .cases import all_cases
 
-    return coverage_mod.build(all_cases())
+    return coverage_mod.build(all_cases(), edition)
 
 
 class _SetupFailed(Exception):
@@ -132,6 +132,9 @@ class SuiteResult:
     #: Which document this run's cases come from, so a report cannot claim the wrong one.
     ocpp_version: str = OCPP_VERSION
     part6_document: str = PART6_DOCUMENT
+    #: Which edition of that document a 2.0.1 run tested against: 3 (FINAL 2023-06-30)
+    #: or 4 (2025-12-03). None for a 1.6 or 2.1 run, whose document has its own edition.
+    part6_edition: int | None = 3
     #: The capability declaration this run was scoped to, if any.
     declaration: dict | None = None
     #: The firmware image the run installed, as {"name", "sha256", "bytes"} when the run was
@@ -159,8 +162,10 @@ class SuiteResult:
             registered = [case.id for case in cases21.all_cases21()]
         elif self.ocpp_version == "2.0.1":
             from .cases import all_cases
+            from .coverage import edition_ids
 
-            registered = [case.id for case in all_cases()]
+            wanted = edition_ids(self.part6_edition or 3)
+            registered = [case.id for case in all_cases() if case.id in wanted]
         else:
             return {}
         passed = [case.case.id for case in self.cases if case.status == "pass"]
@@ -262,6 +267,7 @@ class SuiteResult:
                 "version": __version__,
                 "ocpp_version": self.ocpp_version,
                 "part6_document": self.part6_document,
+                "part6_edition": self.part6_edition if self.ocpp_version == OCPP_VERSION else None,
             },
             "run": {
                 "started_at": self.started_at,
@@ -341,7 +347,7 @@ class SuiteRunner:
     part6_document = PART6_DOCUMENT
 
     def _coverage(self) -> dict:
-        return _coverage()
+        return _coverage(self.part6_edition or 3)
 
     def __init__(
         self,
@@ -353,6 +359,7 @@ class SuiteRunner:
         verbose: bool = False,
         on_case=None,
         shuffle_seed: int | None = None,
+        part6_edition: int = 3,
     ) -> None:
         self.csms_config = csms_config or CsmsConfig()
         self.cp_config = cp_config or ChargePointConfig()
@@ -361,6 +368,14 @@ class SuiteRunner:
         self.verbose = verbose
         self.on_case = on_case
         self.shuffle_seed = shuffle_seed
+        #: Which edition of the 2.0.1 Part 6 document this run tests against. The 2.1
+        #: runner names its own document and keeps the default; the class attribute is
+        #: the Edition 3 string, so an unparameterised 2.0.1 runner still says 3.
+        self.part6_edition = int(part6_edition)
+        if self.ocpp_version == OCPP_VERSION:
+            from .coverage import document as part6_document
+
+            self.part6_document = part6_document(self.part6_edition)
         self.schemas = SchemaStore(self.schema_directory)
 
     async def run(self, cases: list[Case]) -> SuiteResult:
@@ -385,6 +400,7 @@ class SuiteRunner:
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
+            part6_edition=self.part6_edition if self.ocpp_version == OCPP_VERSION else None,
             shuffle_seed=self.shuffle_seed,
         )
 
@@ -420,6 +436,7 @@ class SuiteRunner:
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
+            part6_edition=self.part6_edition if self.ocpp_version == OCPP_VERSION else None,
             shuffle_seed=self.shuffle_seed,
         )
 
@@ -557,6 +574,7 @@ class SuiteRunner:
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
+            part6_edition=self.part6_edition if self.ocpp_version == OCPP_VERSION else None,
         )
 
     async def _await_station_return(self, csms: MockCSMS, cp, wait_s: float = 90.0) -> bool:
@@ -613,7 +631,10 @@ class SuiteRunner:
                 # A station that answers from its own cache never asks the CSMS, and the
                 # case is written for the CSMS's answer. Only when the run asked for it.
                 await cp.prepare_authorization()
-            ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
+            ctx = CaseContext(
+                case, csms, cp, self.schemas, frames_start, csms.trace,
+                part6_edition=self.part6_edition,
+            )
             try:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
                 self._check_payloads(case, ctx)
@@ -778,7 +799,10 @@ class SuiteRunner:
                     },
                 }
                 await cp.apply_case_configuration(wanted)
-            ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
+            ctx = CaseContext(
+                case, csms, cp, self.schemas, frames_start, csms.trace,
+                part6_edition=self.part6_edition,
+            )
             try:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
                 # A case that raised is already a failure or a skip, and a verdict over a

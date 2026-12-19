@@ -58,13 +58,13 @@ def _cfg(**variables: str):
     return _apply
 
 
-def _e(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes=""):
+def _e(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes="", doc=DOC):
     return case(
         id=case_id,
         block=BLOCK,
         table=table,
         title=title,
-        part6=f"{DOC} {table}, {case_id}",
+        part6=f"{doc} {table}, {case_id}",
         purpose=purpose,
         requirements=requirements,
         preconditions=preconditions,
@@ -494,19 +494,36 @@ async def tc_e_08_cs(ctx: CaseContext) -> None:
     configure=_cfg(**{"TxCtrlr.TxStopPoint": "EnergyTransfer"}),
     preconditions="State is EnergyTransferStarted",
     notes="Validated against Part 6 Edition 3 (FINAL 2023-06-30), which accepts either an Ended event with chargingState EVConnected and stoppedReason StoppedByEV or an Updated event with chargingState SuspendedEV. Edition 4 dropped the Updated branch. See COVERAGE-RECONCILIATION.md.",
+    doc="Part 6 (2023-06-30 and Edition 4)",
 )
 async def tc_e_22_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     await ctx.cp.suspend_ev()
     await ctx.settle(0.3)
+    events = _tx(ctx)
+    seen = [(e.get("eventType"), _info(e).get("chargingState"), _info(e).get("stoppedReason")) for e in events]
+    if ctx.part6_edition >= 4:
+        # Edition 4 dropped the Updated branch: the EV suspending has to end the session,
+        # with an Ended event carrying EVConnected and StoppedByEV.
+        ctx.check(
+            "an Ended event reports chargingState EVConnected and stoppedReason StoppedByEV",
+            any(
+                e.get("eventType") == "Ended"
+                and _info(e).get("chargingState") == "EVConnected"
+                and _info(e).get("stoppedReason") == "StoppedByEV"
+                for e in events
+            ),
+            f"events={seen}",
+        )
+        return
     ctx.check(
         "an event reports chargingState SuspendedEV or stoppedReason StoppedByEV",
         any(
             _info(e).get("chargingState") == "SuspendedEV" or _info(e).get("stoppedReason") == "StoppedByEV"
-            for e in _tx(ctx)
+            for e in events
         ),
-        f"events={[(_info(e).get('chargingState'), _info(e).get('stoppedReason')) for e in _tx(ctx)]}",
+        f"events={seen}",
     )
 
 

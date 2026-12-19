@@ -14,6 +14,7 @@ from pathlib import Path
 from . import OCPP_VERSION, __version__
 from . import ci as ci_mod
 from . import config as config_mod
+from . import coverage as coverage_mod
 from . import pics as pics_mod
 from . import pics_form
 from . import coverage16
@@ -199,8 +200,15 @@ def _exit_for(result) -> int:
     return 0 if result.verdict == "pass" else 1
 
 
-def _cases_for(protocol: str, wanted: list[str] | None) -> list:
-    """The cases of one protocol, optionally narrowed by id or id prefix."""
+def _cases_for(protocol: str, wanted: list[str] | None, part6_edition: int = 3) -> list:
+    """The cases of one protocol and Part 6 edition, optionally narrowed by id or prefix.
+
+    A 2.0.1 run executes the case list of the edition it targets, not the suite's whole
+    registry: the Edition 3 list and the Edition 4 list differ by one case either way
+    (``TC_B_08_CS`` is retired in Edition 4, ``TC_N_63_CS`` is not carried here), and a
+    run that reported on cases its target document does not contain would be measuring
+    the wrong document.
+    """
     if protocol == "2.1":
         from . import runner21
 
@@ -212,21 +220,39 @@ def _cases_for(protocol: str, wanted: list[str] | None) -> list:
 
         registry = all_cases()
     else:
-        registry = all_cases()
+        wanted_ids = coverage_mod.edition_ids(part6_edition)
+        registry = [case for case in all_cases() if case.id in wanted_ids]
     if not wanted:
         return registry
     chosen = [case for case in registry if case.id in wanted or any(case.id.startswith(w) for w in wanted)]
     return chosen
 
 
+def _other_edition_hint(edition: int, wanted: list[str]) -> str:
+    """Where a case that the target edition does not list can be found, if it is registered."""
+    known = {case.id: case for case in all_cases()}
+    elsewhere = [case_id for case_id in wanted if case_id in known]
+    if not elsewhere:
+        return ""
+    other = 4 if edition == 3 else 3
+    found = [case_id for case_id in elsewhere if case_id in coverage_mod.edition_ids(other)]
+    if not found:
+        return ""
+    verb = "is" if len(found) == 1 else "are"
+    return (
+        f" {', '.join(found)} {verb} in the Part 6 Edition {other} list; "
+        f"pass --part6-edition {other} to run {'it' if len(found) == 1 else 'them'}."
+    )
+
+
 async def _cmd_run(args: argparse.Namespace) -> int:
     protocol = getattr(args, "protocol", "2.0.1")
-    cases = _cases_for(protocol, args.case)
     faults = build(args.fault)
     cfg = config_mod.set_active(
         config_mod.load(
             getattr(args, "config", None),
             overrides={
+                "run.part6_edition": getattr(args, "part6_edition", None),
                 "run.out": args.out,
                 "run.formats": args.format,
                 "run.case_timeout": args.case_timeout,
@@ -237,6 +263,23 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             },
         )
     )
+    edition = cfg.get("run", "part6_edition")
+    if edition not in coverage_mod.EDITIONS:
+        print(
+            f"error: run.part6_edition = {edition!r} is not an edition this suite can run "
+            f"(known: {', '.join(str(value) for value in coverage_mod.EDITIONS)}). Nothing was run.",
+            file=sys.stderr,
+        )
+        return 2
+    cases = _cases_for(protocol, args.case, edition)
+    if protocol == "2.0.1" and args.case and not cases:
+        print(
+            f"error: no case of the Part 6 Edition {edition} list matches "
+            f"{', '.join(args.case)}. Nothing was run."
+            + _other_edition_hint(edition, args.case),
+            file=sys.stderr,
+        )
+        return 2
     if protocol == "1.6" and cfg.get("run", "external_url"):
         # Refused rather than ignored: a 1.6 run that quietly fell back to the suite's own
         # station would report "passed" for a station it never spoke to.
@@ -279,6 +322,7 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             case_timeout=cfg.get("run", "case_timeout"),
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
+            part6_edition=edition,
         )
     if protocol == "1.6":
         cases16 = runner16.find16(args.case or None)
@@ -362,6 +406,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         config_mod.load(
             args.config,
             overrides={
+                "run.part6_edition": getattr(args, "part6_edition", None),
                 "run.out": args.out,
                 "run.case_timeout": args.case_timeout,
                 "run.concurrency": args.concurrency,
@@ -369,6 +414,14 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         )
     )
     protocol = getattr(args, "protocol", "2.0.1")
+    edition = cfg.get("run", "part6_edition")
+    if edition not in coverage_mod.EDITIONS:
+        print(
+            f"error: run.part6_edition = {edition!r} is not an edition this suite can run "
+            f"(known: {', '.join(str(value) for value in coverage_mod.EDITIONS)}). Nothing was run.",
+            file=sys.stderr,
+        )
+        return 2
     if protocol == "2.1":
         from . import runner21
 
@@ -378,7 +431,15 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         registry = runner16.register_all()
         selected = [case for case in registry if not args.case or case.id in set(args.case)]
     else:
-        selected = find(args.case) if args.case else all_cases()
+        selected = _cases_for(protocol, args.case, edition)
+        if args.case and not selected:
+            print(
+                f"error: no case of the Part 6 Edition {edition} list matches "
+                f"{', '.join(args.case)}. Nothing was run."
+                + _other_edition_hint(edition, args.case),
+                file=sys.stderr,
+            )
+            return 2
     shuffle_seed = _shuffle_seed(getattr(args, "shuffle", None))
     if shuffle_seed is not None:
         import random as _random
@@ -439,6 +500,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
             case_timeout=cfg.get("run", "case_timeout"),
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
+            part6_edition=edition,
         )
     concurrency = cfg.get("run", "concurrency")
     if concurrency > 1:
@@ -479,7 +541,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
     profile_report = result.profiles() if not (args.case or args.block) else {}
     if profile_report:
         print(
-            f"profiles: {profile_report['mandatory_passed']}/{profile_report['mandatory_distinct']} "
+            f"profiles: {profile_report['mandatory_passed']}/{profile_report['mandatory_implemented']} "
             f"mandatory cases passed"
         )
 
@@ -966,11 +1028,32 @@ def build_parser() -> argparse.ArgumentParser:
         choices=PROTOCOL_CHOICES,
         help="which case registry to run (default 2.0.1)",
     )
+    run.add_argument(
+        "--part6-edition",
+        type=int,
+        choices=coverage_mod.EDITIONS,
+        default=None,
+        metavar="{3,4}",
+        help=(
+            "which edition of the OCPP 2.0.1 Part 6 document to test against: 3 (FINAL, "
+            "2023-06-30) or 4 (2025-12-03). A 3 run executes the 2023-06-30 case list; a 4 "
+            "run executes the Edition 4 list. Default: the configuration's "
+            "run.part6_edition, which starts at 3"
+        ),
+    )
 
     ci_parser = sub.add_parser("ci", help="run the suite for a pipeline: JUnit XML, JSON, exit code")
     ci_parser.add_argument("--config", default=None, metavar="PATH")
     ci_parser.add_argument("--pics", default=None, metavar="PATH")
     ci_parser.add_argument("--protocol", default="2.0.1", choices=PROTOCOL_CHOICES)
+    ci_parser.add_argument(
+        "--part6-edition",
+        type=int,
+        choices=coverage_mod.EDITIONS,
+        default=None,
+        metavar="{3,4}",
+        help="which edition of the OCPP 2.0.1 Part 6 document to test against (default 3)",
+    )
     ci_parser.add_argument("--case", action="append", default=[], metavar="ID")
     ci_parser.add_argument("--block", default="", metavar="A,B", help="only these blocks")
     ci_parser.add_argument("--fault", action="append", default=[], metavar="NAME")

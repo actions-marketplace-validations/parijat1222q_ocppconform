@@ -84,9 +84,10 @@ in every variant, including with the variable false and the transaction merely s
 Both cases assert exactly that.
 
 **`TC_E_22_CS`** (Table 109) is the one case where the editions of Part 6 disagree, and the
-suite pins Edition 3 (FINAL 2023-06-30). Edition 3 accepts either an Ended event with
-chargingState `EVConnected` and stoppedReason `StoppedByEV`, or an Updated event with
-chargingState `SuspendedEV`. Edition 4 (published 2025-12-03) dropped the Updated branch and
-requires Ended with `EVConnected` and `StoppedByEV`. The case accepts both branches, so the
-reference station's Updated/`SuspendedEV` passes, which is correct against the edition this
-suite targets and would not be against Edition 4.
+suite branches on the edition it is told to test against. Edition 3 accepts either an Ended
+event with chargingState `EVConnected` and stoppedReason `StoppedByEV`, or an Updated event
+with chargingState `SuspendedEV`. Edition 4 (published 2025-12-03) dropped the Updated branch
+and requires Ended with `EVConnected` and `StoppedByEV`. Under `--part6-edition 3` (the
+default) the case accepts both branches, so the reference station's Updated/`SuspendedEV`
+passes; under `--part6-edition 4` it asserts the Ended form only, and the reference station
+fails it until it behaves as Edition 4 requires.

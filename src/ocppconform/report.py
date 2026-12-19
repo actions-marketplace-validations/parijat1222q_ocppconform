@@ -20,46 +20,58 @@ def write_json(result: SuiteResult, path: Path) -> Path:
 
 
 def run_case_account(result: SuiteResult) -> str | None:
-    """Say how the cases this run executed relate to the document lists it reports on.
+    """Say how the cases this run executed relate to the case list it reports on.
 
-    A 2.0.1 run executes the union of the 2023-06-30 list and the Edition 4 list, which is
-    one case larger than either: the 2023 list has a case Edition 4 does not. A report that
-    prints both coverage lines and a run count without saying so reads like a contradiction.
+    A 2.0.1 run executes the charge-point case list of the edition it targets, and the
+    two lists differ: Edition 3 has 230 cases the suite all carries; Edition 4 has 423,
+    of which the suite carries 422 (``TC_N_63_CS`` names a field only 2.1 defines) and
+    drops ``TC_B_08_CS``, whose table number Edition 4 gives to a CSMS-side case. A
+    report that prints a coverage line and a run count without saying so reads like a
+    contradiction.
     """
     coverage = result.coverage or {}
     counts = coverage.get("counts") or {}
     document_cases = counts.get("document")
     if not document_cases:
         return None
-    from .coverage import edition4_totals
-
-    edition4 = edition4_totals(coverage)
-    if not edition4:
+    edition = coverage.get("part6_edition")
+    if edition is None:
+        # A 1.6 or 2.1 report: its own coverage renderer says what it implements.
         return None
-    from . import coverage as coverage201
-
-    inventory = {row["id"] for row in coverage201.load_inventory()}
-    from .coverage import load_portability
-
-    edition4_ids = set((load_portability() or {}).get("edition4_ids") or [])
-    overlap = len(inventory & edition4_ids)
-    added = edition4["document_cases"] - overlap
-    registered = document_cases + added
+    carried = counts.get("implemented") or 0
     executed = len(result.cases)
-    if executed != registered:
-        # A scoped run says only what it ran: the union arithmetic describes the whole
-        # registry, and printing it beside a two-case run is a contradiction.
-        return (
-            f"This run executed {executed} of the {registered} cases the suite registers for these two "
-            f"lists. The lists themselves are {document_cases} charge-point cases in the 2023-06-30 list "
-            f"and {edition4['document_cases']} in Edition 4, sharing {overlap} ids."
+    if edition == 3:
+        from . import coverage as coverage201
+
+        added = len(coverage201.edition_ids(4) - coverage201.edition_ids(3))
+        head = (
+            f"This run executed all {carried} charge-point cases of the 2023-06-30 list."
+            if executed == carried
+            else f"This run executed {executed} of the {carried} charge-point cases of the "
+            "2023-06-30 list."
         )
-    return (
-        f"This run executed all {registered} cases. The document lists behind it are {document_cases} "
-        f"charge-point cases in the 2023-06-30 list and {edition4['document_cases']} in Edition 4, and they "
-        f"share {overlap} ids: {document_cases} + {added} = {registered}. The run count is one more than the "
-        "Edition 4 list because the 2023 list has a case Edition 4 does not (TC_B_08_CS, table 25)."
+        return (
+            f"{head} The suite also carries "
+            f"{len(coverage['summary']['extra_cases_not_in_document'])} of the {added} cases "
+            "Edition 4 added; they are not in the 2023-06-30 list, so they do not run against "
+            "Edition 3."
+        )
+    not_carried = [
+        row["id"] for row in coverage.get("cases") or [] if row.get("status") != "implemented"
+    ]
+    head = (
+        f"This run executed all {carried} cases the suite carries of the {document_cases} "
+        "charge-point cases in the Edition 4 list."
+        if executed == carried
+        else f"This run executed {executed} of the {carried} cases the suite carries of the "
+        f"{document_cases} charge-point cases in the Edition 4 list."
     )
+    if not_carried:
+        head += (
+            f" The list has {len(not_carried)} more, which the suite does not carry: "
+            + ", ".join(not_carried) + "."
+        )
+    return head
 
 
 def slowest_cases(result: SuiteResult, limit: int = 5) -> list[tuple[CaseResult, float, float]]:
@@ -452,9 +464,9 @@ def render_html(result: SuiteResult) -> str:
                 f'<p>{esc(edition4["document"])} lists {edition4["document_cases"]} charge-point '
                 f'cases; {edition4["implemented"]} of them are implemented.</p>'
             )
-            account = run_case_account(result)
-            if account:
-                out.append(f"<p>{esc(account)}</p>")
+        account = run_case_account(result)
+        if account:
+            out.append(f"<p>{esc(account)}</p>")
     profile_report = result.profiles()
     if profile_report:
         out.append("<h2>Certification profiles</h2>")

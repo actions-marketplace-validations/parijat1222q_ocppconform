@@ -270,8 +270,20 @@ ocppconform run --json                                 # also print the JSON rep
 ocppconform run --concurrency 8                        # whole 2.0.1 document in about 42 s
 ocppconform run --shuffle 20261217                     # randomised order, seed recorded in the report
 ocppconform run --case TC_K_ --concurrency 8           # a prefix selects that block
+ocppconform run --part6-edition 4                      # the Edition 4 (2025-12-03) case list and text
 ocppconform list                                       # every case the suite knows
 ```
+
+`--part6-edition` picks which edition of the OCPP 2.0.1 Part 6 document a run tests
+against. Edition 3 (FINAL, 2023-06-30) is the default, and its list is the 230
+charge-point cases above. Edition 4 (2025-12-03) is the edition OCA's Test Procedure
+v3.2.1 section 7.2.1 makes the basis for conformance testing, with no transition window
+for Edition 3; its list has 423 charge-point cases, the 2023 list minus `TC_B_08_CS`
+(Edition 4 puts a CSMS-side case at that table number) plus the cases Edition 4 added.
+The suite carries 422 of them: `TC_N_63_CS` names a field only 2.1 defines. A run
+records the edition and the document in its header and reconciles its coverage against
+that edition's list. A case the target edition does not list is refused by name, with
+the edition that does list it.
 
 ### OCPP 2.1
 
@@ -563,11 +575,13 @@ The table below is the 2023 list this project started from, block by block.
 | P | Data transfer | 2 | 2 | 2 |
 | **Total** | | **230** | **230** | **230** |
 
-On top of the 2023 list the suite runs the cases Edition 4 (2025-12-03) added, so a run
-reports 423 cases: the 230 of the 2023 list plus 193 of the 194 that Edition 4 added;
-`docs/COVERAGE.md` names which ones those are and which of them the 2023 document does
-not contain. Blocks D, H and I contain no charge-point cases in this edition (D is
-marked "intentionally blank", H and I are reserved). The two certificate cases that
+The suite carries both lists. An Edition 3 run (`--part6-edition 3`, the default)
+executes the 230 cases above; an Edition 4 run (`--part6-edition 4`) executes the 422
+cases the suite carries of that edition's 423, which are the 2023 list minus
+`TC_B_08_CS` plus the 193 cases Edition 4 added that the suite implements;
+`docs/COVERAGE.md` names them. Blocks D, H and I contain no charge-point cases in the
+2023 edition (D is marked "intentionally blank", H and I are reserved); Edition 4 adds
+them, and they run under Edition 4. The two certificate cases that
 need a second CSMS root (`TC_M_30_CS`, `TC_M_31_CS`) run against a second listener
 that serves a certificate signed by the newly installed root, so the migration and the
 fallback are both exercised over TLS.
