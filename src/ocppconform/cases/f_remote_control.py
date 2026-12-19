@@ -162,6 +162,17 @@ async def tc_f_04_cs(ctx: CaseContext) -> None:
     await ctx.settle(0.3)
     ended = [e for e in _tx(ctx) if e.get("eventType") == "Ended"]
     ctx.check_equal("triggerReason is EVConnectTimeout", (ended[-1] if ended else {}).get("triggerReason"), "EVConnectTimeout")
+    if ctx.part6_edition >= 4:
+        # Edition 4's step 1 validation requires eventType Ended for the EVConnectTimeout
+        # event; its scenario prose at steps 5 and 6 says Updated. The validations are what the
+        # test system checks, so Ended is what this asserts, and the contradiction is recorded
+        # in COVERAGE-RECONCILIATION.md as an erratum candidate. Accepting either would leave
+        # the case unable to catch a wrong answer.
+        ctx.check(
+            "F04: the EVConnectTimeout event is an Ended event",
+            bool(ended),
+            f"eventTypes={[event.get('eventType') for event in _tx(ctx)]}",
+        )
     response = await ctx.send(
         "RequestStartTransaction",
         {"idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}, "remoteStartId": 10, "evseId": 1},

@@ -108,6 +108,15 @@ session ended by `EVConnectionTimeout`, and still starts from a token on the loc
 authorization list. `TC_E_05_CS`'s setup therefore puts its token on the local list, which is
 what its reusable state says it does.
 
+**`TC_F_04_CS`** has an internal contradiction in Edition 4, and the suite follows its Tool
+validations. Edition 4's Main test scenario at steps 5 and 6 says the EVConnectTimeout
+TransactionEvent carries "eventType is Updated", while the same edition's Tool validations for
+step 1 say "eventType must be Ended" for that event, which is also what Edition 3's validations
+say ("eventType must be Ended AND"). The Tool validations are what a test system checks and
+what this case asserts, so `--part6-edition 4` requires Ended. Accepting either value would
+make the case unable to catch a wrong answer, so it does not. This is a drafting error in the
+document and worth reporting to the Open Charge Alliance as an erratum candidate.
+
 **`TC_A_07_CS`** (Table 5) is the one case the Edition 3 to Edition 4 classification marks as
 changed where a manual read finds no change. The mechanical classification lists it as STATION
 with two new assertions; comparing the two editions' Main test scenario and Tool validations
