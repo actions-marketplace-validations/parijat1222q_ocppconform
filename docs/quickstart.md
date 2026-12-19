@@ -125,6 +125,19 @@ station where to fetch firmware - so the hash can only come from the image the l
 handed the station. Without the flag the report says the hash is unknown rather than putting a
 placeholder where a hash goes.
 
+When a whole product family needs covering, one tested member can carry the rest:
+
+```bash
+ocppconform declare --family family.json --report reports/clean --sign-key mykey.hex
+ocppconform verify reports/clean
+```
+
+That writes `suite-declaration.json` and `suite-declaration.md`: the representative product
+that was tested, every member and whether it was tested, what produced it, and what it cannot
+say. It refuses to be built on a red run, on a capability declaration the run did not use, on
+a representative that is not a member, or on a signature over an unsigned report.
+[The declaration page](PRODUCT-FAMILY.md) has the whole of it.
+
 The signature proves one thing: those files came from that run and are unchanged. It does
 not prove the station conforms, it is not a certification, and it does not say who signed
 it unless you compare the key fingerprint with a key you already hold. `verify` prints the

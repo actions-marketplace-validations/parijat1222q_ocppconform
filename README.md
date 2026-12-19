@@ -126,7 +126,7 @@ project, including the failures it exists to catch, is in
   it does not carry the coverage a 2.0.1 external run gives, for the reasons under
   [External mode](#external-mode).
 
-## Three things this does that a case runner does not
+## Four things this does that a case runner does not
 
 **1. PICS-driven selection.** The official process asks a vendor to fill in a PICS
 before a lab tests the product, and the lab runs the cases that declaration selects.
@@ -190,6 +190,36 @@ Boundary: these are measurements on the machine that ran the suite, not a labora
 numbers. A lab fixes the network and reports what the station does under those
 conditions; a run here says what the station did on this machine, and the report says
 so next to every number.
+
+**4. A report you can hand to someone else.** A report that leaves the machine is read by
+someone who was not there, so the run can sign it, identify the firmware under test, and
+state what a product family declaration rests on:
+
+```bash
+ocppconform run --pics OCPP-2.0.1-PICS-CS-3.0.6.xlsx \
+    --firmware-image cp-firmware.bin --sign-key mykey.hex --out reports/ac7
+ocppconform verify reports/ac7                       # the report is the one the run wrote
+ocppconform declare --family family.json --report reports/ac7 \
+    --pics OCPP-2.0.1-PICS-CS-3.0.6.xlsx --sign-key mykey.hex
+```
+
+`--sign-key` writes `suite.sig.json`, an Ed25519 signature over the report files, and
+`verify` recomputes the digests and names every reason it does not hold: an edited file, a
+missing file, a swapped key. `--firmware-image` records the SHA-256 of the image the run
+installed, beside the `FirmwareVersion` the station itself reported, and says the hash is
+unknown when it was not given the image. `declare` writes a product family declaration: the
+representative product that was tested, the members it covers, what produced it - suite
+version and commit, protocol, schema set, capability declaration digest, report digest and
+key - and the sentences about what it cannot say.
+
+Boundary: a signature proves the report came from that run and has not been edited, and
+nothing more. It does not prove conformance, it is not a certification, and it does not say
+who signed it unless you compare the key fingerprint with a key you already hold. The
+declaration refuses to be built at all on a run with a failing or error case, on a capability
+declaration that is not the one the run used, on a representative that is not a member, or on
+a signature over an unsigned report. It is not an OCA Vendor Declaration of Conformance, it
+carries no performance measurement, and it certifies nothing; those sentences are in the
+document itself, in both its formats.
 
 ## See it fail in a minute
 
