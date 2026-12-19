@@ -1036,16 +1036,16 @@ async def tc_k_105_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 105,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "ChargingStationMaxProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 32.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1101,11 +1101,11 @@ async def tc_k_100_cs_21(ctx: CaseContext) -> None:
             "stackLevel": stack_level,
             "chargingProfilePurpose": "TxDefaultProfile",
             "chargingProfileKind": "Absolute",
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": 1,
                 "chargingRateUnit": "A",
                 "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
-            },
+            }],
         }
         if max_offline is not None:
             payload["maxOfflineDuration"] = max_offline
@@ -1113,7 +1113,7 @@ async def tc_k_100_cs_21(ctx: CaseContext) -> None:
         return payload
 
     async def set_profile(payload: dict, label: str) -> None:
-        response = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": payload})
+        response = await ctx.send("SetChargingProfile", {"evseId": 0, "chargingProfile": payload})
         ctx.check_equal(f"K100: {label} is accepted", response.get("status"), "Accepted")
 
     async def limit_now() -> float | None:
@@ -1236,7 +1236,7 @@ def _priority_profile(profile_id: int, evse_id: int, **extra) -> dict:
         "chargingSchedule": schedule,
     }
     profile.update(extra)
-    return {"evseId": evse_id, "csChargingProfiles": profile}
+    return {"evseId": evse_id, "chargingProfile": profile}
 
 
 @case21(
@@ -1305,17 +1305,17 @@ async def tc_k_104_cs_21(ctx: CaseContext) -> None:
 def _delay_profile(profile_id: int, purpose: str, delay: int) -> dict:
     return {
         "evseId": 0,
-        "csChargingProfiles": {
+        "chargingProfile": {
             "id": profile_id,
             "stackLevel": 0,
             "chargingProfilePurpose": purpose,
             "chargingProfileKind": "Absolute",
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": profile_id,
                 "chargingRateUnit": "A",
                 "randomizedDelay": delay,
                 "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-            },
+            }],
         },
     }
 
@@ -1476,16 +1476,16 @@ async def tc_k_110_cs_21(ctx: CaseContext) -> None:
     def profile(profile_id: int) -> dict:
         return {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": profile_id,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         }
 
@@ -1545,17 +1545,17 @@ async def tc_k_102_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1021,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 8.0, "numberPhases": 3}],
                     "limitAtSoc": {"soc": 60, "limit": 6.0},
-                },
+                }],
             },
         },
     )
@@ -1649,18 +1649,18 @@ async def tc_k_103_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1031,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "useLocalTime": True,
                     "startSchedule": local_start.isoformat(timespec="seconds"),
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1763,16 +1763,16 @@ async def tc_k_118_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1181,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "PriorityCharging",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1835,16 +1835,16 @@ async def tc_k_119_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1191,
                 "stackLevel": 1,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1860,16 +1860,16 @@ async def tc_k_119_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1192,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "PriorityCharging",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 10.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1953,13 +1953,13 @@ async def tc_k_121_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 123,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "limit": 10.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
                     ],
-                },
+                }],
             },
         },
     )
@@ -2114,12 +2114,12 @@ async def tc_k_112_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1121,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "randomizedDelay": 600,
@@ -2130,7 +2130,7 @@ async def tc_k_112_cs_21(ctx: CaseContext) -> None:
                         {"startPeriod": 3600, "limit": 7.0, "numberPhases": 3},
                         {"startPeriod": 7200, "limit": 8.0, "numberPhases": 3},
                     ],
-                },
+                }],
             },
         },
     )
@@ -2395,13 +2395,13 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
             "stackLevel": 0,
             "chargingProfilePurpose": "ChargingStationMaxProfile",
             "chargingProfileKind": "Dynamic",
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": 1,
                 "chargingRateUnit": "A",
                 "chargingSchedulePeriod": [
                     {"startPeriod": 0, "operationMode": "ExternalSetpoint", "setpoint": 10.0}
                 ],
-            },
+            }],
         },
     }
     limits_profile = {
@@ -2411,13 +2411,13 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
             "stackLevel": 1,
             "chargingProfilePurpose": "ChargingStationMaxProfile",
             "chargingProfileKind": "Dynamic",
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": 2,
                 "chargingRateUnit": "A",
                 "chargingSchedulePeriod": [
                     {"startPeriod": 0, "limit": 8.0, "operationMode": "ExternalLimits"}
                 ],
-            },
+            }],
         },
     }
     for label, payload in (("the setpoint profile", setpoint_profile), ("the limits profile", limits_profile)):
@@ -2652,13 +2652,13 @@ async def tc_k_135_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1351,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "operationMode": "Idle", "evseSleep": True}
                     ],
-                },
+                }],
             },
         },
     )
@@ -2813,18 +2813,18 @@ async def tc_k_136_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1361,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "useLocalTime": True,
                     "startSchedule": local_start.isoformat(timespec="seconds"),
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -2894,13 +2894,13 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1061,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Recurring",
                 "recurrencyKind": "Daily",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "randomizedDelay": 5760,
@@ -2911,7 +2911,7 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
                         {"startPeriod": 1, "limit": 0.0, "numberPhases": 3},
                         {"startPeriod": 28800, "limit": 6.0, "numberPhases": 3},
                     ],
-                },
+                }],
             },
         },
     )
@@ -2950,13 +2950,13 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": ctx.cp.cfg.evse_id,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1062,
                 "stackLevel": 1,
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 2,
                     "chargingRateUnit": "A",
                     "duration": 38400,
@@ -2966,7 +2966,7 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
                         {"startPeriod": 9600, "limit": 0.0, "numberPhases": 3},
                         {"startPeriod": 19200, "limit": 2.0, "numberPhases": 3},
                     ],
-                },
+                }],
             },
         },
     )
@@ -3037,13 +3037,13 @@ async def tc_k_108_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1081,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Recurring",
                 "recurrencyKind": "Daily",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "randomizedDelay": 5760,
@@ -3053,7 +3053,7 @@ async def tc_k_108_cs_21(ctx: CaseContext) -> None:
                         {"startPeriod": 0, "limit": 0.0, "numberPhases": 3},
                         {"startPeriod": 28800, "limit": 6.0, "numberPhases": 3},
                     ],
-                },
+                }],
             },
         },
     )

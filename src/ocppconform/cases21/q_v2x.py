@@ -54,13 +54,13 @@ async def tc_k_101_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "limit": 6.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
                     ],
-                },
+                }],
             },
         },
     )
@@ -209,13 +209,13 @@ async def tc_q_109_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 123,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "limit": 6.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
                     ],
-                },
+                }],
             },
         },
     )
@@ -254,13 +254,13 @@ def _v2x_profile(profile_id: int, stack_level: int, setpoint: float, *, max_offl
         "stackLevel": stack_level,
         "chargingProfilePurpose": "TxDefaultProfile",
         "chargingProfileKind": "Absolute",
-        "chargingSchedule": {
+        "chargingSchedule": [{
             "id": 1,
             "chargingRateUnit": "A",
             "chargingSchedulePeriod": [
                 {"startPeriod": 0, "setpoint": setpoint, "numberPhases": 3, "operationMode": "CentralSetpoint"}
             ],
-        },
+        }],
     }
     if max_offline is not None:
         profile["maxOfflineDuration"] = max_offline
@@ -378,13 +378,13 @@ async def tc_q_110_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 123,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "limit": 10.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
                     ],
-                },
+                }],
             },
         },
     )
@@ -456,11 +456,11 @@ async def tc_q_127_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": profile_id,
                     "chargingRateUnit": "W",
                     "chargingSchedulePeriod": [period],
-                },
+                }],
             },
         }
 
@@ -506,13 +506,13 @@ def _idle_sleep_profile(ctx: CaseContext, profile_id: int, *, evse_sleep: bool =
             "chargingProfilePurpose": "TxProfile",
             "chargingProfileKind": "Relative",
             "transactionId": ctx.cp.transaction.transaction_id,
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": profile_id,
                 "chargingRateUnit": "W",
                 "chargingSchedulePeriod": [
                     {"startPeriod": 0, "operationMode": "Idle", "evseSleep": evse_sleep}
                 ],
-            },
+            }],
         },
     }
 
@@ -703,7 +703,7 @@ def _local_frequency_profile(
         "chargingProfilePurpose": "TxProfile",
         "chargingProfileKind": "Relative",
         "transactionId": transaction_id,
-        "chargingSchedule": {"id": profile_id, "chargingRateUnit": "W", "chargingSchedulePeriod": [period]},
+        "chargingSchedule": [{"id": profile_id, "chargingRateUnit": "W", "chargingSchedulePeriod": [period]}],
     }
 
 
@@ -842,11 +842,11 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": profile_id,
                     "chargingRateUnit": "W",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "ChargingOnly"}],
-                },
+                }],
             }
         return await ctx.send("SetChargingProfile", {"evseId": evse_id, "chargingProfile": profile})
 
@@ -940,11 +940,11 @@ async def tc_q_122_cs_21(ctx: CaseContext) -> None:
                     "chargingProfilePurpose": "TxProfile",
                     "chargingProfileKind": "Relative",
                     "transactionId": transaction_id,
-                    "chargingSchedule": {
+                    "chargingSchedule": [{
                         "id": profile_id,
                         "chargingRateUnit": "W",
                         "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "LocalLoadBalancing"}],
-                    },
+                    }],
                 },
             },
         )
@@ -1026,11 +1026,11 @@ async def tc_q_123_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 950,
                     "chargingRateUnit": "W",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "LocalLoadBalancing"}],
-                },
+                }],
             },
         },
     )
