@@ -18,17 +18,29 @@ BLOCK = "O"
 DOC = "OCPP 2.0.1 Part 6, Edition 4 (2025-12-03)"
 
 
-def _message(message_id: int = 1, priority: str = "Normal", content: str = "Welcome") -> dict:
+
+def _normal_priority(ctx) -> str:
+    """The display priority this list calls "normal".
+
+    2.1 renamed the enum value Normal to NormalCycle, and a station's own
+    capability list says which of the two this protocol uses.
+    """
+    for name in ctx.cp.cfg.display_priorities:
+        if name not in ("AlwaysFront", "InFront"):
+            return name
+    return "Normal"
+
+def _message(message_id: int = 1, priority: str = "", content: str = "Welcome", ctx=None) -> dict:
     return {
         "id": message_id,
-        "priority": priority,
+        "priority": priority or _normal_priority(ctx),
         "message": {"format": "ASCII", "content": content},
     }
 
 
 async def _installed(ctx: CaseContext, message_id: int = 1) -> None:
     """Memory State: one display message is installed."""
-    response = await ctx.send("SetDisplayMessage", {"message": _message(message_id)})
+    response = await ctx.send("SetDisplayMessage", {"message": _message(message_id, ctx=ctx)})
     ctx.check_equal(f"setup: display message {message_id} is accepted", response.get("status"), "Accepted")
 
 
@@ -62,7 +74,7 @@ def _notified(ctx: CaseContext, request_id: int) -> list[dict]:
 )
 async def run_o_01_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    set_response = await ctx.send("SetDisplayMessage", {"message": _message(1, "Normal", "Welcome")})
+    set_response = await ctx.send("SetDisplayMessage", {"message": _message(1, _normal_priority(ctx), "Welcome")})
     ctx.check_equal("O01: SetDisplayMessageResponse status is Accepted", set_response.get("status"), "Accepted")
     get_response = await ctx.send("GetDisplayMessages", {"requestId": 101, "id": [1]})
     ctx.check_equal(
@@ -75,7 +87,7 @@ async def run_o_01_cs(ctx: CaseContext) -> None:
         "O01: the message is reported back",
         any(
             message.get("id") == 1
-            and message.get("priority") == "Normal"
+            and message.get("priority") == _normal_priority(ctx)
             and (message.get("message") or {}).get("content") == "Welcome"
             for message in messages
         ),
@@ -218,7 +230,7 @@ async def run_o_06_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     transaction_id = ctx.cp.transaction.transaction_id
-    message = _message(6, "Normal", "Charging in progress")
+    message = _message(6, _normal_priority(ctx), "Charging in progress")
     message["transactionId"] = transaction_id
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("O06: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
@@ -288,12 +300,12 @@ async def run_o_07_cs(ctx: CaseContext) -> None:
 )
 async def run_o_08_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    for message_id, priority in ((1, "Normal"), (2, "InFront"), (3, "Normal")):
+    for message_id, priority in ((1, _normal_priority(ctx)), (2, "InFront"), (3, _normal_priority(ctx))):
         response = await ctx.send(
             "SetDisplayMessage", {"message": _message(message_id, priority, f"message {message_id}")}
         )
         ctx.check_equal(f"setup: message {message_id} is accepted", response.get("status"), "Accepted")
-    response = await ctx.send("GetDisplayMessages", {"requestId": 108, "priority": ["Normal"]})
+    response = await ctx.send("GetDisplayMessages", {"requestId": 108, "priority": [_normal_priority(ctx)]})
     ctx.check_equal("O08: GetDisplayMessagesResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.3)
     messages = [message for report in _notified(ctx, 108) for message in report.get("messageInfo") or []]
@@ -325,7 +337,7 @@ async def run_o_08_cs(ctx: CaseContext) -> None:
 async def run_o_09_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     for message_id, state in ((1, "Charging"), (2, "Faulted")):
-        message = _message(message_id, "Normal", f"message {message_id}")
+        message = _message(message_id, _normal_priority(ctx), f"message {message_id}")
         message["state"] = state
         response = await ctx.send("SetDisplayMessage", {"message": message})
         ctx.check_equal(f"setup: message {message_id} is accepted", response.get("status"), "Accepted")
@@ -355,7 +367,7 @@ async def run_o_09_cs(ctx: CaseContext) -> None:
 )
 async def run_o_10_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    message = _message(10, "Normal", "Not yours")
+    message = _message(10, _normal_priority(ctx), "Not yours")
     message["transactionId"] = "unknown-transaction-10"
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("O10: SetDisplayMessageResponse status is Rejected", response.get("status"), "Rejected")
@@ -409,7 +421,7 @@ async def run_o_11_cs(ctx: CaseContext) -> None:
 async def run_o_12_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _installed(ctx, 1)
-    replacement = _message(1, "Normal", "The message was replaced")
+    replacement = _message(1, _normal_priority(ctx), "The message was replaced")
     response = await ctx.send("SetDisplayMessage", {"message": replacement})
     ctx.check_equal("O12: the replacement is accepted", response.get("status"), "Accepted")
     stored = ctx.cp.display_messages.get(1) or {}
@@ -444,7 +456,7 @@ def _ocpp_time(offset_s: float) -> str:
 )
 async def run_o_13_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    message = _message(13, "Normal", "Starts later")
+    message = _message(13, _normal_priority(ctx), "Starts later")
     message["startDateTime"] = _ocpp_time(2)
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("O13: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
@@ -486,7 +498,7 @@ async def run_o_13_cs(ctx: CaseContext) -> None:
 )
 async def run_o_14_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    message = _message(14, "Normal", "Ends soon")
+    message = _message(14, _normal_priority(ctx), "Ends soon")
     message["endDateTime"] = _ocpp_time(1)
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("O14: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
@@ -558,7 +570,7 @@ async def run_o_19_cs(ctx: CaseContext) -> None:
     unsupported = next(
         (fmt for fmt in ("QRCODE", "HTML", "URI", "ASCII") if fmt not in ctx.cp.cfg.display_formats), "QRCODE"
     )
-    message = _message(19, "Normal", "Unsupported format")
+    message = _message(19, _normal_priority(ctx), "Unsupported format")
     message["message"]["format"] = unsupported
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal(
@@ -709,7 +721,7 @@ async def run_o_24_cs(ctx: CaseContext) -> None:
 async def run_o_27_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
-    message = _transaction_message(ctx, 27, "Normal", "transaction starts later")
+    message = _transaction_message(ctx, 27, _normal_priority(ctx), "transaction starts later")
     message["startDateTime"] = _ocpp_time(2)
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("O27: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
@@ -752,7 +764,7 @@ async def run_o_27_cs(ctx: CaseContext) -> None:
 async def run_o_28_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
-    message = _transaction_message(ctx, 28, "Normal", "transaction ends soon")
+    message = _transaction_message(ctx, 28, _normal_priority(ctx), "transaction ends soon")
     message["endDateTime"] = _ocpp_time(1)
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("O28: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
@@ -895,7 +907,7 @@ async def run_o_33_cs(ctx: CaseContext) -> None:
 )
 async def run_o_34_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    message = _message(34, "Normal", "charging only")
+    message = _message(34, _normal_priority(ctx), "charging only")
     message["state"] = "Charging"
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("setup: the message is accepted", response.get("status"), "Accepted")
@@ -931,7 +943,7 @@ async def run_o_35_cs(ctx: CaseContext) -> None:
 
 
 async def _state_message(ctx: CaseContext, message_id: int, state: str, content: str) -> None:
-    message = _message(message_id, "Normal", content)
+    message = _message(message_id, _normal_priority(ctx), content)
     message["state"] = state
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal(f"setup: the {state} message is accepted", response.get("status"), "Accepted")
