@@ -866,9 +866,12 @@ def _report_shape_checks(ctx: CaseContext, result: dict, label: str) -> None:
         seq == list(range(len(seq))),
         f"seqNo sequence={seq}",
     )
+    # tbc is optional in NotifyReportRequest and defaults to false, so the last page says
+    # "this is the end" either by sending false or by leaving the field out. Only the pages
+    # before it have to say true, because that is what makes the next one expected.
     ctx.check(
         f"{label}: only the last report has tbc false",
-        all(report.get("tbc") is True for report in reports[:-1]) and reports[-1].get("tbc") is False,
+        all(report.get("tbc") is True for report in reports[:-1]) and reports[-1].get("tbc") in (None, False),
         f"tbc values={[report.get('tbc') for report in reports]}",
     )
     entries = result["entries"]
