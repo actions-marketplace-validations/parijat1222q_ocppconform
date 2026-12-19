@@ -284,7 +284,7 @@ pass.
 
 OCPP 2.1 in external mode carries fewer guarantees than 2.0.1. The 2.1 cases run
 through the same mock CSMS as 2.0.1, schema validation covers the blocks wired to the
-vendored 2.1 schema set (A, B, I, R, S and Q today; the other blocks still assert
+vendored 2.1 schema set (A, B, I, K, Q, R and S today; the other blocks still assert
 structure only), and the 2.1 cases that script the station's own boot, EV or display
 state skip with the reason named instead of running. A 2.1 external run is a check of the messages the station sends, not the
 coverage a 2.0.1 external run gives.
