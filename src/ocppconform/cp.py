@@ -7007,7 +7007,11 @@ class ReferenceChargePoint:
         return {"status": "Accepted"}
 
     async def _notify_customer_information(self, request_id, data: str) -> None:
-        await self._send("NotifyCustomerInformation", {"requestId": request_id, "data": data, "tbc": False})
+        await self._send(
+            "NotifyCustomerInformation",
+            # seqNo and generatedAt are required on this notification in both documents.
+            {"requestId": request_id, "data": data, "seqNo": 0, "generatedAt": utc_now(), "tbc": False},
+        )
 
     def _matching_certificates(self, criteria: dict) -> list[str]:
         """The EMAIDs of the held contract certificates the request's hash data names."""
