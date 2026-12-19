@@ -408,6 +408,28 @@ async def tc_g_16_cs(ctx: CaseContext) -> None:
 )
 async def tc_g_17_cs(ctx: CaseContext) -> None:
     await _scheduled_case(ctx, evse={"id": 1, "connectorId": 1}, label="G17")
+    if ctx.part6_edition >= 4:
+        # Edition 4 requires the AvailabilityState NotifyEvent's component to carry the EVSE
+        # object, with the configured evseId and connectorId. Edition 3 asked for the
+        # component name only.
+        events = [
+            event
+            for frame in ctx.cp_calls("NotifyEvent")
+            for event in (frame.payload or {}).get("eventData") or []
+            if (event.get("component") or {}).get("name") == "Connector"
+            and (event.get("variable") or {}).get("name") == "AvailabilityState"
+        ]
+        named = [
+            event
+            for event in events
+            if ((event.get("component") or {}).get("evse") or {}).get("id") == 1
+            and ((event.get("component") or {}).get("evse") or {}).get("connectorId") == 1
+        ]
+        ctx.check(
+            "G17: the AvailabilityState NotifyEvent names the EVSE and connector in its component",
+            bool(named),
+            f"components={[event.get('component') for event in events]}",
+        )
 
 
 async def _persist_case(ctx: CaseContext, *, evse: dict | None, label: str) -> None:
