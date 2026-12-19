@@ -800,6 +800,36 @@ async def tc_c_47_cs(ctx: CaseContext) -> None:
         await ctx.cp.present_token(ctx.cp.cfg.valid_id_token, evse, 1)
         await ctx.cp.start_energy_transfer(evse, 1)
     await _master_pass_stops(ctx, evse=None, label="C47")
+    if ctx.part6_edition >= 4:
+        # Edition 4's step-3 tool validations ask for stoppedReason MasterPass and eventType
+        # Ended in the last TransactionEventRequest of each stopped transaction, and for the
+        # idToken once per stopped transaction. Its extra prerequisite (authorization methods
+        # other than NoAuthorization) cannot be checked separately: this station authorizes
+        # with idTokens only, which the first prerequisite already requires.
+        last: dict[object, dict] = {}
+        for event in _tx(ctx):
+            last[(event.get("transactionInfo") or {}).get("transactionId")] = event
+        ended = [
+            event
+            for event in last.values()
+            if event.get("eventType") == "Ended"
+            and (event.get("transactionInfo") or {}).get("stoppedReason") == "MasterPass"
+        ]
+        ctx.check(
+            "C47: each transaction's last TransactionEventRequest is an Ended MasterPass stop",
+            len(ended) == 2,
+            f"last events={[(e.get('eventType'), (e.get('transactionInfo') or {}).get('stoppedReason')) for e in last.values()]}",
+        )
+        ctx.check_equal(
+            "C47: each stopped transaction's Ended event carries the master pass idToken once",
+            sum(
+                1
+                for event in _tx(ctx)
+                if event.get("eventType") == "Ended"
+                and (event.get("idToken") or {}).get("idToken") == MASTER_PASS
+            ),
+            2,
+        )
     ctx.check_equal("every transaction has ended", len(ctx.cp.transactions), 0)
     ctx.check("both EVSEs are free again", not ctx.cp.transactions, f"running transactions={list(ctx.cp.transactions)}")
 
