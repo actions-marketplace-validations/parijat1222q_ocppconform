@@ -915,10 +915,21 @@ def _offline_config(stop_on_invalid: bool, max_energy: int):
     )
 
 
-async def _offline_invalid_case(ctx: CaseContext, *, stop_on_invalid: bool, label: str) -> None:
-    """Transaction runs offline, then the CSMS calls the token invalid on reconnect."""
+async def _offline_invalid_case(
+    ctx: CaseContext,
+    *,
+    stop_on_invalid: bool,
+    label: str,
+    cached: bool = True,
+) -> None:
+    """Transaction runs offline, then the CSMS calls the token invalid on reconnect.
+
+    ``cached`` is the memory state the table asks for: an idToken the station holds in
+    its cache (C15 to C18) or one it has never seen (C26, whose memory state is "N/a").
+    """
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    if cached:
+        _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     listener = ctx.csms.listeners[0]
     before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
@@ -1050,7 +1061,9 @@ async def tc_c_18_cs(ctx: CaseContext) -> None:
     configure=_offline_config(False, 0),
 )
 async def tc_c_26_cs(ctx: CaseContext) -> None:
-    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C26")
+    # The memory state is "N/a": the token the driver presents is one the station has
+    # never seen, which is what OfflineTxForUnknownIdEnabled is about (C15.FR.08).
+    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C26", cached=False)
 
 
 @_auth_case(
