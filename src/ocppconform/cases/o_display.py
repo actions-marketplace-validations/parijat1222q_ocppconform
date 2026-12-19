@@ -1088,6 +1088,11 @@ async def run_o_38_cs(ctx: CaseContext) -> None:
 )
 async def tc_o_18_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if "Unavailable" in getattr(ctx.cp.cfg, "display_message_states_supported", ()):
+        ctx.skip(
+            "the case needs a display that cannot show the Unavailable state; this one can, and a "
+            "CSMS cannot take that capability away"
+        )
     response = await ctx.send(
         "SetDisplayMessage",
         {

@@ -1629,6 +1629,11 @@ async def run_n_23_cs(ctx: CaseContext) -> None:
 )
 async def run_n_04_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if "PeriodicMonitoring" in getattr(ctx.cp.cfg, "monitoring_criteria_supported", ()):
+        ctx.skip(
+            "the case needs a station that does not know the PeriodicMonitoring criterion; this "
+            "one supports it, and a CSMS cannot take that capability away"
+        )
     # The schema names three criteria; this station supports two of them, so
     # PeriodicMonitoring is a criterion it does not know, which is what the case is about.
     response = await ctx.send(
@@ -1658,6 +1663,11 @@ async def run_n_04_cs(ctx: CaseContext) -> None:
 )
 async def run_n_07_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if "FactoryDefault" in getattr(ctx.cp.cfg, "monitoring_bases_supported", ()):
+        ctx.skip(
+            "the case needs a station that does not know the FactoryDefault monitoring base; this "
+            "one supports it, and a CSMS cannot take that capability away"
+        )
     # The schema names three bases; this station implements two of them, so FactoryDefault
     # is a base it does not know, which is what the case is about.
     response = await ctx.send("SetMonitoringBase", {"monitoringBase": "FactoryDefault"})
