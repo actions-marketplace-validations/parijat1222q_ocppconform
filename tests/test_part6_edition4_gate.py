@@ -190,8 +190,19 @@ class RunTest(unittest.TestCase):
         self.assertEqual("pass", three["cases"][0]["status"], case_id)
 
     def test_the_expected_failure_still_fails_under_edition_4(self) -> None:
-        four = self._run("--case", "TC_E_22_CS", "--part6-edition", "4")
-        self.assertEqual("fail", four["cases"][0]["status"])
+        """The red the gate accepts is still red, for a case that still owes one.
+
+        Read from EXPECTED_FAILURES for the same reason as the skip above: the list is a
+        ratchet that may only shrink, and a case leaves it when the station learns
+        to stop the transaction on suspend. A hardcoded id here would fail on that progress,
+        so the example follows the list and the test skips while the list is empty.
+        """
+        registered = {case.id for case in all_cases()}
+        owed = sorted(part6_editions.EXPECTED_FAILURES & registered)
+        if not owed:
+            self.skipTest("the Edition 4 expected-failure list is empty: no case owes a red")
+        four = self._run("--case", owed[0], "--part6-edition", "4")
+        self.assertEqual("fail", four["cases"][0]["status"], owed[0])
 
 
 if __name__ == "__main__":
