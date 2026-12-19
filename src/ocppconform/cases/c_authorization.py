@@ -899,19 +899,74 @@ async def _wait_for_events(ctx: CaseContext, done, timeout: float) -> list[dict]
 
 
 def _offline_config(stop_on_invalid: bool, max_energy: int):
-    return lambda config: replace(
-        config,
-        variables={
-            ("AuthCacheCtrlr", "Enabled"): "true",
-            ("AuthCtrlr", "LocalPreAuthorize"): "true",
-            ("AuthCtrlr", "LocalAuthorizeOffline"): "true",
-            ("AuthCtrlr", "OfflineTxForUnknownIdEnabled"): "true",
-            ("TxCtrlr", "StopTxOnInvalidId"): "true" if stop_on_invalid else "false",
-            ("TxCtrlr", "MaxEnergyOnInvalidId"): str(max_energy),
-            ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
-            ("OCPPCommCtrlr", "OfflineThreshold"): "60",
-            ("OCPPCommCtrlr", "RetryBackOffRandomRange"): "0",
-        },
+    variables = {
+        ("AuthCacheCtrlr", "Enabled"): "true",
+        ("AuthCtrlr", "LocalPreAuthorize"): "true",
+        ("AuthCtrlr", "LocalAuthorizeOffline"): "true",
+        ("AuthCtrlr", "OfflineTxForUnknownIdEnabled"): "true",
+        ("TxCtrlr", "StopTxOnInvalidId"): "true" if stop_on_invalid else "false",
+        ("TxCtrlr", "MaxEnergyOnInvalidId"): str(max_energy),
+        ("OCPPCommCtrlr", "RetryBackOffWaitMinimum"): "1",
+        ("OCPPCommCtrlr", "OfflineThreshold"): "60",
+        ("OCPPCommCtrlr", "RetryBackOffRandomRange"): "0",
+    }
+    if max_energy > 0:
+        # MaxEnergyOnInvalidId bounds the energy a station may still deliver after the
+        # CSMS called the token invalid, and the only place that bound can be seen is the
+        # energy register the station reports. So the transaction carries it at every
+        # event: on the events queued offline, and on the one the station sends when it
+        # reacts to the invalidation.
+        variables.update(
+            {
+                ("SampledDataCtrlr", "TxStartedMeasurands"): "Energy.Active.Import.Register",
+                ("SampledDataCtrlr", "TxUpdatedMeasurands"): "Energy.Active.Import.Register",
+                ("SampledDataCtrlr", "TxUpdatedInterval"): "1",
+                ("SampledDataCtrlr", "TxEndedMeasurands"): "Energy.Active.Import.Register",
+            }
+        )
+    return lambda config: replace(config, variables=variables)
+
+
+def _energy_register(event: dict) -> float | None:
+    """The Energy.Active.Import.Register a TransactionEvent carried, when it carried one."""
+    for meter in event.get("meterValue") or []:
+        for value in meter.get("sampledValue") or []:
+            measurand = value.get("measurand") or "Energy.Active.Import.Register"
+            if measurand != "Energy.Active.Import.Register":
+                continue
+            try:
+                return float(value.get("value"))
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _check_energy_cap(
+    ctx: CaseContext, events: list[dict], reaction: int, max_energy: int, label: str
+) -> None:
+    """The energy delivered after the invalidation, against MaxEnergyOnInvalidId.
+
+    ``reaction`` is the index of the event the station sent when it answered the CSMS's
+    Invalid: everything before it was queued before the invalidation, everything from it
+    on is what the station did about it. The register the station reported last after the
+    reaction, less the one it reported last before, is the energy the cap bounds
+    (C12.FR.02: "only MaxEnergyOnInvalidId amount of energy is delivered").
+    """
+    before = next((reading for reading in (_energy_register(e) for e in reversed(events[:reaction])) if reading is not None), None)
+    later = next((reading for reading in (_energy_register(e) for e in reversed(events[reaction:])) if reading is not None), None)
+    if before is None or later is None:
+        ctx.check(
+            f"{label}: the energy delivered after the invalid id is at most MaxEnergyOnInvalidId",
+            False,
+            "the station reported no Energy.Active.Import.Register around the invalidation, so the cap "
+            f"of {max_energy} Wh cannot be measured (registers before={before}, after={later})",
+        )
+        return
+    delivered = later - before
+    ctx.check(
+        f"{label}: the energy delivered after the invalid id is at most MaxEnergyOnInvalidId",
+        delivered <= float(max_energy),
+        f"{delivered:.0f} Wh delivered after the register read {before:.0f} Wh, cap is {max_energy} Wh",
     )
 
 
@@ -920,6 +975,7 @@ async def _offline_invalid_case(
     *,
     stop_on_invalid: bool,
     label: str,
+    max_energy: int | None = None,
     cached: bool = True,
 ) -> None:
     """Transaction runs offline, then the CSMS calls the token invalid on reconnect.
@@ -978,12 +1034,19 @@ async def _offline_invalid_case(
             bool(suspended) and ctx.cp.transaction is not None,
             f"chargingStates={[(e.get('transactionInfo') or {}).get('chargingState') for e in events]}",
         )
+    if max_energy is not None:
+        # One more reporting interval after the reaction, so the register the station
+        # delivered up to is on the wire and not only the one it read at the invalidation.
+        await ctx.settle(1.4)
+        _check_energy_cap(ctx, _tx(ctx), 0, max_energy, label)
 
 
 @_auth_case(
     "TC_C_15_CS", "Table 67", "Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0",
-    "With StopTxOnInvalidId false the transaction is suspended, not ended.", "C11.FR.02",
-    ("the queued events are marked offline", "the transaction is suspended instead of ended"),
+    "With StopTxOnInvalidId false the transaction is suspended, not ended, and at most "
+    "MaxEnergyOnInvalidId is delivered after the invalidation.", "C11.FR.02",
+    ("the queued events are marked offline", "the transaction is suspended instead of ended",
+     "the energy delivered after the invalid id is at most MaxEnergyOnInvalidId"),
     FaultSpec(
         name="no_suspend_after_offline_invalid",
         description="Ends the transaction instead of suspending it when StopTxOnInvalidId is false.",
@@ -994,7 +1057,7 @@ async def _offline_invalid_case(
     preconditions="IdTokenCached, EVConnectedPreSession",
 )
 async def tc_c_15_cs(ctx: CaseContext) -> None:
-    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C15")
+    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C15", max_energy=500)
 
 
 @_auth_case(
@@ -1033,8 +1096,10 @@ async def tc_c_17_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_18_CS", "Table 70", "Authorization through authorization cache - StopTxOnInvalidId = true, MaxEnergyOnInvalidId > 0",
-    "With both settings the transaction is deauthorized once the energy limit is reached.", "C11.FR.02",
-    ("the queued events are marked offline", "the transaction is deauthorized"),
+    "With both settings the transaction is deauthorized once the energy limit is reached, and "
+    "at most MaxEnergyOnInvalidId is delivered after the invalidation.", "C11.FR.02",
+    ("the queued events are marked offline", "the transaction is deauthorized",
+     "the energy delivered after the invalid id is at most MaxEnergyOnInvalidId"),
     FaultSpec(
         name="no_deauthorize_with_energy_limit",
         description="Keeps the transaction running when StopTxOnInvalidId is true and MaxEnergyOnInvalidId is set.",
@@ -1045,7 +1110,7 @@ async def tc_c_17_cs(ctx: CaseContext) -> None:
     preconditions="IdTokenCached, EVConnectedPreSession",
 )
 async def tc_c_18_cs(ctx: CaseContext) -> None:
-    await _offline_invalid_case(ctx, stop_on_invalid=True, label="C18")
+    await _offline_invalid_case(ctx, stop_on_invalid=True, label="C18", max_energy=500)
 
 
 @_auth_case(
