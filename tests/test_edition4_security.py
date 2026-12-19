@@ -60,3 +60,11 @@ class Edition4SecurityTest(unittest.TestCase):
             "A23: every CertificateSignedResponse status is Accepted or Rejected",
             "A23: at least one CertificateSignedResponse is Accepted",
         )
+
+    def test_a19_edition4_refuses_the_downgrade_and_reconnects_on_profile_two(self) -> None:
+        self.assert_passes(
+            "TC_A_19_CS",
+            4,
+            "A19: the station does not reconnect using security profile 1",
+            "A19: the station reconnects once security profile 2 is served again",
+        )

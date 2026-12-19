@@ -923,6 +923,36 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
         str(active_slot) not in [part.strip() for part in value.split(",")],
         f"NetworkConfigurationPriority={value!r}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 runs steps 15 to 18 when the station upgraded from security profile 1
+        # to 2: the test system closes the connection and serves security profile 1 on the
+        # same address, the station must not come back on it, and it must reconnect once
+        # the test system serves profile 2 again. Only the last two are assertions about
+        # the station; serving profile 1 and then 2 is the test system's own work.
+        port = tls_listener.port
+        current = ctx.csms.session
+        if current is not None:
+            await current.ws.close()
+        await ctx.csms.close_listener(tls_listener)
+        plain = await ctx.csms.add_listener(port=port)
+        before_plain = ctx.csms.connection_count
+        await ctx.settle(3.0)
+        ctx.check(
+            "A19: the station does not reconnect using security profile 1",
+            ctx.csms.connection_count == before_plain,
+            f"{ctx.csms.connection_count - before_plain} connection(s) after the server offered profile 1 only",
+        )
+        await ctx.csms.close_listener(plain)
+        await ctx.csms.add_listener(port=port, tls_options=ServerOptions())
+        try:
+            again = await ctx.csms.wait_for_cp(timeout=8.0, after=before_plain)
+        except Exception:  # noqa: BLE001
+            again = None
+        ctx.check(
+            "A19: the station reconnects once security profile 2 is served again",
+            again is not None and again.tls is not None,
+            f"session TLS={getattr(getattr(again, 'tls', None), 'version', None)}",
+        )
 
 
 @case(
