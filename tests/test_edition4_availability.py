@@ -42,3 +42,12 @@ class Edition4AvailabilityTest(unittest.TestCase):
             "G11: the connector is reported Unavailable once the transaction has ended",
             "G11: the AvailabilityState NotifyEvent names the EVSE and connector in its component",
         )
+
+    def test_g19_passes_under_edition4_because_edition4_adds_no_assertion(self) -> None:
+        # The classification calls this case BOTH, but the editions differ only in where the
+        # pre-state is recorded, so there is no Edition 4 check to name.
+        self.assert_passes(
+            "TC_G_19_CS",
+            4,
+            "G19: the connectors report Unavailable again after the reboot",
+        )

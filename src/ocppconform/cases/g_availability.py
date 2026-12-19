@@ -507,6 +507,14 @@ async def tc_g_18_cs(ctx: CaseContext) -> None:
     _fault("TC_G_19_CS", "connector_unavailable_lost_on_reboot", "Forgets the inoperative connector across a reboot.",
            "the connectors report Unavailable again after the reboot"),
     preconditions="state is Unavailable",
+    notes=(
+        "The mechanical Edition 3 to Edition 4 classification marks this case BOTH with four new "
+        "assertions. The only difference in the two editions is where the pre-state is recorded: "
+        "Edition 3 lists \"state is Unavailable\" under Memory state, Edition 4 lists it under "
+        "Reusable state(s). Main test scenario, Tool validations and Post scenario validations are "
+        "identical, so Edition 4 adds no assertion and this case's Edition 3 checks are its Edition 4 "
+        "checks. It left the not-yet-encoded list as a classification error, not as encoded work."
+    ),
 )
 async def tc_g_19_cs(ctx: CaseContext) -> None:
     await _persist_case(ctx, evse={"id": 1, "connectorId": 1}, label="G19")

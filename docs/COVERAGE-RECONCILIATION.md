@@ -125,6 +125,14 @@ UpdateFirmwareRequest carries an invalid firmware signature instead of a valid o
 4 adds no assertion here and the case's Edition 3 checks are its Edition 4 checks. It was
 removed from the not-yet-encoded list as a classification error rather than as encoded work.
 
+**`TC_G_19_CS`** is the third case the mechanical classification marks as changed where the
+change is not an assertion. The two editions differ only in where the pre-state is recorded:
+Edition 3 lists "state is Unavailable" under Memory state, Edition 4 lists it under Reusable
+state(s). The Main test scenario, the Tool validations and the Post scenario validations are
+identical, so Edition 4 adds no assertion and the case's Edition 3 checks are its Edition 4
+checks. It was removed from the not-yet-encoded list as a classification error rather than as
+encoded work.
+
 **`TC_A_07_CS`** (Table 5) is the one case the Edition 3 to Edition 4 classification marks as
 changed where a manual read finds no change. The mechanical classification lists it as STATION
 with two new assertions; comparing the two editions' Main test scenario and Tool validations

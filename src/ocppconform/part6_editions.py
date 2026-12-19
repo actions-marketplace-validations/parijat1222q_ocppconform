@@ -58,7 +58,6 @@ NOT_YET_ENCODED = frozenset(
         # E - Transactions (TC_E_22_CS is above: its assertion is written)
         # F - Remote control
         # G - Availability
-        "TC_G_19_CS",
         # J - Meter values
         # L - Firmware management
         # M - ISO 15118 certificate management
