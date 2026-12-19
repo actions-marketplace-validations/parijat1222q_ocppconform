@@ -111,15 +111,43 @@ async def tc_c_02_cs(ctx: CaseContext) -> None:
     "An invalid idToken with a locked cable starts nothing.", "C01.FR.02, C01.FR.03",
     ("the AuthorizeRequest carries the presented idToken", "no TransactionEventRequest follows the refused authorization"),
     FaultSpec(
-        name="authorize_accepts_blocked_with_cable_lock",
-        description="Unlocks and starts a transaction after a Blocked authorization on a locked connector.",
+        name="authorize_accepts_invalid_with_cable_lock",
+        description="Accepts an invalid idToken on a station whose cable lock holds the EV off until it is authorized.",
         expected_case="TC_C_05_CS",
         expected_check="no TransactionEventRequest follows the refused authorization",
     ),
 )
 async def tc_c_05_cs(ctx: CaseContext) -> None:
+    # Table 57's station has a cable lock, so the EV cannot be connected before the
+    # authorization: the token is presented with nothing plugged in, which is what makes
+    # this a different case from TC_C_06_CS and not the same body under another name.
     await common.booted(ctx)
-    await _refused_token(ctx, INVALID, "Blocked", "C05")
+    ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Invalid"}})
+    before = len(ctx.cp_calls("TransactionEvent"))
+    statuses_before = len(ctx.cp_calls("StatusNotification"))
+    result = await ctx.cp.present_token(INVALID)
+    ctx.check_equal("C05: the CSMS answered Invalid", result, "Invalid")
+    calls = _authorize_calls(ctx)
+    ctx.check(
+        "C05: an AuthorizeRequest carries the presented idToken",
+        bool(calls) and (calls[-1].get("idToken") or {}).get("idToken") == INVALID,
+        f"AuthorizeRequest={calls[-1] if calls else None}",
+    )
+    await ctx.settle(0.4)
+    ctx.check_equal(
+        "C05: no TransactionEventRequest follows the refused authorization",
+        len(ctx.cp_calls("TransactionEvent")),
+        before,
+    )
+    statuses = [
+        (frame.payload or {}).get("connectorStatus")
+        for frame in ctx.cp_calls("StatusNotification")[statuses_before:]
+    ]
+    ctx.check(
+        "C05: the connector is not reported Occupied, the cable lock kept the EV off it",
+        "Occupied" not in statuses,
+        f"statuses after the token={statuses}",
+    )
 
 
 @_auth_case(

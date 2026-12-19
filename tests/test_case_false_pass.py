@@ -512,5 +512,35 @@ class ResetStatusWindowTest(unittest.TestCase):
         )
 
 
+class AcceptsInvalidOnlyStation(ReferenceChargePoint):
+    """Accepts an invalid idToken but not a blocked one."""
+
+    async def _authorize(self, key, token: str) -> str:
+        status = await super()._authorize(key, token)
+        if status == "Invalid":
+            self.auth_state[key] = ("Accepted", token)
+            return "Accepted"
+        return status
+
+
+class CableLockCaseTest(unittest.TestCase):
+    """TC_C_05_CS is the cable-lock case: an invalid idToken, not a blocked one.
+
+    Its body was TC_C_06_CS's body with a different label, so it presented a blocked
+    token and never exercised the invalid token its table names. A station that accepts
+    an invalid token passes it today.
+    """
+
+    def test_c05_fails_a_station_that_accepts_an_invalid_token(self) -> None:
+        result = run_with(["TC_C_05_CS"], AcceptsInvalidOnlyStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "TC_C_05_CS passed a station that accepts an invalid idToken, because the case "
+            f"never sent one: checks={[(c.name, c.ok) for c in case.checks]}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

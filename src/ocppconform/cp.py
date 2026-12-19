@@ -397,7 +397,7 @@ class Transaction:
 ACCEPT_ANY_TOKEN_FAULTS = (
     "authorize_accepts_invalid",
     "authorize_accepts_blocked",
-    "authorize_accepts_blocked_with_cable_lock",
+    "authorize_accepts_invalid_with_cable_lock",
     "authorize_accepts_expired",
     "authorize_accepts_unknown",
 )
