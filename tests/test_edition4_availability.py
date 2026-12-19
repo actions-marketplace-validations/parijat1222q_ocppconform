@@ -33,3 +33,12 @@ class Edition4AvailabilityTest(unittest.TestCase):
             4,
             "G17: the AvailabilityState NotifyEvent names the EVSE and connector in its component",
         )
+
+    def test_g11_edition4_reports_unavailable_after_each_state(self) -> None:
+        self.assert_passes(
+            "TC_G_11_CS",
+            4,
+            "G11: the connector is reported Unavailable after the transaction is stopped",
+            "G11: the connector is reported Unavailable once the transaction has ended",
+            "G11: the AvailabilityState NotifyEvent names the EVSE and connector in its component",
+        )

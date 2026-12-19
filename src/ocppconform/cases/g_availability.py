@@ -317,7 +317,46 @@ async def _scheduled_case(ctx: CaseContext, *, evse: dict | None, label: str) ->
     preconditions="State is EnergyTransferStarted",
 )
 async def tc_g_11_cs(ctx: CaseContext) -> None:
-    await _scheduled_case(ctx, evse={"id": 1}, label="G11")
+    await common.booted(ctx)
+    await common.energy_transfer_started(ctx)
+    before = len(ctx.cp_calls("StatusNotification"))
+    response = await _change(ctx, "Inoperative", evse={"id": 1})
+    ctx.check_equal("G11: ChangeAvailabilityResponse status is Scheduled", response.get("status"), "Scheduled")
+    await common.stop_authorized(ctx)
+    await ctx.settle(0.5)
+    if ctx.part6_edition >= 4:
+        # Edition 4 asks for the Unavailable report after each reusable state the scenario
+        # runs, not once at the end: steps 4, 7, 10 and 13 each carry the StatusNotification
+        # and NotifyEvent validations. The case runs two of those states, so it asserts the
+        # report after each of them.
+        after_stop = _statuses(ctx, before)
+        ctx.check(
+            "G11: the connector is reported Unavailable after the transaction is stopped",
+            any(status[2] == "Unavailable" for status in after_stop),
+            f"statuses={after_stop}",
+        )
+    await common.ev_disconnected(ctx)
+    await ctx.settle(1.2)
+    reported = _statuses(ctx, before)
+    ctx.check(
+        "G11: the connector is reported Unavailable once the transaction has ended",
+        any(status[2] == "Unavailable" for status in reported),
+        f"statuses={reported}",
+    )
+    if ctx.part6_edition >= 4:
+        # The NotifyEvent that goes with it has to name the EVSE and connector.
+        events = [
+            event
+            for frame in ctx.cp_calls("NotifyEvent")
+            for event in (frame.payload or {}).get("eventData") or []
+            if (event.get("component") or {}).get("name") == "Connector"
+            and (event.get("variable") or {}).get("name") == "AvailabilityState"
+        ]
+        ctx.check(
+            "G11: the AvailabilityState NotifyEvent names the EVSE and connector in its component",
+            any(((event.get("component") or {}).get("evse") or {}).get("id") == 1 for event in events),
+            f"components={[event.get('component') for event in events]}",
+        )
 
 
 @_g(

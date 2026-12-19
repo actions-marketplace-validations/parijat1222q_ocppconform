@@ -60,7 +60,6 @@ NOT_YET_ENCODED = frozenset(
         "TC_F_04_CS",
         "TC_F_19_CS",
         # G - Availability
-        "TC_G_11_CS",
         "TC_G_19_CS",
         # J - Meter values
         # L - Firmware management
