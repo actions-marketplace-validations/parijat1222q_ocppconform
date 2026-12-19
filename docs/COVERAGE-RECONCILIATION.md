@@ -88,9 +88,11 @@ suite branches on the edition it is told to test against. Edition 3 accepts eith
 event with chargingState `EVConnected` and stoppedReason `StoppedByEV`, or an Updated event
 with chargingState `SuspendedEV`. Edition 4 (published 2025-12-03) dropped the Updated branch
 and requires Ended with `EVConnected` and `StoppedByEV`. Under `--part6-edition 3` (the
-default) the case accepts both branches, so the reference station's Updated/`SuspendedEV`
-passes; under `--part6-edition 4` it asserts the Ended form only, and the reference station
-fails it until it behaves as Edition 4 requires.
+default) the case accepts both branches; under `--part6-edition 4` it asserts the Ended form
+only. The reference station sends the Ended form when `TxCtrlr.TxStopPoint` names
+`EnergyTransfer` and suspends the transaction with `ChargingStateChanged`/`SuspendedEV` when
+it does not, so the case passes under both editions and the Edition 4 expected-failure list
+is empty.
 
 **`TC_A_07_CS`** (Table 5) is the one case the Edition 3 to Edition 4 classification marks as
 changed where a manual read finds no change. The mechanical classification lists it as STATION

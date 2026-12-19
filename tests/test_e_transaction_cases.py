@@ -222,3 +222,13 @@ class Edition4TransactionTest(unittest.TestCase):
             4,
             "E38: an event is sent with triggerReason ChargingStateChanged",
         )
+
+    def test_e22_edition4_asserts_the_ended_form_and_the_station_meets_it(self) -> None:
+        # This was the only entry on the Edition 4 expected-failure list. The station now
+        # ends the transaction with EVConnected and StoppedByEV when TxStopPoint names
+        # EnergyTransfer, so the case passes and the list is empty.
+        self.assert_passes(
+            "TC_E_22_CS",
+            4,
+            "an Ended event reports chargingState EVConnected and stoppedReason StoppedByEV",
+        )

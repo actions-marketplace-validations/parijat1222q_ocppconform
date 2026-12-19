@@ -30,14 +30,13 @@ from __future__ import annotations
 
 #: Cases that run under Edition 4 and fail, because the station does not meet an
 #: assertion the case already makes. One line, and the gate accepts no other red.
-EXPECTED_FAILURES = frozenset(
-    {
-        # Edition 4 dropped the Updated/SuspendedEV branch Edition 3 accepted; the case
-        # asserts the Ended-only form, and the reference station suspends with an
-        # Updated event. See docs/COVERAGE-RECONCILIATION.md.
-        "TC_E_22_CS",
-    }
-)
+EXPECTED_FAILURES: frozenset[str] = frozenset()
+# Empty on purpose. TC_E_22_CS was its only entry: Edition 4 dropped the
+# Updated/SuspendedEV branch Edition 3 accepted, the case asserts the Ended form, and the
+# reference station used to suspend with an Updated event. The station now ends the
+# transaction with EVConnected and StoppedByEV when TxStopPoint names EnergyTransfer, so
+# the case passes under both editions and the list has nothing left to excuse. An entry
+# here means a real charge point may fail the case and the suite knows why.
 
 #: Cases whose Edition 4 assertion is not written yet, by block. The classification of
 #: the Edition 3 to Edition 4 diff calls these STATION (Edition 4 adds at least one

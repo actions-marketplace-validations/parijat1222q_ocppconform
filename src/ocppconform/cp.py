@@ -2414,7 +2414,16 @@ class ReferenceChargePoint:
             return
         key = self._key(evse_id, connector_id)
         self.evs[key].suspended_ev = True
-        if self.transactions.get(key) is not None:
+        if self.transactions.get(key) is None:
+            return
+        if "EnergyTransfer" in self.tx_stop_points:
+            # The EV suspending is a stop point of its own when TxStopPoint names
+            # EnergyTransfer: the transaction ends with EVConnected and StoppedByEV rather
+            # than being reported as suspended. Part 6 Edition 4 requires that Ended event;
+            # Edition 3 accepted either branch. Before this, the station always reported
+            # ChargingStateChanged/SuspendedEV and kept the transaction open.
+            await self._tx_stop(key, "ChargingStateChanged", "StoppedByEV", charging_state="EVConnected")
+        else:
             await self._tx_update(key, "ChargingStateChanged", "SuspendedEV")
 
     async def resume_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:

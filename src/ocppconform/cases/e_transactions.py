@@ -533,7 +533,7 @@ async def tc_e_08_cs(ctx: CaseContext) -> None:
            "an event reports chargingState SuspendedEV or stoppedReason StoppedByEV"),
     configure=_cfg(**{"TxCtrlr.TxStopPoint": "EnergyTransfer"}),
     preconditions="State is EnergyTransferStarted",
-    notes="Validated against Part 6 Edition 3 (FINAL 2023-06-30), which accepts either an Ended event with chargingState EVConnected and stoppedReason StoppedByEV or an Updated event with chargingState SuspendedEV. Edition 4 dropped the Updated branch. See COVERAGE-RECONCILIATION.md.",
+    notes="Validated against Part 6 Edition 3 (FINAL 2023-06-30), which accepts either an Ended event with chargingState EVConnected and stoppedReason StoppedByEV or an Updated event with chargingState SuspendedEV. Edition 4 dropped the Updated branch and requires the Ended form. The reference station sends the Ended form when TxStopPoint names EnergyTransfer, so the case passes under both editions and the expected-failure list is empty. See COVERAGE-RECONCILIATION.md.",
     doc="Part 6 (2023-06-30 and Edition 4)",
 )
 async def tc_e_22_cs(ctx: CaseContext) -> None:
