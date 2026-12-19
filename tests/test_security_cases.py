@@ -108,7 +108,9 @@ class FakeTrace:
     """The frames the case window holds, and the mark that starts it."""
 
     def __init__(self, frames=None) -> None:
-        self.frames = list(frames or [])
+        # The list is kept by reference: a test that appends a frame later is a station
+        # that sends it later, and the case has to see it arrive.
+        self.frames = frames if frames is not None else []
 
     def since(self, mark: int):
         return self.frames[mark:]
@@ -417,6 +419,41 @@ class NetworkProfileCaseTest(unittest.TestCase):
         priority = [payload for action, payload in csms.sent if action == "SetVariables"][-1]
         self.assertEqual("1,2", priority["setVariableData"][0]["attributeValue"])
         self.assertEqual([], failed(ctx))
+
+
+class SlowCsrCaseTest(unittest.TestCase):
+    """TC_A_11_CS waits for the CSR instead of sleeping through it.
+
+    The trigger is answered, and the station makes its SignCertificateRequest when it gets
+    round to it. The case slept 0.2s, twice, and then reported "no SignCertificateRequest on
+    the wire" for a station that was about to send one.
+    """
+
+    def _run(self, *, delay: float):
+        csr = station_csr()
+        frames: list = []
+        payload = {"csr": csr, "certificateType": "ChargingStationCertificate"}
+        frame = types.SimpleNamespace(
+            direction="cp->csms", kind="CALL", action="SignCertificate", payload=payload, t=100.0
+        )
+        csms = FakeCSMS(
+            answers={"TriggerMessage": {"status": "Accepted"}, "CertificateSigned": {"status": "Accepted"}}
+        )
+        ctx = context("TC_A_11_CS", csms=csms, frames=frames)
+        csms.station = ctx.cp
+
+        async def scenario() -> None:
+            asyncio.get_running_loop().call_later(delay, frames.append, frame)
+            with mock.patch.object(a_security.common, "booted", _already_booted):
+                await a_security.tc_a_11_cs(ctx)
+
+        asyncio.run(scenario())
+        return ctx, csms
+
+    def test_a_station_that_answers_in_a_second_is_not_a_missing_csr(self) -> None:
+        ctx, csms = self._run(delay=1.0)
+        self.assertEqual([], failed(ctx))
+        self.assertIn("CertificateSigned", csms.actions())
 
 
 if __name__ == "__main__":

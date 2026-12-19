@@ -146,10 +146,23 @@ def _install_root(ctx: CaseContext) -> None:
         x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
     )
 
+#: How long a station may take to answer TriggerMessage(SignChargingStationCertificate)
+#: with a SignCertificateRequest. The request is the station's own, made after it has
+#: processed the trigger, so a fixed sleep is a race: a loaded station that answers in a
+#: second was reported as never sending a CSR at all.
+CSR_WINDOW_S = 5.0
+
+
+async def _wait_for_csr(ctx: CaseContext, count: int = 1, timeout: float = CSR_WINDOW_S) -> bool:
+    """Wait until the station has sent ``count`` SignCertificateRequest(s), or give up."""
+    return await ctx.wait_until(lambda: len(ctx.cp_calls("SignCertificate")) >= count, timeout=timeout)
+
+
 async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
     response = await ctx.send("TriggerMessage", {"requestedMessage": "SignChargingStationCertificate"})
     ctx.check_equal(f"{label}: TriggerMessageResponse.status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.2)
+    # The CSR follows the accepted trigger; wait for it instead of sleeping and hoping.
+    await _wait_for_csr(ctx)
     return response
 
 
@@ -528,10 +541,23 @@ def _csr_is_acceptable(ctx: CaseContext, label: str) -> bool:
     return True
 
 
+#: How long a station may take to answer TriggerMessage(SignChargingStationCertificate)
+#: with a SignCertificateRequest. The request is the station's own, made after it has
+#: processed the trigger, so a fixed sleep is a race: a loaded station that answers in a
+#: second was reported as never sending a CSR at all.
+CSR_WINDOW_S = 5.0
+
+
+async def _wait_for_csr(ctx: CaseContext, count: int = 1, timeout: float = CSR_WINDOW_S) -> bool:
+    """Wait until the station has sent ``count`` SignCertificateRequest(s), or give up."""
+    return await ctx.wait_until(lambda: len(ctx.cp_calls("SignCertificate")) >= count, timeout=timeout)
+
+
 async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
     response = await ctx.send("TriggerMessage", {"requestedMessage": "SignChargingStationCertificate"})
     ctx.check_equal(f"{label}: TriggerMessageResponse.status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.2)
+    # The CSR follows the accepted trigger; wait for it instead of sleeping and hoping.
+    await _wait_for_csr(ctx)
     return response
 
 
@@ -594,7 +620,6 @@ def _signed_chain(ctx: CaseContext, label: str) -> str | None:
 async def tc_a_11_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _trigger_sign_certificate(ctx, "A11")
-    await ctx.settle(0.2)
     if not _csr_is_acceptable(ctx, "A11"):
         return
     chain = _signed_chain(ctx, "A11")
@@ -640,7 +665,6 @@ async def tc_a_11_cs(ctx: CaseContext) -> None:
 async def tc_a_14_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _trigger_sign_certificate(ctx, "A14")
-    await ctx.settle(0.2)
     if not _csr_is_acceptable(ctx, "A14"):
         return
     chain = (tls.CERT_DIR / "chain-untrusted.pem").read_text(encoding="utf-8")
