@@ -179,7 +179,7 @@ class ChargePointConfig:
     #: values no station can accept: the simulated suite downloads nothing, and a rig supplies
     #: its own in the configuration.
     firmware_location: str = "ftp://firmware.example/cp.bin"
-    firmware_signing_certificate: str = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+    firmware_signing_certificate: str = "PLACEHOLDER-not-a-certificate"
     connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2))
     #: ConnectorType of each connector, in the order of ``connectors``. A station
     #: offers what it offers; a case that reserves by connector type says which.
@@ -1597,7 +1597,13 @@ class ReferenceChargePoint:
             else:
                 payload["idToken"] = {
                     "idToken": id_token,
-                    "type": self.token_types.get(id_token, self.cfg.id_token_type),
+                    "type": (
+                        # Used by the Authorized reusable state's proof: the station names the
+                        # wrong type for a token it accepts.
+                        "Central"
+                        if self.faults.on("wrong_id_token_type")
+                        else self.token_types.get(id_token, self.cfg.id_token_type)
+                    ),
                 }
         if meter_values:
             payload["meterValue"] = meter_values
@@ -3547,7 +3553,17 @@ class ReferenceChargePoint:
             # The CSMS told this station not to authorize remotely: refuse locally.
             self.auth_state[key] = ("Invalid", token)
             return "Invalid"
-        response = await self._send("Authorize", {"idToken": {"idToken": token, "type": self.cfg.id_token_type}})
+        response = await self._send(
+            "Authorize",
+            {
+                "idToken": {
+                    "idToken": token,
+                    # Used by the Authorized reusable state's proof: the station names a type
+                    # for a token the CSMS accepts.
+                    "type": "Central" if self.faults.on("wrong_id_token_type") else self.cfg.id_token_type,
+                }
+            },
+        )
         info = response.get("idTokenInfo") or {}
         status = info.get("status") or "Invalid"
         if status != "Accepted" and any(self.faults.on(name) for name in ACCEPT_ANY_TOKEN_FAULTS):

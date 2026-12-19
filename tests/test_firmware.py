@@ -261,7 +261,8 @@ class FirmwareSetupConfigurationTest(unittest.TestCase):
 
         station = ChargePointConfig()
         self.assertEqual("ftp://firmware.example/cp.bin", station.firmware_location)
-        self.assertIn("BEGIN CERTIFICATE", station.firmware_signing_certificate)
+        self.assertEqual("PLACEHOLDER-not-a-certificate", station.firmware_signing_certificate)
+        self.assertNotIn("\n", station.firmware_signing_certificate, "the template cannot carry a newline")
 
     def test_a_station_that_refuses_and_reports_nothing_fails(self) -> None:
         from ocppconform.cases import all_cases

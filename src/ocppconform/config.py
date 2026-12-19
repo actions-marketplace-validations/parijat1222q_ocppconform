@@ -87,10 +87,12 @@ SETTINGS: tuple[Setting, ...] = (
     Setting(
         "station",
         "firmware_signing_certificate",
-        "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
-        "signingCertificate an UpdateFirmware names, PEM. The default is a placeholder no "
-        "station can validate. A rig must set this to a certificate its station trusts, or "
-        "the station is right to answer InvalidCertificate.",
+        "PLACEHOLDER-not-a-certificate",
+        "signingCertificate an UpdateFirmware names, as a single-line PEM or a path to one. "
+        "The default is a placeholder no station can validate, and it is single-line so the "
+        "generated config template round-trips: a real PEM's newlines have to be written as "
+        "\\n escapes in that file. A rig must set this to a certificate its station trusts, "
+        "or the station is right to answer InvalidCertificate.",
     ),
     Setting("station", "connectors", [[1, 1], [1, 2]], "EVSE/connector pairs the station offers.", "pairs"),
     Setting(

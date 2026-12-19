@@ -42,5 +42,8 @@ class Edition4RemoteControlTest(unittest.TestCase):
         self.assert_passes(
             "TC_F_19_CS",
             4,
-            "F19: FirmwareStatusNotificationRequest status is Downloading",
+            # Behaviour, not the label: the case must answer the trigger under Edition 4 as
+            # under Edition 3. A test pinned to a check name breaks every time the name is
+            # improved, which is how this one broke.
+            "F19: the station answers the trigger with a firmware status",
         )
