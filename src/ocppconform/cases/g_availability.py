@@ -590,7 +590,12 @@ async def tc_g_20_cs(ctx: CaseContext) -> None:
         bool(lock) and lock[-1].get("actualValue") == "true" and lock[-1].get("trigger") == "Delta",
         f"event={lock[-1] if lock else None}",
     )
-    await common.ev_connected_pre_session(ctx)
+    # The cable goes in without asserting the connector's status: a station whose lock has
+    # failed reports Faulted when the cable is plugged, and this case's assertions are about
+    # the lock and about no charge starting, not about Occupied.
+    await ctx.cp.enter_parking_bay()
+    await ctx.cp.plug_in()
+    await ctx.settle(0.2)
     await ctx.cp.start_energy_transfer()
     await ctx.settle(0.4)
     # The wire, not the station's own bookkeeping: ctx.cp.transaction is the reference

@@ -2359,9 +2359,12 @@ class ReferenceChargePoint:
         ev.connected = True
         ev.power_path_closed = False
         self._cancel_ev_connect_timeout(key)
-        await self.status_notification(
-            key[0], key[1], "Available" if self.faults.on("occupied_not_reported") else "Occupied"
-        )
+        status = "Available" if self.faults.on("occupied_not_reported") else "Occupied"
+        if self.lock_problem and self.faults.on("lock_failure_reports_faulted"):
+            # Used by TC_G_20_CS's proof: with the plug retention lock failed the connector is
+            # reported Faulted when the cable goes in, not Occupied.
+            status = "Faulted"
+        await self.status_notification(key[0], key[1], status)
         if self.transactions.get(key) is None:
             await self._maybe_start(key)
         elif not self.faults.on("suspend_does_not_resume"):

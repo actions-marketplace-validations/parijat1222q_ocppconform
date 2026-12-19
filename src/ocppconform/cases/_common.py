@@ -179,15 +179,20 @@ async def booted(ctx: CaseContext, *, require_availability_event: bool = False) 
 async def ev_connected_pre_session(ctx: CaseContext) -> None:
     """Reusable state EVConnectedPreSession: the cable is plugged in."""
     await ctx.cp.enter_parking_bay()
+    # Marked before this state's own plug-in. Without the mark an Occupied from any earlier
+    # step satisfied the assertion, so the state could pass on a stale frame - and a station
+    # whose connector reports something else for this plug-in went unnoticed.
+    status_before = len(_calls(ctx, "StatusNotification"))
+    events_before = len(_calls(ctx, "NotifyEvent"))
     await ctx.cp.plug_in()
-    status = _calls(ctx, "StatusNotification")
+    status = _calls(ctx, "StatusNotification")[status_before:]
     occupied = [f for f in status if (f.payload or {}).get("connectorStatus") == "Occupied"]
     ctx.check(
         "EVConnectedPreSession: StatusNotificationRequest reports the connector Occupied",
         bool(occupied),
         f"statuses={[ (f.payload or {}).get('connectorStatus') for f in status ]}",
     )
-    events = [f.payload or {} for f in _calls(ctx, "NotifyEvent")]
+    events = [f.payload or {} for f in _calls(ctx, "NotifyEvent")[events_before:]]
     ctx.check(
         "EVConnectedPreSession: NotifyEventRequest reports AvailabilityState Occupied",
         any(

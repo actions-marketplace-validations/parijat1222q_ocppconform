@@ -626,3 +626,45 @@ class LockFailureWireCheckTest(unittest.TestCase):
         source = inspect.getsource(tc_g_20_cs)
         self.assertNotIn("ctx.cp.transaction is None", source, "the case still reads the station's own transaction")
         self.assertIn('"Charging" not in states', source, "the case no longer checks the wire for a charge")
+
+
+class LockFailurePreconditionTest(unittest.TestCase):
+    """TC_G_20_CS does not require the connector to be Occupied after a lock failure.
+
+    Two things had to change together. common.ev_connected_pre_session asserted Occupied over
+    the whole window, so an Occupied from an earlier step satisfied it and a station that
+    reported something else for its own plug-in went unnoticed; it now marks before its
+    plug-in. And the case itself called that reusable state after failing the lock, where a
+    station may report Faulted: with the helper fixed, the precondition failed before the
+    case's own assertions ran.
+
+    The station switch lock_failure_reports_faulted reports Faulted when the cable goes in on
+    a failed lock. With it on, the case must pass on its own assertions and must not fail a
+    precondition it does not own.
+    """
+
+    def test_a_faulted_connector_does_not_fail_the_case(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import Faults
+
+        case = next(case for case in all_cases() if case.id == "TC_G_20_CS")
+        for label, faults in (
+            ("clean", None),
+            ("faulted", Faults(frozenset({"lock_failure_reports_faulted"}))),
+        ):
+            with self.subTest(station=label):
+                result = asyncio.run(SuiteRunner(case_timeout=60, faults=faults).run_case(case))
+                self.assertEqual(
+                    "pass", result.status, f"{label}: {[c.name for c in result.checks if not c.ok]}"
+                )
+
+    def test_the_reusable_state_marks_before_its_own_plug_in(self) -> None:
+        """The stale-frame guard the helper needs, read from its source."""
+        import inspect
+
+        from ocppconform.cases._common import ev_connected_pre_session
+
+        source = inspect.getsource(ev_connected_pre_session)
+        self.assertIn("status_before = len(", source)
+        self.assertLess(source.index("status_before = len("), source.index("await ctx.cp.plug_in()"))
+        self.assertIn("[status_before:]", source)
