@@ -146,6 +146,13 @@ async def tc_j_02_cs(ctx: CaseContext) -> None:
         any("Sample.Clock" in _contexts(payload) for payload in values),
         f"MeterValues={[_contexts(p) for p in values]}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 deletes this case's NotifyEvent FiscalMetering validation, adds
+        # "RegisterValuesWithoutPhases is false (If implemented)" to its configuration state,
+        # and notes that measurands may be reported on multiple locations or phases. The one
+        # assertion it adds is the location rule, which is what this asserts; the configuration
+        # state is setup the station reads from its own device model.
+        _check_no_ev_location(ctx, "J02")
 
 
 @_j(

@@ -50,3 +50,11 @@ class Edition4MeteringTest(unittest.TestCase):
             "J09: no sampledValue carries location EV except when measurand is SoC",
             "an Updated event has triggerReason MeterValuePeriodic",
         )
+
+    def test_j02_edition4_adds_the_location_rule(self) -> None:
+        self.assert_passes(
+            "TC_J_02_CS",
+            4,
+            "J02: no sampledValue carries location EV except when measurand is SoC",
+            "a MeterValuesRequest carries context Sample.Clock during the transaction",
+        )
