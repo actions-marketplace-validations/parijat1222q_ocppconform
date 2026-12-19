@@ -445,7 +445,22 @@ async def tc_e_35_cs(ctx: CaseContext) -> None:
     response = await ctx.send("RequestStopTransaction", {"transactionId": transaction_id})
     ctx.check_equal("RequestStopTransactionResponse status is Accepted", response.get("status"), "Accepted")
     await ctx.settle(0.4)
-    _check_ended(ctx, trigger="RemoteStop", stopped_reason="Remote")
+    if ctx.part6_edition >= 4:
+        # Edition 4 spreads the stop markers across the events: triggerReason RemoteStop is
+        # required on one of the TransactionEventRequests, while stoppedReason Remote and
+        # eventType Ended are required on the last one. Edition 3 required all three on the
+        # same event, and that branch is unchanged.
+        events = _tx(ctx)
+        last = events[-1] if events else {}
+        ctx.check(
+            "E35: one of the TransactionEventRequests has triggerReason RemoteStop",
+            any(event.get("triggerReason") == "RemoteStop" for event in events),
+            f"triggerReasons={[event.get('triggerReason') for event in events]}",
+        )
+        ctx.check_equal("E35: the last TransactionEventRequest is an Ended event", (last or {}).get("eventType"), "Ended")
+        ctx.check_equal("E35: the last TransactionEventRequest has stoppedReason Remote", _info(last).get("stoppedReason"), "Remote")
+    else:
+        _check_ended(ctx, trigger="RemoteStop", stopped_reason="Remote")
 
 
 @_e(
