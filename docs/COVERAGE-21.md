@@ -585,3 +585,5 @@ Source: https://openchargealliance.org/downloads/
 | TC_S_104_CS | Battery Swap - Charging - Variables validation | implemented |  |
 | TC_S_105_CS | Battery Swap - Charging - Battery Swap Charging | implemented |  |
 | TC_A_112_CS | Certificate renewal - V2G certificate | implemented |  |
+
+- `TC_N_17_CS`: only the too-high half is asserted here: 2.1's SetMonitoringLevelRequest gives severity a minimum of 0, so a negative level cannot be put on the wire for the station to refuse. The 2.0.1 case keeps both halves, where the schema has no minimum.

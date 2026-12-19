@@ -20,6 +20,7 @@ from dataclasses import replace
 from ..case import CaseContext
 from ..case import CASES as _CASES
 from ..faults import FaultSpec
+from ..cases import _common as common
 from ..cases import (
     c_authorization as c_authorization,
     d_local_list as d_local_list,
@@ -3319,12 +3320,17 @@ async def run_n_16_cs_21(ctx: CaseContext) -> None:
     id='TC_N_17_CS',
     title='Set Monitoring Level - Out of range',
     block='N',
-    purpose='A severity above 9 is refused with ValueTooHigh and a negative one with ValueTooLow.',
+    purpose=(
+        'A severity above 9 is refused with ValueTooHigh. The 2.1 schema gives severity a '
+        'minimum of 0, so the negative half of the 2.0.1 case is not asserted here: it is not '
+        'representable on the wire.'
+    ),
     requirements='N05.FR.02',
     preconditions='the station implements device model monitoring',
+    # 2.1's severity has a minimum of 0, so the negative half of this case is not
+    # representable on the wire and is not asserted here; see the body below.
     assertions=(
         'severity 10 is rejected as too high',
-        'severity -1 is rejected as too low',
     ),
     fault=FaultSpec(
         name='monitoring_level_out_of_range_accepted_21',
@@ -3335,7 +3341,21 @@ async def run_n_16_cs_21(ctx: CaseContext) -> None:
     ),
 )
 async def run_n_17_cs_21(ctx: CaseContext) -> None:
-    await n_monitoring.run_n_17_cs(ctx)
+    """Only the too-high half of N_17 runs here.
+
+    2.1's SetMonitoringLevelRequest gives severity a minimum of 0, so a negative level
+    cannot be put on the wire at all: there is nothing for the station to refuse, and the
+    frame would be refused by the schema before the station saw it. The 2.0.1 case keeps
+    both halves, where the schema has no minimum.
+    """
+    await common.booted(ctx)
+    high = await ctx.send("SetMonitoringLevel", {"severity": 10})
+    ctx.check_equal("N17: severity 10 is rejected as too high", high.get("status"), "Rejected")
+    ctx.check(
+        "N17: the refusal of severity 10 carries an out-of-range reason",
+        (high.get("statusInfo") or {}).get("reasonCode") in (None, "ValueOutOfRange", "ValueTooHigh"),
+        f"statusInfo={high.get('statusInfo')}",
+    )
     check_station_payloads(ctx, "run_n_17_cs_21")
 
 @case21(

@@ -147,6 +147,16 @@ def render_16(coverage: dict) -> str:
     return "\n".join(lines)
 
 
+#: Cases whose 2.1 behaviour needs a word beyond their row in the table.
+NOTE_21 = {
+    "TC_N_17_CS": (
+        "only the too-high half is asserted here: 2.1's SetMonitoringLevelRequest gives "
+        "severity a minimum of 0, so a negative level cannot be put on the wire for the "
+        "station to refuse. The 2.0.1 case keeps both halves, where the schema has no minimum."
+    ),
+}
+
+
 def render_21(coverage: dict) -> str:
     summary = coverage["counts"]
     lines = [
@@ -161,6 +171,10 @@ def render_21(coverage: dict) -> str:
     ]
     lines.extend(_rows(coverage["cases"], with_block=False))
     lines.append("")
+    for case_id, note in NOTE_21.items():
+        lines.append(f"- `{case_id}`: {note}")
+    if NOTE_21:
+        lines.append("")
     return "\n".join(lines)
 
 
