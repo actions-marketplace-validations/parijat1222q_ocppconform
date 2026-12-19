@@ -317,8 +317,12 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
     preconditions="security profile 3, a ChargingStationCertificate installed",
     assertions=(
         "the TLS handshake completes with a client certificate presented",
+        "the negotiated TLS version is 1.2 or above",
+        "the negotiated cipher suite is one the document requires",
         "the client certificate commonName is the charging station serial number",
         "the client certificate key meets the strength the document asks for",
+        "the client certificate is an X.509 certificate the test system can parse",
+        "the client certificate carries a serial number",
         "the client certificate is inside its validity window",
         "the boot on that connection is accepted",
     ),
@@ -328,7 +332,10 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
         "validations shows them identical apart from the rename of \"OCTT\" to \"Test System\": "
         "same steps, same five validation bullets, same expected values. Edition 4 therefore adds "
         "no assertion here, and this case's Edition 3 checks are its Edition 4 checks. It left the "
-        "not-yet-encoded list as a classification error, not as encoded work."
+        "not-yet-encoded list as a classification error, not as encoded work. The step-4 "
+        "validation bullets are word-for-word identical in the two editions, so the assertions "
+        "that read them are not edition-specific either: one set covers both, and an edition "
+        "branch would only give the two copies a place to drift apart."
     ),
     csms_tls=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem"),
     configure=lambda config: replace(
@@ -351,6 +358,22 @@ async def tc_a_07_cs(ctx: CaseContext) -> None:
         cert is not None,
         "the CSMS received no client certificate",
     )
+    # Tool validations, step 4. The version floor and the cipher suites are properties of
+    # the handshake the test system terminates, so they are read from the session the
+    # station opened rather than from a message it sends. The bullets are the same in
+    # Part 6 Edition 3 (FINAL 2023-06-30, Table 5) and Edition 4 (2025-12-03), so one set
+    # of assertions serves both editions.
+    info = _session_tls(ctx)
+    ctx.check(
+        "the negotiated TLS version is 1.2 or above",
+        info is not None and info.version in ("TLSv1.2", "TLSv1.3"),
+        f"negotiated {getattr(info, 'version', None) or 'no TLS session'}",
+    )
+    ctx.check(
+        "the negotiated cipher suite is one the document requires",
+        info is not None and tls.cipher_family_satisfied(info.cipher),
+        f"negotiated {getattr(info, 'cipher', '') or 'no TLS session'}",
+    )
     if cert is None:
         return
     ctx.check_equal(
@@ -362,6 +385,20 @@ async def tc_a_07_cs(ctx: CaseContext) -> None:
         "the client certificate key meets the strength the document asks for",
         key_is_strong(cert.key_type, cert.key_bits),
         f"key is {cert.key_type} {cert.key_bits} bits",
+    )
+    # "Transmitted in the X.509 format encoded in PEM": the handshake carries the DER the
+    # PEM wraps, so what the test system can see is that the bytes parse as an X.509
+    # certificate with a signed part and a signature. The PEM armour itself is not on the
+    # wire and is not asserted.
+    ctx.check(
+        "the client certificate is an X.509 certificate the test system can parse",
+        bool(cert.tbs and cert.signature and cert.subject),
+        f"parsed subject={cert.subject!r}, signed part {len(cert.tbs)} bytes",
+    )
+    ctx.check(
+        "the client certificate carries a serial number",
+        bool(cert.serial),
+        f"serial={cert.serial!r}",
     )
     ctx.check("the client certificate is inside its validity window", cert.valid_at(), f"valid until {cert.not_after}")
 

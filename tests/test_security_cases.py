@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import types
 import unittest
 from unittest import mock
@@ -458,3 +459,44 @@ class SlowCsrCaseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClientCertificateCaseTest(unittest.TestCase):
+    """TC_A_07_CS checks every step-4 tool validation, not the four that read the cert.
+
+    Part 6 Table 5 asks for six validations at step 4: the TLS version floor, the cipher
+    suites, the key strength, the X.509/PEM certificate, a serial number, and the
+    commonName. The version and the cipher belong to the handshake the test system
+    terminates, so they are read from the session the station opened, not from a message.
+    """
+
+    def _run(self, *, version="TLSv1.3", cipher="TLS_AES_256_GCM_SHA384", cert=None):
+        csms = FakeCSMS()
+        csms.session.tls = types.SimpleNamespace(version=version, cipher=cipher)
+        csms.session.client_certificate = cert if cert is not None else self._cert()
+        ctx = context("TC_A_07_CS", csms=csms)
+        run_case(a_security.tc_a_07_cs, ctx)
+        return ctx
+
+    @staticmethod
+    def _cert():
+        return x509.first_certificate((tls.CERT_DIR / "cp-client.pem").read_text(encoding="utf-8"))
+
+    def test_a_conformant_handshake_passes_every_step_4_validation(self) -> None:
+        ctx = self._run()
+        self.assertEqual([], failed(ctx), "a conformant client certificate and handshake")
+
+    def test_a_handshake_below_tls_1_2_fails_the_version_check(self) -> None:
+        ctx = self._run(version="TLSv1.1")
+        names = [name for name, _ in failed(ctx)]
+        self.assertIn("the negotiated TLS version is 1.2 or above", names)
+
+    def test_a_cipher_outside_the_document_fails_the_cipher_check(self) -> None:
+        ctx = self._run(cipher="TLS_RSA_WITH_AES_128_CBC_SHA")
+        names = [name for name, _ in failed(ctx)]
+        self.assertIn("the negotiated cipher suite is one the document requires", names)
+
+    def test_a_certificate_without_a_serial_number_fails(self) -> None:
+        ctx = self._run(cert=dataclasses.replace(self._cert(), serial=""))
+        names = [name for name, _ in failed(ctx)]
+        self.assertIn("the client certificate carries a serial number", names)
