@@ -678,6 +678,54 @@ class ExternalChargePoint:
                 "here; a laboratory sets these before the run."
             )
 
+    async def restore_display_messages(self) -> None:
+        """Clear the display messages an earlier case installed.
+
+        A display message outlives the case that set it: the next case that asks for every
+        message gets the ones nobody meant to leave, and a case that expects none at all
+        fails for a reason it did not cause. The CSMS knows the ids it set, so it clears
+        those; a station that has already forgotten one answers Rejected, which is ignored.
+        """
+        for message_id in self._display_message_ids():
+            try:
+                await self.csms.call("ClearDisplayMessage", {"id": message_id}, timeout=5)
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                self.errors.append(f"display message restore: {type(exc).__name__}: {exc}")
+
+    def _display_message_ids(self) -> list[int]:
+        ids: list[int] = []
+        for frame in getattr(self.csms.trace, "frames", []):
+            if frame.direction == "csms->cp" and frame.kind == "CALL" and frame.action == "SetDisplayMessage":
+                message_id = ((frame.payload or {}).get("message") or {}).get("id")
+                if isinstance(message_id, int) and message_id not in ids:
+                    ids.append(message_id)
+        return ids
+
+    async def restore_variable_monitors(self) -> None:
+        """Clear the variable monitors an earlier case set.
+
+        A monitor changes what a report of every monitor contains, so a case that asks for
+        all of them gets the ones an earlier case added and fails on a set it did not
+        install. The CSMS knows the ids it set and clears exactly those.
+        """
+        ids = self._variable_monitor_ids()
+        if not ids:
+            return
+        try:
+            await self.csms.call("ClearVariableMonitoring", {"id": ids}, timeout=5)
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            self.errors.append(f"monitor restore: {type(exc).__name__}: {exc}")
+
+    def _variable_monitor_ids(self) -> list[int]:
+        ids: list[int] = []
+        for frame in getattr(self.csms.trace, "frames", []):
+            if frame.direction == "csms->cp" and frame.kind == "CALL" and frame.action == "SetVariableMonitoring":
+                for item in (frame.payload or {}).get("setMonitoringData") or []:
+                    monitor_id = item.get("id")
+                    if isinstance(monitor_id, int) and monitor_id not in ids:
+                        ids.append(monitor_id)
+        return ids
+
     async def restore_reservations(self) -> None:
         """Cancel the reservations an earlier case made.
 

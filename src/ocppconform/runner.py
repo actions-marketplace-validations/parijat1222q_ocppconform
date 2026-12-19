@@ -637,6 +637,14 @@ class SuiteRunner:
                     # a busy connector answers ChangeAvailability with Scheduled, so the
                     # connector restore below could not put anything back. End it first.
                     try:
+                        await cp.restore_display_messages()
+                    except Exception as exc:
+                        cp.errors.append(f"could not clear the display messages a case set: {exc}")
+                    try:
+                        await cp.restore_variable_monitors()
+                    except Exception as exc:
+                        cp.errors.append(f"could not clear the variable monitors a case set: {exc}")
+                    try:
                         await cp.restore_reservations()
                     except Exception as exc:
                         cp.errors.append(f"could not cancel the reservations a case made: {exc}")

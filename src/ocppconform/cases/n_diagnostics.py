@@ -370,6 +370,11 @@ async def run_n_63_cs(ctx: CaseContext) -> None:
 )
 async def tc_n_29_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if getattr(ctx.cp.cfg, "customer_information_supported", True):
+        ctx.skip(
+            "the case needs a station that cannot process customer information; this one "
+            "supports it, and a CSMS cannot take that capability away"
+        )
     response = await ctx.send(
         "CustomerInformation",
         {"requestId": 29, "report": True, "clear": False, "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}},
@@ -394,6 +399,11 @@ async def tc_n_29_cs(ctx: CaseContext) -> None:
 )
 async def tc_n_33_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if getattr(ctx.cp.cfg, "customer_information_supported", True):
+        ctx.skip(
+            "the case needs a station that cannot process customer information; this one "
+            "supports it, and a CSMS cannot take that capability away"
+        )
     response = await ctx.send(
         "CustomerInformation",
         {
@@ -423,5 +433,10 @@ async def tc_n_33_cs(ctx: CaseContext) -> None:
 )
 async def tc_n_34_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if getattr(ctx.cp.cfg, "log_upload_available", True):
+        ctx.skip(
+            "the case needs a station with no log to upload; this one has one, and a CSMS "
+            "cannot take that capability away"
+        )
     response = await _get_log(ctx, "DiagnosticsLog", request_id=34)
     ctx.check_equal("GetLogResponse status is Rejected", response.get("status"), "Rejected")
