@@ -67,7 +67,6 @@ NOT_YET_ENCODED = frozenset(
         "TC_G_17_CS",
         "TC_G_19_CS",
         # J - Meter values
-        "TC_J_01_CS",
         "TC_J_02_CS",
         "TC_J_06_CS",
         "TC_J_09_CS",

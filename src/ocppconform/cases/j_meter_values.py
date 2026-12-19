@@ -60,6 +60,28 @@ def _contexts(payload: dict) -> list[str]:
     ]
 
 
+def _check_no_ev_location(ctx: CaseContext, label: str) -> None:
+    """Edition 4's post-scenario rule about where a sampled value may be measured.
+
+    "None of the provided sampledValues shall have location = EV, except when measurand =
+    SoC." A missing measurand means Energy.Active.Import.Register, so it is not SoC.
+    """
+    offenders = [
+        (action, value.get("measurand"), value.get("location"))
+        for action in ("MeterValues", "TransactionEvent")
+        for payload in _samples(ctx, action)
+        for meter in payload.get("meterValue") or []
+        for value in meter.get("sampledValue") or []
+        if value.get("location") == "EV"
+        and (value.get("measurand") or "Energy.Active.Import.Register") != "SoC"
+    ]
+    ctx.check(
+        f"{label}: no sampledValue carries location EV except when measurand is SoC",
+        not offenders,
+        f"offending sampled values={offenders}",
+    )
+
+
 def _tx(ctx: CaseContext, since: int = 0) -> list[dict]:
     return [f.payload or {} for f in ctx.cp_calls("TransactionEvent")][since:]
 
@@ -85,6 +107,11 @@ async def tc_j_01_cs(ctx: CaseContext) -> None:
         any("Sample.Clock" in _contexts(payload) for payload in values),
         f"MeterValues={[_contexts(p) for p in values]}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 deleted the NotifyEvent FiscalMetering validation and the NotifyEvent
+        # post-scenario check from this case, and added the sampledValue location rule.
+        _check_no_ev_location(ctx, "J01")
+        return
     fiscal = [
         event
         for payload in _samples(ctx, "NotifyEvent")
