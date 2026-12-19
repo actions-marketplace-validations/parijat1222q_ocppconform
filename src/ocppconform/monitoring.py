@@ -39,6 +39,15 @@ CUSTOM = "Custom"
 
 BASES = ("All", "FactoryDefault", "HardWiredOnly")
 
+#: 2.1 asks each reported monitor to say what kind it is. It is not something the
+#: CSMS sets (SetMonitoringData carries no such field), it follows from how the
+#: monitor came to exist, which is what ``config`` already records.
+EVENT_NOTIFICATION_TYPE = {
+    HARD_WIRED: "HardWiredMonitor",
+    PRECONFIGURED: "PreconfiguredMonitor",
+    CUSTOM: "CustomMonitor",
+}
+
 
 @dataclass
 class VariableMonitor:
@@ -49,21 +58,27 @@ class VariableMonitor:
     severity: int
     value: float
     config: str = CUSTOM
+    #: 2.1 requires eventNotificationType on every reported monitor; 2.0.1 has no
+    #: such field and rejects it. The station sets this per protocol.
+    event_notification: bool = False
 
     def to_json(self) -> dict:
+        # ``config`` is not in either document's VariableMonitoringType: it is the
+        # station's own bookkeeping, and sending it is a schema violation in 2.0.1
+        # and 2.1 alike.
+        monitor = {
+            "id": self.id,
+            "transaction": False,
+            "value": self.value,
+            "type": self.type,
+            "severity": self.severity,
+        }
+        if self.event_notification:
+            monitor["eventNotificationType"] = EVENT_NOTIFICATION_TYPE.get(self.config, "CustomMonitor")
         return {
             "component": self.component.to_json(),
             "variable": {"name": self.variable},
-            "variableMonitoring": [
-                {
-                    "id": self.id,
-                    "transaction": False,
-                    "value": self.value,
-                    "type": self.type,
-                    "severity": self.severity,
-                    "config": self.config,
-                }
-            ],
+            "variableMonitoring": [monitor],
         }
 
 
@@ -87,6 +102,9 @@ class MonitorStore:
     #: level is reported, and one at or below it is not.
     level: int = 0
     base: str = "All"
+    #: Whether a reported monitor carries eventNotificationType. The 2.1 station
+    #: turns this on; 2.0.1 leaves it off because its schema has no such field.
+    event_notification: bool = False
 
     # ------------------------------------------------------------------ writes
     def add(
@@ -103,7 +121,14 @@ class MonitorStore:
             monitor_id = self.next_id
         self.next_id = max(self.next_id, monitor_id + 1)
         monitor = VariableMonitor(
-            id=monitor_id, component=component, variable=variable, type=type, severity=severity, value=value, config=config
+            id=monitor_id,
+            component=component,
+            variable=variable,
+            type=type,
+            severity=severity,
+            value=value,
+            config=config,
+            event_notification=self.event_notification,
         )
         self.monitors[monitor.id] = monitor
         return monitor

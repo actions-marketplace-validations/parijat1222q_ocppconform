@@ -70,3 +70,9 @@ class ReferenceChargePoint21(ReferenceChargePoint):
 
     def __init__(self, config: ChargePoint21Config | None = None, faults: Faults | None = None) -> None:
         super().__init__(config or ChargePoint21Config(), faults)
+        # 2.1 requires eventNotificationType on every monitor a report carries; 2.0.1
+        # has no such field. The monitors the station was born with were created
+        # before this line, so they are switched over too.
+        self.monitors.event_notification = True
+        for monitor in self.monitors.monitors.values():
+            monitor.event_notification = True
