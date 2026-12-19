@@ -1053,23 +1053,6 @@ async def tc_e_34_cs(ctx: CaseContext) -> None:
     ctx.check_equal("messagesInQueue is false", response.get("messagesInQueue"), False)
 
 
-async def _ask_on_reconnect(ctx: CaseContext, payload: dict, *, after: int) -> dict:
-    """Ask GetTransactionStatus as soon as the station's new connection is up.
-
-    The question has to arrive before the station has emptied its queue, which is the
-    moment the socket is back - not the moment a BootNotification happens to arrive. A
-    station that reconnects without booting sends no BootNotification, and the case then
-    waited out its whole 15s for an answer to a question that was never asked. Waiting on
-    the connection itself is the same moment for a station that does boot, and works for
-    one that does not.
-    """
-    try:
-        await ctx.csms.wait_for_cp(timeout=10.0, after=after)
-    except Exception:  # noqa: BLE001 - no answer is reported by the caller's checks
-        return {}
-    return await ctx.csms.call("GetTransactionStatus", payload)
-
-
 async def _offline_queue(ctx: CaseContext, *, stop: bool, label: str):
     """Go offline mid-transaction, optionally stop, and reconnect."""
     listener = ctx.csms.listeners[0]
@@ -1105,16 +1088,17 @@ async def tc_e_29_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
     transaction_id = ctx.cp.transaction.transaction_id
     listener = ctx.csms.listeners[0]
-    before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(1.6)
-    asker = asyncio.create_task(_ask_on_reconnect(ctx, {"transactionId": transaction_id}, after=before))
+    answers = common.ask_while_queued(ctx, {"transactionId": transaction_id})
     await ctx.csms.come_back(listener)
-    status = await asyncio.wait_for(asker, timeout=15.0)
+    status = await common.wait_for_answer(answers)
     ctx.check_equal("ongoingIndicator is true", status.get("ongoingIndicator"), True)
     ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
-    await ctx.settle(1.0)
-    flushed = [e for e in _tx(ctx) if e.get("offline") is True]
+    events = await common.wait_for_events(
+        ctx, lambda seen: any(e.get("offline") is True and e.get("meterValue") for e in seen)
+    )
+    flushed = [e for e in events if e.get("offline") is True]
     ctx.check(
         "the flushed events are marked offline and carry meterValues",
         bool(flushed) and any(e.get("meterValue") for e in flushed),
@@ -1138,22 +1122,23 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
     transaction_id = ctx.cp.transaction.transaction_id
     listener = ctx.csms.listeners[0]
-    before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     await ctx.cp.unplug()
     await ctx.cp.leave_parking_bay()
-    asker = asyncio.create_task(_ask_on_reconnect(ctx, {"transactionId": transaction_id}, after=before))
+    answers = common.ask_while_queued(ctx, {"transactionId": transaction_id})
     await ctx.csms.come_back(listener)
-    status = await asyncio.wait_for(asker, timeout=15.0)
+    status = await common.wait_for_answer(answers)
     ctx.check_equal("ongoingIndicator is false", status.get("ongoingIndicator"), False)
     ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
-    await ctx.settle(1.0)
+    events = await common.wait_for_events(
+        ctx, lambda seen: any(e.get("eventType") == "Ended" and e.get("offline") is True for e in seen)
+    )
     ctx.check(
         "an Ended event is flushed with offline true",
-        any(e.get("eventType") == "Ended" and e.get("offline") is True for e in _tx(ctx)),
-        f"events={[(e.get('eventType'), e.get('offline')) for e in _tx(ctx)]}",
+        any(e.get("eventType") == "Ended" and e.get("offline") is True for e in events),
+        f"events={[(e.get('eventType'), e.get('offline')) for e in events]}",
     )
 
 
@@ -1173,12 +1158,11 @@ async def tc_e_33_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     listener = ctx.csms.listeners[0]
-    before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(1.6)
-    asker = asyncio.create_task(_ask_on_reconnect(ctx, {}, after=before))
+    answers = common.ask_while_queued(ctx, {})
     await ctx.csms.come_back(listener)
-    status = await asyncio.wait_for(asker, timeout=15.0)
+    status = await common.wait_for_answer(answers)
     ctx.check("ongoingIndicator is omitted", "ongoingIndicator" not in status, f"response={status}")
     ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
 
@@ -1448,16 +1432,13 @@ async def tc_e_40_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
     listener = ctx.csms.listeners[0]
-    connections = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(1.8)
     await ctx.csms.come_back(listener)
-    try:
-        await ctx.csms.wait_for_cp(timeout=10.0, after=connections)
-    except Exception:  # noqa: BLE001
-        pass
-    await ctx.settle(1.2)
-    window = _tx(ctx, before)
+    window = await common.wait_for_events(
+        ctx, lambda seen: bool(_offline_batch(seen[before:]))
+    )
+    window = window[before:]
     batch = _offline_batch(window)
     shape = f"events={[(e.get('eventType'), e.get('offline')) for e in window]}"
     ctx.check("the flushed batch is not empty", bool(batch), shape)
@@ -1485,7 +1466,6 @@ async def tc_e_43_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
     listener = ctx.csms.listeners[0]
-    connections = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
     await ctx.cp.enter_parking_bay()
@@ -1495,12 +1475,11 @@ async def tc_e_43_cs(ctx: CaseContext) -> None:
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     await ctx.cp.unplug()
     await ctx.csms.come_back(listener)
-    try:
-        await ctx.csms.wait_for_cp(timeout=10.0, after=connections)
-    except Exception:  # noqa: BLE001
-        pass
-    await ctx.settle(1.5)
-    flushed = _tx(ctx, before)
+    events = await common.wait_for_events(
+        ctx,
+        lambda seen: {"Started", "Ended"} <= {e.get("eventType") for e in seen[before:] if e.get("offline") is True},
+    )
+    flushed = events[before:]
     ctx.check("every flushed event is marked offline", bool(flushed) and all(e.get("offline") is True for e in flushed),
               f"events={[(e.get('eventType'), e.get('offline')) for e in flushed]}")
     kinds = {e.get("eventType") for e in flushed}
@@ -1529,19 +1508,16 @@ async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> No
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
     listener = ctx.csms.listeners[0]
-    connections = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
     await ctx.cp.present_token(GROUP_SECOND_TOKEN if group else ctx.cp.cfg.valid_id_token)
     await ctx.cp.unplug()
     await ctx.cp.leave_parking_bay()
     await ctx.csms.come_back(listener)
-    try:
-        await ctx.csms.wait_for_cp(timeout=10.0, after=connections)
-    except Exception:  # noqa: BLE001
-        pass
-    await ctx.settle(1.5)
-    flushed = _tx(ctx, before)
+    events = await common.wait_for_events(
+        ctx, lambda seen: any(e.get("eventType") == "Ended" and e.get("offline") is True for e in seen[before:])
+    )
+    flushed = events[before:]
     ctx.check(f"{label}: every flushed event is marked offline", bool(flushed) and all(e.get("offline") is True for e in flushed),
               f"events={[(e.get('eventType'), e.get('offline')) for e in flushed]}")
     ended = [e for e in flushed if e.get("eventType") == "Ended"]

@@ -174,6 +174,73 @@ async def booted(ctx: CaseContext, *, require_availability_event: bool = False) 
 
 
 # ---------------------------------------------------------------------------
+# Offline periods: waiting for what the station owes after a reconnect
+# ---------------------------------------------------------------------------
+#: How long the offline cases give the station to reconnect, boot again and flush its
+#: queue before the event they assert on is expected. The station's own path is about
+#: a second and a half (RetryBackOffWaitMinimum 1 s, then the boot, then the flush), and
+#: the boot alone may take up to 8 s inside cp.py, so this is a deadline for a station
+#: that is slow under load rather than a sleep: the wait returns the moment the event
+#: arrives, and only a station that will never send it pays the whole budget.
+OFFLINE_FLUSH_DEADLINE = 10.0
+
+
+async def wait_for_events(ctx: CaseContext, done, timeout: float = OFFLINE_FLUSH_DEADLINE) -> list[dict]:
+    """Poll the station's TransactionEvents until `done` holds, or the deadline passes.
+
+    These cases used to wait a fixed second or so after the connection came back. That
+    measured the machine rather than the station: at concurrency 8 the reconnect, the
+    second boot and the queue flush occasionally landed after the window, and the case
+    then read an empty event list and failed checks that had nothing wrong with them.
+    A station that gets the behaviour wrong still fails here, because the predicate never
+    holds; it just takes the deadline to say so.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+        if done(events):
+            return events
+        if loop.time() >= deadline:
+            return events
+        await asyncio.sleep(0.05)
+
+
+def ask_while_queued(ctx: CaseContext, payload: dict, *, action: str = "GetTransactionStatus") -> list[dict]:
+    """Ask the station a question while it still holds the messages it queued offline.
+
+    The station boots before it flushes, so the answer to its BootNotificationRequest is
+    the one moment the CSMS is certain the queue is intact: holding that answer holds the
+    flush, and the question is answered before the boot answer goes out. Asking as soon as
+    the socket is up instead is a race the case loses under load - the station can boot,
+    flush and drain the queue before the case's own task is scheduled to send anything -
+    and the station then reports, correctly, that nothing is queued.
+
+    The returned list is filled by the hook: empty means the question was never asked
+    (no boot) or never answered, and the caller's checks fail on that.
+    """
+    answers: list[dict] = []
+
+    async def hook() -> None:
+        try:
+            answers.append(await asyncio.wait_for(ctx.csms.call(action, payload), 5.0))
+        except Exception:  # noqa: BLE001 - an unanswered question is the caller's failure to report
+            answers.append({})
+
+    ctx.csms.on_next("BootNotification", hook)
+    return answers
+
+
+async def wait_for_answer(answers: list[dict], timeout: float = 15.0) -> dict:
+    """Wait for the hook to have asked and answered, or for the deadline to pass."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not answers and loop.time() < deadline:
+        await asyncio.sleep(0.02)
+    return answers[0] if answers else {}
+
+
+# ---------------------------------------------------------------------------
 # Transaction states
 # ---------------------------------------------------------------------------
 async def ev_connected_pre_session(ctx: CaseContext) -> None:

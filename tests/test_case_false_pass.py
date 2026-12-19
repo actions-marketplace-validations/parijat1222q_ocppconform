@@ -568,5 +568,33 @@ class TransactionStartCursorTest(unittest.TestCase):
         )
 
 
+class SlowFlushStation(ReferenceChargePoint):
+    """Boots, then takes two seconds to start flushing the queue it built offline.
+
+    Not a defect in the station: on a busy machine the reconnect, the second boot and the
+    flush together take longer than the second and a half these cases used to allow. A
+    case has to wait for the flush it asserts on, not for a fixed window that happens to
+    be long enough on an idle machine.
+    """
+
+    async def flush_outbox(self) -> None:
+        await asyncio.sleep(2.0)
+        await super().flush_outbox()
+
+
+class OfflineFlushWaitTest(unittest.TestCase):
+    def test_a_slow_flush_is_waited_for(self) -> None:
+        for case_id in ("TC_E_29_CS", "TC_E_31_CS", "TC_E_40_CS", "TC_E_43_CS", "TC_E_44_CS"):
+            with self.subTest(case=case_id):
+                result = run_with([case_id], SlowFlushStation)
+                failed = [c for c in result.cases if c.status != "pass"]
+                self.assertEqual(
+                    "pass",
+                    result.cases[0].status,
+                    f"{case_id} has to wait for the flush it asserts on: "
+                    f"{[(x.name, x.detail[:200]) for c in failed for x in c.checks if not x.ok]}",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
