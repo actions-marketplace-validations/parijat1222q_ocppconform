@@ -12,9 +12,12 @@ are exercised here rather than in a lab.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import types
 import unittest
 from unittest import mock
 
+from ocppconform import tls
 from ocppconform.case import CaseContext
 from ocppconform.cases import a_security, find
 from ocppconform.cp import ChargePointConfig
@@ -133,6 +136,58 @@ class PasswordChangeCaseTest(unittest.TestCase):
     def test_the_reconnect_window_covers_a_real_reboot(self) -> None:
         _ctx, csms = self._run("RebootRequired", [FakeSession(a_security.NEW_PASSWORD)])
         self.assertGreaterEqual(csms.waits[0], 60.0, "a reboot does not finish in the window the case allows")
+
+
+class SignCertificateRetryCaseTest(unittest.TestCase):
+    """TC_A_23_CS: the retry schedule is two retries with a doubling wait, not one retry.
+
+    The case configured CertSigningWaitMinimum 1s and CertSigningRepeatTimes 2, then waited
+    2.6 seconds, required two requests, and called the first gap of at least 0.9s the
+    "doubling rule". A station that retried once and stopped passed, and so did a station
+    that waited the same time twice.
+    """
+
+    def _run(self, gaps, *, budget=None):
+        clock = 100.0
+        times = [clock]
+        for gap in gaps:
+            times.append(times[-1] + gap)
+        csr = (tls.CERT_DIR / "cp-renewal-csr.pem").read_text(encoding="utf-8")
+        frames = [
+            types.SimpleNamespace(
+                direction="cp->csms", kind="CALL", action="SignCertificate", payload={"csr": csr}, t=at
+            )
+            for at in times
+        ]
+        csms = FakeCSMS(
+            answers={"TriggerMessage": {"status": "Accepted"}, "CertificateSigned": {"status": "Accepted"}}
+        )
+        ctx = context("TC_A_23_CS", csms=csms, frames=frames)
+        patches = [mock.patch.object(a_security.common, "booted", _already_booted)]
+        if budget is not None and hasattr(a_security, "SIGN_RETRY_BUDGET_S"):
+            # The budget only bounds the wait; without it the case sleeps its own window.
+            patches.append(mock.patch.object(a_security, "SIGN_RETRY_BUDGET_S", budget))
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            asyncio.run(a_security.tc_a_23_cs(ctx))
+        return ctx, csms
+
+    def test_a_station_that_retries_once_and_stops_fails(self) -> None:
+        ctx, _csms = self._run([1.0], budget=0.2)
+        self.assertIn(
+            "a third SignCertificateRequest follows the second wait",
+            {name for name, _detail in failed(ctx)},
+        )
+
+    def test_a_station_that_waits_the_same_time_twice_fails(self) -> None:
+        ctx, _csms = self._run([1.0, 1.0], budget=0.2)
+        self.assertIn("the second wait is twice the first", {name for name, _detail in failed(ctx)})
+
+    def test_a_station_that_doubles_its_wait_passes(self) -> None:
+        ctx, csms = self._run([1.0, 2.0], budget=0.2)
+        self.assertEqual([], failed(ctx))
+        self.assertIn("CertificateSigned", csms.actions())
 
 
 if __name__ == "__main__":

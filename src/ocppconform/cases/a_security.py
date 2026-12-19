@@ -32,6 +32,12 @@ REBOOT_WINDOW_S = 120.0
 #: A case that waits out a reboot has to be allowed to finish after it.
 REBOOT_CASE_TIMEOUT_S = REBOOT_WINDOW_S + 60.0
 
+#: TC_A_23_CS configures CertSigningWaitMinimum 1s and CertSigningRepeatTimes 2, so the
+#: second retry comes after 1 + 2 seconds. The budget is what the case waits for that
+#: third request: long enough for a loaded machine, bounded so a station that never
+#: retries fails instead of hanging the run.
+SIGN_RETRY_BUDGET_S = 4.0
+
 
 def _session_tls(ctx: CaseContext):
     session = ctx.csms.session
@@ -631,7 +637,8 @@ async def tc_a_15_cs(ctx: CaseContext) -> None:
     assertions=(
         "TriggerMessageResponse.status is Accepted",
         "the first SignCertificateRequest is followed by a retry after CertSigningWaitMinimum",
-        "the retry after the second wait follows the doubling rule",
+        "a third SignCertificateRequest follows the second wait",
+        "the second wait is twice the first",
         "CertificateSignedResponse.status is Accepted once the CSMS finally answers",
     ),
     csms_tls=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem"),
@@ -652,25 +659,30 @@ async def tc_a_15_cs(ctx: CaseContext) -> None:
 async def tc_a_23_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _trigger_sign_certificate(ctx, "A23")
-    await ctx.settle(2.6)
+    # CertSigningRepeatTimes is 2 and the wait doubles, so the third request is the one
+    # that shows the schedule: wait for it, or for the budget to run out.
+    await ctx.wait_until(
+        lambda: len(ctx.cp_calls("SignCertificate")) >= 3,
+        timeout=SIGN_RETRY_BUDGET_S,
+    )
     requests = ctx.cp_calls("SignCertificate")
     ctx.check(
         "the first SignCertificateRequest is followed by a retry after CertSigningWaitMinimum",
         len(requests) >= 2,
         f"{len(requests)} SignCertificateRequest(s) seen",
     )
-    if len(requests) >= 2:
-        gap = requests[1].t - requests[0].t
+    ctx.check(
+        "a third SignCertificateRequest follows the second wait",
+        len(requests) >= 3,
+        f"{len(requests)} SignCertificateRequest(s) seen, CertSigningRepeatTimes is 2",
+    )
+    if len(requests) >= 3:
+        first_gap = requests[1].t - requests[0].t
+        second_gap = requests[2].t - requests[1].t
         ctx.check(
-            "the retry after the second wait follows the doubling rule",
-            gap >= 0.9,
-            f"first retry came after {gap:.2f}s, CertSigningWaitMinimum is 1s",
-        )
-    if requests:
-        ctx.check(
-            "the resend is not earlier than the configured wait",
-            (requests[-1].t - requests[0].t) >= 0.9,
-            f"last retry after {requests[-1].t - requests[0].t:.2f}s",
+            "the second wait is twice the first",
+            first_gap >= 0.9 and second_gap >= 1.8 and second_gap > first_gap * 1.5,
+            f"first wait {first_gap:.2f}s, second wait {second_gap:.2f}s, CertSigningWaitMinimum is 1s",
         )
     chain = (tls.CERT_DIR / "chain-valid.pem").read_text(encoding="utf-8")
     response = await ctx.send(
