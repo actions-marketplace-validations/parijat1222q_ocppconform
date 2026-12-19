@@ -234,3 +234,23 @@ class SmokeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReusableStateMarkTest(unittest.TestCase):
+    """The shared reusable states assert on their own step, not on the whole window.
+
+    energy_transfer_started asserted that some TransactionEvent in the whole window reported
+    chargingState Charging, so a Charging from an earlier session satisfied it and the state
+    could pass without the session it had just started ever charging. It now marks before its
+    own trigger, the way common.reserved already did.
+    """
+
+    def test_energy_transfer_started_marks_before_its_trigger(self) -> None:
+        import inspect
+
+        from ocppconform.cases._common import energy_transfer_started
+
+        source = inspect.getsource(energy_transfer_started)
+        self.assertIn("before = len(tx_events(ctx))", source)
+        self.assertLess(source.index("before = len(tx_events(ctx))"), source.index("await ctx.cp.start_energy_transfer()"))
+        self.assertIn("[before:]", source)

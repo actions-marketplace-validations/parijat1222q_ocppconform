@@ -228,12 +228,16 @@ async def energy_transfer_started(ctx: CaseContext) -> None:
         await ev_connected_pre_session(ctx)
     if ctx.cp.auth_status != "Accepted":
         await authorized(ctx)
+    # Marked before this state's own trigger, the way common.reserved does it: a Charging from
+    # an earlier session satisfied the assertion otherwise, so the state could pass without the
+    # session it set up ever charging.
+    before = len(tx_events(ctx))
     await ctx.cp.start_energy_transfer()
-    events = tx_events(ctx)
+    events = tx_events(ctx)[before:]
     ctx.check(
         "EnergyTransferStarted: the transaction reports chargingState Charging",
         any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events),
-        f"chargingStates={[ (e.get('transactionInfo') or {}).get('chargingState') for e in events ]}",
+        f"chargingStates={[ (event.get('transactionInfo') or {}).get('chargingState') for event in events ]}",
     )
 
 
