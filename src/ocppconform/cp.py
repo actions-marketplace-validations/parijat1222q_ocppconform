@@ -298,6 +298,10 @@ class ChargePointConfig:
 
     # -- device model overrides -------------------------------------------
     variables: dict[tuple[str, str], str] = field(default_factory=dict)
+    #: Values for one instance of a variable, keyed (component, variable, instance):
+    #: OCPPCommCtrlr.MessageAttempts is a single variable with a TransactionEvent instance
+    #: beside its plain value, and a case that means the instance has to say so.
+    variable_instances: dict[tuple[str, str, str], str] = field(default_factory=dict)
 
     # -- behaviour --------------------------------------------------------
     #: How long the charge point waits for an EV before it gives up, in seconds.
@@ -507,6 +511,7 @@ class ReferenceChargePoint:
         self.device_model = DeviceModel(
             self.cfg.connectors,
             self.cfg.variables,
+            instance_overrides=self.cfg.variable_instances,
             network_slots=self.cfg.network_profile_slots,
             connector_types=self.cfg.connector_types,
             der_variables=self.der_variables,
@@ -982,16 +987,11 @@ class ReferenceChargePoint:
 
     async def _call_with_retry(self, action: str, payload: dict, *, transaction: bool = False) -> dict:
         """Send, retrying the same payload per the configured attempt policy."""
-        attempts = self.device_model.get_int(
-            "OCPPCommCtrlr",
-            "MessageAttemptsTransactionEvent" if transaction else "MessageAttempts",
-            self.device_model.get_int("OCPPCommCtrlr", "MessageAttempts", 1),
-        )
-        interval = self.device_model.get_int(
-            "OCPPCommCtrlr",
-            "MessageAttemptIntervalTransactionEvent" if transaction else "MessageAttemptInterval",
-            self.device_model.get_int("OCPPCommCtrlr", "MessageAttemptInterval", 1),
-        )
+        # The document's model has one MessageAttempts variable with a TransactionEvent
+        # instance beside the plain one, not a second variable named for the message.
+        instance = "TransactionEvent" if transaction else None
+        attempts = self.device_model.get_int("OCPPCommCtrlr", "MessageAttempts", 1, instance=instance)
+        interval = self.device_model.get_int("OCPPCommCtrlr", "MessageAttemptInterval", 1, instance=instance)
         message_timeout = self.device_model.get_int("OCPPCommCtrlr", "MessageTimeout", 30)
         if self.faults.on("no_transaction_retry") and transaction:
             attempts = 1

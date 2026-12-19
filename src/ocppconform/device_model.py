@@ -509,6 +509,7 @@ class DeviceModel:
         self,
         connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2)),
         overrides: dict[tuple[str, str], str] | None = None,
+        instance_overrides: dict[tuple[str, str, str], str] | None = None,
         network_slots: tuple[int, ...] = (),
         connector_types: tuple[str, ...] = (),
         der_variables: bool = False,
@@ -621,6 +622,12 @@ class DeviceModel:
             entry = self._entries.get(key)
             if entry is None:
                 raise KeyError(f"no variable {component}.{variable} to override")
+            entry.values["Actual"] = value
+        for (component, variable, instance), value in (instance_overrides or {}).items():
+            key = VariableKey(Component(component), variable, instance)
+            entry = self._entries.get(key)
+            if entry is None:
+                raise KeyError(f"no variable {component}.{variable} with instance {instance} to override")
             entry.values["Actual"] = value
 
     # ------------------------------------------------------------------ access

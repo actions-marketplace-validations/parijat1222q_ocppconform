@@ -64,7 +64,8 @@ class ExternalChargePoint:
         self.actions = actions
         #: Device-model values this case changed on the station, newest last, so the
         #: station is left as the case found it.
-        self._changed_variables: list[tuple[tuple[str, str], str | None]] = []
+        #: (component, variable[, instance]) -> the value it held before this case.
+        self._changed_variables: list[tuple[tuple, str | None]] = []
         #: The station's device model is not visible from a CSMS, so the cases read the one
         #: the configuration declares. Anything the configuration does not say is the
         #: default the suite documents, not a guess about this station.
@@ -500,12 +501,15 @@ class ExternalChargePoint:
             frames = self.connection_calls("TransactionEvent")
         return any((frame.payload or {}).get("triggerReason") == "EVConnectTimeout" for frame in frames)
 
-    async def _read_variable(self, component: str, variable: str) -> str | None:
+    async def _read_variable(self, component: str, variable: str, instance: str | None = None) -> str | None:
         """A device-model value as the station reports it, or None when it will not say."""
+        wanted: dict = {"name": variable}
+        if instance is not None:
+            wanted["instance"] = instance
         try:
             answer = await self.csms.call(
                 "GetVariables",
-                {"getVariableData": [{"component": {"name": component}, "variable": {"name": variable}}]},
+                {"getVariableData": [{"component": {"name": component}, "variable": wanted}]},
                 timeout=5,
             )
         except rpc.CallErrorResponse as exc:
@@ -522,8 +526,16 @@ class ExternalChargePoint:
             return None if value is None else str(value)
         return None
 
-    async def _set_variable(self, component: str, variable: str, value: str) -> tuple[bool, str]:
+    async def _set_variable(
+        self, component: str, variable: str, value: str, instance: str | None = None
+    ) -> tuple[bool, str]:
         """Ask the station to use a value. (accepted, the status it gave)."""
+        wanted: dict = {"name": variable}
+        if instance is not None:
+            # The document's variable object carries the instance: MessageAttempts with
+            # instance TransactionEvent is a different value from the plain one. It is not
+            # an attributeType, which is only Actual, Target, MinSet or MaxSet.
+            wanted["instance"] = instance
         try:
             answer = await self.csms.call(
                 "SetVariables",
@@ -532,7 +544,7 @@ class ExternalChargePoint:
                         {
                             "attributeValue": value,
                             "component": {"name": component},
-                            "variable": {"name": variable},
+                            "variable": wanted,
                         }
                     ]
                 },
@@ -649,7 +661,7 @@ class ExternalChargePoint:
             return type(exc).__name__
         return str((answer or {}).get("status") or "no status")
 
-    async def apply_case_configuration(self, wanted: dict[tuple[str, str], str]) -> None:
+    async def apply_case_configuration(self, wanted: dict[tuple, str]) -> None:
         """Set the device-model values a case declares, on a station that is not the suite's.
 
         The reference station is configured in process, before it starts. A real station
@@ -662,11 +674,13 @@ class ExternalChargePoint:
         be made to fit it from the CSMS side.
         """
         refusals: list[str] = []
-        for (component, variable), value in wanted.items():
-            before = await self._read_variable(component, variable)
-            accepted, status = await self._set_variable(component, variable, value)
+        for key, value in wanted.items():
+            component, variable = key[0], key[1]
+            instance = key[2] if len(key) > 2 else None
+            before = await self._read_variable(component, variable, instance)
+            accepted, status = await self._set_variable(component, variable, value, instance)
             if accepted:
-                self._changed_variables.append(((component, variable), before))
+                self._changed_variables.append((key, before))
             else:
                 refusals.append(f"{component}.{variable} = {value!r} ({status})")
         if refusals:
@@ -935,6 +949,8 @@ class ExternalChargePoint:
     async def restore_configuration(self) -> None:
         """Put back every value this case changed on the station."""
         while self._changed_variables:
-            (component, variable), before = self._changed_variables.pop()
+            key, before = self._changed_variables.pop()
+            component, variable = key[0], key[1]
+            instance = key[2] if len(key) > 2 else None
             if before is not None:
-                await self._set_variable(component, variable, before)
+                await self._set_variable(component, variable, before, instance)

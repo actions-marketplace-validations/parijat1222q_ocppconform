@@ -597,9 +597,16 @@ class SuiteRunner:
                 # SetVariables, and may say no: that is a named skip, not a station failure.
                 configured = case.configure(replace(self.cp_config))
                 wanted = {
-                    key: value
-                    for key, value in configured.variables.items()
-                    if self.cp_config.variables.get(key) != value
+                    **{
+                        key: value
+                        for key, value in configured.variables.items()
+                        if self.cp_config.variables.get(key) != value
+                    },
+                    **{
+                        key: value
+                        for key, value in configured.variable_instances.items()
+                        if self.cp_config.variable_instances.get(key) != value
+                    },
                 }
                 await cp.apply_case_configuration(wanted)
             if getattr(cp, "clear_auth_cache", False) and _needs_csms_authorization(case):
@@ -759,9 +766,16 @@ class SuiteRunner:
                 # process. A station that is somebody else's has to be asked, and may say
                 # no: that is a named skip, not a failure of the station.
                 wanted = {
-                    key: value
-                    for key, value in config.variables.items()
-                    if self.cp_config.variables.get(key) != value
+                    **{
+                        key: value
+                        for key, value in config.variables.items()
+                        if self.cp_config.variables.get(key) != value
+                    },
+                    **{
+                        key: value
+                        for key, value in config.variable_instances.items()
+                        if self.cp_config.variable_instances.get(key) != value
+                    },
                 }
                 await cp.apply_case_configuration(wanted)
             ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
