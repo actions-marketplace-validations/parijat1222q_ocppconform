@@ -13,6 +13,7 @@ from ..case import CaseAborted, CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
 from . import case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "I"
 
@@ -101,6 +102,7 @@ async def tc_i_100_cs_21(ctx: CaseContext) -> None:
         (top.get("tariffId"), top.get("validFrom")),
         ("Test System1B", third_valid_from.isoformat().replace("+00:00", "Z")),
     )
+    check_station_payloads(ctx, "I100")
 
 
 @case21(
@@ -143,6 +145,7 @@ async def tc_i_103_cs_21(ctx: CaseContext) -> None:
         getattr(error, "code", None),
         "NotSupported",
     )
+    check_station_payloads(ctx, "I103")
 
 
 @case21(
@@ -182,6 +185,7 @@ async def tc_i_104_cs_21(ctx: CaseContext) -> None:
         "Test System1" in tariffs,
         f"tariffIds={tariffs}",
     )
+    check_station_payloads(ctx, "I104")
 
 
 @case21(
@@ -272,6 +276,7 @@ async def tc_i_102_cs_21(ctx: CaseContext) -> None:
         duplicate.get("status"),
         "DuplicateTariffId",
     )
+    check_station_payloads(ctx, "I102")
 
 
 @case21(
@@ -330,6 +335,7 @@ async def tc_i_105_cs_21(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("TC_I_105: the tariff with conditions is refused", answer.get("status"), "ConditionNotSupported")
+    check_station_payloads(ctx, "I105")
 
 
 @case21(
@@ -427,6 +433,7 @@ async def tc_i_106_cs_21(ctx: CaseContext) -> None:
         any(item.get("tariffId") == "Test System5" for item in after),
         f"assignments={[item.get('tariffId') for item in after]}",
     )
+    check_station_payloads(ctx, "I106")
 
 
 @case21(
@@ -493,6 +500,7 @@ async def tc_i_110_cs_21(ctx: CaseContext) -> None:
         bool(rest) and all(item.get("status") == "Accepted" for item in rest),
         f"results={rest}",
     )
+    check_station_payloads(ctx, "I110")
 
 
 @case21(
@@ -531,6 +539,7 @@ async def tc_i_112_cs_21(ctx: CaseContext) -> None:
         getattr(error, "code", None),
         "NotSupported",
     )
+    check_station_payloads(ctx, "I112")
 
 
 @case21(
@@ -596,6 +605,7 @@ async def tc_i_111_cs_21(ctx: CaseContext) -> None:
         all(item.get("tariffKind") == "DefaultTariff" for item in assignments) and bool(assignments),
         f"kinds={[item.get('tariffKind') for item in assignments]}",
     )
+    check_station_payloads(ctx, "I111")
 
 
 def _cost_config():
@@ -721,6 +731,7 @@ async def tc_i_101_cs_21(ctx: CaseContext) -> None:
         any(amount > 0.0 for amount in later),
         f"chargingTime costs after the window={later}",
     )
+    check_station_payloads(ctx, "I101")
 
 
 def _driver_tariff_config():
@@ -804,6 +815,7 @@ async def tc_i_109_cs_21(ctx: CaseContext) -> None:
     )
     report = await ctx.csms.call("GetTariffs", {"evseId": ctx.cp.cfg.evse_id})
     ctx.check_equal("TC_I_109: the driver tariff of that session is gone too", report.get("status"), "NoTariff")
+    check_station_payloads(ctx, "I109")
 
 
 def _prices(count: int, field: str, value: float) -> list[dict]:
@@ -934,6 +946,7 @@ async def tc_i_113_cs_21(ctx: CaseContext) -> None:
     for label, tariff_id, groups, expected in steps:
         status = await change(tariff_id, **groups)
         ctx.check_equal(f"TC_I_113: {label}", status, expected)
+    check_station_payloads(ctx, "I113")
 
 
 @case21(
@@ -1015,6 +1028,7 @@ async def tc_i_114_cs_21(ctx: CaseContext) -> None:
         answer.get("status"),
         "ConditionNotSupported",
     )
+    check_station_payloads(ctx, "I114")
 
 
 def _no_driver_tariff_config(handle: str):
@@ -1118,6 +1132,7 @@ async def tc_i_107_cs_21(ctx: CaseContext) -> None:
         ((started[-1].get("transactionInfo") or {}) if started else {}).get("tariffId"),
         "Test System1A",
     )
+    check_station_payloads(ctx, "I107")
 
 
 @case21(
@@ -1175,6 +1190,7 @@ async def tc_i_108_cs_21(ctx: CaseContext) -> None:
         not ctx.cp.evs[ctx.cp._key()].energy_transfer,
         f"energy transfer={ctx.cp.evs[ctx.cp._key()].energy_transfer}",
     )
+    check_station_payloads(ctx, "I108")
 
 
 _ALL_CONDITIONS = {
@@ -1269,6 +1285,7 @@ async def tc_i_115_cs_21(ctx: CaseContext) -> None:
         ((changes[-1].get("transactionInfo") or {}) if changes else {}).get("tariffId"),
         "Test System99",
     )
+    check_station_payloads(ctx, "I115")
 
 
 @case21(
@@ -1367,6 +1384,7 @@ async def tc_i_116_cs_21(ctx: CaseContext) -> None:
         any(1.00 <= amount <= 2.00 for amount in after),
         f"running-cost amounts after the change={after}",
     )
+    check_station_payloads(ctx, "I116")
 
 
 @case21(
@@ -1423,6 +1441,7 @@ async def tc_i_117_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "TC_I_117: a change that switches the currency is refused", other.get("status"), "NoCurrencyChange"
     )
+    check_station_payloads(ctx, "I117")
 
 
 def _tax_rates(*rates: tuple[str, float]) -> list[dict]:
@@ -1592,6 +1611,7 @@ async def tc_i_118_cs_21(ctx: CaseContext) -> None:
         and int(final_usage.get("idleTime") or 0) == 0,
         f"totalUsage={final_usage} duration={duration}",
     )
+    check_station_payloads(ctx, "I118")
 
 
 @case21(
@@ -1717,6 +1737,7 @@ async def tc_i_119_cs_21(ctx: CaseContext) -> None:
         and periods[0].get("startPeriod") == ((started[-1].get("timestamp")) if started else None),
         f"period volumes={volumes} starts={[period.get('startPeriod') for period in periods]}",
     )
+    check_station_payloads(ctx, "I119")
 
 
 @case21(
@@ -1842,6 +1863,7 @@ async def tc_i_120_cs_21(ctx: CaseContext) -> None:
         and str(((periods[0].get("dimensions") or [{}])[0]).get("type")) == "ChargingTime",
         f"final total={final_total} periods={periods}",
     )
+    check_station_payloads(ctx, "I120")
 
 
 @case21(
@@ -1941,3 +1963,4 @@ async def tc_i_121_cs_21(ctx: CaseContext) -> None:
         clamp_shape(long, "MaxCost", 35.0, 38.5),
         f"totalCost={long.get('totalCost')}",
     )
+    check_station_payloads(ctx, "I121")
