@@ -338,7 +338,6 @@ async def tc_b_03_cs(ctx: CaseContext) -> None:
     assertions=(
         "the boot response is Rejected",
         "GetBaseReport is answered with CALLERROR SecurityError",
-        "no CALLRESULT is sent for that request",
     ),
     fault=FaultSpec(
         name="no_security_error",
@@ -352,14 +351,10 @@ async def tc_b_30_cs(ctx: CaseContext) -> None:
     await ctx.cp.boot("PowerUp")
     ctx.check_equal("the boot response is Rejected", ctx.cp.registration_status, "Rejected")
     response = await ctx.send("GetBaseReport", {"requestId": 1, "reportBase": "FullInventory"})
+    # The station's answer to a CSMS request travels cp->csms, so a check that looked for
+    # it among the csms->cp CALLRESULTs could never fail. The answer being a CALLERROR
+    # SecurityError is the whole of step 4, and the check above is what holds it.
     ctx.check_equal("GetBaseReport is answered with CALLERROR SecurityError", response.get("__error__"), "SecurityError")
-    results = [f for f in ctx.frames() if f.kind == "CALLRESULT" and f.direction == "csms->cp"]
-    calls = ctx.csms_calls("GetBaseReport")
-    ctx.check(
-        "no CALLRESULT is sent for that request",
-        bool(calls) and not any(f.unique_id == calls[0].unique_id for f in results),
-        f"CALLRESULT ids={[f.unique_id for f in results]}",
-    )
 
 
 # ---------------------------------------------------------------------------
