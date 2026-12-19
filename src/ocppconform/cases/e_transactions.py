@@ -327,6 +327,35 @@ async def tc_e_04_cs(ctx: CaseContext) -> None:
               f"states={[_info(e).get('chargingState') for e in _tx(ctx)]}")
 
 
+async def _authorized_local(ctx: CaseContext) -> None:
+    """Reusable state "State is Authorized (local)": the token is on the local list.
+
+    A local authorization is a standing one: the station accepts the token without asking the
+    CSMS, and it survives an EV connection timeout, which is what makes TC_E_05_CS's re-plug
+    start a session. It is not the same state as "State is Authorized", where the station
+    holds an authorization it cached from the CSMS.
+    """
+    seeded = await ctx.send(
+        "SendLocalList",
+        {
+            "versionNumber": 1,
+            "updateType": "Full",
+            "localAuthorizationList": [
+                {"idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"},
+                 "idTokenInfo": {"status": "Accepted"}}
+            ],
+        },
+    )
+    ctx.check_equal("setup: the station accepts the local authorization list", seeded.get("status"), "Accepted")
+    status = await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    ctx.check_equal("Authorized (local): the station accepts the token from the local list", status, "Accepted")
+    ctx.check(
+        "Authorized (local): no AuthorizeRequest is sent for a local authorization",
+        not ctx.cp_calls("Authorize"),
+        f"AuthorizeRequests={len(ctx.cp_calls('Authorize'))}",
+    )
+
+
 @_e(
     "TC_E_05_CS", "Table 101", "Local start transaction - Authorization first - Cable plugin timeout",
     "Authorization first with no cable ends the transaction on the connection timeout, then a new session works.",
@@ -349,27 +378,7 @@ async def tc_e_04_cs(ctx: CaseContext) -> None:
 )
 async def tc_e_05_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    # Reusable state "State is Authorized (local)": the token is on the local authorization
-    # list, which is a standing authorization the station does not have to ask the CSMS about.
-    seeded = await ctx.send(
-        "SendLocalList",
-        {
-            "versionNumber": 1,
-            "updateType": "Full",
-            "localAuthorizationList": [
-                {"idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"},
-                 "idTokenInfo": {"status": "Accepted"}}
-            ],
-        },
-    )
-    ctx.check_equal("setup: the station accepts the local authorization list", seeded.get("status"), "Accepted")
-    status = await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
-    ctx.check_equal("Authorized (local): the station accepts the token from the local list", status, "Accepted")
-    ctx.check(
-        "Authorized (local): no AuthorizeRequest is sent for a local authorization",
-        not ctx.cp_calls("Authorize"),
-        f"AuthorizeRequests={len(ctx.cp_calls('Authorize'))}",
-    )
+    await _authorized_local(ctx)
     await ctx.cp.ev_connect_timeout()
     await ctx.settle(0.3)
     _check_ended(ctx, trigger="EVConnectTimeout", stopped_reason="Timeout")
@@ -774,12 +783,22 @@ async def tc_e_17_cs(ctx: CaseContext) -> None:
     _fault("TC_E_39_CS", "deauthorized_timeout_ignored", "Leaves the session open after the EV connection timeout.",
            "triggerReason is EVConnectTimeout"),
     configure=_cfg(**{"TxCtrlr.TxStopPoint": "Authorized", "TxCtrlr.EVConnectionTimeOut": "1",
-                      "AuthCtrlr.AuthEnabled": "true"}),
-    preconditions="State is Authorized (local)",
+                      "AuthCtrlr.AuthEnabled": "true",
+                      "LocalAuthListCtrlr.Enabled": "true", "LocalAuthListCtrlr.Available": "true"}),
+    preconditions="State is Authorized (local) in Edition 3; State is Authorized in Edition 4",
 )
 async def tc_e_39_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    await common.authorized(ctx)
+    if ctx.part6_edition >= 4:
+        # Edition 4's reusable state is "State is Authorized": the station holds an
+        # authorization cached from the CSMS, which is exactly the one it must not resurrect
+        # after the timeout.
+        await common.authorized(ctx)
+    else:
+        # Edition 3's reusable state is "State is Authorized (local)", so the station holds a
+        # standing local authorization. Edition 3's scenario stops at step 1 and asks for
+        # nothing after the timeout, so the re-plug is not part of what this edition tests.
+        await _authorized_local(ctx)
     await ctx.cp.ev_connect_timeout()
     await ctx.settle(0.3)
     if ctx.part6_edition >= 4:
