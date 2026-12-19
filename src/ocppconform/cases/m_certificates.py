@@ -132,6 +132,17 @@ async def tc_m_07_cs(ctx: CaseContext) -> None:
         _serials(after, "CSMSRootCertificate") == _serials(before, "CSMSRootCertificate"),
         f"before={_serials(before, 'CSMSRootCertificate')} after={_serials(after, 'CSMSRootCertificate')}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 lets step 4 answer NotFound as an alternative to Accepted: a station that
+        # has no CSMS root at all says so instead of listing an empty set. Either answer is
+        # conformant, and neither may list the certificate that was just refused.
+        status = (after or {}).get("status") if isinstance(after, dict) else None
+        ctx.check(
+            "M07: GetInstalledCertificateIds answers NotFound, or Accepted without the refused root",
+            status in ("NotFound", "Accepted")
+            and _serials(after, "CSMSRootCertificate") == _serials(before, "CSMSRootCertificate"),
+            f"status={status!r}, before={_serials(before, 'CSMSRootCertificate')}, after={_serials(after, 'CSMSRootCertificate')}",
+        )
 
 
 @_m(
