@@ -8,6 +8,7 @@ from ..case import CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
 from . import _v2x, case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "Q"
 
@@ -117,6 +118,7 @@ async def tc_q_101_cs_21(ctx: CaseContext) -> None:
         bool(schedules) and (schedules[-1].get("evseId") == ctx.cp.cfg.evse_id),
         f"schedules={schedules}",
     )
+    check_station_payloads(ctx, "tc_q_101_cs_21")
 
 
 @case21(
@@ -188,6 +190,7 @@ async def tc_q_103_cs_21(ctx: CaseContext) -> None:
         info.get("stoppedReason"),
         "ReqEnergyTransferRejected",
     )
+    check_station_payloads(ctx, "tc_q_103_cs_21")
 
 
 @case21(
@@ -274,6 +277,7 @@ async def tc_q_102_cs_21(ctx: CaseContext) -> None:
             bool(schedules),
             f"NotifyEVChargingSchedule count={len(schedules)}",
         )
+    check_station_payloads(ctx, "tc_q_102_cs_21")
 
 
 @case21(
@@ -361,6 +365,7 @@ async def tc_q_104_cs_21(ctx: CaseContext) -> None:
         and (second.get("limit") or 0) <= 2000,
         f"schedule={schedule}",
     )
+    check_station_payloads(ctx, "tc_q_104_cs_21")
 
 
 @case21(
@@ -496,6 +501,7 @@ async def tc_q_107_cs_21(ctx: CaseContext) -> None:
             len(after) >= 2,
             f"NotifyEVChargingSchedule count={len(after)}",
         )
+    check_station_payloads(ctx, "tc_q_107_cs_21")
 
 
 @case21(
@@ -589,6 +595,7 @@ async def tc_q_117_cs_21(ctx: CaseContext) -> None:
         bool(periods) and periods[0].get("setpoint") == second_setpoint and str(profile.get("dynUpdateTime")) >= stamp,
         f"profile={profile}",
     )
+    check_station_payloads(ctx, "tc_q_117_cs_21")
 
 
 @case21(
@@ -685,3 +692,4 @@ async def tc_q_118_cs_21(ctx: CaseContext) -> None:
         and second_period.get("limit") == round(6.0 * multiplier, 3),
         f"period={second_period}",
     )
+    check_station_payloads(ctx, "tc_q_118_cs_21")

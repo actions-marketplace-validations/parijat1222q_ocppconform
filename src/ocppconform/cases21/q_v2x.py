@@ -15,6 +15,7 @@ from ..case import CaseContext
 from ..cases import _common as common
 from ..faults import FaultSpec
 from . import _v2x, case21
+from ._schema_checks import check_station_payloads
 
 BLOCK = "Q"
 
@@ -146,6 +147,7 @@ async def tc_q_100_cs_21(ctx: CaseContext) -> None:
             set(configured) <= seen and "Energy.Active.Import.Register" in seen,
             f"measurands={sorted(seen)} configured={configured}",
         )
+    check_station_payloads(ctx, "tc_q_100_cs_21")
 
 
 def _schedule(profile: dict) -> dict:
@@ -242,6 +244,7 @@ async def tc_q_109_cs_21(ctx: CaseContext) -> None:
         bool(first_time) and bool(second_time) and str(second_time) > str(first_time),
         f"first={first_time} second={second_time}",
     )
+    check_station_payloads(ctx, "tc_q_109_cs_21")
 
 
 def _v2x_profile(profile_id: int, stack_level: int, setpoint: float, *, max_offline: int | None = None) -> dict:
@@ -337,6 +340,7 @@ async def tc_q_128_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "Q128: the composite schedule falls back once the offline period passed maxOfflineDuration", setpoint, -6.0
     )
+    check_station_payloads(ctx, "tc_q_128_cs_21")
 
 
 @case21(
@@ -403,6 +407,7 @@ async def tc_q_110_cs_21(ctx: CaseContext) -> None:
         bool(profile.get("dynUpdateTime")),
         f"profile={profile}",
     )
+    check_station_payloads(ctx, "tc_q_110_cs_21")
 
 
 @case21(
@@ -488,6 +493,7 @@ async def tc_q_127_cs_21(ctx: CaseContext) -> None:
         )
     empty = await ctx.send("SetChargingProfile", payload(1279))
     ctx.check_equal("Q127: an Idle period that asks for nothing is accepted", empty.get("status"), "Accepted")
+    check_station_payloads(ctx, "tc_q_127_cs_21")
 
 
 def _idle_sleep_profile(ctx: CaseContext, profile_id: int, *, evse_sleep: bool = True) -> dict:
@@ -556,6 +562,7 @@ async def tc_q_126_cs_21(ctx: CaseContext) -> None:
         bool(values) and all(value in (None, False) for value in values),
         f"evseSleep values={values}",
     )
+    check_station_payloads(ctx, "tc_q_126_cs_21")
 
 
 @case21(
@@ -644,6 +651,7 @@ async def tc_q_125_cs_21(ctx: CaseContext) -> None:
         and all(_first_measurand(event) == "Energy.Active.Import.Register" for event in sleeping),
         f"energies={energies}",
     )
+    check_station_payloads(ctx, "tc_q_125_cs_21")
 
 
 def _evse_sleep(event: dict) -> bool | None:
@@ -780,6 +788,7 @@ async def tc_q_119_cs_21(ctx: CaseContext) -> None:
         )
     accepted = await answer(profile_id=799)
     ctx.check_equal("TC_Q_119: a complete profile is accepted", accepted.get("status"), "Accepted")
+    check_station_payloads(ctx, "tc_q_119_cs_21")
 
 
 @case21(
@@ -862,6 +871,7 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("TC_Q_120: a local frequency profile with a signal curve is accepted", third.get("status"), "Accepted")
     signal = await ctx.send("AFRRSignal", {"activationTime": "2026-01-01T00:00:00Z", "signal": 0.0})
     ctx.check_equal("TC_Q_120: a signal is accepted once the profile carries the signal curve", signal.get("status"), "Accepted")
+    check_station_payloads(ctx, "tc_q_120_cs_21")
 
 
 @case21(
@@ -966,6 +976,7 @@ async def tc_q_122_cs_21(ctx: CaseContext) -> None:
     ctx.check("TC_Q_122: the station takes the four configured thresholds", statuses == ["Accepted"] * 4, f"statuses={statuses}")
     accepted = await send_profile(910)
     ctx.check_equal("TC_Q_122: a fully configured station accepts the profile", accepted.get("status"), "Accepted")
+    check_station_payloads(ctx, "tc_q_122_cs_21")
 
 
 @case21(
@@ -1028,6 +1039,7 @@ async def tc_q_123_cs_21(ctx: CaseContext) -> None:
         and (response.get("statusInfo") or {}).get("reasonCode") == "UnsupportedParam",
         f"response={response}",
     )
+    check_station_payloads(ctx, "tc_q_123_cs_21")
 
 
 @case21(
@@ -1108,3 +1120,4 @@ async def tc_q_130_cs_21(ctx: CaseContext) -> None:
         and _v2x.powers_match(ctx, second.get("v2xChargingParameters"), discharge=False),
         f"needs={second}",
     )
+    check_station_payloads(ctx, "tc_q_130_cs_21")
