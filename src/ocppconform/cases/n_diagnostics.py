@@ -234,6 +234,14 @@ async def tc_n_30_cs(ctx: CaseContext) -> None:
     notes = _customer(ctx)
     ctx.check("NotifyCustomerInformationRequest carries the data that was cleared", bool(notes) and bool(notes[-1].get("data")),
               f"notifications={notes}")
+    if ctx.part6_edition >= 4:
+        # Edition 4 adds step 8's "tbc Not true" and the post-scenario "All report parts have
+        # been received": the last part must say the report is complete.
+        ctx.check(
+            "N30: the last NotifyCustomerInformationRequest does not set tbc",
+            bool(notes) and not notes[-1].get("tbc"),
+            f"tbc values={[note.get('tbc') for note in notes]}",
+        )
 
 
 @_n(
