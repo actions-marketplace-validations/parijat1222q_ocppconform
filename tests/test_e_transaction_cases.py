@@ -207,3 +207,11 @@ class Edition4TransactionTest(unittest.TestCase):
             "E35: the last TransactionEventRequest is an Ended event",
             "E35: the last TransactionEventRequest has stoppedReason Remote",
         )
+
+    def test_e37_edition4_accepts_stopped_by_ev_as_the_stopped_reason(self) -> None:
+        self.assert_passes(
+            "TC_E_37_CS",
+            4,
+            "stoppedReason is EVDisconnected or StoppedByEV",
+            "triggerReason is EVCommunicationLost",
+        )

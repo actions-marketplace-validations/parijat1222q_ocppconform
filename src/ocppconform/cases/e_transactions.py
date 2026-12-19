@@ -479,7 +479,17 @@ async def tc_e_37_cs(ctx: CaseContext) -> None:
     await ctx.cp.suspend_ev()
     await ctx.cp.unplug()
     await ctx.settle(0.3)
-    _check_ended(ctx, trigger="EVCommunicationLost", stopped_reason="EVDisconnected", charging_state="Idle")
+    if ctx.part6_edition >= 4:
+        # Edition 4 accepts stoppedReason StoppedByEV as well, and names it the preferred
+        # value; Edition 3 allowed EVDisconnected only. That branch is unchanged.
+        _check_ended(
+            ctx,
+            trigger="EVCommunicationLost",
+            stopped_reason=("EVDisconnected", "StoppedByEV"),
+            charging_state="Idle",
+        )
+    else:
+        _check_ended(ctx, trigger="EVCommunicationLost", stopped_reason="EVDisconnected", charging_state="Idle")
 
 
 @_e(
