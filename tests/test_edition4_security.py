@@ -52,3 +52,11 @@ class Edition4SecurityTest(unittest.TestCase):
             "A20: SetNetworkProfileResponse.status is Accepted or Rejected",
             "SetVariablesResponse.attributeStatus is Rejected for the new priority",
         )
+
+    def test_a23_edition4_answers_every_accepted_csr(self) -> None:
+        self.assert_passes(
+            "TC_A_23_CS",
+            4,
+            "A23: every CertificateSignedResponse status is Accepted or Rejected",
+            "A23: at least one CertificateSignedResponse is Accepted",
+        )

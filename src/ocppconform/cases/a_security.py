@@ -549,6 +549,11 @@ def _signed_chain(ctx: CaseContext, label: str) -> str | None:
     if not csr_text:
         ctx.fail(f"{label}: the CSR the station sent is answered", "no SignCertificateRequest on the wire")
         return None
+    return _chain_for_csr(ctx, label, csr_text)
+
+
+def _chain_for_csr(ctx: CaseContext, label: str, csr_text: str) -> str | None:
+    """A chain for one CSR the station sent, signed by the root the case installed."""
     ca_certificate = (tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8")
     ca_key = (tls.CERT_DIR / "root-ca-1.key").read_text(encoding="utf-8")
     try:
@@ -764,17 +769,46 @@ async def tc_a_23_cs(ctx: CaseContext) -> None:
             first_gap >= 0.9 and second_gap >= 1.8 and second_gap > first_gap * 1.5,
             f"first wait {first_gap:.2f}s, second wait {second_gap:.2f}s, CertSigningWaitMinimum is 1s",
         )
-    chain = _signed_chain(ctx, "A23")
-    if chain is None:
-        return
-    response = await ctx.send(
-        "CertificateSigned", {"certificateChain": chain, "certificateType": "ChargingStationCertificate"}
-    )
-    ctx.check_equal(
-        "CertificateSignedResponse.status is Accepted once the CSMS finally answers",
-        response.get("status"),
-        "Accepted",
-    )
+    if ctx.part6_edition >= 4:
+        # Edition 4 has the CSMS answer every SignCertificateRequest it accepted (steps 11,
+        # 13 and 15), allows each CertificateSignedResponse to be Accepted or Rejected, and
+        # requires at least one of them to be Accepted.
+        statuses: list[str | None] = []
+        for index, request in enumerate(requests[:3], start=1):
+            csr_text = (request.payload or {}).get("csr")
+            if not csr_text:
+                ctx.fail(f"A23: the CSR of SignCertificateRequest {index} is answered", "no csr in the payload")
+                return
+            chain = _chain_for_csr(ctx, f"A23 request {index}", csr_text)
+            if chain is None:
+                return
+            response = await ctx.send(
+                "CertificateSigned",
+                {"certificateChain": chain, "certificateType": "ChargingStationCertificate"},
+            )
+            statuses.append(response.get("status"))
+        ctx.check(
+            "A23: every CertificateSignedResponse status is Accepted or Rejected",
+            all(status in ("Accepted", "Rejected") for status in statuses),
+            f"statuses={statuses}",
+        )
+        ctx.check(
+            "A23: at least one CertificateSignedResponse is Accepted",
+            "Accepted" in statuses,
+            f"statuses={statuses}",
+        )
+    else:
+        chain = _signed_chain(ctx, "A23")
+        if chain is None:
+            return
+        response = await ctx.send(
+            "CertificateSigned", {"certificateChain": chain, "certificateType": "ChargingStationCertificate"}
+        )
+        ctx.check_equal(
+            "CertificateSignedResponse.status is Accepted once the CSMS finally answers",
+            response.get("status"),
+            "Accepted",
+        )
 
 
 # ---------------------------------------------------------------------------
