@@ -356,6 +356,7 @@ class SuiteRunner:
         cp_config: ChargePointConfig | None = None,
         faults: Faults | None = None,
         case_timeout: float = 40.0,
+        case_timeout_explicit: bool = False,
         verbose: bool = False,
         on_case=None,
         shuffle_seed: int | None = None,
@@ -365,6 +366,9 @@ class SuiteRunner:
         self.cp_config = cp_config or ChargePointConfig()
         self.faults = faults or Faults()
         self.case_timeout = case_timeout
+        #: True when the timeout came from an explicit choice rather than the default: a cap
+        #: the operator asked for is a cap, even for a case that declares a longer one.
+        self.case_timeout_explicit = case_timeout_explicit
         self.verbose = verbose
         self.on_case = on_case
         self.shuffle_seed = shuffle_seed
@@ -762,7 +766,15 @@ class SuiteRunner:
         check_payloads(ctx, case.id.lower())
 
     def _case_timeout(self, case: Case) -> float:
-        """A case that watches real time for longer than the suite default brings its own timeout."""
+        """The budget for one case.
+
+        A case that watches real time for longer than the suite default brings its own
+        timeout, so the default never cuts off a case that is doing its job. An explicit
+        --case-timeout is different: the operator asked for a cap and gets exactly that,
+        even when the case wanted longer and will therefore fail.
+        """
+        if self.case_timeout_explicit:
+            return self.case_timeout
         if case.timeout is not None and case.timeout > self.case_timeout:
             return case.timeout
         return self.case_timeout

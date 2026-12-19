@@ -310,6 +310,7 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             shuffle_seed=shuffle_seed,
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
+            case_timeout_explicit=getattr(args, "case_timeout", None) is not None,
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
         )
@@ -320,6 +321,7 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             shuffle_seed=shuffle_seed,
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
+            case_timeout_explicit=getattr(args, "case_timeout", None) is not None,
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
             part6_edition=edition,
@@ -489,6 +491,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         runner = runner21.SuiteRunner21(
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
+            case_timeout_explicit=getattr(args, "case_timeout", None) is not None,
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
         )
@@ -498,6 +501,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
             cp_config=cfg.cp_config(),
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
+            case_timeout_explicit=getattr(args, "case_timeout", None) is not None,
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
             part6_edition=edition,
