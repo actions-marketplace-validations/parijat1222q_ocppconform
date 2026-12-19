@@ -1299,6 +1299,14 @@ async def tc_e_51_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.ev_connected_pre_session(ctx)
     await common.authorized(ctx)
+    if ctx.part6_edition >= 4:
+        # Errata 2026-11 section 6.2.13: the same retry rule, exercised on the
+        # TransactionEvent sent after the EV suspends energy transfer. Its reusable states are
+        # Authorized, EVConnectedPreSession and EnergyTransferStarted, so the session is in
+        # energy transfer before the suspend event is the one under test.
+        await common.energy_transfer_started(ctx)
+        await _retry_case_edition4(ctx, mode="error", attempts=3, succeed_on=2, label="E51")
+        return
     await _retry_case(ctx, mode="error", attempts=3, succeed_on=2, label="E51")
 
 

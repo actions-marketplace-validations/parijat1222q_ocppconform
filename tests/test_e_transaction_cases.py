@@ -257,3 +257,11 @@ class Edition4TransactionTest(unittest.TestCase):
             "E50: the station sends the message 3 time(s)",
             "E50: the retried message has triggerReason ChargingStateChanged",
         )
+
+    def test_e51_edition4_answers_the_suspend_event_after_one_internal_error(self) -> None:
+        self.assert_passes(
+            "TC_E_51_CS",
+            4,
+            "E51: the station stops after 2 transmission(s)",
+            "E51: the retried message reports chargingState SuspendedEVSE",
+        )
