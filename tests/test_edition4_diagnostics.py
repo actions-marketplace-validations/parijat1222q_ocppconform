@@ -33,3 +33,10 @@ class Edition4DiagnosticsTest(unittest.TestCase):
             4,
             "N30: the last NotifyCustomerInformationRequest does not set tbc",
         )
+
+    def test_n36_edition4_numbers_the_second_upload(self) -> None:
+        self.assert_passes(
+            "TC_N_36_CS",
+            4,
+            "N36: the second upload reports Uploading and Uploaded for its own requestId",
+        )

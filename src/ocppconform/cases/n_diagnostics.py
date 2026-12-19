@@ -158,6 +158,23 @@ async def tc_n_36_cs(ctx: CaseContext) -> None:
         any(status == "AcceptedCanceled" and rid == 11 for status, rid in statuses),
         f"statuses={statuses}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 numbers the two requests: the second upload reports Uploading and Uploaded
+        # with its own requestId, not the cancelled one. Edition 3 said only "Same Id as the
+        # GetLogRequest" and the case checked the cancellation alone.
+        # The upload is slow by design, so the case waits for it to finish rather than
+        # reading a window that may end before the last notification.
+        await ctx.wait_until(
+            lambda: any(status == "Uploaded" and rid == 12 for status, rid in _log_statuses(ctx)),
+            timeout=10.0,
+        )
+        statuses = _log_statuses(ctx)
+        ctx.check(
+            "N36: the second upload reports Uploading and Uploaded for its own requestId",
+            any(status == "Uploading" and rid == 12 for status, rid in statuses)
+            and any(status == "Uploaded" and rid == 12 for status, rid in statuses),
+            f"statuses={statuses}",
+        )
 
 
 @_n(

@@ -66,7 +66,6 @@ NOT_YET_ENCODED = frozenset(
         # M - ISO 15118 certificate management
         "TC_M_18_CS",
         # N - Diagnostics
-        "TC_N_36_CS",
     }
 )
 
