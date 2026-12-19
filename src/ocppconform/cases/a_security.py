@@ -284,6 +284,7 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
     configure=lambda config: replace(
         config, security_profile=3, client_cert="cp-client.pem", client_key="cp-client.key"
     ),
+    needs_tls_listener=True,
     fault=FaultSpec(
         name="client_cert_wrong_cn",
         description="Presents a client certificate whose commonName is not the charging station serial number.",

@@ -486,5 +486,46 @@ class ExternalRunStationMemberTest(unittest.TestCase):
         self.assertEqual([item.case.id for item in result.cases if item.status == "error"], [])
 
 
+def run_external_against_reference_station(
+    cases: list[Case], port: int, station_config: ChargePointConfig | None = None
+):
+    """Run external-mode cases while the reference station dials in, as a real one would."""
+
+    async def main():
+        runner = SuiteRunner(case_timeout=30)
+        url = f"ws://127.0.0.1:{port}/CP001"
+        cp = ReferenceChargePoint(station_config or ChargePointConfig(identity="CP001"))
+
+        async def station() -> None:
+            await asyncio.sleep(0.5)
+            await cp.connect(url)
+            await cp.boot()
+
+        task = asyncio.create_task(station())
+        try:
+            return await runner.run_external(cases, url, connect_timeout=20)
+        finally:
+            task.cancel()
+            await cp.close()
+
+    return asyncio.run(main())
+
+
+class ExternalTlsListenerCaseTest(unittest.TestCase):
+    """A case that needs the suite's own TLS listener cannot run in an external run.
+
+    External mode serves the station over plain ``ws://``: the CSMS has no TLS endpoint and
+    therefore never asks for a client certificate. A case that asserts on the client
+    certificate a TLS listener requested would fail a station that did exactly what the
+    external run asked of it, so it is skipped with that reason instead.
+    """
+
+    def test_the_client_certificate_case_skips_rather_than_failing(self) -> None:
+        result = run_external_against_reference_station(find(["TC_A_07_CS"]), port=9477)
+        case = result.cases[0]
+        self.assertEqual(case.status, "skip", case.error)
+        self.assertIn("TLS listener", case.error or "")
+
+
 if __name__ == "__main__":
     unittest.main()
