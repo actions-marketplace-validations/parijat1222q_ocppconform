@@ -165,3 +165,10 @@ class Edition4FirmwareTest(unittest.TestCase):
             "L03: the connector reports Unavailable before the install",
             "L03: the station reports Installed after the install",
         )
+
+    def test_l05_edition4_asserts_the_invalid_signing_certificate_event(self) -> None:
+        self.assert_passes(
+            "TC_L_05_CS",
+            4,
+            "a SecurityEventNotification type InvalidFirmwareSigningCertificate is sent",
+        )

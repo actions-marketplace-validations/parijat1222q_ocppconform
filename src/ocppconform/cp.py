@@ -3951,6 +3951,9 @@ class ReferenceChargePoint:
         if self.faults.on("firmware_bad_certificate") and not (
             self.faults.on("firmware_accepts_bad_certificate") or self.faults.on("firmware_accepts_missing_signature")
         ):
+            # Edition 4 (L_05 step 3) requires the security event after the response that
+            # refuses the certificate; Edition 3 asked only for the response.
+            self._spawn(self._firmware_signing_certificate_refused())
             return {"status": "InvalidCertificate"}
         running = self._firmware_task is not None and not self._firmware_task.done()
         if running:
@@ -3992,6 +3995,13 @@ class ReferenceChargePoint:
         no_reboot = self.faults.on("firmware_no_reboot") and not self.faults.on("firmware_reboots_when_it_should_not")
         plan.append("Installed" if no_reboot else "InstallRebooting")
         return plan
+
+    async def _firmware_signing_certificate_refused(self) -> None:
+        """The security event L_05 Edition 4 requires, after the response that refuses it."""
+        await asyncio.sleep(0.05)
+        await self.security_event(
+            "InvalidFirmwareSigningCertificate", "firmware signing certificate not trusted"
+        )
 
     async def _firmware_unavailable(self) -> bool:
         """Take the connectors out of service for the install; False when a fault suppresses it.

@@ -183,6 +183,14 @@ async def tc_l_05_cs(ctx: CaseContext) -> None:
     response = await _update(ctx)
     ctx.check_in("UpdateFirmwareResponse status is InvalidCertificate or RevokedCertificate",
                  response.get("status"), ("InvalidCertificate", "RevokedCertificate"))
+    if ctx.part6_edition >= 4:
+        await ctx.settle(0.3)
+        types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
+        ctx.check(
+            "a SecurityEventNotification type InvalidFirmwareSigningCertificate is sent",
+            "InvalidFirmwareSigningCertificate" in types,
+            f"types={types}",
+        )
 
 
 @_l(
