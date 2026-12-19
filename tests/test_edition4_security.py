@@ -44,3 +44,11 @@ class Edition4SecurityTest(unittest.TestCase):
             4,
             "the client certificate is inside its validity window",
         )
+
+    def test_a20_edition4_accepts_a_rejected_new_slot(self) -> None:
+        self.assert_passes(
+            "TC_A_20_CS",
+            4,
+            "A20: SetNetworkProfileResponse.status is Accepted or Rejected",
+            "SetVariablesResponse.attributeStatus is Rejected for the new priority",
+        )

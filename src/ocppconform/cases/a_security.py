@@ -917,6 +917,17 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
     tls_listener = await ctx.csms.add_listener(tls_options=ServerOptions())
     identity = _station_identity(ctx)
     active_slot, new_slot = await _network_slots(ctx)
+    if ctx.part6_edition >= 4:
+        # Edition 4's configuration state for this case is that
+        # OCPPCommCtrlr.NetworkConfigurationPriority names the active slot and nothing else.
+        # Setting it is setup, not an assertion: the case's finding is still step 4's
+        # Rejected, and the station is expected to be on security profile 1 already.
+        await common.set_variables(
+            ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{active_slot}")]
+        )
+        # A station that reconnects on a priority change does it here, before the case
+        # snapshots the connection count it is going to assert against.
+        await ctx.settle(0.5)
     before = ctx.csms.connection_count
     response = await ctx.send(
         "SetNetworkProfile",
@@ -932,7 +943,16 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
             },
         },
     )
-    ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
+    if ctx.part6_edition >= 4:
+        # Edition 4 loosens step 2 to "Accepted or Rejected": the station may turn the new
+        # slot down outright. Edition 3 requires Accepted, and that branch is unchanged.
+        ctx.check_in(
+            "A20: SetNetworkProfileResponse.status is Accepted or Rejected",
+            response.get("status"),
+            ("Accepted", "Rejected"),
+        )
+    else:
+        ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
     results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])
     status = results[0].get("attributeStatus") if results else None
     ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for the new priority", status, "Rejected")
