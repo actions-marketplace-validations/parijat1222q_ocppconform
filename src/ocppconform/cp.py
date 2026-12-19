@@ -476,6 +476,8 @@ class ReferenceChargePoint:
     #: answers a message it cannot parse is not conformant, so this is on unless a protocol's
     #: own cases are not yet written to their schemas.
     validates_inbound_payloads = True
+    #: 2.0.1's CertificateHashDataType carries the OCSP responder URL; 2.1 dropped it.
+    certificate_hash_has_responder_url: bool = True
     #: Whether the station reports the DER controller component (2.1 only).
     der_variables: bool = False
     #: Device-model variables only this protocol version declares.
@@ -2997,13 +2999,16 @@ class ReferenceChargePoint:
     def _hash_data_of(self, certificate) -> dict:
         """The CertificateHashDataType of one certificate (OCSP lookup data)."""
         issuer = certificate.issuer.get("2.5.4.3", "")
-        return {
+        data = {
             "hashAlgorithm": "SHA256",
             "issuerNameHash": _sha256_hex(issuer),
             "issuerKeyHash": _sha256_hex(f"{issuer}|key"),
             "serialNumber": certificate.serial.upper(),
-            "responderURL": self.cfg.ocsp_responder_url,
         }
+        # 2.1 dropped responderURL from CertificateHashDataType.
+        if self.certificate_hash_has_responder_url:
+            data["responderURL"] = self.cfg.ocsp_responder_url
+        return data
 
     def _certificate_hash_data(self, pem_text: str) -> list[dict]:
         """The OCSP lookup data for a presented chain, in the shape AuthorizeRequest takes."""

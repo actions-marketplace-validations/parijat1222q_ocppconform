@@ -8,6 +8,8 @@ cases are the same defect seen from each document.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..cases import _common as common
@@ -345,6 +347,9 @@ async def tc_o_14_cs_21(ctx: CaseContext) -> None:
         expected_check='O17: SetDisplayMessageResponse status is NotSupportedPriority',
         station_switch='display_unsupported_priority_accepted',
     ),
+    # The schema names three priorities; the station advertises two, so NormalCycle is the
+    # one it does not support, which is what the case is about.
+    configure=lambda config: replace(config, display_priorities=('AlwaysFront', 'InFront')),
 )
 async def tc_o_17_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_17_cs(ctx)

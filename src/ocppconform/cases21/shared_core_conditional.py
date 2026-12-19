@@ -3999,6 +3999,10 @@ async def run_n_07_cs_21(ctx: CaseContext) -> None:
         expected_check='O18: SetDisplayMessageResponse status is NotSupportedState',
         station_switch='display_unsupported_state_accepted',
     ),
+    # The schema names four states; the station advertises three.
+    configure=lambda config: replace(
+        config, display_message_states_supported=('Charging', 'Faulted', 'Idle')
+    ),
 )
 async def run_o_18_cs_21(ctx: CaseContext) -> None:
     await o_display.tc_o_18_cs(ctx)
