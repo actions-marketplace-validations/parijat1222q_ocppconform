@@ -314,6 +314,7 @@ async def tc_n_01_cs_21(ctx: CaseContext) -> None:
         "Delta" in periodic and "Periodic" in periodic,
         f"types={periodic}",
     )
+    check_station_payloads(ctx, "tc_n_01_cs_21")
 
 
 @case21(
@@ -362,6 +363,7 @@ async def tc_n_104_cs_21(ctx: CaseContext) -> None:
         any(item.startswith("TargetDelta") for item in deltas),
         f"types={deltas}",
     )
+    check_station_payloads(ctx, "tc_n_104_cs_21")
 
 
 @case21(
