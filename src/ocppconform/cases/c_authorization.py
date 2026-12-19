@@ -424,6 +424,27 @@ async def tc_c_57_cs(ctx: CaseContext) -> None:
     status = await ctx.cp.present_token(INVALID)
     ctx.check("no AuthorizeRequest is sent", not _authorize_calls(ctx), f"AuthorizeRequests={len(_authorize_calls(ctx))}")
     ctx.check_in("the authorization is refused", status, ("Invalid", "Blocked", "Expired"))
+    if ctx.part6_edition >= 4:
+        # Edition 4 adds the remote-start scenario (steps 1-2) and its post scenario validation
+        # that the station does not start charging (step 5). Its prerequisite also requires an
+        # authorization cache and a local or remote start option, which this station has; there
+        # is no separate switch for either, so nothing extra can be checked for that.
+        response = await ctx.send(
+            "RequestStartTransaction",
+            {"idToken": {"idToken": INVALID, "type": "ISO14443"}, "remoteStartId": 57, "evseId": ctx.cp.cfg.evse_id},
+        )
+        await ctx.settle(0.4)
+        ctx.check_in("C57: the remote start with the cached invalid idToken is refused", response.get("status"), ("Rejected", "Occupied"))
+        ctx.check(
+            "C57: the remote start sends no AuthorizeRequest",
+            not _authorize_calls(ctx),
+            f"AuthorizeRequests={len(_authorize_calls(ctx))}",
+        )
+        ctx.check(
+            "C57: the station does not start charging",
+            not ctx.cp.transactions,
+            f"running transactions={list(ctx.cp.transactions)}",
+        )
 
 
 @_auth_case(

@@ -42,3 +42,12 @@ class Edition4AuthorizationTest(unittest.TestCase):
             "C26: the station reports its running connector Occupied after reconnecting",
             "C26: the AvailabilityState NotifyEvent is a Delta reporting Occupied",
         )
+
+    def test_c57_edition4_refuses_the_remote_start_and_does_not_charge(self) -> None:
+        self.assert_passes(
+            "TC_C_57_CS",
+            4,
+            "C57: the remote start with the cached invalid idToken is refused",
+            "C57: the remote start sends no AuthorizeRequest",
+            "C57: the station does not start charging",
+        )
