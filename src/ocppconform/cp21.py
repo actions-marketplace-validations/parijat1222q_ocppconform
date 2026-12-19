@@ -69,7 +69,7 @@ class ReferenceChargePoint21(ReferenceChargePoint):
     #: not implement NotifyDisplayMessages (10, block O). The 2.0.1 cases are checked against
     #: their schemas frame by frame and that station holds the CSMS to them; bringing the 2.1
     #: cases up to theirs is the same job on the other list, and it is its own round.
-    validates_inbound_payloads = False
+    validates_inbound_payloads = True
     # 2.1 schedules carry the operation mode and the discharge limit of each period.
     schedule_operation_mode = True
     reserve_now_evse_field = "evse"
