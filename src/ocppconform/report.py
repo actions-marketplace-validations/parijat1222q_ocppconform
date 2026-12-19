@@ -162,6 +162,28 @@ def render_markdown(result: SuiteResult) -> str:
             lines.append("")
             lines.append("Not measured in this run, because no case produced the messages it needs: " + ", ".join(unmeasured) + ".")
         lines.append("")
+    firmware = result.firmware()
+    lines.append("## Firmware under test")
+    lines.append("")
+    if firmware["hash_known"]:
+        image = firmware["image"]
+        lines.append(
+            f"- Image: `{_md_escape(image['name'])}`, {image['bytes']} bytes, "
+            f"SHA-256 `{image['sha256']}`"
+        )
+    else:
+        lines.append(f"- Image hash: unknown. {_md_escape(firmware.get('note', ''))}")
+    if firmware["reported_version_after_install"]:
+        lines.append(
+            f"- FirmwareVersion the station reported: `{_md_escape(firmware['reported_version_after_install'])}`"
+        )
+    lines.append("")
+    lines.append(
+        "A certificate prints the hash of the image that was under test. This is the hash of the "
+        "image the run was given, not a hash the station reported: the CSMS tells a station where "
+        "to fetch firmware, so it never holds the bytes."
+    )
+    lines.append("")
     failures = [row for case in result.cases for row in case.failures()] if result.cases else []
     if failures:
         lines.append("What failed, and the message the station sent when it did:")
@@ -501,6 +523,30 @@ def render_html(result: SuiteResult) -> str:
                 + esc(", ".join(unmeasured))
                 + ".</p>"
             )
+
+    firmware = result.firmware()
+    out.append("<h2>Firmware under test</h2>")
+    if firmware["hash_known"]:
+        image = firmware["image"]
+        out.append(
+            "<p>Image: <code>"
+            + esc(image["name"])
+            + "</code>, "
+            + f"{image['bytes']} bytes, SHA-256 <code>{esc(image['sha256'])}</code></p>"
+        )
+    else:
+        out.append("<p>Image hash: unknown. " + esc(firmware.get("note", "")) + "</p>")
+    if firmware["reported_version_after_install"]:
+        out.append(
+            "<p>FirmwareVersion the station reported: <code>"
+            + esc(firmware["reported_version_after_install"])
+            + "</code></p>"
+        )
+    out.append(
+        "<p>A certificate prints the hash of the image that was under test. This is the hash of "
+        "the image the run was given, not a hash the station reported: the CSMS tells a station "
+        "where to fetch firmware, so it never holds the bytes.</p>"
+    )
 
     skipped = [case for case in result.cases if case.status == "skip"]
     if skipped:

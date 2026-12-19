@@ -133,6 +133,9 @@ class SuiteResult:
     part6_document: str = PART6_DOCUMENT
     #: The capability declaration this run was scoped to, if any.
     declaration: dict | None = None
+    #: The firmware image the run installed, as {"name", "sha256", "bytes"} when the run was
+    #: given one. None means the hash is unknown, which the report says rather than filling in.
+    firmware_image: dict | None = None
     #: Cases the declaration left out, with the capability each needs.
     not_run: list[dict] = field(default_factory=list)
     #: The seed the case order was shuffled with, when the run was randomised. Recorded so a
@@ -218,6 +221,39 @@ class SuiteResult:
         frames = [frame for case in self.cases for frame in case.frames]
         return perf_mod.summarise(perf_mod.measure(frames))
 
+    def firmware(self) -> dict:
+        """The firmware the run installed, and the version the station reported after it.
+
+        A certificate prints the hash of the image that was under test, and the procedure
+        takes it from TC_L_01_CS. The CSMS never holds the bytes - it tells the station where
+        to fetch them - so the hash comes from the image the laboratory handed the station,
+        given to the run with --firmware-image. Without it the hash is unknown, and the report
+        says unknown rather than putting a placeholder where a hash goes.
+        """
+        reported = None
+        for case in self.cases:
+            for frame in case.frames:
+                if frame.action == "BootNotification" and frame.direction == "cp->csms":
+                    payload = frame.payload or {}
+                    # 2.0.1 nests it under chargingStation; 1.6 has it at the top level.
+                    version = (payload.get("chargingStation") or {}).get("firmwareVersion") or payload.get(
+                        "firmwareVersion"
+                    )
+                    if version:
+                        reported = version
+        block = {
+            "image": self.firmware_image,
+            "hash_known": self.firmware_image is not None,
+            "reported_version_after_install": reported,
+        }
+        if self.firmware_image is None:
+            block["note"] = (
+                "the hash of the firmware image installed during TC_L_01_CS is unknown for this "
+                "run: no --firmware-image was given, and the CSMS never holds the bytes it tells "
+                "the station to fetch"
+            )
+        return block
+
     def to_dict(self) -> dict:
         return {
             "suite": {
@@ -247,6 +283,7 @@ class SuiteResult:
             "declaration": self.declaration,
             "not_run": self.not_run,
             "performance": self.performance(),
+            "firmware": self.firmware(),
             "cases": [case.to_dict() for case in self.cases],
         }
 

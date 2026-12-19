@@ -118,6 +118,13 @@ ocppconform run --case TC_A_01_CS --out reports/clean --sign-key mykey.hex
 ocppconform verify reports/clean
 ```
 
+`--firmware-image cp-firmware.bin` records the firmware the run installed: its SHA-256, its
+size, and the `FirmwareVersion` the station reported after the install. A certificate prints
+the hash of the image that was under test, and the CSMS never holds those bytes - it tells the
+station where to fetch firmware - so the hash can only come from the image the laboratory
+handed the station. Without the flag the report says the hash is unknown rather than putting a
+placeholder where a hash goes.
+
 The signature proves one thing: those files came from that run and are unchanged. It does
 not prove the station conforms, it is not a certification, and it does not say who signed
 it unless you compare the key fingerprint with a key you already hold. `verify` prints the

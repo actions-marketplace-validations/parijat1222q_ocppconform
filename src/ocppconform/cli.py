@@ -160,6 +160,15 @@ def _write_reports(result: SuiteResult, out_dir: Path, formats: list[str], stem:
     return written
 
 
+def _firmware_image(path: str) -> dict | None:
+    """The image the run installed, as a name and a hash, or None when the run was not given one."""
+    if not path:
+        return None
+    image = Path(path)
+    data = image.read_bytes()
+    return {"name": image.name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+
+
 def _sign_reports(result: SuiteResult, out_dir: Path, stem: str, key_path: str) -> Path | None:
     """Sign the report when the run was given a key, and say which key did it."""
     if not key_path:
@@ -311,6 +320,9 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         else:
             result = await runner.run(cases)
     result.declaration = declaration
+    result.firmware_image = _firmware_image(
+        getattr(args, "firmware_image", None) or cfg.get("run", "firmware_image")
+    )
     result.not_run = not_run
     summary = result.summary
     print(f"\nmode: {result.mode} ({result.target})")
@@ -435,6 +447,9 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         result = await runner.run(selected)
 
     result.declaration = declaration
+    result.firmware_image = _firmware_image(
+        getattr(args, "firmware_image", None) or cfg.get("run", "firmware_image")
+    )
     result.not_run = not_run
     out_dir = Path(cfg.get("run", "out"))
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -923,6 +938,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     run.add_argument("--wait", type=float, default=None, help="seconds to wait for the external charge point to connect")
+    run.add_argument(
+        "--firmware-image",
+        default=None,
+        metavar="PATH",
+        help=(
+            "the firmware image this run installed in TC_L_01_CS; its SHA-256 goes in the report, "
+            "the way a certificate prints the hash of the image under test"
+        ),
+    )
     run.add_argument(
         "--sign-key",
         default=None,
