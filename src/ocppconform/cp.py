@@ -2999,16 +2999,13 @@ class ReferenceChargePoint:
     def _hash_data_of(self, certificate) -> dict:
         """The CertificateHashDataType of one certificate (OCSP lookup data)."""
         issuer = certificate.issuer.get("2.5.4.3", "")
-        data = {
+        return {
             "hashAlgorithm": "SHA256",
             "issuerNameHash": _sha256_hex(issuer),
             "issuerKeyHash": _sha256_hex(f"{issuer}|key"),
             "serialNumber": certificate.serial.upper(),
+            "responderURL": self.cfg.ocsp_responder_url,
         }
-        # 2.1 dropped responderURL from CertificateHashDataType.
-        if self.certificate_hash_has_responder_url:
-            data["responderURL"] = self.cfg.ocsp_responder_url
-        return data
 
     def _certificate_hash_data(self, pem_text: str) -> list[dict]:
         """The OCSP lookup data for a presented chain, in the shape AuthorizeRequest takes."""
@@ -3019,10 +3016,16 @@ class ReferenceChargePoint:
         return [self._hash_data_of(certificate)]
 
     def contract_certificate_hash_data(self) -> list[dict]:
-        """The hash data of every contract certificate the station holds (N10)."""
-        return [
-            self._hash_data_of(entry.certificate) for entry in self.contract_certificates.entries.values()
-        ]
+        """The hash data of every contract certificate the station holds (N10).
+
+        This is CertificateHashDataType, which 2.1 no longer gives a responderURL; the OCSP
+        lookup data an AuthorizeRequest carries is a different type and keeps it.
+        """
+        data = [self._hash_data_of(entry.certificate) for entry in self.contract_certificates.entries.values()]
+        if not self.certificate_hash_has_responder_url:
+            for entry in data:
+                entry.pop("responderURL", None)
+        return data
 
     async def request_contract_certificate(
         self,
