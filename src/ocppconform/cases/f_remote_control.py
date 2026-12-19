@@ -97,9 +97,18 @@ async def _remote_start_first(ctx: CaseContext, *, authorize_remote_start: bool,
         {"idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}, "remoteStartId": 8, "evseId": 1},
     )
     ctx.check_equal(f"{label}: RequestStartTransactionResponse status is Accepted", response.get("status"), "Accepted")
-    authorize_calls = [
-        (frame.payload or {}).get("idToken", {}).get("idToken") for frame in ctx.cp_calls("Authorize")
-    ]
+    def authorize_tokens() -> list[str | None]:
+        return [
+            (frame.payload or {}).get("idToken", {}).get("idToken") for frame in ctx.cp_calls("Authorize")
+        ]
+
+    # A station may authorize after it has answered the RequestStartTransaction, so the check
+    # waits for the Authorize instead of reading the window the instant the response lands.
+    if authorize_remote_start:
+        await ctx.wait_until(
+            lambda: ctx.cp.cfg.valid_id_token in authorize_tokens(), timeout=5.0
+        )
+    authorize_calls = authorize_tokens()
     if authorize_remote_start:
         ctx.check(
             f"{label}: an AuthorizeRequest is sent for the remote idToken",

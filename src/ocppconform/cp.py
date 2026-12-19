@@ -4172,9 +4172,15 @@ class ReferenceChargePoint:
             "remote_start_authorizes_when_not_required"
         )
         if authorize and not self.faults.on("remote_start_skips_authorize"):
-            status = await self._authorize(key, token)
-            if status != "Accepted":
-                return {"status": "Rejected"}
+            if self.faults.on("remote_start_authorize_async"):
+                # Used by TC_F_02_CS's proof: a station may answer the remote start first and
+                # authorize afterwards, which is what the case has to wait for rather than
+                # reading the Authorize window immediately after the response.
+                self._spawn(self._authorize_after_response(key, token), name="cp-remote-authorize")
+            else:
+                status = await self._authorize(key, token)
+                if status != "Accepted":
+                    return {"status": "Rejected"}
         else:
             self.auth_state[key] = ("Accepted", token)
         transaction = Transaction(
@@ -4190,6 +4196,11 @@ class ReferenceChargePoint:
             return {"status": "Accepted", "transactionId": transaction.transaction_id}
         self._spawn(self._remote_start(key, remote_start_id, token), name="cp-remote-start")
         return {"status": "Accepted", "transactionId": transaction.transaction_id}
+
+    async def _authorize_after_response(self, key: tuple[int, int], token: str) -> None:
+        """Authorize a remote start a moment after the station has already answered it."""
+        await asyncio.sleep(1.0)
+        await self._authorize(key, token)
 
     async def _remote_start(self, key: tuple[int, int], remote_start_id, token) -> None:
         """Start the session a RequestStartTransaction asked for.

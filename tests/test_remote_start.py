@@ -158,3 +158,31 @@ class RemoteStartNegativeAuthorizeTest(unittest.TestCase):
             "F03: no AuthorizeRequest is sent for the remote idToken",
             [check.name for check in faulted.checks if not check.ok],
         )
+
+
+class RemoteStartAsyncAuthorizeTest(unittest.TestCase):
+    """TC_F_02_CS waits for the Authorize instead of reading the window on the instant.
+
+    The case checked the Authorize window immediately after the RequestStartTransaction
+    response, with a 0.4s settle, so a station that authorizes after answering failed a case
+    that was written about the authorization. The station switch remote_start_authorize_async
+    makes the reference station do that: it answers first and authorizes a second later.
+    """
+
+    def test_a_station_that_authorizes_after_its_response_passes(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import Faults
+
+        case = next(case for case in all_cases() if case.id == "TC_F_02_CS")
+        clean = asyncio.run(SuiteRunner(case_timeout=60).run_case(case))
+        self.assertEqual("pass", clean.status, [c.name for c in clean.checks if not c.ok])
+        late = asyncio.run(
+            SuiteRunner(
+                case_timeout=60, faults=Faults(frozenset({"remote_start_authorize_async"}))
+            ).run_case(case)
+        )
+        self.assertEqual(
+            "pass",
+            late.status,
+            f"a station that authorizes after its response failed: {[c.name for c in late.checks if not c.ok]}",
+        )
