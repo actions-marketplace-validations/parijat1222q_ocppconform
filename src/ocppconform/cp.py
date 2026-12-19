@@ -3998,6 +3998,10 @@ class ReferenceChargePoint:
                 pass
             else:
                 return {"status": "Rejected"}
+        if call.payload.get("requestId") is not None:
+            # Recorded before the certificate is judged: the status a refusal produces belongs
+            # to this request, and the schema makes requestId mandatory on it.
+            self._firmware_request_id = int(call.payload["requestId"])
         if self.faults.on("firmware_bad_certificate") and not (
             self.faults.on("firmware_accepts_bad_certificate") or self.faults.on("firmware_accepts_missing_signature")
         ):
@@ -4005,8 +4009,6 @@ class ReferenceChargePoint:
             # refuses the certificate; Edition 3 asked only for the response.
             self._spawn(self._firmware_signing_certificate_refused())
             return {"status": "InvalidCertificate"}
-        if call.payload.get("requestId") is not None:
-            self._firmware_request_id = int(call.payload["requestId"])
         running = self._firmware_task is not None and not self._firmware_task.done()
         if running:
             if self.faults.on("firmware_claims_cancel_it_cannot_do"):
@@ -4052,8 +4054,17 @@ class ReferenceChargePoint:
         return plan
 
     async def _firmware_signing_certificate_refused(self) -> None:
-        """The security event L_05 Edition 4 requires, after the response that refuses it."""
+        """What a station sends after refusing an update on its signing certificate.
+
+        The security event is what L_05 Edition 4 requires. The firmware status is what a real
+        station reports on the wire as well, and the reference station used to send only the
+        event, so a case that expected a status for the refusal was failing a station that was
+        modelling the refusal wrongly. FirmwareStatusNotification has no InvalidCertificate in
+        its enum - InvalidSignature is the status for a certificate the station will not accept.
+        """
         await asyncio.sleep(0.05)
+        self.firmware_status = "InvalidSignature"
+        await self._send_firmware_status()
         await self.security_event(
             "InvalidFirmwareSigningCertificate", "firmware signing certificate not trusted"
         )

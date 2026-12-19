@@ -309,3 +309,30 @@ class FirmwareTriggerWindowTest(unittest.TestCase):
             "F19: the station answers the trigger with a firmware status",
             [check.name for check in ignored.checks if not check.ok],
         )
+
+
+class FirmwareRefusalStatusTest(unittest.TestCase):
+    """The station reports a firmware status when it refuses a certificate.
+
+    Its refusal path used to send only the security event. A real station reports
+    FirmwareStatusNotification InvalidSignature on the wire as well, and the firmware status
+    enum has no InvalidCertificate, so InvalidSignature is the status a refusal carries. The
+    bound in TC_F_19_CS is what surfaced it: that case now requires a station that refuses to
+    say what happened to the update, and the reference station was failing its own bound.
+    """
+
+    def test_a_refused_certificate_reports_invalid_signature(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import Faults
+
+        case = next(case for case in all_cases() if case.id == "TC_F_19_CS")
+        result = asyncio.run(
+            SuiteRunner(
+                case_timeout=60, faults=Faults(frozenset({"firmware_bad_certificate"}))
+            ).run_case(case)
+        )
+        self.assertEqual("pass", result.status, [c.name for c in result.checks if not c.ok])
+        self.assertIn(
+            "F19: a station that refuses the update reports why",
+            [check.name for check in result.checks if check.ok],
+        )
