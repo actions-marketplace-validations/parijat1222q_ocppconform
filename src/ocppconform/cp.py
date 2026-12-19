@@ -1444,9 +1444,10 @@ class ReferenceChargePoint:
         if token and token.startswith("PAY-") and not self.faults.on("payment_limit_missing"):
             # The terminal's authorization caps what this transaction may cost (C05).
             authorized = (self.payments.get(token) or {}).get("amount")
+            # TransactionLimitType is maxCost/maxEnergy/maxTime/maxSoC in 2.1; the currency
+            # belongs to the tariff, and a currency field here is rejected by the schema.
             transaction.transaction_limit = {
                 "maxCost": authorized if authorized is not None else self.cfg.payment_max_cost,
-                "currency": self.cfg.payment_currency,
             }
         self.transactions[key] = transaction
         if remote_start_id is not None:
@@ -2437,6 +2438,7 @@ class ReferenceChargePoint:
                     {
                         "pspRef": token,
                         "status": "Canceled",
+                        "settlementAmount": 0.0,
                         "settlementTime": utc_now(),
                         "transactionId": transaction_id,
                     },
@@ -2759,7 +2761,7 @@ class ReferenceChargePoint:
             return {}
         return await self._send(
             "NotifySettlement",
-            {"pspRef": token, "status": "Canceled", "settlementTime": utc_now()},
+            {"pspRef": token, "status": "Canceled", "settlementAmount": 0.0, "settlementTime": utc_now()},
         )
 
     def _settlement_settings(self) -> tuple[bool, bool]:

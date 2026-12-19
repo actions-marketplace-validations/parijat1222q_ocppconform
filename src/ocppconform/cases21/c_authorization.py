@@ -1480,8 +1480,11 @@ def _payment_case(case_id: str, number: int, cost_label: str) -> None:
             limit = (event.get("transactionInfo") or {}).get("transactionLimit") or {}
             ctx.check_equal(
                 f"C{number}: the transaction carries the {cost_label} the terminal authorized",
-                (limit.get("maxCost"), limit.get("currency")),
-                (25.0, "EUR"),
+                # 2.1's TransactionLimitType has no currency field: the cost limit is the
+                # amount, and the currency is the tariff's. The assertion is still "the
+                # amount the terminal authorized is the amount on the transaction".
+                limit.get("maxCost"),
+                25.0,
             )
 
     case21(
