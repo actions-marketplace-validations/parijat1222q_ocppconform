@@ -87,3 +87,44 @@ class RemoteStartWithoutCableTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RemoteStartStartPointTest(unittest.TestCase):
+    """TC_F_01_CS pins the start point it reads, instead of assuming the station's.
+
+    The case reads the last Started event's triggerReason and requires RemoteStart. With the
+    station's own TxCtrlr.TxStartPoint left at EVConnected the setup's cable connection starts
+    the session first, and a conformant station fails a case that was never about that. The
+    case now configures the start point it is written for, so the station's own setting cannot
+    change what it reads.
+    """
+
+    def test_the_cable_first_remote_start_passes_on_a_station_that_starts_on_ev_connected(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.cp import ChargePointConfig
+
+        case = next(case for case in all_cases() if case.id == "TC_F_01_CS")
+        station = ChargePointConfig(variables={("TxCtrlr", "TxStartPoint"): "EVConnected"})
+        result = asyncio.run(
+            SuiteRunner(cp_config=station, case_timeout=case.timeout or 60).run_case(case)
+        )
+        self.assertEqual(
+            "pass",
+            result.status,
+            f"failed: {[check.name for check in result.checks if not check.ok]}",
+        )
+
+    def test_the_three_remote_start_cases_configure_the_start_point(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.cp import ChargePointConfig
+
+        for case_id in ("TC_F_01_CS", "TC_F_02_CS", "TC_F_03_CS"):
+            with self.subTest(case=case_id):
+                case = next(case for case in all_cases() if case.id == case_id)
+                self.assertIsNotNone(case.configure, f"{case_id} configures nothing")
+                configured = case.configure(ChargePointConfig())
+                self.assertEqual(
+                    "Authorized",
+                    configured.variables.get(("TxCtrlr", "TxStartPoint")),
+                    f"{case_id} does not pin TxCtrlr.TxStartPoint",
+                )

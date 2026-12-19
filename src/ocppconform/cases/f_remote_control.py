@@ -68,6 +68,7 @@ async def _trigger(ctx: CaseContext, requested: str, **extra) -> dict:
      "the transaction reaches chargingState Charging"),
     _fault("TC_F_01_CS", "remote_start_after_cable_ignored", "Refuses a remote start when the cable is already plugged.",
            "RequestStartTransactionResponse status is Accepted"),
+    configure=_cfg(**{"TxCtrlr.TxStartPoint": "Authorized"}),
     preconditions="State is EVConnectedPreSession",
 )
 async def tc_f_01_cs(ctx: CaseContext) -> None:
@@ -117,7 +118,7 @@ async def _remote_start_first(ctx: CaseContext, *, authorize_remote_start: bool,
      "the Started event has triggerReason RemoteStart", "the session charges once the cable is in"),
     _fault("TC_F_02_CS", "remote_start_skips_authorize", "Starts the session without authorizing the remote idToken.",
            "an AuthorizeRequest is sent for the remote idToken"),
-    configure=_cfg(**{"AuthCtrlr.AuthorizeRemoteStart": "true"}),
+    configure=_cfg(**{"AuthCtrlr.AuthorizeRemoteStart": "true", "TxCtrlr.TxStartPoint": "Authorized"}),
     preconditions="State is ParkingBayOccupied (optional)",
 )
 async def tc_f_02_cs(ctx: CaseContext) -> None:
@@ -132,7 +133,7 @@ async def tc_f_02_cs(ctx: CaseContext) -> None:
      "the session charges once the cable is in"),
     _fault("TC_F_03_CS", "remote_start_without_authorize_rejected", "Refuses a remote start when AuthorizeRemoteStart is false.",
            "RequestStartTransactionResponse status is Accepted"),
-    configure=_cfg(**{"AuthCtrlr.AuthorizeRemoteStart": "false"}),
+    configure=_cfg(**{"AuthCtrlr.AuthorizeRemoteStart": "false", "TxCtrlr.TxStartPoint": "Authorized"}),
     preconditions="State is ParkingBayOccupied (optional)",
 )
 async def tc_f_03_cs(ctx: CaseContext) -> None:
