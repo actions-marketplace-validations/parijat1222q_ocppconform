@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import asyncio
 import unittest
 from pathlib import Path
 
@@ -254,3 +255,32 @@ class ReusableStateMarkTest(unittest.TestCase):
         self.assertIn("before = len(tx_events(ctx))", source)
         self.assertLess(source.index("before = len(tx_events(ctx))"), source.index("await ctx.cp.start_energy_transfer()"))
         self.assertIn("[before:]", source)
+
+
+class AuthorizedStateChecksTest(unittest.TestCase):
+    """The Authorized reusable state checks the idToken type, not only its value.
+
+    Edition 3 made that check inline in the cases that now enter the state, so a state that
+    checked only the value dropped it for every caller at once. The station switch
+    wrong_id_token_type makes the reference station name a type the document does not, and a
+    case that enters the state must fail on it.
+    """
+
+    def test_a_station_that_names_the_wrong_idtoken_type_fails(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import Faults
+        from ocppconform.runner import SuiteRunner
+
+        case = next(case for case in all_cases() if case.id == "TC_E_35_CS")
+        clean = asyncio.run(SuiteRunner(case_timeout=60).run_case(case))
+        self.assertEqual("pass", clean.status, [c.name for c in clean.checks if not c.ok])
+        wrong = asyncio.run(
+            SuiteRunner(
+                case_timeout=60, faults=Faults(frozenset({"wrong_id_token_type"}))
+            ).run_case(case)
+        )
+        self.assertEqual("fail", wrong.status)
+        self.assertIn(
+            "Authorized: the AuthorizeRequest names the idToken type",
+            [check.name for check in wrong.checks if not check.ok],
+        )

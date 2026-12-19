@@ -273,16 +273,40 @@ async def ev_connected_pre_session(ctx: CaseContext) -> None:
 
 
 async def authorized(ctx: CaseContext, token: str | None = None) -> str | None:
-    """Reusable state Authorized: a valid idToken is presented and accepted."""
+    """Reusable state Authorized: a valid idToken is presented and accepted.
+
+    The checks here are the ones Edition 3 made inline in the cases that now delegate to this
+    state: the idToken value, its type, and the eventType of the transaction event the
+    presentation produced. A relocation that dropped them would silently weaken every case
+    that uses the state, so they live here rather than in each caller.
+    """
     token = token or ctx.cp.cfg.valid_id_token
+    before_authorize = len(ctx.cp_calls("Authorize"))
+    before_events = len(tx_events(ctx))
     status = await ctx.cp.present_token(token)
-    authorize = ctx.cp_calls("Authorize")
+    authorize = ctx.cp_calls("Authorize")[before_authorize:]
     ctx.check(
         "Authorized: AuthorizeRequest carries the configured idToken",
         bool(authorize)
         and (authorize[-1].payload or {}).get("idToken", {}).get("idToken") == token,
         f"AuthorizeRequest={ (authorize[-1].payload if authorize else None) }",
     )
+    ctx.check(
+        "Authorized: the AuthorizeRequest names the idToken type",
+        bool(authorize)
+        and (authorize[-1].payload or {}).get("idToken", {}).get("type") == ctx.cp.cfg.id_token_type,
+        f"idToken={((authorize[-1].payload or {}).get('idToken') if authorize else None)}",
+    )
+    events = tx_events(ctx)[before_events:]
+    if events:
+        # Only when the presentation produced a transaction event: a state entered before the
+        # cable is in legitimately produces none, and demanding one would fail a conformant
+        # station for the order of two things the document does not order.
+        ctx.check(
+            "Authorized: the transaction event the presentation produced is Started or Updated",
+            all(event.get("eventType") in ("Started", "Updated") for event in events),
+            f"eventTypes={[event.get('eventType') for event in events]}",
+        )
     ctx.check_equal("Authorized: the CSMS accepted the idToken", status, "Accepted")
     return status
 
