@@ -322,6 +322,14 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
         "the client certificate is inside its validity window",
         "the boot on that connection is accepted",
     ),
+    notes=(
+        "The mechanical Edition 3 to Edition 4 classification marks this case STATION with two "
+        "new assertions. A manual diff of the two editions' Main test scenario and Tool "
+        "validations shows them identical apart from the rename of \"OCTT\" to \"Test System\": "
+        "same steps, same five validation bullets, same expected values. Edition 4 therefore adds "
+        "no assertion here, and this case's Edition 3 checks are its Edition 4 checks. It left the "
+        "not-yet-encoded list as a classification error, not as encoded work."
+    ),
     csms_tls=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem"),
     configure=lambda config: replace(
         config, security_profile=3, client_cert="cp-client.pem", client_key="cp-client.key"

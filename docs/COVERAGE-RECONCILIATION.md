@@ -91,3 +91,12 @@ and requires Ended with `EVConnected` and `StoppedByEV`. Under `--part6-edition 
 default) the case accepts both branches, so the reference station's Updated/`SuspendedEV`
 passes; under `--part6-edition 4` it asserts the Ended form only, and the reference station
 fails it until it behaves as Edition 4 requires.
+
+**`TC_A_07_CS`** (Table 5) is the one case the Edition 3 to Edition 4 classification marks as
+changed where a manual read finds no change. The mechanical classification lists it as STATION
+with two new assertions; comparing the two editions' Main test scenario and Tool validations
+shows them identical apart from the rename of "OCTT" to "Test System" - same steps, same five
+validation bullets, same expected values. Edition 4 adds no assertion to this case, so its
+Edition 3 checks are its Edition 4 checks. It was removed from the not-yet-encoded list as a
+classification error rather than as encoded work, and an independent read of the block is what
+confirms that removal.

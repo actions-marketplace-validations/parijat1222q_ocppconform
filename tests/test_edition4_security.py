@@ -34,3 +34,13 @@ class Edition4SecurityTest(unittest.TestCase):
             4,
             "A01: BasicAuthPassword is sent exactly as configured, case included",
         )
+
+    def test_a07_passes_under_edition4_because_edition4_adds_no_assertion(self) -> None:
+        # The classification calls this case STATION, but the two editions' blocks are
+        # identical apart from the OCTT-to-Test-System rename, so there is no Edition 4
+        # check to name. Under Edition 4 the case used to be skipped for that reason.
+        self.assert_passes(
+            "TC_A_07_CS",
+            4,
+            "the client certificate is inside its validity window",
+        )
