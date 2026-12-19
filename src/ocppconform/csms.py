@@ -171,6 +171,7 @@ class Session:
             name=f"csms:{self.identity}",
             call_timeout=csms.cfg.call_timeout,
             on_frame=self._on_frame,
+            on_violation=self._on_violation,
         )
         for action in CHARGING_STATION_ACTIONS:
             self.peer.on_call(action, self._handle)
@@ -178,6 +179,10 @@ class Session:
 
     def _on_frame(self, direction: str, message: rpc.Message) -> None:
         self.csms.trace.record("csms->cp" if direction == "out" else "cp->csms", message)
+
+    def _on_violation(self, violation: rpc.RpcViolation) -> None:
+        """Keep a response that answered no request this CSMS was waiting for."""
+        self.csms.protocol_violations.append({"identity": self.identity, **violation.as_dict()})
 
     @property
     def client_certificate(self):
@@ -363,6 +368,9 @@ class MockCSMS:
         self.handshake_failures: list[str] = []
         #: Upgrades refused for missing or wrong HTTP Basic credentials (profile 1).
         self.auth_failures: list[dict] = []
+        #: CALLRESULT/CALLERROR frames that answered no request: unsolicited, duplicate
+        #: or late, with the uniqueId and action that make the three tellable apart.
+        self.protocol_violations: list[dict] = []
         self.listeners: list[Listener] = []
         self.faults = faults if faults is not None else _NO_FAULTS
         self._connected = asyncio.Event()

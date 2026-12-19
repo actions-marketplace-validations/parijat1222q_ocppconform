@@ -178,6 +178,52 @@ FrameHook = Callable[[str, Message], None]
 Handler = Callable[[Call], Awaitable[dict | None]]
 
 
+@dataclass(frozen=True)
+class RpcViolation:
+    """A CALLRESULT or CALLERROR that answered no outstanding request.
+
+    A station that answers twice, or answers a uniqueId nobody sent, was making a
+    mistake the suite swallowed: the frame was dropped and the mistake only surfaced
+    later as a generic timeout on some other call. ``kind`` names which mistake it was:
+
+    ``unsolicited``
+        the uniqueId was never sent by this peer, so nobody asked for this answer;
+    ``duplicate``
+        the request had already been answered once;
+    ``late``
+        the request was sent, but this peer had already given up on it.
+    """
+
+    kind: str
+    unique_id: str
+    message_type: int
+    action: str | None = None
+
+    @property
+    def message(self) -> str:
+        described = MESSAGE_TYPE_NAMES.get(self.message_type, f"message type {self.message_type}")
+        if self.kind == "duplicate":
+            return f"a second {described} for uniqueId {self.unique_id}, which was already answered"
+        if self.kind == "late":
+            return (
+                f"a {described} for uniqueId {self.unique_id} (sent for {self.action}) "
+                "arrived after the request had already timed out"
+            )
+        return f"an unsolicited {described} for uniqueId {self.unique_id}: no such request was sent"
+
+    def as_dict(self) -> dict:
+        return {
+            "kind": self.kind,
+            "unique_id": self.unique_id,
+            "message_type": self.message_type,
+            "action": self.action,
+            "message": self.message,
+        }
+
+
+ViolationHook = Callable[[RpcViolation], None]
+
+
 class RpcPeer:
     """One side of an OCPP-J connection.
 
@@ -193,11 +239,19 @@ class RpcPeer:
         name: str,
         call_timeout: float = 10.0,
         on_frame: FrameHook | None = None,
+        on_violation: ViolationHook | None = None,
     ) -> None:
         self.ws = websocket
         self.name = name
         self.call_timeout = call_timeout
         self.on_frame = on_frame
+        self.on_violation = on_violation
+        #: Responses that answered no outstanding request, in the order they arrived.
+        self.violations: list[RpcViolation] = []
+        #: Every uniqueId this peer has sent, and the action it sent it for.
+        self._issued: dict[str, str] = {}
+        #: uniqueIds that already came back, so a second answer is told from a first.
+        self._answered: set[str] = set()
         self._handlers: dict[str, Handler] = {}
         self._any_handler: Handler | None = None
         self._pending: dict[str, asyncio.Future] = {}
@@ -255,6 +309,8 @@ class RpcPeer:
         message = Call(unique_id, action, payload or {})
         future: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[unique_id] = future
+        self._issued[unique_id] = action
+        seen = len(self.violations)
         await self._send(message)
         try:
             return await asyncio.wait_for(future, timeout or self.call_timeout)
@@ -262,7 +318,19 @@ class RpcPeer:
             self._pending.pop(unique_id, None)
             if not future.done():
                 future.cancel()
-            raise RpcTimeout(f"no response to {action} ({unique_id}) within {timeout or self.call_timeout}s") from None
+            raise RpcTimeout(self._timeout_message(action, unique_id, timeout, seen)) from None
+
+    def _timeout_message(self, action: str, unique_id: str, timeout: float | None, seen: int) -> str:
+        message = f"no response to {action} ({unique_id}) within {timeout or self.call_timeout}s"
+        unmatched = len(self.violations) - seen
+        if unmatched:
+            # A station that answers with a mangled uniqueId leaves this call to time
+            # out; saying so turns a bare timeout into the mistake that caused it.
+            message += (
+                f"; {unmatched} response(s) arrived meanwhile for a uniqueId that matched"
+                " no outstanding request"
+            )
+        return message
 
     async def send_raw(self, text: str) -> None:
         """Send arbitrary text; used by negative transport tests."""
@@ -302,7 +370,9 @@ class RpcPeer:
                 else:
                     future = self._pending.pop(message.unique_id, None)
                     if future is None or future.done():
+                        self._record_violation(message)
                         continue
+                    self._answered.add(message.unique_id)
                     if isinstance(message, CallError):
                         future.set_exception(
                             CallErrorResponse(message.code, message.description, message.details)
@@ -318,6 +388,19 @@ class RpcPeer:
         finally:
             self._fail_pending(RpcError(self.close_reason or "connection closed"))
             self.closed.set()
+
+    def _record_violation(self, message: CallResult | CallError) -> None:
+        unique_id = message.unique_id
+        if unique_id in self._answered:
+            kind = "duplicate"
+        elif unique_id in self._issued:
+            kind = "late"
+        else:
+            kind = "unsolicited"
+        violation = RpcViolation(kind, unique_id, message.message_type, self._issued.get(unique_id))
+        self.violations.append(violation)
+        if self.on_violation is not None:
+            self.on_violation(violation)
 
     def _fail_pending(self, exc: Exception) -> None:
         for future in self._pending.values():
