@@ -103,5 +103,75 @@ class CallTimeoutRestoreTest(unittest.TestCase):
         self.assertEqual(before, after, "the shortened call timeout leaked out of the case")
 
 
+class MessageAttemptsInstanceTest(unittest.TestCase):
+    """A case configures the TransactionEvent instance, not the plain MessageAttempts.
+
+    The document's model has one MessageAttempts variable with a TransactionEvent instance
+    beside the plain one. A configure hook that can only name component and variable reaches
+    the plain one and leaves the retry count the station uses untouched.
+    """
+
+    def test_the_instance_is_configured_and_the_plain_variable_is_not(self) -> None:
+        from ocppconform.cases.e_transactions import _cfg
+        from ocppconform.cp import ChargePointConfig
+        from ocppconform.device_model import DeviceModel
+
+        config = _cfg(**{"OCPPCommCtrlr.MessageAttempts#TransactionEvent": "5"})(ChargePointConfig())
+        self.assertEqual({("OCPPCommCtrlr", "MessageAttempts", "TransactionEvent"): "5"}, config.variable_instances)
+        self.assertEqual({}, config.variables)
+        model = DeviceModel(config.connectors, config.variables, instance_overrides=config.variable_instances)
+        self.assertEqual(5, model.get_int("OCPPCommCtrlr", "MessageAttempts", 0, instance="TransactionEvent"))
+        self.assertEqual(3, model.get_int("OCPPCommCtrlr", "MessageAttempts", 0), "the plain variable moved too")
+
+    def test_the_retry_cases_configure_the_instance(self) -> None:
+        from ocppconform.cp import ChargePointConfig
+
+        case = next(case for case in find(["TC_E_41_CS"]))
+        configured = case.configure(ChargePointConfig())
+        self.assertEqual(
+            {("OCPPCommCtrlr", "MessageAttempts", "TransactionEvent"): "3"},
+            {key: value for key, value in configured.variable_instances.items() if key[1] == "MessageAttempts"},
+        )
+
+
+class OfflineFlushWindowTest(unittest.TestCase):
+    """TC_E_40_CS judges the flushed batch, not "at least one offline event".
+
+    The old check filtered the window to offline events and then asked whether the filtered
+    list was non-empty, so a station that dropped the queue passed as long as anything at all
+    carried the flag. The document's check is the batch: the run from the reconnect up to the
+    first event without offline true, non-empty, every event in it Updated, offline true and
+    carrying meterValues.
+    """
+
+    def test_the_batch_is_the_run_up_to_the_first_live_event(self) -> None:
+        from ocppconform.cases.e_transactions import _offline_batch
+
+        window = [{"offline": True}, {"offline": True}, {"offline": None}, {"offline": True}]
+        self.assertEqual(2, len(_offline_batch(window)), "the batch must stop at the first live event")
+
+    def test_a_dropped_queue_gives_an_empty_batch(self) -> None:
+        from ocppconform.cases.e_transactions import _offline_batch
+
+        self.assertEqual([], _offline_batch([{"offline": None}]))
+
+    def test_a_non_updated_event_in_the_batch_is_caught(self) -> None:
+        from ocppconform.cases.e_transactions import _offline_batch
+
+        batch = _offline_batch([{"eventType": "Updated", "offline": True}, {"eventType": "Ended", "offline": True}])
+        self.assertEqual(["Updated", "Ended"], [event["eventType"] for event in batch])
+
+    def test_the_case_asserts_the_batch_the_document_describes(self) -> None:
+        result = run_cases(["TC_E_40_CS"])
+        names = {check.name for check in result.cases[0].checks}
+        for name in (
+            "the flushed batch is not empty",
+            "every event in the flushed batch is marked offline",
+            "every event in the flushed batch is Updated",
+            "every event in the flushed batch carries meterValues",
+        ):
+            self.assertIn(name, names)
+
+
 if __name__ == "__main__":
     unittest.main()

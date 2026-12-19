@@ -67,3 +67,26 @@ It does not claim that any product conforms. Every number here is about cases,
 not about a charge point. The cases run against the suite's own reference
 station and against a charge point that dials in; a green run says the suite's
 checks hold for that station, nothing more.
+
+## Cases whose automated coverage is narrower than the title
+
+The case table in `COVERAGE.md` is generated from the registrations and lists these as
+implemented, without qualification. What each one actually covers is here.
+
+**`TC_E_24_CS` and `TC_E_25_CS`** (Tables 116 and 117) differ in one step: the second has
+the cable released at the station side with `UnlockOnEVSideDisconnect` false, where the
+first presents the IdToken and lets the station unlock. That step is a manual action at the
+station, not a behavioural difference an automated suite can exercise, so the automated
+coverage of `TC_E_25_CS` is the same as that of `TC_E_24_CS`. `UnlockOnEVSideDisconnect`
+decides when the cable unlocks, never the connector status: Part 2 Edition 4 E09.FR.02 and
+E09.FR.03, and the step 3 validation of all four cases, require connector status Available
+in every variant, including with the variable false and the transaction merely suspended.
+Both cases assert exactly that.
+
+**`TC_E_22_CS`** (Table 109) is the one case where the editions of Part 6 disagree, and the
+suite pins Edition 3 (FINAL 2023-06-30). Edition 3 accepts either an Ended event with
+chargingState `EVConnected` and stoppedReason `StoppedByEV`, or an Updated event with
+chargingState `SuspendedEV`. Edition 4 (published 2025-12-03) dropped the Updated branch and
+requires Ended with `EVConnected` and `StoppedByEV`. The case accepts both branches, so the
+reference station's Updated/`SuspendedEV` passes, which is correct against the edition this
+suite targets and would not be against Edition 4.

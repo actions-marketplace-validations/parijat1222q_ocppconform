@@ -36,9 +36,24 @@ def _info(event: dict | None) -> dict:
 
 
 def _cfg(**variables: str):
-    """configure hook: TxCtrlr / AuthCtrlr variables by name."""
+    """configure hook: device-model values by name, "Component.Variable[#instance]".
+
+    One instance of a variable is written with the instance after a ``#``:
+    ``OCPPCommCtrlr.MessageAttempts#TransactionEvent`` is the TransactionEvent instance of
+    MessageAttempts, which is a different value from the plain one the same station holds.
+    The instance is not an attributeType; that is only Actual, Target, MinSet or MaxSet.
+    """
     def _apply(config):
-        return replace(config, variables={(name.split(".")[0], name.split(".")[1]): value for name, value in variables.items()})
+        plain: dict[tuple[str, str], str] = {}
+        instances: dict[tuple[str, str, str], str] = {}
+        for name, value in variables.items():
+            path, _, instance = name.partition("#")
+            component, _, variable = path.partition(".")
+            if instance:
+                instances[(component, variable, instance)] = value
+            else:
+                plain[(component, variable)] = value
+        return replace(config, variables=plain, variable_instances=instances)
 
     return _apply
 
@@ -478,6 +493,7 @@ async def tc_e_08_cs(ctx: CaseContext) -> None:
            "an event reports chargingState SuspendedEV or stoppedReason StoppedByEV"),
     configure=_cfg(**{"TxCtrlr.TxStopPoint": "EnergyTransfer"}),
     preconditions="State is EnergyTransferStarted",
+    notes="Validated against Part 6 Edition 3 (FINAL 2023-06-30), which accepts either an Ended event with chargingState EVConnected and stoppedReason StoppedByEV or an Updated event with chargingState SuspendedEV. Edition 4 dropped the Updated branch. See COVERAGE-RECONCILIATION.md.",
 )
 async def tc_e_22_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
@@ -737,6 +753,7 @@ async def tc_e_24_cs(ctx: CaseContext) -> None:
            "the connector reports Available after the cable is released"),
     configure=_cfg(**{"TxCtrlr.StopTxOnEVSideDisconnect": "true", "OCPPCommCtrlr.UnlockOnEVSideDisconnect": "false"}),
     preconditions="State is EnergyTransferSuspended",
+    notes="The step that separates this case from TC_E_24_CS is a manual action at the station, which an automated suite cannot exercise, so the automated coverage is the same. See COVERAGE-RECONCILIATION.md.",
 )
 async def tc_e_25_cs(ctx: CaseContext) -> None:
     await _unlock_case(ctx, unlock=False, label="E25")
@@ -1074,7 +1091,8 @@ async def _retry_run(ctx: CaseContext, *, mode: str, attempts: int, succeed_on: 
     ("the station sends the message 3 time(s)",),
     _fault("TC_E_41_CS", "no_transaction_retry", "Sends a TransactionEvent only once.",
            "the station sends the message 3 time(s)"),
-    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0"}),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_41_cs(ctx: CaseContext) -> None:
@@ -1094,7 +1112,8 @@ async def tc_e_41_cs(ctx: CaseContext) -> None:
     ("the station sends the message 3 time(s)",),
     _fault("TC_E_50_CS", "no_transaction_retry_on_call_error", "Gives up on a CallError without retrying.",
            "the station sends the message 3 time(s)"),
-    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0"}),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_50_cs(ctx: CaseContext) -> None:
@@ -1116,7 +1135,8 @@ async def tc_e_50_cs(ctx: CaseContext) -> None:
     ("the station stops after 2 transmission(s)",),
     _fault("TC_E_42_CS", "retry_ignores_success", "Keeps retrying a TransactionEvent that was already answered.",
            "the station stops after 2 transmission(s)"),
-    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0"}),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_42_cs(ctx: CaseContext) -> None:
@@ -1150,13 +1170,30 @@ async def tc_e_51_cs(ctx: CaseContext) -> None:
     await _retry_case(ctx, mode="error", attempts=3, succeed_on=2, label="E51")
 
 
+def _offline_batch(window: list[dict]) -> list[dict]:
+    """The run of queued events at the head of the window, up to the first live event.
+
+    Everything the station sends after the reconnect carries offline true until it is back
+    in touch; the first event without the flag is live traffic. That run is the flushed
+    batch the case is about, and offline true is what delimits it. Part 2 leaves send order
+    to seqNo, so this only bounds the batch; what the batch contains is checked separately.
+    """
+    batch: list[dict] = []
+    for event in window:
+        if event.get("offline") is not True:
+            break
+        batch.append(event)
+    return batch
+
+
 @_e(
     "TC_E_40_CS", "Table 127", "Offline Behaviour - Connection loss during transaction",
     "Events produced during a connection loss are queued, then sent with offline true and their meter values.",
     "E09.FR.01",
-    ("every flushed TransactionEventRequest is marked offline", "the flushed events carry meterValues"),
+    ("the flushed batch is not empty", "every event in the flushed batch is marked offline",
+     "every event in the flushed batch is Updated", "every event in the flushed batch carries meterValues"),
     _fault("TC_E_40_CS", "offline_events_not_queued", "Drops the events produced while the connection was down.",
-           "every flushed TransactionEventRequest is marked offline"),
+           "the flushed batch is not empty"),
     configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
                       "OCPPCommCtrlr.OfflineThreshold": "61",
                       "SampledDataCtrlr.TxUpdatedInterval": "1"}),
@@ -1176,11 +1213,17 @@ async def tc_e_40_cs(ctx: CaseContext) -> None:
     except Exception:  # noqa: BLE001
         pass
     await ctx.settle(1.2)
-    flushed = [e for e in _tx(ctx, before) if e.get("offline") is True]
-    ctx.check("every flushed TransactionEventRequest is marked offline", bool(flushed),
-              f"events={[(e.get('eventType'), e.get('offline')) for e in _tx(ctx, before)]}")
-    ctx.check("the flushed events carry meterValues", any(e.get("meterValue") for e in flushed),
-              f"meterValue present={[bool(e.get('meterValue')) for e in flushed]}")
+    window = _tx(ctx, before)
+    batch = _offline_batch(window)
+    shape = f"events={[(e.get('eventType'), e.get('offline')) for e in window]}"
+    ctx.check("the flushed batch is not empty", bool(batch), shape)
+    ctx.check("every event in the flushed batch is marked offline", bool(batch) and all(
+        e.get("offline") is True for e in batch), shape)
+    ctx.check("every event in the flushed batch is Updated", bool(batch) and all(
+        e.get("eventType") == "Updated" for e in batch), f"eventTypes={[e.get('eventType') for e in batch]}")
+    ctx.check("every event in the flushed batch carries meterValues", bool(batch) and all(
+        e.get("meterValue") for e in batch),
+        f"meterValue present={[bool(e.get('meterValue')) for e in batch]}")
 
 
 @_e(
@@ -1261,9 +1304,8 @@ async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> No
     ctx.check(f"{label}: an Ended event is among them", bool(ended),
               f"eventTypes={[e.get('eventType') for e in flushed]}")
     # The stop is made with the second card of the group, which is what the case is about.
-    # What would prove it on the wire is the idToken on the Ended event, and the reference
-    # station sends an idToken only on Started: until it carries the token that triggered a
-    # stop, the assertion here can be no stronger than the Ended event existing.
+    # What the case validates is the flushed batch: every message offline true and one of
+    # them an Ended. The idToken that stopped the session is not part of the check.
 
 
 @_e(
