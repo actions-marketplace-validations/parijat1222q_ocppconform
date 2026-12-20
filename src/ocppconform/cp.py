@@ -6622,8 +6622,12 @@ class ReferenceChargePoint:
         self._guard(call.action)
         payload = call.payload or {}
         evse_id = payload.get("evseId")
-        # 2.0.1 calls it csChargingProfiles, 2.1 calls it chargingProfile.
-        profile = payload.get("csChargingProfiles") or payload.get("chargingProfile") or {}
+        # Both editions carry the profile in chargingProfile: schemas/ and schemas21/ each
+        # require it on SetChargingProfileRequest. csChargingProfiles is the 1.6 name and
+        # belongs to cp16.py's own handler; reading it here let a 1.6-shaped request be
+        # accepted by a 2.0.1 or 2.1 station, which is exactly what a conformance station
+        # must not do.
+        profile = payload.get("chargingProfile") or {}
         error = self._charging_profile_error(evse_id, profile)
         if error == "NotSupported" and not self.faults.on("smart_charging_disabled_answers_response"):
             # A station without smart charging answers the call itself, not a status (K15).
