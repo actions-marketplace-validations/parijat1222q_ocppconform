@@ -40,6 +40,7 @@ def case21(
     needs_cold_boot: bool = False,
     needs_physical_action: bool = False,
     needs_controlled_boot: bool = False,
+    needs_tls_listener: bool = False,
     extension: bool = False,
 ) -> Callable[[Callable[[CaseContext], Awaitable[None]]], Case]:
     """Register one 2.1 charge-point case, in the 2.1 list only."""
@@ -67,6 +68,7 @@ def case21(
             needs_cold_boot=needs_cold_boot,
             needs_physical_action=needs_physical_action,
             needs_controlled_boot=needs_controlled_boot,
+            needs_tls_listener=needs_tls_listener,
             extension=extension,
         )
         entry.protocol = "2.1"  # type: ignore[attr-defined]

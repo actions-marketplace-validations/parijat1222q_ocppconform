@@ -242,6 +242,7 @@ async def tc_a_04_cs(ctx: CaseContext) -> None:
         expected_case="TC_A_05_CS",
         expected_check="the first TLS handshake is refused because the server certificate is not trusted",
     ),
+    needs_tls_listener=True,
 )
 async def tc_a_05_cs(ctx: CaseContext) -> None:
     # The primary listener presents a certificate signed by a root the station
@@ -299,6 +300,7 @@ async def tc_a_05_cs(ctx: CaseContext) -> None:
         expected_case="TC_A_06_CS",
         expected_check="a SecurityEventNotification with type InvalidTLSVersion is sent",
     ),
+    needs_tls_listener=True,
 )
 async def tc_a_06_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
@@ -359,6 +361,7 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
         expected_case="TC_A_07_CS",
         expected_check="the client certificate commonName is the charging station serial number",
     ),
+    needs_tls_listener=True,
 )
 async def tc_a_07_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
