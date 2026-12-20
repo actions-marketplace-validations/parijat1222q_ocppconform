@@ -1002,7 +1002,7 @@ class ExternalDisplayMessageCaseTest(unittest.TestCase):
 
     def test_the_cases_that_ask_what_the_station_holds_run_and_pass(self) -> None:
         result = run_external_against_reference_station(
-            find(["TC_O_10_CS"]), port=9481
+            find(["TC_O_10_CS", "TC_O_12_CS"]), port=9481
         )
         for item in result.cases:
             failed = [(check.name, check.detail) for check in item.checks if not check.ok]
@@ -1017,4 +1017,14 @@ class ExternalDisplayMessageCaseTest(unittest.TestCase):
         item = result.cases[0]
         self.assertEqual(item.status, "fail", item.error)
         self.assertIn("O10: the station holds no such message", {check.name for check in item.failed_checks})
+
+    def test_a_station_that_keeps_the_old_message_fails_the_replacement_case(self) -> None:
+        result = run_external_against_reference_station(
+            find(["TC_O_12_CS"]),
+            port=9483,
+            station_faults=("display_message_replace_appends",),
+        )
+        item = result.cases[0]
+        self.assertEqual(item.status, "fail", item.error)
+        self.assertIn("O12: the station holds the new content", {check.name for check in item.failed_checks})
 

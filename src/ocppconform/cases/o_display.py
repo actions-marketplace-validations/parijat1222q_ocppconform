@@ -440,7 +440,7 @@ async def run_o_12_cs(ctx: CaseContext) -> None:
     replacement = _message(1, _normal_priority(ctx), "The message was replaced")
     response = await ctx.send("SetDisplayMessage", {"message": replacement})
     ctx.check_equal("O12: the replacement is accepted", response.get("status"), "Accepted")
-    stored = ctx.cp.display_messages.get(1) or {}
+    stored = (await _held(ctx)).get(1) or {}
     ctx.check_equal(
         "O12: the station holds the new content", (stored.get("message") or {}).get("content"), "The message was replaced"
     )
