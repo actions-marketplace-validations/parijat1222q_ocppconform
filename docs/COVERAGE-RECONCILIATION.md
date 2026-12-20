@@ -155,3 +155,37 @@ Actual". The suite follows Part 6, because Part 6 is the test basis it claims to
 A station that leaves `attributeType` out is therefore failed by these two cases, and that
 failure is a difference between the two documents, not by itself evidence that the station
 does not conform.
+
+## Where Edition 3 and Edition 4 of Part 6 disagree
+
+**`TC_C_15_CS`** asks one station for two different behaviours, and they cannot both hold.
+
+Edition 3 (step 2 Tool validations) requires the station to report the transaction's new state
+when the CSMS calls a running transaction's cached token invalid with `StopTxOnInvalidId` false:
+
+> - triggerReason ChargingStateChanged
+> - offline True
+
+and the case's own check is that a `TransactionEventRequest` carries
+`transactionInfo.chargingState = SuspendedEVSE`.
+
+Edition 4 (step 3 Tool validations) forbids exactly that, and the Deauthorized trigger besides:
+
+> No message with:
+> - triggerReason Deauthorized or
+> - triggerReason ChargingStateChanged and
+> - transactionInfo.chargingState SuspendedEVSE
+
+So Edition 3 requires a report Edition 4 forbids, for the same configuration and the same
+manual action. Its scenario also drops the Deauthorized step that Edition 3's step 5 has, which
+is consistent with the transaction simply continuing to charge under the Edition 4 cap.
+
+The suite runs against a station it configures, and one station cannot do both, so the edition
+being validated is a station setting: `suspend_on_invalid_id` on the charge-point configuration,
+default `True` (Edition 3's behaviour, so nothing that ran before this change moves), with
+`TC_C_15_CS` setting it to `False` on its Edition 4 branch. Edition 4 also raises
+`MaxEnergyOnInvalidId` from 500 to 10.000, which the case sets; the cap is not asserted under
+Edition 4, because a transaction that keeps running is not capped inside the case's window.
+
+This is the second true contradiction between the two editions, after `TC_F_04_CS`, and worth
+reporting to the Open Charge Alliance as an erratum candidate alongside it and `TC_C_33_CS`.

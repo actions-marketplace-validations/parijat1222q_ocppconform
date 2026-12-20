@@ -313,6 +313,13 @@ class ChargePointConfig:
     auto_connect: bool = True
     #: Whether the charge point reconnects on its own after a connection loss.
     auto_reconnect: bool = True
+    #: Whether an invalid token on a running transaction suspends the energy flow when
+    #: StopTxOnInvalidId is false. Part 6 Edition 3 (TC_C_15_CS, step 2) requires the station
+    #: to report transactionInfo.chargingState SuspendedEVSE; Edition 4 (step 3) forbids that
+    #: state and the Deauthorized trigger, so the transaction keeps running. One station cannot
+    #: do both, so the edition the suite is validating is a station setting: True is Edition 3's
+    #: behaviour and the default, False is Edition 4's.
+    suspend_on_invalid_id: bool = True
     #: TxCtrlr.ResumptionTimeout: 0 means a transaction is ended when the station restarts,
     #: and None that the station does not support resumption at all.
     tx_resumption_timeout: int | None = 0
@@ -1715,7 +1722,7 @@ class ReferenceChargePoint:
             key = (transaction.evse_id, transaction.connector_id)
             if self.device_model.get_bool("TxCtrlr", "StopTxOnInvalidId"):
                 self._spawn(self._deauthorize(key), name=f"deauthorize-{key}")
-            else:
+            elif self.cfg.suspend_on_invalid_id:
                 self._spawn(self._suspend_after_invalid(key), name=f"suspend-{key}")
 
     async def _tx_update(

@@ -51,3 +51,12 @@ class Edition4AuthorizationTest(unittest.TestCase):
             "C57: the remote start sends no AuthorizeRequest",
             "C57: the station does not start charging",
         )
+
+    def test_c15_edition4_keeps_the_transaction_running(self) -> None:
+        self.assert_passes(
+            "TC_C_15_CS",
+            4,
+            "C15: no Deauthorized event is sent",
+            "C15: no ChargingStateChanged event reports SuspendedEVSE",
+            "C15: the transaction is still running",
+        )
