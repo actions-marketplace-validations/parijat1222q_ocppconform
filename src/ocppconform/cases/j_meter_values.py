@@ -255,6 +255,9 @@ async def tc_j_07_cs(ctx: CaseContext) -> None:
     event = started[-1] if started else {}
     ctx.check("the Started event carries meterValue", bool(event.get("meterValue")), f"Started={event}")
     ctx.check_equal("its sampled values have context Transaction.Begin", (_contexts(event) or [None])[0], "Transaction.Begin")
+    if ctx.part6_edition >= 4:
+        # Edition 4's added post-scenario rule for this case.
+        _check_no_ev_location(ctx, "J07")
 
 
 @_j(
