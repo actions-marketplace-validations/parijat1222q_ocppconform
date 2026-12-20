@@ -266,11 +266,13 @@ class ConnectorResetTest(unittest.TestCase):
         async def scenario():
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
             cp.transactions[(1, 1)] = Transaction(transaction_id="TX-1", evse_id=1, connector_id=1)
+            cp.auth_state[(1, 1)] = ("Accepted", cp.cfg.valid_id_token)
             answer = await cp.reset_connector(1, 1)
             return cp, answer
 
         cp, answer = asyncio.run(scenario())
         self.assertNotIn((1, 1), cp.transactions)
+        self.assertIsNone(cp.auth_status, "the authorization the session left is still standing")
         self.assertEqual(cp.connector_status.get((1, 1)), "Available")
         self.assertEqual(answer.get("connectorStatus"), "Available")
 
