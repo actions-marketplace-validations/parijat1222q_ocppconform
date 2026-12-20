@@ -162,12 +162,27 @@ class ExternalChargePoint:
         }
     )
 
+    #: The reason for a member whose generic one would be vague. "Not visible to a CSMS" invites
+    #: the reader to look for a substitute, and for some of these there is none: the message has
+    #: to say that, or the next person spends an afternoon building one that cannot exist.
+    STATION_INTERNAL_REASONS = {
+        "installed": (
+            "the case reads the station's installed certificates, and a CSMS can only ask for "
+            "roots and V2G certificate chains: GetInstalledCertificateIds has no "
+            "ChargingStationCertificate type, so which station certificate is installed cannot be "
+            "read from the CSMS side at all"
+        ),
+    }
+
     def __getattr__(self, name: str):
         # Underscore names are the interpreter's and the libraries': a probe for one of
         # those is not a case reading the station, so it stays an ordinary AttributeError.
         if name.startswith("_"):
             raise AttributeError(name)
         if name in type(self).STATION_INTERNAL:
+            specific = type(self).STATION_INTERNAL_REASONS.get(name)
+            if specific:
+                raise StationInternal(specific)
             raise StationInternal(
                 f"the case reads the station's own {name!r}, which lives inside the charge point "
                 "and is not visible to a CSMS"

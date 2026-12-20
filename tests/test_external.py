@@ -1222,3 +1222,82 @@ class FaultInjectionCaseTest(unittest.TestCase):
         self.assertEqual("skip", case_result.status, case_result.error)
         self.assertIn("injects a station fault", case_result.error or "")
         self.assertNotIn("reads the station's own", case_result.error or "")
+
+
+class InstalledCertificatesOnTheWireTest(unittest.TestCase):
+    """A certificate is looked for in the station's own listing, against what the CSMS signed.
+
+    The listing is the observation and the serial is the expectation: the station answers
+    GetInstalledCertificateIds and the CSMS knows which certificate it signed. A case that
+    took both from the station would agree with itself however wrong the station was, so the
+    test asks for a serial the station does not hold and requires the case to fail and say
+    what it did find.
+    """
+
+    @staticmethod
+    def _case(case_id: str, run) -> Case:
+        return Case(id=case_id, title=case_id, part6="test", purpose="test", run=run)
+
+    def test_a_certificate_the_station_does_not_list_fails_and_names_the_listing(self) -> None:
+        async def missing(ctx) -> None:
+            listed = await common.installed_certificate_serials(ctx, "CSMSRootCertificate")
+            ctx.check(
+                "the certificate is stored as CSMSRootCertificate",
+                "DEADBEEF" in listed,
+                f"the CSMS shipped serial DEADBEEF; the station lists {listed or 'no CSMSRootCertificate'}",
+            )
+
+        async def main():
+            runner = SuiteRunner(case_timeout=20)
+            url = "ws://127.0.0.1:9481/CP001"
+            cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
+
+            async def station() -> None:
+                await asyncio.sleep(0.5)
+                await cp.connect(url)
+                await cp.boot()
+
+            case = self._case("TC_X_10_CS", missing)
+            task = asyncio.create_task(station())
+            try:
+                return await runner.run_external([case], url, connect_timeout=20)
+            finally:
+                task.cancel()
+                await cp.close()
+
+        result = asyncio.run(main())
+        case_result = result.cases[0]
+        self.assertEqual("fail", case_result.status, case_result.error)
+        failed = [check for check in case_result.checks if not check.ok]
+        self.assertTrue(failed, case_result.checks)
+        self.assertIn("DEADBEEF", failed[0].detail or "")
+        self.assertIn("station lists", failed[0].detail or "")
+
+    def test_the_station_certificate_reason_says_no_substitute_exists(self) -> None:
+        """A CSMS cannot ask which charging-station certificate is installed, and the skip says so."""
+
+        async def reads_installed(ctx) -> None:
+            ctx.check("the certificate is installed", bool(ctx.cp.installed), "no installed store")
+
+        async def main():
+            runner = SuiteRunner(case_timeout=20)
+            url = "ws://127.0.0.1:9482/CP001"
+            cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
+
+            async def station() -> None:
+                await asyncio.sleep(0.5)
+                await cp.connect(url)
+                await cp.boot()
+
+            case = self._case("TC_X_12_CS", reads_installed)
+            task = asyncio.create_task(station())
+            try:
+                return await runner.run_external([case], url, connect_timeout=20)
+            finally:
+                task.cancel()
+                await cp.close()
+
+        result = asyncio.run(main())
+        case_result = result.cases[0]
+        self.assertEqual("skip", case_result.status, case_result.error)
+        self.assertIn("no ChargingStationCertificate type", case_result.error or "")

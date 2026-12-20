@@ -471,6 +471,28 @@ async def authorized(
     return status
 
 
+async def installed_certificate_serials(ctx: CaseContext, certificate_type: str) -> list[str]:
+    """The serials the station lists for one certificate type, asked over the wire.
+
+    A CSMS reads a station's certificate store with GetInstalledCertificateIds and nothing
+    else, so that answer is the observation. What it is compared against has to come from the
+    CSMS side - the certificate the CSMS signed, or the root it shipped - or the case would be
+    hashing the station's own claim and would agree with itself however wrong the station is.
+
+    Serials are hexadecimal and the schema does not fix their case, so both sides are
+    compared upper-cased: a station that emits lowercase hex is conformant.
+    """
+    response = await ctx.send("GetInstalledCertificateIds", {"certificateType": [certificate_type]})
+    serials: list[str] = []
+    for chain in response.get("certificateHashDataChain") or []:
+        if chain.get("certificateType") != certificate_type:
+            continue
+        serial = (chain.get("certificateHashData") or {}).get("serialNumber")
+        if serial:
+            serials.append(str(serial).upper())
+    return serials
+
+
 def ev_connected(ctx: CaseContext) -> bool:
     """Whether a cable is in the connector this case drives.
 
