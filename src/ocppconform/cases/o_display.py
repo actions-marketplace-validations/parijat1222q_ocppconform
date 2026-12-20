@@ -565,7 +565,8 @@ async def run_o_17_cs(ctx: CaseContext) -> None:
     ctx.check_equal(
         "O17: SetDisplayMessageResponse status is NotSupportedPriority", response.get("status"), "NotSupportedPriority"
     )
-    ctx.check("O17: the station holds no such message", 17 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}")
+    held = await _held(ctx)
+    ctx.check("O17: the station holds no such message", 17 not in held, f"held={sorted(held)}")
 
 
 @case(

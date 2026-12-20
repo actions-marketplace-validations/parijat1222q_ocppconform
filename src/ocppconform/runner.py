@@ -712,7 +712,11 @@ class SuiteRunner:
                         if self.cp_config.variable_instances.get(key) != value
                     },
                 }
-                await cp.apply_case_configuration(wanted)
+                # A configure hook that changes something other than a variable - the
+                # priorities a display supports, the formats it shows - leaves nothing to set,
+                # and a GetVariables with no names in it is a request the schema forbids.
+                if wanted:
+                    await cp.apply_case_configuration(wanted)
             if getattr(cp, "clear_auth_cache", False) and _needs_csms_authorization(case, self.cp_config):
                 # A station that answers from its own cache never asks the CSMS, and the
                 # case is written for the CSMS's answer. Only when the run asked for it.
@@ -928,7 +932,11 @@ class SuiteRunner:
                         if self.cp_config.variable_instances.get(key) != value
                     },
                 }
-                await cp.apply_case_configuration(wanted)
+                # A configure hook that changes something other than a variable - the
+                # priorities a display supports, the formats it shows - leaves nothing to set,
+                # and a GetVariables with no names in it is a request the schema forbids.
+                if wanted:
+                    await cp.apply_case_configuration(wanted)
             ctx = CaseContext(
                 case, csms, cp, self.schemas, frames_start, csms.trace,
                 part6_edition=self.part6_edition,

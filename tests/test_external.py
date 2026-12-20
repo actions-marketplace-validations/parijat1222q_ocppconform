@@ -1028,3 +1028,29 @@ class ExternalDisplayMessageCaseTest(unittest.TestCase):
         self.assertEqual(item.status, "fail", item.error)
         self.assertIn("O12: the station holds the new content", {check.name for check in item.failed_checks})
 
+    def test_the_unsupported_priority_case_runs_with_the_capability_the_run_declares(self) -> None:
+        # The case reads the priorities the run declares, so the station the suite was told
+        # about and the station that dialled in have to be the same one: a display with two
+        # priorities, and NormalCycle is the third.
+        declared = replace(ChargePointConfig(identity="CP001"), display_priorities=("AlwaysFront", "InFront"))
+        result = run_external_against_reference_station(
+            find(["TC_O_17_CS"]), port=9484, station_config=declared, runner_config=declared
+        )
+        item = result.cases[0]
+        failed = [(check.name, check.detail) for check in item.checks if not check.ok]
+        self.assertEqual(item.status, "pass", f"{item.error} {failed}")
+        self.assertIn("O17: the station holds no such message", {check.name for check in item.checks})
+
+    def test_a_station_that_accepts_the_unsupported_priority_fails_the_case(self) -> None:
+        declared = replace(ChargePointConfig(identity="CP001"), display_priorities=("AlwaysFront", "InFront"))
+        result = run_external_against_reference_station(
+            find(["TC_O_17_CS"]),
+            port=9485,
+            station_config=declared,
+            runner_config=declared,
+            station_faults=("display_unsupported_priority_accepted",),
+        )
+        item = result.cases[0]
+        self.assertEqual(item.status, "fail", item.error)
+        self.assertIn("O17: the station holds no such message", {check.name for check in item.failed_checks})
+
