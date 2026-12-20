@@ -1433,7 +1433,14 @@ async def tc_b_41_cs(ctx: CaseContext) -> None:
         before,
     )
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token, 2, 1)
-    await ctx.settle(0.7)
+    # Errata 2026-11 6.2.4 carries the same clarification as 6.2.2: the station may reboot once the
+    # transactions have ended, or once the cables are out if it waits for that. The case looked
+    # only for the first and called the second a missing reboot.
+    rebooted = await _wait_for_scheduled_reset(ctx, 2.0)
+    if not rebooted:
+        for evse in (1, 2):
+            await ctx.cp.unplug(evse, 1)
+        rebooted = await _wait_for_scheduled_reset(ctx, 2.0)
     reasons = _reset_reasons(ctx)
     ctx.check_equal(
         "after both transactions end the station reboots with reason ScheduledReset",
