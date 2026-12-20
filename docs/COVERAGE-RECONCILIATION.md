@@ -359,3 +359,22 @@ passed all ten. All ten now check it against the configuration the case itself s
 (`AlignedDataCtrlr.Measurands` for the clock-aligned cases, `TxEndedMeasurands` for the Ended ones,
 and the three `SampledDataCtrlr` lists for the transaction cases), with an omitted measurand read as
 `Energy.Active.Import.Register` per the same sentence.
+
+**The J block's timestamp rule.** The clock-aligned post-scenario in both editions says: "The
+intervals between the timestamps of the received Meter Value messages must equal the configured
+value at AlignedDataInterval. However it is allowed to send multiple Meter Value messages per
+configured interval, in case the amount of measured data is too much for one message. But the
+timestamp of these messages must all be the same." The rule is about the sequence of distinct
+timestamps: messages carrying one interval's data share one timestamp, and consecutive intervals are
+one configured interval apart. The reference station now takes one timestamp for the whole
+clock-aligned tick and uses it for every message in that tick; before, it stamped each connector's
+message separately, which at the station's second-precision stamps usually landed on the same value
+by luck rather than by design - a reader who looks at the old code will see two `utc_now()` calls
+and assume they were harmless, and they were only harmless because the station's stamps are whole
+seconds. A station with finer stamps would have failed the rule without anything noticing. TC_J_01_CS asserts both halves, with the tolerance stated in the case
+(0.35s around the configured interval) rather than left to a settle.
+
+The sentence is boilerplate reused across cases, and the interval that applies is the one each case
+configures: `AlignedDataCtrlr.Interval` for the clock-aligned cases, `SampledDataTxUpdatedInterval`
+for the sampled-value ones. The TransactionEventRequest wording appears in clock-aligned cases too,
+which reads oddly but does not change that.

@@ -2366,6 +2366,11 @@ class ReferenceChargePoint:
                 continue
             if self.faults.on("no_clock_aligned_meter_values"):
                 continue
+            # One timestamp for the whole tick: Part 6's clock-aligned post-scenario requires
+            # that the messages carrying one interval's data "must all be the same" timestamp,
+            # because otherwise the CSMS reads two messages for one interval as two intervals.
+            # Stamping each connector's message separately produced exactly that.
+            tick_stamp = utc_now()
             for evse_id, connector_id in self.cfg.connectors:
                 energy_wh = getattr(self.evs.get((evse_id, connector_id)), "energy_wh", 0)
                 values = [
@@ -2378,7 +2383,7 @@ class ReferenceChargePoint:
                 if self.faults.on("clock_aligned_wrong_context"):
                     for value in values:
                         value["context"] = "Sample.Periodic"
-                meter_value = [{"timestamp": utc_now(), "sampledValue": values}]
+                meter_value = [{"timestamp": tick_stamp, "sampledValue": values}]
                 key = (evse_id, connector_id)
                 if self.cfg.clock_aligned_on_transaction_event:
                     # The document's other path for the same values: a TransactionEventRequest

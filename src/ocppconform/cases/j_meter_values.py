@@ -102,6 +102,42 @@ def _check_measurands(
     )
 
 
+def _check_tick_timestamps(
+    ctx: CaseContext, label: str, payloads: list[dict], component: str, variable: str, *, tolerance: float = 0.35
+) -> None:
+    """One interval's messages share one timestamp, and the intervals are the configured one.
+
+    Both editions' clock-aligned post-scenario: "The intervals between the timestamps of the
+    received Meter Value messages must equal the configured value at AlignedDataInterval. However
+    it is allowed to send multiple Meter Value messages per configured interval ... But the
+    timestamp of these messages must all be the same." The second sentence is the observable one:
+    two messages for one interval stamped a few milliseconds apart read as two intervals, so no two
+    distinct timestamps may sit closer together than half the interval. The window is stated here
+    rather than left to a settle: the station's own tick is what the timestamps come from, and the
+    tolerance covers scheduling, not a different interval.
+    """
+    interval = float(ctx.cp.device_model.get_int(component, variable, 0) or 0)
+    stamps = sorted(
+        {
+            common.parse_timestamp(meter.get("timestamp"))
+            for payload in payloads
+            for meter in payload.get("meterValue") or []
+            if meter.get("timestamp")
+        }
+        - {None}
+    )
+    gaps = [(later - earlier).total_seconds() for earlier, later in zip(stamps, stamps[1:])]
+    ctx.check(
+        f"{label}: the messages of one interval share a timestamp and the intervals are "
+        f"{component}.{variable}",
+        bool(stamps)
+        and interval > 0
+        and all(gap >= interval * 0.5 for gap in gaps)
+        and all(abs(gap - interval) <= tolerance for gap in gaps),
+        f"distinct timestamps={[stamp.isoformat() for stamp in stamps]} gaps={gaps} interval={interval}",
+    )
+
+
 def _first_context(payload: dict) -> str | None:
     """The context of sampledValue[0], which is the one the clock-aligned cases name.
 
@@ -162,6 +198,7 @@ async def tc_j_01_cs(ctx: CaseContext) -> None:
     )
     clocked = next((p for p in values if _first_context(p) == "Sample.Clock"), {})
     _check_measurands(ctx, "J01", clocked, "AlignedDataCtrlr", "Measurands")
+    _check_tick_timestamps(ctx, "J01", values, "AlignedDataCtrlr", "Interval")
     if ctx.part6_edition >= 4:
         # Edition 4 deleted the NotifyEvent FiscalMetering validation and the NotifyEvent
         # post-scenario check from this case, and added the sampledValue location rule.

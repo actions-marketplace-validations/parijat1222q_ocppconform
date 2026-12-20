@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import unittest
 
+from ocppconform.trace import utc_now
 from ocppconform.cp import ReferenceChargePoint
 
 
@@ -156,4 +157,43 @@ class ConfiguredMeasurandTest(unittest.TestCase):
             case.status,
             "the case configures Energy.Active.Import.Register and the station reports Current.Import, "
             f"so no sampled value carries the configured measurand: {[(x.name, x.detail[:160]) for x in case.checks if x.ok]}",
+        )
+
+
+class SplitsTheTickStation(ReferenceChargePoint):
+    """Stamps each message of one interval a fraction of a second apart.
+
+    Part 6's clock-aligned post-scenario requires that the messages carrying one interval's data
+    "must all be the same" timestamp, because otherwise the CSMS reads two messages for one
+    interval as two intervals.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._tick = 0
+
+    async def _send(self, action: str, payload: dict) -> dict:
+        if action == "MeterValues":
+            for meter in payload.get("meterValue") or []:
+                self._tick += 1
+                meter["timestamp"] = _shift(utc_now(), self._tick * 0.2)
+        return await super()._send(action, payload)
+
+
+def _shift(stamp: str, seconds: float) -> str:
+    from datetime import datetime, timedelta, timezone
+
+    parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    return (parsed + timedelta(seconds=seconds)).astimezone(timezone.utc).isoformat()
+
+
+class TickTimestampTest(unittest.TestCase):
+    def test_j01_fails_a_station_that_splits_one_interval_across_timestamps(self) -> None:
+        result = run_with_station("TC_J_01_CS", SplitsTheTickStation, 3)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "two messages for one interval are stamped apart, which the document forbids; before "
+            f"the check existed the case passed it: {[(x.name, x.detail[:160]) for x in case.checks if x.ok]}",
         )
