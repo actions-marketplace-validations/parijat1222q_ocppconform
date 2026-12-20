@@ -466,6 +466,26 @@ class ExternalChargePoint:
                 return None
             await asyncio.sleep(0.1)
 
+    async def unplug(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        """The EV is disconnected from the EVSE."""
+        rig = self._rig("removing a cable from the charge point")
+        rig.unplug(evse_id or 1, connector_id or 1)
+
+    async def disconnect(self, reason: str = "test") -> None:
+        """The connection drops the way a network outage would; the cable stays in."""
+        rig = self._rig("dropping the charge point's connection")
+        rig.disconnect()
+
+    async def apply_local_generation(self, limit: float, *, source: str = "EMS") -> int:
+        """An external system reports the power available locally."""
+        rig = self._rig("reporting locally available power to the charge point")
+        return int(rig.local_generation(float(limit)).get("profiles", 0))
+
+    def generate_external_constraint(self, limit: float | None = None) -> int:
+        """Install the station's external-constraint profile, as an EMS limit would."""
+        rig = self._rig("reporting an external constraint to the charge point")
+        return int(rig.external_constraint(float(limit or 0)).get("profiles", 0))
+
     async def start_energy_transfer(
         self, evse_id: int | None = None, connector_id: int | None = None
     ) -> None:

@@ -86,6 +86,18 @@ class ActionClient:
     def plug_out(self, evse_id: int, connector_id: int) -> dict:
         return self._call("POST", f"/connectors/{evse_id}/{connector_id}/plug-out")
 
+    def unplug(self, evse_id: int, connector_id: int) -> dict:
+        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/unplug")
+
+    def disconnect(self) -> dict:
+        return self._call("POST", "/disconnect")
+
+    def local_generation(self, limit: float) -> dict:
+        return self._call("POST", "/local-generation", {"limit": limit})
+
+    def external_constraint(self, limit: float) -> dict:
+        return self._call("POST", "/external-constraint", {"limit": limit})
+
     def present_token(self, token: str) -> dict:
         return self._call("POST", "/tokens", {"token": token})
 
@@ -186,12 +198,32 @@ class _Handler(BaseHTTPRequestHandler):
             if action == "start-energy-transfer":
                 self._run(lambda: station.start_energy_transfer(evse_id, connector_id))
                 return
+            if action == "unplug":
+                self._run(lambda: station.unplug(evse_id, connector_id))
+                return
             if action == "suspend":
                 self._run(lambda: station.suspend_evse(evse_id, connector_id))
                 return
             if action == "resume":
                 self._run(lambda: station.resume_evse(evse_id, connector_id))
                 return
+        if parts == ["disconnect"]:
+            self._run(lambda: station.disconnect())
+            return
+        if parts == ["local-generation"]:
+            limit = self._body().get("limit")
+            if limit is None:
+                self._reply(400, {"error": "a limit in watts is required"})
+                return
+            self._run(lambda: station.apply_local_generation(float(limit)))
+            return
+        if parts == ["external-constraint"]:
+            limit = self._body().get("limit")
+            if limit is None:
+                self._reply(400, {"error": "a limit in watts is required"})
+                return
+            self._run(lambda: station.generate_external_constraint(float(limit)))
+            return
         if len(parts) == 3 and parts[0] == "parking-bay":
             evse_id, action = int(parts[1]), parts[2]
             if action == "enter":

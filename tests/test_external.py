@@ -458,8 +458,9 @@ class ExternalRunStationMemberTest(unittest.TestCase):
 
         # auth_status and start_energy_transfer are no longer in this list: the driver answers
         # both, so a case that reads them runs instead of skipping. They are checked below.
+        # unplug is gone from this list too: the driver has it now, so the case reaches the
+        # rig and skips because this run has none, which the assertion below checks.
         expected = {
-            "TC_X_01_CS": "unplug",
             "TC_X_02_CS": "transaction",
         }
         result = self._run(
@@ -479,6 +480,8 @@ class ExternalRunStationMemberTest(unittest.TestCase):
             self.assertNotIn("AttributeError", item.error or "")
         # The two the driver now answers: the auth_status case runs and its check decides, and
         # the energy-transfer case gets as far as the rig, which this run has none of.
+        self.assertEqual("skip", by_id["TC_X_01_CS"].status)
+        self.assertIn("action API", (by_id["TC_X_01_CS"].error or ""))
         self.assertNotIn("auth_status", by_id["TC_X_03_CS"].error or "")
         self.assertEqual("fail", by_id["TC_X_03_CS"].status)
         self.assertEqual("skip", by_id["TC_X_04_CS"].status)
@@ -846,3 +849,40 @@ class EmptyGetVariablesTest(unittest.TestCase):
         cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
         self.assertEqual(asyncio.run(cp._read_variables([])), {})
         self.assertEqual(sent, [], "an empty getVariableData is not a legal GetVariablesRequest")
+
+
+class GroupAEndpointTest(unittest.TestCase):
+    """The four Group A endpoints, each a thin call over a station method that already exists."""
+
+    def _client(self):
+        from ocppconform.actions import ActionClient
+
+        calls: list[tuple] = []
+        client = ActionClient("http://rig.example")
+
+        def fake_call(method, path, payload=None):
+            calls.append((method, path, payload))
+            return {}
+
+        client._call = fake_call  # type: ignore[assignment]
+        return client, calls
+
+    def test_unplug_calls_the_connector_endpoint(self):
+        client, calls = self._client()
+        client.unplug(1, 2)
+        self.assertEqual(calls, [("POST", "/connectors/1/2/unplug", None)])
+
+    def test_disconnect_calls_the_station_endpoint(self):
+        client, calls = self._client()
+        client.disconnect()
+        self.assertEqual(calls, [("POST", "/disconnect", None)])
+
+    def test_local_generation_carries_the_limit(self):
+        client, calls = self._client()
+        client.local_generation(4000.0)
+        self.assertEqual(calls, [("POST", "/local-generation", {"limit": 4000.0})])
+
+    def test_external_constraint_carries_the_limit(self):
+        client, calls = self._client()
+        client.external_constraint(2500.0)
+        self.assertEqual(calls, [("POST", "/external-constraint", {"limit": 2500.0})])

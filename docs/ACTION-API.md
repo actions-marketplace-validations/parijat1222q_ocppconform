@@ -29,6 +29,11 @@ that action at all, and the case then skips with that reason.
 | POST | `/connectors/{evse}/{connector}/resume` | resume it |
 | POST | `/parking-bay/{evse}/enter` | the EV drives into the bay |
 | POST | `/parking-bay/{evse}/leave` | and out again |
+| POST | `/connectors/{evse}/{connector}/unplug` | the EV disconnects from the EVSE; the same act as plug-out, named for the cases that speak of unplugging |
+| POST | `/disconnect` | the station's connection drops, as a network outage would; the cable stays in |
+| POST | `/connectors/{evse}/{connector}/start-energy-transfer` | the EV starts transferring energy on that connector |
+| POST | `/local-generation` | an EMS reports the power available locally: `{"limit": 4000}` in watts |
+| POST | `/external-constraint` | an EMS limits the station: `{"limit": 2500}` in watts |
 
 Per connector, not per station: a station with two connectors gets two plug-in actions,
 which is what the procedure asks for.
