@@ -159,6 +159,11 @@ def utc_now(offset_s: float = 0.0) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def utc_stamp(moment: datetime) -> str:
+    """The wire format for an absolute moment, in the same shape as :func:`utc_now`."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 @dataclass
 class ChargePointConfig:
     """Structural facts about the charge point under test."""
@@ -1894,7 +1899,7 @@ class ReferenceChargePoint:
         """A sampled value, in the type both documents' schemas give it: a number."""
         return round(value, 1)
 
-    def _meter_values(self, transaction: Transaction | None, context: str) -> list[dict]:
+    def _meter_values(self, transaction: Transaction | None, context: str, stamp: str | None = None) -> list[dict]:
         if transaction is None:
             return []
         if context == "Transaction.Begin":
@@ -1922,7 +1927,7 @@ class ReferenceChargePoint:
             ):
                 sampled["signedMeterValue"] = self._signed_meter_value(f"{value:.1f}")
             values.append(sampled)
-        return [{"timestamp": utc_now(), "sampledValue": values}]
+        return [{"timestamp": stamp or utc_now(), "sampledValue": values}]
 
     def _signed_meter_value(self, reading: str) -> dict:
         """A structurally valid signedMeterValue block.
@@ -2363,9 +2368,21 @@ class ReferenceChargePoint:
         self._spawn(self._aligned_loop(interval), name="cp-aligned")
 
     async def _aligned_loop(self, interval: int) -> None:
-        """MeterValues with context Sample.Clock, and the matching FiscalMetering events."""
+        """MeterValues with context Sample.Clock, and the matching FiscalMetering events.
+
+        Stamped with the interval each tick belongs to, for the reason given in
+        :meth:`_meter_loop`: a loop that wakes late must not read as a station reporting the
+        wrong interval.
+        """
+        loop = asyncio.get_running_loop()
+        base = datetime.now(timezone.utc)
+        deadline = loop.time() + interval
+        index = 1
         while not self._closing:
-            await asyncio.sleep(interval)
+            await self._tick_sleep(deadline)
+            tick_stamp = utc_stamp(base + timedelta(seconds=interval * index))
+            deadline += interval
+            index += 1
             if self.registration_status != "Accepted":
                 continue
             measurands = self.device_model.get_list("AlignedDataCtrlr", "Measurands")
@@ -2377,7 +2394,6 @@ class ReferenceChargePoint:
             # that the messages carrying one interval's data "must all be the same" timestamp,
             # because otherwise the CSMS reads two messages for one interval as two intervals.
             # Stamping each connector's message separately produced exactly that.
-            tick_stamp = utc_now()
             for evse_id, connector_id in self.cfg.connectors:
                 energy_wh = getattr(self.evs.get((evse_id, connector_id)), "energy_wh", 0)
                 values = [
@@ -2421,18 +2437,44 @@ class ReferenceChargePoint:
         ]
         await self._send("NotifyEvent", {"generatedAt": utc_now(), "seqNo": 0, "tbc": False, "eventData": event_data})
 
+    async def _tick_sleep(self, deadline: float) -> None:
+        """Wait for the next tick of a meter loop.
+
+        The one place a meter loop's lateness enters the station, and it waits for an
+        absolute deadline rather than sleeping the interval, so a loop that comes back late
+        does not push every later tick further out.
+        """
+        await asyncio.sleep(max(0.0, deadline - asyncio.get_running_loop().time()))
+
     async def _meter_loop(self, key: tuple[int, int], interval: int) -> None:
+        """Periodic values on the configured cadence, stamped with the interval they report.
+
+        The timestamp is the interval this message belongs to, not the moment the loop got
+        round to sending it. Stamping the wake time makes the station's report a function of
+        the machine: a loop that comes back a second late turns one configured interval into
+        a two-second gap in the timestamps, and TC_J_09_CS reads that - correctly - as a
+        station reporting the wrong interval. A real station reports the interval it covers,
+        and when the loop fell behind, the ticks it missed go out at once, each with its own
+        interval, so consecutive stamps stay exactly one interval apart.
+        """
+        loop = asyncio.get_running_loop()
+        base = datetime.now(timezone.utc)
+        deadline = loop.time() + interval
+        index = 1
         while self.transactions.get(key) is not None:
-            await asyncio.sleep(interval)
+            await self._tick_sleep(deadline)
             transaction = self.transactions.get(key)
             if transaction is None:
                 return
+            stamp = utc_stamp(base + timedelta(seconds=interval * index))
+            deadline += interval
+            index += 1
             transaction.energy_wh += 10.0
             await self._tx_update(
                 key,
                 "ChargingStateChanged" if self.faults.on("periodic_values_wrong_trigger") else "MeterValuePeriodic",
                 self._charging_state_now(key),
-                meter_values=self._meter_values(transaction, "Sample.Periodic"),
+                meter_values=self._meter_values(transaction, "Sample.Periodic", stamp=stamp),
             )
 
     # ------------------------------------------------------- physical actions
