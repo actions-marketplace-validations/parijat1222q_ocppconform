@@ -212,7 +212,11 @@ class _Handler(BaseHTTPRequestHandler):
                 self._run(lambda: station.unplug(evse_id, connector_id))
                 return
             if action == "suspend":
-                self._run(lambda: station.suspend_evse(evse_id, connector_id))
+                # The EV stops taking energy, so the state is SuspendedEV: Part 2 defines
+                # SuspendedEV as "the EVSE is offering energy but the EV is not taking any" and
+                # SuspendedEVSE as "the EVSE is not offering energy". Suspending the EVSE here
+                # made every case that asks for the EV side report the other actor's state.
+                self._run(lambda: station.suspend_ev(evse_id, connector_id))
                 return
             if action == "resume":
                 self._run(lambda: station.resume_evse(evse_id, connector_id))

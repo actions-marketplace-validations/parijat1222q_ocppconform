@@ -1105,10 +1105,15 @@ def _check_energy_cap(
         # by the metering use cases, not by this one, so a station that reports no register around
         # the invalidation has not broken anything this case may accuse it of: the cap cannot be
         # measured and the case cannot conclude either way.
-        ctx.skip(
-            "the station reported no Energy.Active.Import.Register around the invalidation, so the "
-            f"cap of {max_energy} Wh cannot be measured (registers before={before}, after={later})"
+        # A note, not a skip: the other checks in this case do not depend on the register, and a
+        # skip here would swallow them - including a station fault the case is there to catch.
+        ctx.check(
+            "note: the energy cap could not be measured: the station reported no "
+            "Energy.Active.Import.Register around the invalidation",
+            True,
+            f"the cap of {max_energy} Wh cannot be measured (registers before={before}, after={later})",
         )
+        return
     delivered = later - before
     ctx.check(
         f"{label}: the energy delivered after the invalid id is at most MaxEnergyOnInvalidId",
