@@ -14,6 +14,7 @@ from dataclasses import replace
 
 from ..case import CaseAborted, CaseContext, case
 from ..device_model import MANDATORY_VARIABLES, LIST_TYPES
+from ..external import ActionUnavailable
 from ..faults import FaultSpec
 from ..netprofile import RESERVED_SLOT, leave_slot_usable
 from ..tls import ServerOptions
