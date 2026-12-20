@@ -527,7 +527,6 @@ def run_external_against_reference_station(
             faults=Faults(names=frozenset(station_faults)) if station_faults else None,
         )
 
-    
         async def station() -> None:
             await asyncio.sleep(0.5)
             await cp.connect(url)
@@ -1065,3 +1064,60 @@ class ExternalDisplayMessageCaseTest(unittest.TestCase):
         self.assertIn("O19: the station holds no such message", {check.name for check in item.failed_checks})
 
 
+def run_external_21_against_reference_station(
+    cases: list[Case], port: int, *, station_faults: tuple[str, ...] = ()
+):
+    """The same, for the 2.1 case list and the 2.1 station."""
+
+    async def main():
+        from ocppconform import runner21
+        from ocppconform.cp21 import ChargePoint21Config, ReferenceChargePoint21
+        from ocppconform.faults import Faults
+
+        runner = runner21.SuiteRunner21(case_timeout=30, cp_config=ChargePoint21Config(identity="CP001"))
+        url = f"ws://127.0.0.1:{port}/CP001"
+        cp = ReferenceChargePoint21(
+            ChargePoint21Config(identity="CP001"),
+            faults=Faults(names=frozenset(station_faults)) if station_faults else None,
+        )
+
+        async def station() -> None:
+            await asyncio.sleep(0.5)
+            await cp.connect(url)
+            await cp.boot()
+
+        task = asyncio.create_task(station())
+        try:
+            return await runner.run_external(cases, url, connect_timeout=20)
+        finally:
+            task.cancel()
+            await cp.close()
+
+    return asyncio.run(main())
+
+
+class ExternalDisplayLanguageCaseTest(unittest.TestCase):
+    """TC_O_100_CS is a 2.1 case, and it reads the station's messages the same way."""
+
+    @staticmethod
+    def _case(case_id: str) -> list[Case]:
+        from ocppconform.cases21 import all_cases21
+
+        return [case for case in all_cases21() if case.id == case_id]
+
+    def test_the_language_case_runs_and_reads_the_station_report(self) -> None:
+        result = run_external_21_against_reference_station(self._case("TC_O_100_CS"), port=9487)
+        item = result.cases[0]
+        failed = [(check.name, check.detail) for check in item.checks if not check.ok]
+        self.assertEqual(item.status, "pass", f"{item.error} {failed}")
+        self.assertIn("O100: the station holds no such message", {check.name for check in item.checks})
+
+    def test_a_station_that_accepts_the_unsupported_language_fails_the_case(self) -> None:
+        result = run_external_21_against_reference_station(
+            self._case("TC_O_100_CS"),
+            port=9488,
+            station_faults=("display_unsupported_language_accepted",),
+        )
+        item = result.cases[0]
+        self.assertEqual(item.status, "fail", item.error)
+        self.assertIn("O100: the station holds no such message", {check.name for check in item.failed_checks})

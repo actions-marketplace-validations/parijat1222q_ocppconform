@@ -708,7 +708,6 @@ async def tc_o_100_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "O100: SetDisplayMessageResponse status is LanguageNotSupported", response.get("status"), "LanguageNotSupported"
     )
-    ctx.check(
-        "O100: the station holds no such message", 100 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}"
-    )
+    held = await _twin._held(ctx)
+    ctx.check("O100: the station holds no such message", 100 not in held, f"held={sorted(held)}")
     check_station_payloads(ctx, "tc_o_100_cs_21")
