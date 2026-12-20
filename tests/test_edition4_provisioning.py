@@ -8,7 +8,10 @@ which is what fails before the assertion is written.
 from __future__ import annotations
 
 import asyncio
+import asyncio
 import unittest
+
+from ocppconform.cp import ReferenceChargePoint
 
 
 class Edition4ProvisioningTest(unittest.TestCase):
@@ -77,4 +80,55 @@ class Edition4ProvisioningTest(unittest.TestCase):
     def test_b53_edition4_applies_the_variable_rule_set(self) -> None:
         self.assert_passes(
             "TC_B_53_CS", 4, "B53: every reported component/variable follows Edition 4's rule set"
+        )
+
+
+def run_with_station(case_id: str, station, edition: int):
+    """Run one case against a station that answers differently from the reference one."""
+    import asyncio
+
+    from ocppconform.cases import find
+    from ocppconform.runner import SuiteRunner
+
+    class Runner(SuiteRunner):
+        cp_class = station
+
+    return asyncio.run(Runner(case_timeout=60, part6_edition=edition).run(find([case_id])))
+
+
+class WaitsForTheCableStation(ReferenceChargePoint):
+    """Reboots for a scheduled reset only once the cable is out.
+
+    Errata 2026-11 6.2.2 gives the station that choice: when the reset because the transaction
+    ended does not come within the configured long operation timeout, the test system takes the
+    cable out (steps 4 and 5) and the station reboots then.
+    """
+
+    async def _reboot_when_idle(self, reason: str) -> None:
+        while self.transactions or any(ev.connected for ev in self.evs.values()):
+            await asyncio.sleep(0.02)
+        await self._reboot(reason)
+
+
+class ScheduledResetTimingTest(unittest.TestCase):
+    def test_b21_passes_a_station_that_reboots_once_the_cable_is_out(self) -> None:
+        result = run_with_station("TC_B_21_CS", WaitsForTheCableStation, 3)
+        case = result.cases[0]
+        self.assertEqual(
+            "pass",
+            case.status,
+            "the erratum's second branch has the station reboot after the cable comes out; the "
+            "case looked for the reboot 0.6s after the stop and called it missing: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+
+    def test_b41_passes_a_station_that_reboots_once_the_cables_are_out(self) -> None:
+        result = run_with_station("TC_B_41_CS", WaitsForTheCableStation, 3)
+        case = result.cases[0]
+        self.assertEqual(
+            "pass",
+            case.status,
+            "both transactions have ended, so the erratum's second branch is the station waiting "
+            "for the cables; the case called that a missing reboot: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
         )

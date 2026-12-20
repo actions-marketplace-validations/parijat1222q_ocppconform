@@ -1104,6 +1104,24 @@ def _reset_reasons(ctx: CaseContext) -> list:
     return [(f.payload or {}).get("reason") for f in ctx.cp_calls("BootNotification")]
 
 
+async def _wait_for_scheduled_reset(ctx: CaseContext, timeout: float) -> bool:
+    """Whether the station has rebooted for the scheduled reset within the timeout.
+
+    Errata 2026-11 6.2.2 has the test system wait the configured long operation timeout for the
+    station to reset because the transaction ended, and only then take the cable out. A station
+    that reboots a moment later than the case looked used to read as one that never rebooted.
+    """
+    deadline = 0.0
+    while deadline < timeout:
+        reasons = _reset_reasons(ctx)
+        if reasons and reasons[-1] == "ScheduledReset":
+            return True
+        await ctx.settle(0.2)
+        deadline += 0.2
+    reasons = _reset_reasons(ctx)
+    return bool(reasons) and reasons[-1] == "ScheduledReset"
+
+
 @case(
     id="TC_B_20_CS",
     block=BLOCK,
@@ -1178,7 +1196,18 @@ async def tc_b_21_cs(ctx: CaseContext) -> None:
         events_before,
     )
     await common.stop_authorized(ctx)
-    await ctx.settle(0.6)
+    # Errata 2026-11 6.2.2: "If the TxStopPoint contains EnergyTransfer, PowerPathClosed, or
+    # Authorized: The test system will wait the <Configured Long Operation Time Out> to determine
+    # if the charging station resets because the transaction has ended. If the charging station
+    # resets proceed to step 7. Else proceed with step 4" - step 4 and 5 take the cable out. A
+    # station that waits for the cable before it reboots is taking the second branch, and the case
+    # read that as a station that never rebooted.
+    rebooted = await _wait_for_scheduled_reset(ctx, 2.0)
+    unplugged = False
+    if not rebooted:
+        await common.ev_disconnected(ctx)
+        unplugged = True
+        rebooted = await _wait_for_scheduled_reset(ctx, 2.0)
     reasons = _reset_reasons(ctx)
     ctx.check_equal(
         "after the local stop the station reboots with reason ScheduledReset",
@@ -1191,9 +1220,14 @@ async def tc_b_21_cs(ctx: CaseContext) -> None:
         (f.payload or {}).get("connectorStatus")
         for f in ctx.cp_calls("StatusNotification")[statuses_before:]
     ]
+    # Step 9 has one bullet per branch: the connector involved in the transaction reports Occupied
+    # when the station rebooted on the stop with the cable still in, and Available when the cable
+    # came out first.
+    expected_status = "Available" if unplugged else "Occupied"
     ctx.check(
-        "the connector is reported Occupied because the cable is still plugged in",
-        "Occupied" in statuses[-3:],
+        f"the connector is reported {expected_status} because the cable is "
+        f"{'out' if unplugged else 'still plugged in'}",
+        expected_status in statuses[-3:],
         f"statuses after the reset={statuses}",
     )
     if ctx.part6_edition >= 4:
@@ -1208,7 +1242,9 @@ async def tc_b_21_cs(ctx: CaseContext) -> None:
         involved = (1, 1)
         others = {key: value for key, value in latest.items() if key[0] == involved[0] and key != involved}
         ctx.check_equal(
-            "B21: the connector that held the transaction reports Occupied", latest.get(involved), "Occupied"
+            f"B21: the connector that held the transaction reports {expected_status}",
+            latest.get(involved),
+            expected_status,
         )
         ctx.check(
             "B21: other connectors of the same EVSE report Available or Unavailable",
