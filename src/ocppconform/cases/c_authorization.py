@@ -486,6 +486,14 @@ async def tc_c_32_cs(ctx: CaseContext) -> None:
         expected_check="the second presentation does not",
     ),
     configure=_cache_config,
+    notes=(
+        "Edition 4 does not mention this case's subject - updating the cache from an "
+        "AuthorizeResponse - anywhere in its text, and the case is not listed among the ones it "
+        "drops. The assertion stays: the behaviour is Edition 3's, the requirement C11.FR.01 is "
+        "still in Edition 4, and removing the check because the sentence is missing would delete "
+        "a real conformance requirement on the strength of an editorial gap. Recorded as an "
+        "errata candidate, next to TC_F_04_CS."
+    ),
 )
 async def tc_c_33_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
