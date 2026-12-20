@@ -185,6 +185,7 @@ async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
         expected_case="TC_A_04_CS",
         expected_check="Booted: NotifyEventRequest reports the connector AvailabilityState as Available",
     ),
+    needs_tls_listener=True,
 )
 async def tc_a_04_cs(ctx: CaseContext) -> None:
     # Table 2 step 9 asks the station to report the current state of every connector, and
