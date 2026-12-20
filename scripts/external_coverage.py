@@ -139,6 +139,53 @@ OVERRIDES: dict[str, tuple[str, str]] = {
     "TC_D_10_CS": ("LocalAuthListCtrlr.Enabled, which GetVariables answers", "1"),
 }
 
+#: case id -> (why a CSMS cannot run it, the line that decides it). These are limitations, not
+#: gaps: the assertion reads something no OCPP message reports, so the answer is a rig that can
+#: report it or nothing at all - never a weaker assertion.
+LIMITATIONS: dict[str, tuple[str, str]] = {
+    "TC_O_13_CS": (
+        "the display is a local output: the case waits for a message to appear at its start time",
+        'ctx.cp.driver_display.get("message") == "Starts later"',
+    ),
+    "TC_O_22_CS": (
+        "GetDisplayMessages reports what is stored, not which message won the priority",
+        'ctx.check_equal("O22: the display shows the newer one", ctx.cp.driver_display.get("message"), "second in front")',
+    ),
+    "TC_O_24_CS": (
+        "GetDisplayMessages reports what is stored, not which message won the priority",
+        'ctx.check_equal("O24: the display shows the newer one", ctx.cp.driver_display.get("message"), "second always front")',
+    ),
+    "TC_O_27_CS": (
+        "the display is a local output: the case waits for a transaction message to appear",
+        'ctx.cp.driver_display.get("message") == "transaction starts later"',
+    ),
+    "TC_O_30_CS": (
+        "GetDisplayMessages reports what is stored, not which transaction message won",
+        'ctx.check_equal("O30: the display shows the newer one", ctx.cp.driver_display.get("message"), "second for the tx")',
+    ),
+    "TC_O_32_CS": (
+        "GetDisplayMessages reports what is stored, not which transaction message won",
+        'ctx.check_equal("O32: the display shows the newer one", ctx.cp.driver_display.get("message"), "second front for the tx")',
+    ),
+    "TC_O_36_CS": (
+        "the case asserts what is rendered in the Charging state, which no message reports",
+        'ctx.check_equal("O36: the message is on the display while the station is charging", ctx.cp.driver_display.get("message"), "charging only")',
+    ),
+    "TC_O_37_CS": (
+        "the case asserts what is rendered in the Idle state, which no message reports",
+        'ctx.check_equal("O37: the message is on the display while the station is idle", ctx.cp.driver_display.get("message"), "idle only")',
+    ),
+    "TC_O_38_CS": (
+        "the case asserts what is rendered in the Unavailable state, which no message reports",
+        'ctx.cp.driver_display.get("message") != "out of service"',
+    ),
+    "TC_O_39_CS": (
+        "the case asserts the visible set in the Faulted state, and needs set_station_state from a rig first",
+        'shown = [message.get("id") for message in ctx.cp.visible_display_messages()]',
+    ),
+}
+
+
 GROUP_TITLES = {
     "1": "Wire-derived substitute available",
     "2": "Partly visible - a decision per case",
@@ -179,8 +226,123 @@ def _resolve(node: ast.AST, namespace: dict) -> object:
     return None
 
 
-def _reads(fn, depth: int = DEPTH, seen: set | None = None, out: set | None = None) -> list[str]:
-    """Every ctx.cp.<name> one function and the package helpers it calls touch."""
+def _external_test(test: ast.AST) -> str:
+    """Which side of a test runs in external mode: 'ext', 'not_ext', or '' when it is not about it."""
+    text = ast.dump(test)
+    if "external" not in text:
+        return ""
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return "not_ext"
+    return "ext"
+
+
+def _terminates(stmts: list) -> bool:
+    """Whether this block leaves the function, so what follows it is a different path."""
+    for stmt in reversed(stmts):
+        if isinstance(stmt, (ast.Return, ast.Raise)):
+            return True
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            name = getattr(stmt.value.func, "attr", getattr(stmt.value.func, "id", ""))
+            if name in ("skip", "fail", "abort"):
+                return True
+        return False
+    return False
+
+
+def _collect(node, namespace, out, state, depth, seen) -> None:
+    """Collect the reads and the package calls in one expression or simple statement."""
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Attribute):
+            owner = sub.value
+            if owner.attr == "cp" and isinstance(owner.value, ast.Name) and owner.value.id == "ctx":
+                out.add(sub.attr)
+        elif isinstance(sub, ast.Call):
+            target = _resolve(sub, namespace)
+            if target is not None and target not in seen and depth > 0:
+                seen.add(target)
+                _walk_function(target, out, state, depth - 1, seen)
+
+
+def _walk_stmts(stmts, namespace, out, state, path: bool = True, depth: int = DEPTH, seen=None) -> None:
+    """Collect reads, following the branch a real station takes when a helper branches on external mode.
+
+    ``path`` is False inside a region a real station never runs: the else of an external test whose
+    then-branch returns, or everything after it in the same block. Reads there are not collected.
+    """
+    seen = set() if seen is None else seen
+    for stmt in stmts:
+        if isinstance(stmt, ast.If):
+            kind = _external_test(stmt.test)
+            if kind:
+                state["resolved"] = True
+            if kind == "ext":
+                _collect(stmt.test, namespace, out, state, depth, seen)
+                _walk_stmts(stmt.body, namespace, out, state, path, depth, seen)
+                if _terminates(stmt.body):
+                    path = False
+                    _walk_stmts(stmt.orelse, namespace, out, state, False, depth, seen)
+                    continue
+                _walk_stmts(stmt.orelse, namespace, out, state, False, depth, seen)
+                continue
+            if kind == "not_ext":
+                _collect(stmt.test, namespace, out, state, depth, seen)
+                _walk_stmts(stmt.orelse, namespace, out, state, path, depth, seen)
+                if _terminates(stmt.orelse):
+                    path = False
+                    _walk_stmts(stmt.body, namespace, out, state, False, depth, seen)
+                    continue
+                _walk_stmts(stmt.body, namespace, out, state, False, depth, seen)
+                continue
+            if path:
+                _collect(stmt.test, namespace, out, state, depth, seen)
+            _walk_stmts(stmt.body, namespace, out, state, path, depth, seen)
+            _walk_stmts(stmt.orelse, namespace, out, state, path, depth, seen)
+            continue
+        if isinstance(stmt, (ast.While, ast.For, ast.AsyncFor)):
+            if path:
+                _collect(stmt.test if isinstance(stmt, ast.While) else stmt.iter, namespace, out, state, depth, seen)
+            _walk_stmts(stmt.body, namespace, out, state, path, depth, seen)
+            _walk_stmts(stmt.orelse, namespace, out, state, path, depth, seen)
+            continue
+        if isinstance(stmt, (ast.Try, ast.With, ast.AsyncWith)):
+            if path and isinstance(stmt, ast.With):
+                for item in stmt.items:
+                    _collect(item.context_expr, namespace, out, state, depth, seen)
+            _walk_stmts(getattr(stmt, "body", []), namespace, out, state, path, depth, seen)
+            for handler in getattr(stmt, "handlers", []) or []:
+                _walk_stmts(handler.body, namespace, out, state, path, depth, seen)
+            _walk_stmts(getattr(stmt, "orelse", []), namespace, out, state, path, depth, seen)
+            _walk_stmts(getattr(stmt, "finalbody", []), namespace, out, state, path, depth, seen)
+            continue
+        if not path:
+            continue
+        _collect(stmt, namespace, out, state, depth, seen)
+
+
+def _walk_function(fn, out: set, state: dict, depth: int, seen: set) -> None:
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    except (OSError, TypeError, SyntaxError):  # pragma: no cover - generated source
+        return
+    namespace = getattr(inspect.getmodule(fn), "__dict__", {})
+    body = tree.body
+    if len(body) == 1 and isinstance(body[0], (ast.FunctionDef, ast.AsyncFunctionDef)):
+        body = body[0].body
+    _walk_stmts(body, namespace, out, state, True, depth, seen)
+
+
+def _reads(fn, depth: int = DEPTH) -> tuple[list[str], bool]:
+    """Every ctx.cp.<name> one function and the package helpers it calls touch, and whether the
+    answer depended on which side of an external-mode test the walk believed."""
+    out: set[str] = set()
+    state = {"resolved": False}
+    _walk_function(fn, out, state, depth, {fn})
+    return sorted(out), state["resolved"]
+
+
+def _reads_all_branches(fn, depth: int = DEPTH, seen: set | None = None, out: set | None = None) -> list[str]:
+    """Every read, on either side of every test - what the walk would report without knowing which
+    side a real station runs. Used only to say whether a row's answer depended on that."""
     seen = set() if seen is None else seen
     out = set() if out is None else out
     if fn in seen or depth < 0:
@@ -188,22 +350,18 @@ def _reads(fn, depth: int = DEPTH, seen: set | None = None, out: set | None = No
     seen.add(fn)
     try:
         tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
-    except (OSError, TypeError, SyntaxError):  # pragma: no cover - generated source
+    except (OSError, TypeError, SyntaxError):  # pragma: no cover
         return sorted(out)
     namespace = getattr(inspect.getmodule(fn), "__dict__", {})
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Attribute):
             owner = node.value
-            if (
-                owner.attr == "cp"
-                and isinstance(owner.value, ast.Name)
-                and owner.value.id == "ctx"
-            ):
+            if owner.attr == "cp" and isinstance(owner.value, ast.Name) and owner.value.id == "ctx":
                 out.add(node.attr)
         elif isinstance(node, ast.Call):
             target = _resolve(node, namespace)
             if target is not None:
-                _reads(target, depth - 1, seen, out)
+                _reads_all_branches(target, depth - 1, seen, out)
     return sorted(out)
 
 
@@ -215,13 +373,16 @@ def derive() -> list[dict]:
     defined = _members(ExternalChargePoint)
     rows: dict[str, dict] = {}
     for case in list(all_cases()) + list(all_cases21()):
-        reads = [name for name in _reads(case.run) if name not in defined]
+        found, _resolved = _reads(case.run)
+        reads = [name for name in found if name not in defined]
         if not reads:
             continue
+        dropped = [name for name in _reads_all_branches(case.run) if name not in found and name not in defined]
         row = rows.setdefault(
-            case.id, {"id": case.id, "title": case.title, "block": case.block, "reads": []}
+            case.id, {"id": case.id, "title": case.title, "block": case.block, "reads": [], "branch": False}
         )
         row["reads"] = sorted(set(row["reads"]) | set(reads))
+        row["branch"] = row["branch"] or bool(dropped)
     return [rows[key] for key in sorted(rows)]
 
 
@@ -279,14 +440,15 @@ def curated_from_doc() -> dict[str, tuple[str, str]]:
 
 def table(rows: list[dict]) -> str:
     lines = [
-        "| Case | Title | Block | Reads | Substitute | Group |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| Case | Title | Block | Reads | Substitute | Group | Branch |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for row in rows:
         reads = ", ".join(f"`{name}`" for name in row["reads"])
+        branch = "external" if row.get("branch") else ""
         lines.append(
             f"| {row['id']} | {row['title']} | {row['block']} | {reads} | "
-            f"{substitute_for(row)} | {group_for(row)} |"
+            f"{substitute_for(row)} | {group_for(row)} | {branch} |"
         )
     return "\n".join(lines)
 
@@ -305,6 +467,9 @@ def document(rows: list[dict]) -> str:
     head = sorted(tally.items(), key=lambda item: (item[0] == "error", item[0]))
     summary = "\n".join(
         f"| {key}. {GROUP_TITLES.get(key, 'unclassified')} | {value} |" for key, value in head
+    )
+    limitations = "\n".join(
+        f"| {case_id} | {why} | `{line}` |" for case_id, (why, line) in sorted(LIMITATIONS.items())
     )
     return f"""# Coverage: what external mode can test
 
@@ -352,6 +517,18 @@ five display cases whose rows say so run against a real station, and the table k
 because the derivation cannot tell a routed read from a direct one; treat a row as a
 question to check, not a verdict.
 
+## What a CSMS cannot see
+
+These cases assert something no OCPP message reports, so they are limitations rather than gaps.
+GetDisplayMessages reports what the station stores - each message with its priority and its
+state - and not which message won, nor what the driver is looking at. A row here is not an
+invitation to write a weaker assertion; the answer is a rig that can report the display, or
+nothing.
+
+| Case | Why it cannot run | The line that decides it |
+| --- | --- | --- |
+{limitations}
+
 ## The rule
 
 Universe: every case registered in either edition (`all_cases()` and `all_cases21()`), counted
@@ -375,6 +552,9 @@ attribute's judgement without anybody filling a blank by hand.
 
 {table(rows)}
 """
+    limitations = "\n".join(
+        f"| {case_id} | {why} | `{line}` |" for case_id, (why, line) in sorted(LIMITATIONS.items())
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
