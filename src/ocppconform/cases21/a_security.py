@@ -12,6 +12,7 @@ from dataclasses import replace
 
 from .. import certissue, tls, x509
 from ..cases import _common as common
+from ..external import ActionUnavailable
 from ..cases.a_edition4 import run_a_12_cs
 from ..case import CaseContext
 from ..faults import FaultSpec
@@ -192,6 +193,15 @@ async def tc_a_04_cs(ctx: CaseContext) -> None:
     # case asserts it while the shared Booted state does not.
     await common.booted(ctx, require_availability_event=True)
     info = _session_tls(ctx)
+    if info is None and getattr(ctx.cp, "external", False):
+        # The run dialled this station at ws://, so there is no TLS session for the case to be
+        # inside. That is the run's own configuration and not something the station chose: a
+        # station that dials wss:// reaches this check with a session and is judged on it. The
+        # case must not be skipped by a flag, because a wss:// run can judge it.
+        raise ActionUnavailable(
+            "the station dialled ws:// in this run, so there is no TLS session to be inside; "
+            "the case needs a station that dials wss:// with a certificate this run trusts"
+        )
     ctx.check("the WebSocket upgrade happens inside a TLS session", info is not None, "the session is plain ws://")
     if info is None:
         return
@@ -242,6 +252,7 @@ async def tc_a_04_cs(ctx: CaseContext) -> None:
         expected_case="TC_A_05_CS",
         expected_check="the first TLS handshake is refused because the server certificate is not trusted",
     ),
+    needs_tls_listener=True,
 )
 async def tc_a_05_cs(ctx: CaseContext) -> None:
     # The primary listener presents a certificate signed by a root the station
@@ -299,6 +310,7 @@ async def tc_a_05_cs(ctx: CaseContext) -> None:
         expected_case="TC_A_06_CS",
         expected_check="a SecurityEventNotification with type InvalidTLSVersion is sent",
     ),
+    needs_tls_listener=True,
 )
 async def tc_a_06_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
@@ -359,6 +371,7 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
         expected_case="TC_A_07_CS",
         expected_check="the client certificate commonName is the charging station serial number",
     ),
+    needs_tls_listener=True,
 )
 async def tc_a_07_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
@@ -974,6 +987,17 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
 )
 async def tc_a_22_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    # The 2.0.1 case carries this guard; the twin did not, and ran against a profile-1 station
+    # where the case is not applicable at all: a profile-1 network profile is not a downgrade
+    # there, so a station that accepts it is behaving correctly and the case reported red
+    # against it. Same class as A_04/A_05/A_06/A_07 - a 2.0.1 treatment that never reached the
+    # 2.1 twin.
+    profile = getattr(ctx.cp.cfg, "security_profile", 1)
+    if profile < 2:
+        raise ActionUnavailable(
+            f"the case needs a station on security profile 2 to downgrade from, and this one "
+            f"is on profile {profile}; a profile 1 connection is not a downgrade"
+        )
     plain = await ctx.csms.add_listener()
     identity = _station_identity(ctx)
     active_slot, new_slot = await _network_slots(ctx)

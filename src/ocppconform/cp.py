@@ -458,6 +458,73 @@ KEEP_RUNNING_FAULTS = (
 )
 
 
+# ---------------------------------------------------------------------------
+# What a connector reset has to clear
+# ---------------------------------------------------------------------------
+# A conformance run shares one station across every case, so whatever a case leaves on a
+# connector is the next case's starting state. The reset is only as complete as the list it
+# works from, and a list written from memory goes stale the moment the station grows a field:
+# ev_timeout_ended was left out of it and a case three blocks later failed for a session it
+# had not started. The lists below are that inventory, they are what reset_connector works
+# from, and tests/test_state_inventory.py reads this module and fails when the station grows
+# per-connector state that none of them covers.
+
+#: Per-connector state the reset clears, by attribute name. Every entry is keyed by
+#: (evse_id, connector_id): a transaction, the authorization the last session left standing,
+#: a reservation, a session's cost, a tariff the station refused.
+RESET_PER_CONNECTOR: tuple[str, ...] = (
+    "transactions",
+    "auth_state",
+    "ev_timeout_ended",
+    "reserved",
+    "last_reserved_at",
+    "cost_state",
+    "tariff_refused",
+    "tariff_central_cost",
+    "csms_cost",
+)
+
+#: Per-session side tables, keyed by idToken rather than by connector: the limits a scanned
+#: QR code set and the payment a terminal authorised belong to the session that opened them,
+#: and the token type is recorded for the transaction it started.
+RESET_PER_SESSION: tuple[str, ...] = ("qr_limits", "payments", "token_types")
+
+#: Latches a faulted or suspended session leaves set on the station, which would stop the
+#: next session from starting at all. Cleared to False.
+RESET_STATION_LATCHES: tuple[str, ...] = ("lock_problem", "evse_sleep")
+
+#: State the reset clears by name, because it is not a plain per-connector container: the EV
+#: connection timer is a task that has to be cancelled, the EVSE power is keyed by EVSE, and
+#: the driver display holds what the last session cost. Named here so the inventory test sees
+#: them; reset_connector clears each one explicitly.
+RESET_BY_NAME: tuple[str, ...] = ("_ev_connect_timeouts", "evse_power", "driver_display")
+
+#: Per-connector and per-station state a connector reset deliberately leaves alone, and why.
+#: An entry here is a decision, not an oversight: the test requires a reason with each one.
+RESET_EXEMPT: dict[str, str] = {
+    "connector_status": (
+        "the reset reports Available for the connector, which is the status it sets"
+    ),
+    "reservations": (
+        "a reservation is the CSMS's own record: the reset drops the ones for this EVSE and "
+        "restore_reservations drops the rest"
+    ),
+    "reserved_at": (
+        "keyed by EVSE, and cleared wholesale by the reset rather than one connector at a time"
+    ),
+    "_meter_tasks": (
+        "the meter loop is stopped by _tx_stop, which the reset runs first"
+    ),
+    "evs": (
+        "the physical world: restore_connectors unplugs the cable and leaves the bay, and "
+        "unplug clears the session fields of the EV state"
+    ),
+    "driver_language": (
+        "the language the driver chose at the display, not state a session leaves"
+    ),
+}
+
+
 @dataclass
 class EVState:
     """What the physical world is doing at one connector."""
@@ -825,6 +892,13 @@ class ReferenceChargePoint:
         targets = [t for t in targets if t]
         if not targets:
             raise RuntimeError("no CSMS URL configured")
+        # Dialling is the station starting again, not the station still going away: close() marks
+        # it as closing so its loops stop, and that mark has to go when a socket is opened again.
+        # Left set, every background task that checks it stops at once - a boot answered Rejected
+        # scheduled a retry that returned without sending, and the station sat registered nowhere
+        # for the rest of the run. The rig's power cycle is close() then connect(), so this is the
+        # path a power-cycled station takes.
+        self._closing = False
         last_error: Exception | None = None
         for target in targets:
             try:
@@ -1872,6 +1946,70 @@ class ReferenceChargePoint:
         """A cleared tariff stops applying once the transaction that used it ends."""
         self.tariffs_in_use.pop(evse_id, None)
 
+    async def reset_connector(self, evse_id: int, connector_id: int) -> dict:
+        """Return one connector to a clean baseline, the way a test harness clears a station.
+
+        A conformance run shares one station across every case, so a case that ends early - a
+        check it failed, a station that ignored a stop, a fault it injected - leaves a
+        transaction, a reservation or a meter reading behind, and the next case meets a busy
+        connector and fails for a reason that is not its own. Other suites solve this with a
+        reset on the station they own rather than by reconstructing it from the CSMS's view of
+        the wire; this is the station side of that.
+
+        The stop goes out as RemoteStop/Remote because that is what it is: a stop the CSMS
+        asked for. A station that is told to stop and does not is a station finding, and the
+        caller sees it in the checks that follow rather than here.
+
+        What it clears is the lists at the top of this module, not a list written here: a
+        reset that works from memory is only as complete as the last leak somebody found.
+        """
+        key = (evse_id, connector_id)
+        if self.transactions.get(key) is not None:
+            await self._tx_stop(key, "RemoteStop", "Remote")
+        # A timer an earlier case armed would end this one's session for a reason it did not
+        # cause, and it fires on its own schedule rather than at anything this case does.
+        self._cancel_ev_connect_timeout(key)
+        self.reservations = {
+            reservation_id: reservation
+            for reservation_id, reservation in self.reservations.items()
+            if reservation.evse_id != evse_id
+        }
+        self.reserved_at.clear()
+        # The authorization the last session left standing. A station is not required to
+        # forget it - 2.0.1 regulates what may be authorised offline and what the cache holds,
+        # not what a connector remembers when a session ends - and no CSMS message reaches it:
+        # ClearCache addresses the authorization cache, SendLocalList the local list, and this
+        # is neither. A run that shares one station across cases has to clear it the way it
+        # clears a transaction, or the next case starts from a connector that has just
+        # authorised someone and begins a session nobody asked for.
+        for name in RESET_PER_CONNECTOR:
+            held = getattr(self, name)
+            if isinstance(held, set):
+                held.discard(key)
+            else:
+                held.pop(key, None)
+        # A scanned QR code's limits, a terminal's payment authorisation and a token's type
+        # belong to the session that opened them, not to the token, so the next case starts
+        # without them whatever token it reuses.
+        for name in RESET_PER_SESSION:
+            getattr(self, name).clear()
+        # A failed lock or a sleeping EVSE left set would stop the next session starting at
+        # all, on any connector.
+        for name in RESET_STATION_LATCHES:
+            setattr(self, name, False)
+        # The power a finished session was delivering is what a GetVariables for EVSE.Power
+        # would answer in the next case; the cost it left is what the driver display shows.
+        self.evse_power.pop(evse_id, None)
+        self.driver_display.pop("total_cost", None)
+        self.driver_display.pop("cost_source", None)
+        await self.status_notification(evse_id, connector_id, "Available", force_notify=True)
+        return {
+            "evse_id": evse_id,
+            "connector_id": connector_id,
+            "connectorStatus": "Available",
+            "transaction_ended": True,
+        }
+
     async def _tx_stop(
         self,
         key: tuple[int, int],
@@ -2563,6 +2701,10 @@ class ReferenceChargePoint:
         ev.energy_transfer = False
         ev.suspended_ev = False
         ev.suspended_evse = False
+        # The signed-data start point is about the data this session's EV signed: a cable
+        # pulled ends the session, so the next plug-in does not start on a signature that
+        # belongs to the session before it.
+        ev.data_signed = False
         if self.faults.on("available_not_reported") or self.faults.on("unlock_on_ev_side_disconnect_ignored") or self.faults.on(
             "no_unlock_keeps_connector"
         ):

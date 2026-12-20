@@ -85,7 +85,7 @@ class ExternalChargePoint:
     def __init__(self, config: ChargePointConfig, csms: MockCSMS, actions=None) -> None:
         self.cfg = config
         self.csms = csms
-        self.registration_status: str | None = None
+        self._registration_status: str | None = None
         self.errors: list[str] = []
         #: What the driver did to the station on the run's behalf, for the report. The
         #: reference station has the same list; a case against somebody else's station still
@@ -120,6 +120,11 @@ class ExternalChargePoint:
         self.external = True
         #: How many display-message reports this run has asked for, so each requestId is its own.
         self._display_request_seq = 0
+        #: How many times a case asked the station whether the connector was authorised and
+        #: the rig could not say, so the connection's last AuthorizeRequest answered instead.
+        #: The runner reports the cases this happened in; a rig that does not report the
+        #: station's authorization state is a named limit, not a silent one.
+        self.authorization_fallbacks = 0
         #: The rig's action API, when the station under test has one. Without it the cases
         #: that need hands are skipped; with it they run, which is the difference between
         #: "works on the cases that need no hardware" and "works on the list".
@@ -267,6 +272,25 @@ class ExternalChargePoint:
                 )
         return frames
 
+    @property
+    def registration_status(self) -> str | None:
+        """The answer the CSMS gave to the last boot this connection sent.
+
+        Read from the connection instead of remembered: a case that triggers a boot, or powers
+        the station on again, asks about the boot that has just happened, and a stored string
+        would still be describing the one before it.
+        """
+        call = self._boot_on_connection()
+        if call is not None:
+            status = self._response_status(call)
+            if status is not None:
+                return status
+        return self._registration_status
+
+    @registration_status.setter
+    def registration_status(self, value: str | None) -> None:
+        self._registration_status = value
+
     # ------------------------------------------------------------------- boot
     async def await_connection_boot(self, timeout: float = 20.0) -> bool:
         """Wait for the station's own BootNotification before driving it.
@@ -360,7 +384,11 @@ class ExternalChargePoint:
                 # Rejected, which the specification allows: there is nothing for it to boot
                 # again for. The boot it sent when it dialled in is the one this connection
                 # has, so that is the boot the case can assert on.
-                connect_boot = self.boot_call or self._boot_on_connection()
+                # A boot frame from an earlier case must never answer this case's question:
+                # the run's own boot on this connection is the only one that is about the
+                # station as it stands, and a case that has just been told Rejected would
+                # otherwise read the answer the case before it earned.
+                connect_boot = self._boot_on_connection()
                 if connect_boot is None:
                     raise ActionUnavailable("the charge point sent no BootNotificationRequest") from None
                 # The response itself is outside this case's trace window, so the CSMS's own
@@ -517,8 +545,61 @@ class ExternalChargePoint:
 
     async def cold_boot(self) -> dict:
         rig = self._rig("a cold boot")
+        # The answer to the boot this causes is the one a controlled-boot case judges, so the
+        # run's first boot is forgotten here: registration_status means "the answer to the boot
+        # the station has just made", and a case that has set the CSMS to answer Pending or
+        # Rejected reads it from this.
+        self.boot_call = None
+        self.registration_status = None
+        floor = len(self.csms.trace.frames)
         await rig.cold_boot()
-        return {"status": "booted"}
+        deadline = asyncio.get_running_loop().time() + 20.0
+        while asyncio.get_running_loop().time() < deadline:
+            # Only a boot that arrived after the power cycle counts: the run's first boot is on
+            # the same trace, and it was answered before the case set the CSMS's answer.
+            call = self._boot_already_seen(floor)
+            status = self._response_status(call) if call is not None else None
+            if status is not None:
+                self.boot_call = call
+                self.registration_status = status
+                return {"status": status}
+            await asyncio.sleep(0.05)
+        raise ActionUnavailable("the station did not boot on the connection the power cycle made")
+
+    async def restore_registration(self) -> None:
+        """Put a station whose boot was refused back to Accepted, through the rig.
+
+        A case can leave the station registered as Pending or Rejected - TC_B_30_CS is about
+        exactly that - and no CSMS message puts it back: a station told its registration was
+        refused answers the CSMS's requests with CALLERROR, including the TriggerMessage that
+        would ask it to boot again. The next case then meets a station that refuses everything
+        and its own boot check fails on a verdict the case before it earned. The rig is the
+        station's control API, so the power cycle is asked for there.
+
+        Without a rig nothing can be asked: a harness cannot power-cycle a station it did not
+        start. The step says so in the run rather than pretending the station came back, and
+        the cases that need a registered station report what they met.
+        """
+        if self.registration_status in (None, "Accepted"):
+            return
+        if self.actions is None:
+            self.events.append(
+                "registration restore: the station is "
+                f"{self.registration_status!r} after the case and there is no action API to "
+                "power-cycle it, so the next case meets it as it stands"
+            )
+            return
+        # The answer this case scripted is not the answer to the restore's boot; the next case
+        # clears the script anyway, so it is cleared here rather than one case late.
+        self.csms.reset_script()
+        answer = await self.cold_boot()
+        status = answer.get("status")
+        self.events.append(f"registration restore: the power cycle was answered {status!r}")
+        if status != "Accepted":
+            self.errors.append(
+                "registration restore: the station answered "
+                f"{status!r} to the boot the power cycle caused"
+            )
 
     async def enter_parking_bay(
         self, evse_id: int | None = None, connector_id: int | None = None
@@ -538,6 +619,19 @@ class ExternalChargePoint:
             "the case reads the root certificates the station has installed, which a CSMS "
             "cannot see"
         )
+
+    async def reset_connectors(self) -> None:
+        """Put every connector back to a clean baseline through the rig, between cases.
+
+        A transaction or a reservation left by an earlier case is state the CSMS cannot see
+        and cannot clear from its own record: the station is the only side that knows. The rig
+        is the station's own control API, so the reset is asked for there - the same shape as
+        the connector status and the EV state, and the same rule: anything a case can leave
+        behind belongs in the restore, whether or not the case meant to leave it.
+        """
+        rig = self._rig("resetting a connector between cases")
+        for evse_id, connector_id in list(self.cfg.connectors or []):
+            await rig.reset_connector(int(evse_id), int(connector_id))
 
     async def plug_in(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("plugging a cable into the charge point")
@@ -621,6 +715,35 @@ class ExternalChargePoint:
         """The EV starts transferring energy on that connector."""
         rig = self._rig("starting energy transfer on the charge point")
         await rig.start_energy_transfer(evse_id or 1, connector_id or 1)
+
+    async def connector_authorization(
+        self, evse_id: int, connector_id: int
+    ) -> tuple[str | None, str | None] | None:
+        """What the station holds as this connector's authorization, or None if it will not say.
+
+        The question a case actually has is about the station: is this connector authorised
+        now. A CSMS cannot see that - no OCPP message reports it - and ``auth_status`` below is
+        not it either: that is the last AuthorizeRequest the whole connection carried, so after
+        the first case that authorised anybody it answers "Accepted" for every case after it.
+        The rig is the station's control API, so this asks there, and the answer is the
+        station's own state rather than a reading of the wire.
+
+        None means the rig does not report it. A caller that gets None has to say so and count
+        it: a silent fallback to the connection-wide reading is the defect this replaces.
+        """
+        if self.actions is None:
+            return None
+        try:
+            answer = await self.actions.state()
+        except Exception as exc:  # noqa: BLE001 - a rig that cannot answer says so below
+            self.events.append(f"authorization state: the rig could not be asked: {exc}")
+            return None
+        if not isinstance(answer, dict) or "authorizations" not in answer:
+            return None
+        held = (answer.get("authorizations") or {}).get(f"{evse_id}/{connector_id}")
+        if not isinstance(held, dict):
+            return (None, None)
+        return (held.get("status"), held.get("token"))
 
     @property
     def auth_status(self) -> str | None:

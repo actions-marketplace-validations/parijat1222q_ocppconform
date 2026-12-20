@@ -250,3 +250,46 @@ class RestoreStatusTest(unittest.TestCase):
         self.assertEqual(len(failures), 1)
         self.assertIn("device model", failures[0])
         self.assertIn("Rejected", failures[0])
+
+
+class ConnectorResetTest(unittest.TestCase):
+    """The rig can put one connector back to a clean baseline between cases.
+
+    A transaction or a reservation an earlier case leaves is state the CSMS cannot see and
+    cannot clear from its own record. The station is the only side that knows, so the reset is
+    asked for through the rig - the same shape as the connector status and the EV state.
+    """
+
+    def test_a_reset_ends_the_transaction_and_returns_the_connector_to_available(self):
+        from ocppconform.cp import ChargePointConfig, ReferenceChargePoint, Transaction
+
+        async def scenario():
+            cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
+            cp.transactions[(1, 1)] = Transaction(transaction_id="TX-1", evse_id=1, connector_id=1)
+            cp.auth_state[(1, 1)] = ("Accepted", cp.cfg.valid_id_token)
+            answer = await cp.reset_connector(1, 1)
+            return cp, answer
+
+        cp, answer = asyncio.run(scenario())
+        self.assertNotIn((1, 1), cp.transactions)
+        self.assertIsNone(cp.auth_status, "the authorization the session left is still standing")
+        self.assertEqual(cp.connector_status.get((1, 1)), "Available")
+        self.assertEqual(answer.get("connectorStatus"), "Available")
+
+    def test_the_reset_is_a_restore_step(self):
+        from ocppconform import runner
+
+        class Station:
+            def __init__(self) -> None:
+                self.errors: list[str] = []
+                self.called: list[str] = []
+
+            def __getattr__(self, name):
+                async def step() -> None:
+                    self.called.append(name)
+                return step
+
+        station = Station()
+        suite = runner.SuiteRunner.__new__(runner.SuiteRunner)
+        asyncio.run(suite._restore_station(station))
+        self.assertIn("reset_connectors", station.called)

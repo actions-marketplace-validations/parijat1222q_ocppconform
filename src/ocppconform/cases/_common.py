@@ -13,6 +13,7 @@ import asyncio
 from datetime import datetime, timezone
 
 from ..case import CaseAborted, CaseContext
+from ..external import ActionUnavailable
 
 SECURITY_STARTUP_EVENTS = ("StartupOfTheDevice", "ResetOrReboot")
 
@@ -336,6 +337,23 @@ async def wait_for_events(ctx: CaseContext, done, timeout: float | None = None) 
     return await wait_until(poll, timeout) or [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
 
 
+def listener_in_use(ctx: CaseContext):
+    """The CSMS listener the station's session is actually on.
+
+    A case that takes the CSMS away has to take away the listener the station is connected to.
+    ``listeners[0]`` is the one the run started on, and it is not the same thing: TC_B_45_CS
+    moves the station onto a second profile and leaves it there, so a case that closed
+    listeners[0] afterwards closed a socket nobody was on, the station never noticed, no boot
+    followed, and every assertion that waited for one failed on a station that had done nothing
+    wrong. Two cases read the position; this reads the connection.
+    """
+    session = getattr(ctx.csms, "session", None)
+    listener = getattr(session, "listener", None)
+    if listener is not None:
+        return listener
+    return ctx.csms.listeners[0] if ctx.csms.listeners else None
+
+
 def ask_while_queued(ctx: CaseContext, payload: dict, *, action: str = "GetTransactionStatus") -> list[dict]:
     """Ask the station a question while it still holds the messages it queued offline.
 
@@ -532,13 +550,59 @@ def ev_connected(ctx: CaseContext) -> bool:
     return False
 
 
+async def connector_authorized(ctx: CaseContext) -> bool:
+    """Whether the station holds an accepted authorization for this connector now.
+
+    The question is about the station, so it is asked of the station. Against a station that
+    dialled in, that means the rig: no OCPP message reports a connector's authorization, and
+    ``ctx.cp.auth_status`` is the last AuthorizeRequest the whole connection carried, so after
+    the first case that authorised anybody it answers "Accepted" for every case after it. That
+    read was invisible for as long as the station kept the previous case's authorization, and
+    the connector reset clearing it is what turned a latent false pass into a failure
+    (TC_F_09_CS ran its own setup, skipped the presentation, and started nothing).
+
+    A rig that does not report the connector's authorization leaves the suite unable to see the
+    one fact this state is about, so the case skips and says what the rig has to add. Guessing
+    from the connection is the defect this replaces; guessing from the case's own window is
+    wrong in the same way, because an accepted AuthorizeRequest stays on the record after the
+    reset that cleared the station's authorization. A named skip is the honest answer, and the
+    count is kept so a run can say how many cases it cost.
+    """
+    evse_id = getattr(ctx.cp.cfg, "evse_id", 1)
+    connector_id = getattr(ctx.cp.cfg, "connector_id", 1)
+    asker = getattr(ctx.cp, "connector_authorization", None)
+    if asker is not None:
+        held = await asker(evse_id, connector_id)
+        if held is not None:
+            status, _token = held
+            return status in ("Accepted", "MasterPass")
+        ctx.cp.authorization_fallbacks = getattr(ctx.cp, "authorization_fallbacks", 0) + 1
+        ctx.cp.events.append(
+            "authorization state: the rig does not report the connector's authorization, so "
+            "the case skipped rather than deciding from the connection's last AuthorizeRequest"
+        )
+        raise ActionUnavailable(
+            "the case needs to know whether the station holds an authorization for this "
+            "connector, and the rig does not report it: answer GET /state with "
+            "\"authorizations\": {\"<evse>/<connector>\": {\"status\": ..., \"token\": ...}} "
+            "for every connector"
+        )
+    # The suite's own station keeps the answer in its own state, which is the same truth the
+    # rig would report; there is nothing to guess.
+    held_state = getattr(ctx.cp, "auth_state", None)
+    if isinstance(held_state, dict):
+        status, _token = held_state.get((evse_id, connector_id), (None, None))
+        return status in ("Accepted", "MasterPass")
+    return ctx.cp.auth_status == "Accepted"
+
+
 async def energy_transfer_started(ctx: CaseContext) -> None:
     """Reusable state EnergyTransferStarted: cable in, authorized, charging."""
     if not _calls(ctx, "StatusNotification"):
         await booted(ctx)
     if not ev_connected(ctx):
         await ev_connected_pre_session(ctx)
-    if ctx.cp.auth_status != "Accepted":
+    if not await connector_authorized(ctx):
         await authorized(ctx)
     # Marked before this state's own trigger, the way common.reserved does it: a Charging from
     # an earlier session satisfied the assertion otherwise, so the state could pass without the

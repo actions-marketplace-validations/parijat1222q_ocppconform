@@ -14,6 +14,7 @@ from dataclasses import replace
 
 from ..case import CaseAborted, CaseContext, case
 from ..device_model import MANDATORY_VARIABLES, LIST_TYPES
+from ..external import ActionUnavailable
 from ..faults import FaultSpec
 from ..netprofile import RESERVED_SLOT, leave_slot_usable
 from ..tls import ServerOptions
@@ -105,14 +106,19 @@ async def tc_b_01_cs(ctx: CaseContext) -> None:
     if getattr(ctx.cp, "external", False):
         # The case is about the first message a station sends when it powers up. A station
         # reached over the wire has already booted: the connection the run is using exists
-        # because it registered, and a CSMS has no message that makes a station power-cycle
-        # and start again. The rig can drop the socket, which is not the same thing and would
-        # test the reconnection path instead.
-        raise ActionUnavailable(
-            "the station was already running when the run connected, so its power-up boot is "
-            "not on this connection; a CSMS cannot make a station power-cycle"
-        )
-    await ctx.cp.boot("PowerUp")
+        # because it registered, so its power-up is not on that connection. A rig can
+        # power-cycle the unit - it drops the socket, dials again and boots - which puts a
+        # BootNotificationRequest with reason PowerUp first on the new connection, and that is
+        # the message this case is about. Without a rig nothing can make a station start again.
+        if getattr(ctx.cp, "actions", None) is None:
+            raise ActionUnavailable(
+                "the station was already running when the run connected, so its power-up boot is "
+                "not on this connection; a CSMS cannot make a station power-cycle, and this run "
+                "has no action API to power-cycle it"
+            )
+        await ctx.cp.cold_boot()
+    else:
+        await ctx.cp.boot("PowerUp")
     calls = ctx.cp_calls()
     first = calls[0].action if calls else None
     ctx.check("the first charge-point message is a BootNotificationRequest", first == "BootNotification", f"first was {first!r}")
@@ -204,8 +210,18 @@ async def tc_b_01_cs(ctx: CaseContext) -> None:
     ),
 )
 async def tc_b_02_cs(ctx: CaseContext) -> None:
-    ctx.csms.override_next("BootNotification", {"status": "Pending", "interval": 300, "currentTime": common.now()})
-    await ctx.cp.boot("PowerUp")
+    answer = {"status": "Pending", "interval": 300, "currentTime": common.now()}
+    if getattr(ctx.cp, "external", False):
+        # The station booted before this case started. A rig can power-cycle it, and the CSMS
+        # answers the boot that follows, which is the answer this case judges; without one there
+        # is nothing that can make the station boot again. A one-shot override belongs to the
+        # session the station is on and a power cycle makes a new one, so the answer is set as
+        # the CSMS's default for this case, and the between-case restore puts it back.
+        ctx.csms.set_default("BootNotification", answer)
+        await ctx.cp.cold_boot()
+    else:
+        ctx.csms.override_next("BootNotification", answer)
+        await ctx.cp.boot("PowerUp")
     ctx.check_equal("BootNotificationResponse status is Pending", ctx.cp.registration_status, "Pending")
     await ctx.settle(0.2)
     operational = [
@@ -245,6 +261,11 @@ async def tc_b_02_cs(ctx: CaseContext) -> None:
     )
     ctx.check_equal("RequestStartTransaction while Pending is answered Rejected", response.get("status"), "Rejected")
 
+    if getattr(ctx.cp, "external", False):
+        # The Pending answer was this case's script for the boot it caused, and the triggered boot
+        # is judged on the CSMS's normal answer: in external mode that script is a default, which
+        # would otherwise answer the second boot too.
+        ctx.csms.set_default("BootNotification", {"status": "Accepted", "interval": 300, "currentTime": common.now()})
     trigger = await ctx.send("TriggerMessage", {"requestedMessage": "BootNotification"})
     ctx.check_in(
         "TriggerMessage(BootNotification) is answered Accepted",
@@ -294,8 +315,22 @@ async def tc_b_02_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_03_cs(ctx: CaseContext) -> None:
     interval = 1
-    ctx.csms.override_next("BootNotification", {"status": "Rejected", "interval": interval, "currentTime": common.now()})
-    await ctx.cp.boot("PowerUp")
+    rejected = {"status": "Rejected", "interval": interval, "currentTime": common.now()}
+    if getattr(ctx.cp, "external", False):
+        # The station booted before this case started. A rig can power-cycle it, and the CSMS
+        # answers the boot that follows; without one there is nothing that can make the station
+        # boot again. A one-shot override belongs to the session the station is on and a power
+        # cycle makes a new one, so the Rejected answer is the CSMS's default for this case. The
+        # retry this case measures is then accepted, which is the answer it expects, and the
+        # between-case restore puts the script back.
+        ctx.csms.set_default("BootNotification", rejected)
+        await ctx.cp.cold_boot()
+        ctx.csms.set_default(
+            "BootNotification", {"status": "Accepted", "interval": interval, "currentTime": common.now()}
+        )
+    else:
+        ctx.csms.override_next("BootNotification", rejected)
+        await ctx.cp.boot("PowerUp")
     boots = ctx.cp_calls("BootNotification")
     if not boots:
         raise CaseAborted("no BootNotificationRequest on the wire")
@@ -359,7 +394,13 @@ async def tc_b_03_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_30_cs(ctx: CaseContext) -> None:
     ctx.csms.set_default("BootNotification", {"status": "Rejected", "interval": 300, "currentTime": common.now()})
-    await ctx.cp.boot("PowerUp")
+    if getattr(ctx.cp, "external", False):
+        # The station booted before this case started. A rig can power-cycle it, and the CSMS
+        # answers the boot that follows, which is the answer this case judges; without one there
+        # is nothing that can make the station boot again.
+        await ctx.cp.cold_boot()
+    else:
+        await ctx.cp.boot("PowerUp")
     ctx.check_equal("the boot response is Rejected", ctx.cp.registration_status, "Rejected")
     response = await ctx.send("GetBaseReport", {"requestId": 1, "reportBase": "FullInventory"})
     # The station's answer to a CSMS request travels cp->csms, so a check that looked for
@@ -1754,6 +1795,23 @@ async def tc_b_45_cs(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.4)
     ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
+    # A case that opens a listener owns closing it. Closing this one also sends the station back
+    # to the profile it started on, because the station is on it: a listener left open is state
+    # the next case inherits, and the next case has no way to know the station is not where the
+    # run started. The slot is pointed at the live CSMS afterwards, which is then the primary.
+    await ctx.csms.close_listener(second, release=True)
+    deadline = asyncio.get_running_loop().time() + 15.0
+    while asyncio.get_running_loop().time() < deadline:
+        session = getattr(ctx.csms, "session", None)
+        if session is not None and getattr(session, "listener", None) is not second:
+            break
+        await asyncio.sleep(0.05)
+    else:
+        ctx.note(
+            "the station did not come back to the profile it started on after the second "
+            "listener was closed, so the rest of the run talks to it on whichever listener it "
+            "reaches"
+        )
     # The slot this case wrote cannot be read back, so it cannot be restored; leave it
     # pointing at the CSMS the station is connected to rather than at a listener that is gone.
     await leave_slot_usable(ctx)

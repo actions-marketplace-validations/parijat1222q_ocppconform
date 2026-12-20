@@ -116,6 +116,9 @@ class ActionClient:
     async def present_token(self, token: str) -> dict:
         return await self._call("POST", "/tokens", {"token": token})
 
+    async def reset_connector(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/reset")
+
     async def start_energy_transfer(self, evse_id: int, connector_id: int) -> dict:
         return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/start-energy-transfer")
 
@@ -191,6 +194,18 @@ class _Handler(BaseHTTPRequestHandler):
                         for evse, connector in getattr(station.cfg, "connectors", ())
                     ],
                     "identity": getattr(station.cfg, "identity", ""),
+                    # What each connector is authorised for right now. No OCPP message reports
+                    # it and a CSMS cannot see it, so the rig is the only side that can answer:
+                    # a case that needs the station authorised has to know whether it is. A rig
+                    # that does not report this leaves the key out, and the case layer says so
+                    # in the run rather than answering from the connection's last
+                    # AuthorizeRequest, which belongs to whoever presented a token last.
+                    "authorizations": {
+                        f"{evse}/{connector}": {"status": status, "token": token}
+                        for (evse, connector), (status, token) in (
+                            getattr(station, "auth_state", None) or {}
+                        ).items()
+                    },
                 },
             )
         else:
@@ -208,6 +223,10 @@ class _Handler(BaseHTTPRequestHandler):
                 return await station.boot("PowerUp")
 
             self._run(cold_boot)
+            return
+        if len(parts) == 4 and parts[0] == "connectors" and parts[3] == "reset":
+            evse_id, connector_id = int(parts[1]), int(parts[2])
+            self._run(lambda: station.reset_connector(evse_id, connector_id))
             return
         if parts == ["tokens"]:
             token = str(self._body().get("token") or "")

@@ -19,7 +19,7 @@ from .csms import CsmsConfig, MockCSMS
 from .external import ActionUnavailable, ExternalChargePoint
 from .faults import Faults
 from .payload_checks import check_payloads
-from .schema import SCHEMA21_DIR, SchemaStore
+from .schema import SchemaStore
 from .trace import FrameRecord
 
 def _coverage(edition: int = 3) -> dict:
@@ -148,6 +148,11 @@ class SuiteResult:
     #: Restore steps that raised during the run. A run with any of these measured cases
     #: against a starting state it did not put back, so it is reported and fails loudly.
     restore_failures: list[str] = field(default_factory=list)
+    #: Cases that decided whether the connector was authorised from the connection's last
+    #: AuthorizeRequest because the rig would not report the station's own authorization
+    #: state. Their verdicts are real, but they were reached on the weaker reading, so the
+    #: run names them rather than letting a rig without the field look like one with it.
+    authorization_fallbacks: list[str] = field(default_factory=list)
     #: The seed the case order was shuffled with, when the run was randomised. Recorded so a
     #: randomised run can be repeated exactly, and so a reader can see the order was not the
     #: registry's.
@@ -321,6 +326,9 @@ class SuiteResult:
             "by_obligation": self.obligations(),
             "declaration": self.declaration,
             "not_run": self.not_run,
+            # Cases that decided an authorization question from the connection rather than the
+            # station, because the rig does not report the station's own state.
+            "authorization_fallbacks": self.authorization_fallbacks,
             "performance": self.performance(),
             "firmware": self.firmware(),
             "cases": [self._case_dict(case, obligation_map) for case in self.cases],
@@ -485,6 +493,9 @@ class SuiteRunner:
         #: the run reports it rather than looking green.
         self.station_lost = False
         self.restore_failures: list[str] = []
+        #: Cases whose authorization question was answered from the connection's last
+        #: AuthorizeRequest because the rig does not report the station's own state.
+        self.authorization_fallback_cases: list[str] = []
         #: True when the timeout came from an explicit choice rather than the default: a cap
         #: the operator asked for is a cap, even for a case that declares a longer one.
         self.case_timeout_explicit = case_timeout_explicit
@@ -499,16 +510,7 @@ class SuiteRunner:
             from .coverage import document as part6_document
 
             self.part6_document = part6_document(self.part6_edition)
-        # An Edition 4 run is a 2.1 run, and 2.1 has messages and fields the 2.0.1 set does not
-        # carry (SetDefaultTariff, operationMode on a charging schedule period). Validating one
-        # against the other either refuses a message the spec allows or, worse, accepts a message
-        # it does not - which is a run measured against the wrong rules. The 2.1 runner names its
-        # own directory; the shared runner reaches Edition 4 through part6_edition, so it has to
-        # say so here or the external 2.1 path keeps the 2.0.1 set.
-        directory = self.schema_directory
-        if directory is None and self.part6_edition >= 4:
-            directory = SCHEMA21_DIR
-        self.schemas = SchemaStore(directory)
+        self.schemas = SchemaStore(self.schema_directory)
 
     async def run(self, cases: list[Case]) -> SuiteResult:
         started_at = _now()
@@ -691,7 +693,7 @@ class SuiteRunner:
                             "endpoint"
                         ),
                     )
-                elif case.needs_controlled_boot:
+                elif case.needs_controlled_boot and not has_rig:
                     result = CaseResult(
                         case=case,
                         status="skip",
@@ -699,7 +701,8 @@ class SuiteRunner:
                         checks=[],
                         error=(
                             "asserts on the CSMS's answer to a boot the suite triggers, and this station "
-                            "booted before the case started; not run in external mode"
+                            "booted before the case started; not run in external mode, and this run has "
+                            "no action API to power-cycle the station"
                         ),
                     )
                 else:
@@ -727,7 +730,14 @@ class SuiteRunner:
                             if on_case:
                                 on_case(result)
                             continue
+                    fallbacks_before = getattr(cp, "authorization_fallbacks", 0)
                     result = await self._run_case_on_session(case, csms, cp)
+                    if getattr(cp, "authorization_fallbacks", 0) > fallbacks_before:
+                        # This case decided whether the connector was authorised on the
+                        # connection's last AuthorizeRequest instead of on the station's own
+                        # state, because the rig does not report that state. Named per case so
+                        # the run can say which verdicts were reached on the weaker reading.
+                        self.authorization_fallback_cases.append(case.id)
                     if _station_gone(csms):
                         # A case can be the thing that takes the station away: a Reset, a
                         # reboot, a dropped socket. Wait for it to come back here, so the
@@ -750,6 +760,7 @@ class SuiteRunner:
             mode="external",
             station_lost=self.station_lost,
             restore_failures=list(self.restore_failures),
+            authorization_fallbacks=list(self.authorization_fallback_cases),
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
@@ -775,6 +786,8 @@ class SuiteRunner:
             ("local authorization list", cp.restore_local_list),
             ("charging profiles", cp.restore_charging_profiles),
             ("transactions", cp.restore_transactions),
+            ("registration", cp.restore_registration),
+            ("connector reset", cp.reset_connectors),
             ("connectors", cp.restore_connectors),
         ]
         failures: list[str] = []
