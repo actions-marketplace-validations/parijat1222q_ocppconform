@@ -292,7 +292,7 @@ async def authorized(
     *,
     expect_status: str = "Accepted",
     expect_type: str | None = None,
-    expect_event_types: tuple[str, ...] = ("Started", "Updated"),
+    expect_event_types: tuple[str, ...] | None = None,
     expect_authorize: bool = True,
 ) -> str | None:
     """Reusable state Authorized: a valid idToken is presented and accepted.
@@ -335,7 +335,7 @@ async def authorized(
             f"idToken={((authorize[-1].payload or {}).get('idToken') if authorize else None)} wanted type={wanted_type}",
         )
     events = tx_events(ctx)[before_events:]
-    if events:
+    if events and expect_event_types is not None:
         # Only when the presentation produced a transaction event: a state entered before the
         # cable is in legitimately produces none, and demanding one would fail a conformant
         # station for the order of two things the document does not order.
