@@ -872,5 +872,34 @@ class OfflineQueueContentTest(unittest.TestCase):
         )
 
 
+class PreinstalledManufacturerRootStation(ReferenceChargePoint):
+    """A station that already carries a manufacturer root when the run reaches it.
+
+    A run against a real station is one station for the whole suite: the cases that install
+    a manufacturer root leave it behind unless they remove it, and M19 asks the same type
+    for NotFound. A station that has run M02 before M19 is the ordinary case, not the
+    exceptional one.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        root = x509.first_certificate((CERT_DIR / "root-ca-2.pem").read_text(encoding="utf-8"))
+        if root is not None:
+            self.installed.setdefault("ManufacturerRootCertificate", []).append(root)
+
+
+class SharedStationTest(unittest.TestCase):
+    def test_m19_passes_a_station_that_already_has_a_manufacturer_root(self) -> None:
+        result = run_with(["TC_M_19_CS"], PreinstalledManufacturerRootStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "pass",
+            case.status,
+            "M19 has to establish its own precondition - nothing installed of that type - "
+            f"instead of assuming the station is fresh: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

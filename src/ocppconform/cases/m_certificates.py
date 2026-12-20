@@ -51,6 +51,28 @@ async def _install(ctx: CaseContext, certificate_type: str, name: str) -> dict:
     )
 
 
+async def _uninstall(ctx: CaseContext, certificate_type: str, serial: str) -> None:
+    """Remove the certificate this case installed, so the next case starts where it did.
+
+    A run against a real station is one station for the whole suite, and no OCPP action
+    empties a certificate store: the CSMS cannot reset it. So every case that installs a
+    certificate takes it away again. Best effort on purpose - a station that keeps a root it
+    was given has already been failed by the check that matters, and a cleanup that fails
+    must not be reported as a second finding about the same station.
+    """
+    listing = await _installed(ctx, certificate_type)
+    for chain in listing.get("certificateHashDataChain") or []:
+        if chain.get("certificateType") != certificate_type:
+            continue
+        data = chain.get("certificateHashData") or {}
+        if str(data.get("serialNumber") or "").upper() == serial.upper():
+            try:
+                await ctx.send("DeleteCertificate", {"certificateHashData": data})
+            except Exception:  # noqa: BLE001 - cleanup is not a finding
+                pass
+            return
+
+
 async def _installed(ctx: CaseContext, certificate_type: str | None = None) -> dict:
     payload = {"certificateType": [certificate_type]} if certificate_type else {}
     return await ctx.send("GetInstalledCertificateIds", payload)
@@ -107,6 +129,7 @@ async def tc_m_01_cs(ctx: CaseContext) -> None:
         serial in _serials(listing, "CSMSRootCertificate"),
         f"serials={_serials(listing, 'CSMSRootCertificate')}",
     )
+    await _uninstall(ctx, "CSMSRootCertificate", serial)
 
 
 @_m(
@@ -128,6 +151,9 @@ async def tc_m_02_cs(ctx: CaseContext) -> None:
         serial in _serials(listing, "ManufacturerRootCertificate"),
         f"serials={_serials(listing, 'ManufacturerRootCertificate')}",
     )
+    # M19 asks this same type for NotFound, and a run against a real station is one station
+    # for the whole suite: what this case installs, this case removes.
+    await _uninstall(ctx, "ManufacturerRootCertificate", serial)
 
 
 @_m(
@@ -231,6 +257,7 @@ async def tc_m_13_cs(ctx: CaseContext) -> None:
     ctx.check_equal("GetInstalledCertificateIdsResponse status is Accepted", listing.get("status"), "Accepted")
     ctx.check("the chain contains a ManufacturerRootCertificate entry", bool(_serials(listing, "ManufacturerRootCertificate")),
               f"chains={listing.get('certificateHashDataChain')}")
+    await _uninstall(ctx, "ManufacturerRootCertificate", x509.first_certificate(_pem("root-ca-2.pem")).serial.upper())
 
 
 @_m(
@@ -251,6 +278,7 @@ async def tc_m_17_cs(ctx: CaseContext) -> None:
     ctx.check("the manufacturer request returns a ManufacturerRootCertificate",
               bool(_serials(manufacturer, "ManufacturerRootCertificate")),
               f"chains={manufacturer.get('certificateHashDataChain')}")
+    await _uninstall(ctx, "ManufacturerRootCertificate", x509.first_certificate(_pem("root-ca-2.pem")).serial.upper())
 
 
 @_m(
@@ -301,6 +329,7 @@ async def tc_m_18_cs(ctx: CaseContext) -> None:
         {"CSMSRootCertificate", "ManufacturerRootCertificate"} <= types,
         f"types={sorted(t for t in types if t)}",
     )
+    await _uninstall(ctx, "ManufacturerRootCertificate", x509.first_certificate(_pem("root-ca-2.pem")).serial.upper())
 
 
 @_m(
@@ -313,6 +342,15 @@ async def tc_m_18_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    # The case is about a type with nothing installed, so it has to make sure of that
+    # rather than assume it. A run against a real station is one station for the whole
+    # suite, and the cases that install a manufacturer root cannot be relied on to have
+    # removed it - a station that keeps what it was given has its own reasons, and this case
+    # is not the one that judges them.
+    existing = await _installed(ctx, "ManufacturerRootCertificate")
+    for chain in existing.get("certificateHashDataChain") or []:
+        if chain.get("certificateType") == "ManufacturerRootCertificate":
+            await ctx.send("DeleteCertificate", {"certificateHashData": chain.get("certificateHashData") or {}})
     listing = await _installed(ctx, "ManufacturerRootCertificate")
     ctx.check_equal("GetInstalledCertificateIdsResponse status is NotFound", listing.get("status"), "NotFound")
     ctx.check("certificateHashDataChain is omitted", "certificateHashDataChain" not in listing, f"response={listing}")
@@ -387,16 +425,42 @@ async def tc_m_22_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_23_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    # Table 218 is about the certificate the station uses to talk to the CSMS, not about
+    # whichever root happens to be listed first: a root another case installed is one the
+    # station is entitled to delete, and it answers Accepted for it.
+    # Table 218 is about the certificate the station uses to talk to the CSMS, not about
+    # whichever root happens to be listed first: a root another case installed is one the
+    # station is entitled to delete, and it answers Accepted for it. The schema has no
+    # certificateType for the station certificate itself, so the case names the root the
+    # station was configured with.
+    root_file = getattr(ctx.cp.cfg, "csms_root", None)
+    named_serial = x509.first_certificate(_pem(root_file)).serial.upper() if root_file else None
     listing = await _installed(ctx, "CSMSRootCertificate")
-    chain = next(iter(listing.get("certificateHashDataChain") or []), None)
+    chain = next(
+        (
+            entry
+            for entry in listing.get("certificateHashDataChain") or []
+            if named_serial is not None
+            and str((entry.get("certificateHashData") or {}).get("serialNumber") or "").upper() == named_serial
+        ),
+        None,
+    )
     if chain is None:
-        ctx.check("the CSMS root is still listed", False, "no CSMS root to try deleting")
+        ctx.check(
+            "the CSMS root is still listed",
+            False,
+            f"the station does not list the root it was configured with (serial {named_serial}), "
+            f"so there is nothing to name: serials={_serials(listing, 'CSMSRootCertificate')}",
+        )
         return
     response = await ctx.send("DeleteCertificate", {"certificateHashData": chain["certificateHashData"]})
     ctx.check_in("DeleteCertificateResponse status is NotFound or Failed", response.get("status"), ("NotFound", "Failed"))
     after = await _installed(ctx, "CSMSRootCertificate")
-    ctx.check("the CSMS root is still listed", bool(_serials(after, "CSMSRootCertificate")),
-              f"serials={_serials(after, 'CSMSRootCertificate')}")
+    ctx.check(
+        "the CSMS root is still listed",
+        named_serial in _serials(after, "CSMSRootCertificate"),
+        f"named={named_serial}, serials={_serials(after, 'CSMSRootCertificate')}",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -406,8 +470,15 @@ def _tls_config(config):
     return replace(config, security_profile=2)
 
 
-async def _install_and_migrate(ctx: CaseContext, *, new_root_works: bool) -> None:
-    """Install root-ca-2, point the station at a second listener, and reset."""
+async def _install_and_migrate(ctx: CaseContext, *, new_root_works: bool) -> dict:
+    """Install root-ca-2, point the station at a second listener, and reset.
+
+    Returns what the migration did: whether the station came back on the new listener, and
+    how many connections the original listener had before and after. A station that answers
+    RebootRequired for the new priority has told the CSMS it needs a reset before the change
+    takes effect, so the case sends one - waiting for a reconnect it never asked for is how
+    a station that never came back looked like a pass.
+    """
     from ..tls import ServerOptions
 
     await common.booted(ctx)
@@ -420,25 +491,37 @@ async def _install_and_migrate(ctx: CaseContext, *, new_root_works: bool) -> Non
     )
     second = await ctx.csms.add_listener(tls_options=options)
     before = ctx.csms.connection_count
+    primary_before = ctx.csms.connection_count
+    identity = ctx.cp.cfg.identity
+    interface = getattr(ctx.cp.cfg, "ocpp_interface", "Wired0")
     await ctx.send(
         "SetNetworkProfile",
         {
             "configurationSlot": 2,
-            "connectionData": {"ocppVersion": "OCPP20", "ocppTransport": "JSON", "ocppCsmsUrl": f"{second.url}/CP001",
-                               "messageTimeout": 30, "securityProfile": 2, "ocppInterface": "Wired0"},
+            "connectionData": {"ocppVersion": "OCPP20", "ocppTransport": "JSON",
+                               "ocppCsmsUrl": f"{second.url}/{identity}",
+                               "messageTimeout": 30, "securityProfile": 2, "ocppInterface": interface},
         },
     )
     priority = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
-    ctx.check_in(
-        "the new network priority is accepted",
-        (priority[0].get("attributeStatus") if priority else None),
-        ("Accepted", "RebootRequired"),
-    )
+    answer = priority[0].get("attributeStatus") if priority else None
+    ctx.check_in("the new network priority is accepted", answer, ("Accepted", "RebootRequired"))
+    if answer == "RebootRequired":
+        # The station said the change needs a restart, so a case that wants the station on
+        # the new listener has to ask for one.
+        await ctx.send("Reset", {"type": "Immediate"})
+    reconnected = True
     try:
-        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
-    except Exception:  # noqa: BLE001
-        pass
+        await ctx.csms.wait_for_cp(timeout=15.0, after=before)
+    except Exception:  # noqa: BLE001 - the case reports the absence as a check
+        reconnected = False
     await ctx.settle(0.6)
+    return {
+        "reconnected": reconnected,
+        "connections_before": before,
+        "connections_after": ctx.csms.connection_count,
+        "primary_before": primary_before,
+    }
 
 
 @_m(
@@ -462,8 +545,15 @@ async def tc_m_30_cs(ctx: CaseContext) -> None:
         bool(old_serials),
         f"serials={old_serials}",
     )
-    await _install_and_migrate(ctx, new_root_works=True)
-    ctx.check_equal("the station is registered again after the migration", ctx.cp.registration_status, "Accepted")
+    migration = await _install_and_migrate(ctx, new_root_works=True)
+    # registration_status was Accepted before the migration and stays Accepted whether the
+    # station moved or not, so the evidence is a new connection, not the value.
+    ctx.check(
+        "the station is registered again after the migration",
+        migration["reconnected"] and migration["connections_after"] > migration["connections_before"],
+        f"connections {migration['connections_before']} -> {migration['connections_after']}, "
+        f"registration={ctx.cp.registration_status}",
+    )
     listing = await _installed(ctx, "CSMSRootCertificate")
     serials = _serials(listing, "CSMSRootCertificate")
     kept = [serial for serial in old_serials if serial != new_serial and serial in serials]
@@ -490,11 +580,14 @@ async def tc_m_31_cs(ctx: CaseContext) -> None:
         bool(old_serials),
         f"serials={old_serials}",
     )
-    await _install_and_migrate(ctx, new_root_works=False)
+    migration = await _install_and_migrate(ctx, new_root_works=False)
+    # The fallback is what the CSMS can see: the station comes back on the listener it was
+    # using before. ctx.cp.events is the reference station's own log and is not part of what
+    # a rig exposes, so a case that read it skipped against every real station.
     ctx.check(
         "the station falls back to the previous profile",
-        any("fell back" in event for event in ctx.cp.events),
-        f"events={ctx.cp.events[-4:]}",
+        migration["reconnected"] and migration["connections_after"] > migration["connections_before"],
+        f"connections {migration['connections_before']} -> {migration['connections_after']}",
     )
     listing = await _installed(ctx, "CSMSRootCertificate")
     serials = _serials(listing, "CSMSRootCertificate")
