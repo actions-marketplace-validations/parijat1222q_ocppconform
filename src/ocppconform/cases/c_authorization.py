@@ -311,7 +311,7 @@ async def tc_c_10_cs(ctx: CaseContext) -> None:
         name="cache_serves_expired_entry",
         description="Uses an authorization cache entry whose expiry has passed.",
         expected_case="TC_C_11_CS",
-        expected_check="an AuthorizeRequest is sent for the expired cache entry",
+        expected_check="Authorized: AuthorizeRequest carries the configured idToken",
     ),
     configure=_cache_config,
     preconditions="IdTokenCached (expired), EVConnectedPreSession",
@@ -320,12 +320,9 @@ async def tc_c_11_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", expiry="2020-01-01T00:00:00Z")
     await common.ev_connected_pre_session(ctx)
-    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
-    ctx.check(
-        "an AuthorizeRequest is sent for the expired cache entry",
-        bool(_authorize_calls(ctx)),
-        "the station trusted the expired cache entry",
-    )
+    # An expired entry must not be served from the cache, so the presentation asks the CSMS:
+    # the state asserts the request is there, which is the check this case is about.
+    await common.authorized(ctx)
 
 
 @_auth_case(
