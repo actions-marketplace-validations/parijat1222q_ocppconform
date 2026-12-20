@@ -388,10 +388,14 @@ async def tc_c_13_cs(ctx: CaseContext) -> None:
         any(event.get("triggerReason") == "Authorized" for event in events),
         f"triggerReasons={[e.get('triggerReason') for e in events]}",
     )
+    # On the wire, not in the station's own bookkeeping: ctx.cp.transaction is the reference
+    # station's object, which an external station does not have, so reading it made the case
+    # error there instead of running. A started transaction is one whose event carries a
+    # transactionId.
     ctx.check(
         "the transaction starts before the cable is plugged",
-        ctx.cp.transaction is not None,
-        "no transaction was started",
+        any((event.get("transactionInfo") or {}).get("transactionId") for event in events),
+        f"transactionIds={[(e.get('transactionInfo') or {}).get('transactionId') for e in events]}",
     )
 
 

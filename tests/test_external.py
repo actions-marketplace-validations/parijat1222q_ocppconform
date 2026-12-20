@@ -668,3 +668,28 @@ class LockFailurePreconditionTest(unittest.TestCase):
         self.assertIn("status_before = len(", source)
         self.assertLess(source.index("status_before = len("), source.index("await ctx.cp.plug_in()"))
         self.assertIn("[status_before:]", source)
+
+
+class CacheAuthorizedWireCheckTest(unittest.TestCase):
+    """TC_C_13_CS reads the wire, not the station's transaction object.
+
+    The case asserted ctx.cp.transaction is not None. That object is the reference station's own
+    bookkeeping: ExternalChargePoint has no such attribute, so the case raised StationInternal
+    there and dropped out of a rig run instead of running. A started transaction on the wire is
+    one whose event carries a transactionId.
+    """
+
+    def test_an_external_station_has_no_transaction_object(self) -> None:
+        from ocppconform import external
+
+        station = external.ExternalChargePoint(ChargePointConfig(), FakeCSMS())  # type: ignore[arg-type]
+        self.assertFalse(hasattr(station, "transaction"))
+
+    def test_the_case_does_not_read_the_station_object(self) -> None:
+        import inspect
+
+        from ocppconform.cases.c_authorization import tc_c_13_cs
+
+        source = inspect.getsource(tc_c_13_cs)
+        self.assertNotIn("ctx.cp.transaction is not None", source)
+        self.assertIn("transactionId", source, "the case no longer checks the transaction on the wire")
