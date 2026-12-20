@@ -204,6 +204,32 @@ A station that leaves `attributeType` out is therefore failed by these two cases
 failure is a difference between the two documents, not by itself evidence that the station
 does not conform.
 
+## D01.FR.19: VersionMismatch is a rule about Differential updates
+
+Twice in one night "version mismatch" was read as a general rule and the D block was nearly
+changed to match. It is not general. OCPP 2.0.1 Part 2 Edition 4, D01.FR.19 (page 117/491):
+
+> Precondition: If the Charging Station receives a SendLocalListRequest with updateType =
+> Differential AND versionNumber is less or equal to the version number of its Local
+> Authorization List.
+>
+> Requirement definition: The Charging Station SHALL refuse to update its Local Authorization
+> List and SHALL return a SendLocalListResponse with status set to VersionMismatch.
+
+The precondition names Differential explicitly, and there is no companion requirement for a
+Full update: D01.FR.15 requires a Full update to "replace its current Local Authorization List
+with the one in the SendLocalListRequest and set the version number to the value specified in
+the message", with no version comparison. The enum says the same: "VersionMismatch - Version
+number in the request for a differential update is less or equal then version number of current
+list" (the document's own typo). OCPP 2.1 Edition 2 carries the identical wording, and Errata
+2026-11 does not touch it.
+
+So `TC_D_01_CS`, which sends a Full update below the station's version and requires `Accepted`,
+is correct, and so is the reference station's `LocalAuthList.apply`. What the D block did need
+was for every follow-up version to be derived from the version the station reports, because a
+station in service can hold the list at any version its operator left it at and its Differential
+follow-ups would otherwise be refused.
+
 ## Where a test case contradicts its own table
 
 **`TC_C_15_CS`** asserted a suspend its own table forbids, so it failed a station that followed
