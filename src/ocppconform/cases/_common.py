@@ -58,6 +58,17 @@ async def drain(ctx: CaseContext) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Reading the station from the CSMS side
+# ---------------------------------------------------------------------------
+# A case that needs something a CSMS cannot see has two ways to get it, and only one of them
+# is a check. The observation always comes from the station - what it reported on the wire -
+# and the expectation always comes from the CSMS side: the certificate it signed, the
+# idTokenInfo it answered with, the interval it configured. A case that takes both from the
+# station hashes the station's own claim and agrees with itself however wrong the station is,
+# which is decoration, not a test. Where an expectation can only be had from the station, the
+# case keeps its skip and says why.
+
+# ---------------------------------------------------------------------------
 # Booted
 # ---------------------------------------------------------------------------
 def _calls(ctx: CaseContext, action: str) -> list:
