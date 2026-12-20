@@ -1494,3 +1494,45 @@ class TransactionsFromFramesTest(unittest.TestCase):
         other["transactionInfo"]["connectorId"] = 2
         cp = self._station([self._started(), other])
         self.assertEqual({"T1", "T2"}, {t.transaction_id for t in cp.transactions.values()})
+
+class SchemaEditionTest(unittest.TestCase):
+    """A 2.1 run validates against the 2.1 schemas, and a 2.0.1 run against its own.
+
+    The external 2.1 path reaches Edition 4 through part6_edition rather than through the 2.1
+    runner, and it was handing the schema store the 2.0.1 directory: a 2.1 case was measured
+    against rules that do not contain the message or the field it was sending. Both directions
+    are pinned here, because a fix that only widens the 2.1 side could hide the reverse.
+    """
+
+    PROFILE = {
+        "evseId": 1,
+        "chargingProfile": {
+            "id": 1,
+            "stackLevel": 0,
+            "chargingProfilePurpose": "TxDefaultProfile",
+            "chargingProfileKind": "Absolute",
+            "chargingSchedule": [
+                {
+                    "id": 1,
+                    "chargingRateUnit": "W",
+                    "chargingSchedulePeriod": [
+                        {"startPeriod": 0, "limit": 6000.0, "operationMode": "CentralSetpoint"}
+                    ],
+                }
+            ],
+        },
+    }
+
+    def test_an_edition_4_run_reads_the_2_1_schemas(self) -> None:
+        runner = SuiteRunner(part6_edition=4)
+        self.assertEqual("2.1", runner.schemas.version)
+        self.assertIn("SetDefaultTariffRequest", runner.schemas.names())
+        self.assertEqual([], runner.schemas.validate("SetChargingProfileRequest", self.PROFILE))
+
+    def test_a_2_0_1_run_reads_its_own_schemas(self) -> None:
+        runner = SuiteRunner(part6_edition=3)
+        self.assertEqual("2.0.1", runner.schemas.version)
+        self.assertNotIn("SetDefaultTariffRequest", runner.schemas.names())
+        errors = runner.schemas.validate("SetChargingProfileRequest", self.PROFILE)
+        self.assertTrue(errors, "the 2.0.1 schema accepted a 2.1-only field")
+        self.assertIn("operationMode", " ".join(errors))
