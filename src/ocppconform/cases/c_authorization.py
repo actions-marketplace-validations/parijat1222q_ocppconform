@@ -344,8 +344,9 @@ async def tc_c_12_cs(ctx: CaseContext) -> None:
     await common.ev_connected_pre_session(ctx)
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
     events_before = len(ctx.cp_calls("TransactionEvent"))
-    status = await ctx.cp.present_token(INVALID)
-    ctx.check_equal("the CSMS accepts the token", status, "Accepted")
+    # The cache holds an invalid entry and the CSMS accepts the token: the presentation must ask
+    # and be accepted, which is the state's check, so the inline status assertion is gone.
+    await common.authorized(ctx, token=INVALID, expect_status="Accepted")
     await ctx.settle(0.4)
     events = _tx(ctx, events_before)
     started = [event for event in events if event.get("eventType") == "Started"]
