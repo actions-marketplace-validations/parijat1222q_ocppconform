@@ -6,14 +6,14 @@ is a CSMS and nothing more. A case that reads the station's own state cannot run
 runner turns that into a skip. A skip is not a failure, so a run against a real station can
 be green over cases that never ran.
 
-The hole is one shared helper, not 263 separate cases. `_common.energy_transfer_started`
+The hole is one shared helper, not 260 separate cases. `_common.energy_transfer_started`
 - the state almost every transaction case goes through - calls `ctx.cp.start_energy_transfer()`
 and reads `ctx.cp.auth_status`, and `ExternalChargePoint` defines neither. Adding those two
 members, one a property over the `AuthorizeResponse` the run already saw and one a rig action,
 would move more cases into "runs against a real station" than every other substitute here
 combined.
 
-263 cases stop at the station's inside, counted at 4 calls deep from the case
+260 cases stop at the station's inside, counted at 4 calls deep from the case
 body across both editions.
 
 | Group | Cases |
@@ -36,6 +36,17 @@ not as a score.
 The largest remaining item needs no vendor cooperation. `transaction` is read by 81 cases and
 is answerable from the `TransactionEvent` frames the run already records - the same shape as
 `auth_status`, a wire substitute for something the CSMS already sees, not a rig dependency.
+
+## What this table cannot see
+
+The rule is static: it follows names, not branches. A case that reads the station's own
+memory through a helper which asks the wire instead - `_held` in the display block, which
+returns `ctx.cp.display_messages` on the suite's own station and
+`ctx.cp.reported_display_messages()` on a real one - still carries the name
+`display_messages`, so it is still listed here as a case that stops. It does not stop. The
+five display cases whose rows say so run against a real station, and the table keeps them
+because the derivation cannot tell a routed read from a direct one; treat a row as a
+question to check, not a verdict.
 
 ## The rule
 
@@ -75,9 +86,6 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_B_29_CS | Reset EVSE - With ongoing transaction - Not Supported | B | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_B_30_CS | Cold Boot Charging Station - Pending/Rejected - SecurityError | B | `online` | the CSMS's own socket state | 1 |
 | TC_B_41_CS | Reset Charging Station - With multiple ongoing transactions - OnIdle | B | `transactions` | TransactionEvent frames, keyed by transactionId | 1 |
-| TC_B_46_CS | Migrate to new ConnectionProfile - Fallback mechanism - Same CSMS Root | B | `events` | the NotifyEvent frames the station sent | 1 |
-| TC_B_47_CS | Migrate to new ConnectionProfile - Fallback after NetworkProfileConnectionAttempts - New CSMS Root | B | `events` | the NotifyEvent frames the station sent | 1 |
-| TC_B_49_CS | Migrate to new ConnectionProfile - Fallback after NetworkProfileConnectionAttempts | B | `events` | the NotifyEvent frames the station sent | 1 |
 | TC_C_04_CS | Local Stop Transaction - Different idToken | C | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_C_08_CS | Authorization through authorization cache - Accepted | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_C_09_CS | Authorization through authorization cache - Invalid & Not Accepted | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
@@ -110,16 +118,16 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_130_CS | Ad hoc payment - QR code with a maximum energy | C | `present_qr_payment` | rig action `external.py` does not mirror | 3 |
 | TC_C_13_CS | Authorization through authorization cache - Accepted but cable not connected yet | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_C_14_CS | Authorization through authorization cache - GroupID equal to MasterPassGroupId | C | `group_tokens`, `transaction` | the local list the run sent; TransactionEvent frames; `_open_transactions` already reads them | 1 |
-| TC_C_15_CS | Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0 | C | `auth`, `events`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the NotifyEvent frames the station sent; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
-| TC_C_16_CS | Authorization through authorization cache - StopTxOnInvalidId = true | C | `auth`, `events`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the NotifyEvent frames the station sent; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
-| TC_C_17_CS | Authorization through authorization cache - StopTxOnInvalidId = false | C | `auth`, `events`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the NotifyEvent frames the station sent; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
-| TC_C_18_CS | Authorization through authorization cache - StopTxOnInvalidId = true, MaxEnergyOnInvalidId > 0 | C | `auth`, `events`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the NotifyEvent frames the station sent; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
+| TC_C_15_CS | Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0 | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
+| TC_C_16_CS | Authorization through authorization cache - StopTxOnInvalidId = true | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
+| TC_C_17_CS | Authorization through authorization cache - StopTxOnInvalidId = false | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
+| TC_C_18_CS | Authorization through authorization cache - StopTxOnInvalidId = true, MaxEnergyOnInvalidId > 0 | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
 | TC_C_21_CS | Offline authorization through local authorization list - Accepted | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_C_22_CS | Offline authorization through local authorization list - Invalid | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_C_23_CS | Offline authorization through local authorization list - Blocked | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_C_24_CS | Offline authorization through local authorization list - Expired | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_C_25_CS | Offline authorization through local authorization list - Local Authorization List > Authorization Cache | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
-| TC_C_26_CS | Offline Authorization - Unknown Id | C | `auth`, `events`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the NotifyEvent frames the station sent; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
+| TC_C_26_CS | Offline Authorization - Unknown Id | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |
 | TC_C_27_CS | Online authorization through local authorization list - Accepted | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_C_28_CS | Online authorization through local authorization list - Invalid | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_C_29_CS | Online authorization through local authorization list - Blocked | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
@@ -136,7 +144,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_43_CS | Authorization by GroupId - Invalid status with Local Authorization List | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_C_44_CS | Authorization by GroupId - Invalid status with Authorization Cache | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_C_45_CS | Authorization by GroupId - Master pass - Not able to start transaction | C | `group_tokens`, `transaction` | the local list the run sent; TransactionEvent frames; `_open_transactions` already reads them | 1 |
-| TC_C_46_CS | Store Authorization Data in the Authorization Cache - AuthCacheLifeTime | C | `auth`, `events` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the NotifyEvent frames the station sent | 2 |
+| TC_C_46_CS | Store Authorization Data in the Authorization Cache - AuthCacheLifeTime | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_C_47_CS | Stop Transaction with a Master Pass - All transactions | C | `master_pass_stop`, `transactions` | rig action `external.py` does not mirror; TransactionEvent frames, keyed by transactionId | 4 |
 | TC_C_48_CS | Stop Transaction with a Master Pass - Specific transaction | C | `master_pass_stop`, `transactions` | rig action `external.py` does not mirror; TransactionEvent frames, keyed by transactionId | 4 |
 | TC_C_49_CS | Stop Transaction with a Master Pass - Without UI | C | `master_pass_stop` | rig action `external.py` does not mirror | 3 |
@@ -282,19 +290,19 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_N_53_CS | Alert Event - Persistent over reboot | N | `monitors` | GetMonitoringReport | 1 |
 | TC_N_56_CS | Alert Event - Delta value NOT numeric exceeded | N | `monitors` | GetMonitoringReport | 1 |
 | TC_N_63_CS | Clear Customer Information - Clear and report - customerCertificate | N | `contract_certificate_hash_data`, `install_contract_certificate` | not on the wire: the contract certificate the station holds; rig action `external.py` does not mirror | 2 |
-| TC_O_06_CS | Set Display Message - Specific transaction - Success | O | `display_messages`, `driver_display`, `transaction` | SetDisplayMessage / ClearDisplayMessage the CSMS sent; partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; TransactionEvent frames; `_open_transactions` already reads them | 2 |
-| TC_O_100_CS | Set Display Message - unsupported language | O | `display_messages` | SetDisplayMessage / ClearDisplayMessage the CSMS sent | 1 |
-| TC_O_101_CS | Set Display Message - Language preference of the EV Driver | O | `_key`, `display_messages`, `driver_language` | `_key` is private on the station, so the case errors rather than skips; SetDisplayMessage / ClearDisplayMessage the CSMS sent; not on the wire: the language the station shows | error |
-| TC_O_10_CS | Set Display Message - Specific transaction - UnknownTransaction | O | `display_messages` | SetDisplayMessage / ClearDisplayMessage the CSMS sent | 1 |
-| TC_O_12_CS | Set Display Message - Replace DisplayMessage | O | `display_messages` | SetDisplayMessage / ClearDisplayMessage the CSMS sent | 1 |
+| TC_O_06_CS | Set Display Message - Specific transaction - Success | O | `display_messages`, `driver_display`, `transaction` | GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the report it sends back (`reported_display_messages`); partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; TransactionEvent frames; `_open_transactions` already reads them | 2 |
+| TC_O_100_CS | Set Display Message - unsupported language | O | `display_messages` | GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the report it sends back (`reported_display_messages`) | 1 |
+| TC_O_101_CS | Set Display Message - Language preference of the EV Driver | O | `_key`, `display_messages`, `driver_language` | `_key` is private on the station, so the case errors rather than skips; GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the report it sends back (`reported_display_messages`); not on the wire: the language the station shows | error |
+| TC_O_10_CS | Set Display Message - Specific transaction - UnknownTransaction | O | `display_messages` | GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the report it sends back (`reported_display_messages`) | 1 |
+| TC_O_12_CS | Set Display Message - Replace DisplayMessage | O | `display_messages` | GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the report it sends back (`reported_display_messages`) | 1 |
 | TC_O_13_CS | Set Display Message - Display message at StartTime | O | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |
-| TC_O_14_CS | Set Display Message - Remove message after EndTime | O | `display_messages`, `driver_display` | SetDisplayMessage / ClearDisplayMessage the CSMS sent; partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |
-| TC_O_17_CS | Set Display Message - NotSupportedPriority | O | `display_messages` | SetDisplayMessage / ClearDisplayMessage the CSMS sent | 1 |
-| TC_O_19_CS | Set Display Message - NotSupportedMessageFormat | O | `display_messages` | SetDisplayMessage / ClearDisplayMessage the CSMS sent | 1 |
+| TC_O_14_CS | Set Display Message - Remove message after EndTime | O | `display_messages`, `driver_display` | GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the report it sends back (`reported_display_messages`); partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |
+| TC_O_17_CS | Set Display Message - NotSupportedPriority | O | `display_messages` | GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the report it sends back (`reported_display_messages`) | 1 |
+| TC_O_19_CS | Set Display Message - NotSupportedMessageFormat | O | `display_messages` | GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the report it sends back (`reported_display_messages`) | 1 |
 | TC_O_22_CS | Set Display Message - Multiple In front priority | O | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |
 | TC_O_24_CS | Set Display Message - Second Alwaysfront priority | O | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |
 | TC_O_27_CS | Set Display Message - Specific transaction - Display message at StartTime | O | `driver_display`, `transaction` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; TransactionEvent frames; `_open_transactions` already reads them | 2 |
-| TC_O_28_CS | Set Display Message - Specific transaction - Remove message after EndTime | O | `display_messages`, `driver_display`, `transaction` | SetDisplayMessage / ClearDisplayMessage the CSMS sent; partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; TransactionEvent frames; `_open_transactions` already reads them | 2 |
+| TC_O_28_CS | Set Display Message - Specific transaction - Remove message after EndTime | O | `display_messages`, `driver_display`, `transaction` | GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the report it sends back (`reported_display_messages`); partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_O_30_CS | Set Display Message - Specific transaction - Multiple In front priority | O | `driver_display`, `transaction` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_O_32_CS | Set Display Message - Specific transaction - Second Alwaysfront priority | O | `driver_display`, `transaction` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_O_36_CS | Set Display Message - State Charging | O | `display_state`, `driver_display` | partly: same as driver_display; partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |

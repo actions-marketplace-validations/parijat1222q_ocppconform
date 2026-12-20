@@ -69,7 +69,15 @@ ATTRIBUTES: dict[str, tuple[str, str]] = {
     "installed": ("GetInstalledCertificateIds", "wire"),
     "monitors": ("GetMonitoringReport", "wire"),
     "events": ("the NotifyEvent frames the station sent", "wire"),
-    "display_messages": ("SetDisplayMessage / ClearDisplayMessage the CSMS sent", "wire"),
+    # The five display cases that read this ask the station now: the driver sends
+    # GetDisplayMessages and reads the NotifyDisplayMessages that answers, so the check is
+    # the station's own report. The name stays in the table because it is what the static
+    # rule sees, inside the `_held` helper.
+    "display_messages": (
+        "GetDisplayMessages / NotifyDisplayMessages: the driver asks the station and reads the "
+        "report it sends back (`reported_display_messages`)",
+        "wire",
+    ),
     "group_tokens": ("the local list the run sent", "wire"),
     "driver_display": ("partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire", "partly"),
     "display_state": ("partly: same as driver_display", "partly"),
@@ -332,6 +340,17 @@ not as a score.
 The largest remaining item needs no vendor cooperation. `transaction` is read by {transaction} cases and
 is answerable from the `TransactionEvent` frames the run already records - the same shape as
 `auth_status`, a wire substitute for something the CSMS already sees, not a rig dependency.
+
+## What this table cannot see
+
+The rule is static: it follows names, not branches. A case that reads the station's own
+memory through a helper which asks the wire instead - `_held` in the display block, which
+returns `ctx.cp.display_messages` on the suite's own station and
+`ctx.cp.reported_display_messages()` on a real one - still carries the name
+`display_messages`, so it is still listed here as a case that stops. It does not stop. The
+five display cases whose rows say so run against a real station, and the table keeps them
+because the derivation cannot tell a routed read from a direct one; treat a row as a
+question to check, not a verdict.
 
 ## The rule
 
