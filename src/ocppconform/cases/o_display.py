@@ -600,7 +600,8 @@ async def run_o_19_cs(ctx: CaseContext) -> None:
         response.get("status"),
         "NotSupportedMessageFormat",
     )
-    ctx.check("O19: the station holds no such message", 19 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}")
+    held = await _held(ctx)
+    ctx.check("O19: the station holds no such message", 19 not in held, f"held={sorted(held)}")
 
 
 @case(
