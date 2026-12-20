@@ -1133,6 +1133,34 @@ class C15TableTest(unittest.TestCase):
         )
 
 
+class ReportsDataItDoesNotHoldStation(ReferenceChargePoint):
+    """Answers a CustomerInformation request with a record it does not hold.
+
+    TC_N_28_CS is "Accepted + no data", and Table 222's post-scenario validation is that a
+    message is sent indicating no data was found. The case checked only that tbc was not true,
+    so this station passed it while reporting customer data it never had.
+    """
+
+    def _customer_record(self, token: str | None) -> str:
+        return f"{token}: 1 transaction(s), 12.5 kWh"
+
+
+class N28NoDataTest(unittest.TestCase):
+    def test_n28_fails_a_station_that_reports_data_it_does_not_hold(self) -> None:
+        result = run_with(["TC_N_28_CS"], ReportsDataItDoesNotHoldStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "Table 222 asks for a message that says no data was found: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+        self.assertIn(
+            "NotifyCustomerInformationRequest carries no data",
+            [check.name for check in case.checks if not check.ok],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 

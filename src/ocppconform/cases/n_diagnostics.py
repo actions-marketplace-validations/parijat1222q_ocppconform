@@ -215,9 +215,12 @@ async def tc_n_27_cs(ctx: CaseContext) -> None:
 
 @_n(
     "TC_N_28_CS", "Table 222", "Get Customer Information - Accepted + no data",
-    "With nothing stored the station still reports, with tbc not true.",
+    "With nothing stored the station still reports, with tbc not true and no data: Table 222's "
+    "post-scenario validation is that a message is sent indicating no data was found.",
     "N02.FR.01",
-    ("CustomerInformationResponse status is Accepted", "NotifyCustomerInformationRequest has tbc not true"),
+    ("CustomerInformationResponse status is Accepted",
+     "NotifyCustomerInformationRequest has tbc not true",
+     "NotifyCustomerInformationRequest carries no data"),
     _fault("TC_N_28_CS", "no_data_notification_missing", "Sends no notification when there is no data.",
            "NotifyCustomerInformationRequest has tbc not true"),
 )
@@ -233,6 +236,14 @@ async def tc_n_28_cs(ctx: CaseContext) -> None:
     ctx.check(
         "NotifyCustomerInformationRequest has tbc not true",
         bool(notes) and notes[-1].get("tbc") is not True,
+        f"notifications={notes}",
+    )
+    # Table 222's post-scenario validation: "A message is sent indicating that no data is
+    # found". The case is titled "Accepted + no data", so a station that answers with the
+    # customer's data has to fail it, and tbc alone cannot tell the two apart.
+    ctx.check(
+        "NotifyCustomerInformationRequest carries no data",
+        bool(notes) and not notes[-1].get("data"),
         f"notifications={notes}",
     )
 
