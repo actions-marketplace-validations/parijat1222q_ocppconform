@@ -468,6 +468,10 @@ class SuiteRunner:
         """Run cases against a charge point that dials in to the mock CSMS."""
         parsed = urlsplit(url)
         host = parsed.hostname or "127.0.0.1"
+        # The port is the one in the URL the station was given, so it is the user's choice and
+        # not the harness's: an external charge point dials the address it was configured
+        # with, and a suite cannot move it. 9000 is only the default for a URL that names no
+        # port, and the caller who leaves it out is asking for that default.
         port = parsed.port or 9000
         identity = parsed.path.strip("/") or self.cp_config.identity
         # The runner's own CSMS class, not the 2.0.1 one: the subprotocol follows the

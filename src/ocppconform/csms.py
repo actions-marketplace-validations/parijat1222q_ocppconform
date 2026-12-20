@@ -18,6 +18,7 @@ import asyncio
 #: Seconds a teardown may take before the test moves on.
 TEARDOWN_TIMEOUT = 2.0
 import errno
+import socket
 import base64
 import ssl
 from collections import defaultdict, deque
@@ -338,6 +339,18 @@ class Listener:
     legacy: bool = False
     server: asyncio.AbstractServer | None = None
     alert_server: tls.ProtocolVersionAlertServer | None = None
+    #: True while the listener is "down": the socket stays bound, connections are dropped.
+    #:
+    #: A listener that a case takes away has to come back on the same port: the station
+    #: reconnects to the URL it was given, so a new port is a different server to it. A
+    #: closed port is free for anyone to take, and under concurrency another suite's
+    #: ephemeral bind does take it, after which the reopen fails with EADDRINUSE and the
+    #: case dies of a port clash rather than of anything the station did. Closing the socket
+    #: and holding the port some other way does not work either: SO_REUSEADDR lets a second
+    #: socket bind a port that is bound but not listening. So the socket is not closed at
+    #: all - it stays bound and every connection on it is dropped at once, which is what a
+    #: station sees from a listener that is not there.
+    down: bool = False
 
 
 class MockCSMS:
@@ -441,8 +454,16 @@ class MockCSMS:
                 await asyncio.sleep(min(0.05 * (attempt + 1), 0.25))
         raise AssertionError("unreachable")
 
-    async def close_listener(self, listener: Listener) -> None:
-        """Stop accepting new connections on ``listener`` (the old session stays up)."""
+    async def close_listener(self, listener: Listener, *, release: bool = False) -> None:
+        """Take the listener down: connections on it are dropped, the port stays ours.
+
+        ``release`` closes the socket for good, which is what the end of a run needs; a case
+        that takes a listener away and brings it back keeps the socket so the port cannot be
+        taken by another suite in the gap.
+        """
+        if not release:
+            listener.down = True
+            return
         if listener.server is not None:
             listener.server.close()
             try:
@@ -457,10 +478,18 @@ class MockCSMS:
             await listener.alert_server.stop()
             listener.alert_server = None
 
+
     async def reopen_listener(self, listener: Listener) -> Listener:
-        """Bind the same address again, after :meth:`close_listener`."""
+        """Bring the listener back up, after :meth:`close_listener`.
+
+        The socket was never closed, so this only stops dropping connections: the port, the
+        URL and the certificate are the ones the station already knows.
+        """
         if listener.legacy:
             return await self.add_listener(legacy_protocols=True)
+        listener.down = False
+        if listener.server is not None:
+            return listener
         context = tls.server_context(listener.tls_options) if listener.tls_options is not None else None
         # Through the bind path, so a port another case has not released yet is
         # retried rather than ending the case with EADDRINUSE.
@@ -471,6 +500,11 @@ class MockCSMS:
 
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         listener = self._listener_for(writer)
+        if listener is not None and listener.down:
+            # The listener is down: the station gets a closed connection, not a handshake,
+            # exactly as it would from a server that is not running.
+            writer.close()
+            return
         try:
             socket = await ws.accept(reader, writer, subprotocols=self.cfg.subprotocols)
         except ws.HandshakeError as exc:
@@ -538,7 +572,8 @@ class MockCSMS:
         if self.session:
             await self.session.peer.close()
         for listener in self.listeners:
-            await self.close_listener(listener)
+            # The run is over, so the socket is closed and the port goes back to the system.
+            await self.close_listener(listener, release=True)
         self.listeners.clear()
 
     # ------------------------------------------------------ connection control

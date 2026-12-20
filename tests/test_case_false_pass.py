@@ -15,6 +15,7 @@ corrected without the fault matrix moving under it.
 from __future__ import annotations
 
 import asyncio
+import socket
 import unittest
 from dataclasses import replace
 
@@ -771,6 +772,45 @@ class ApplicabilityTest(unittest.TestCase):
             case.status,
             "an undeclared capability is not a declaration of security profile 1 only",
         )
+
+
+class PortHoldTest(unittest.TestCase):
+    def test_the_port_stays_ours_while_the_listener_is_down(self) -> None:
+        """A listener a case takes away has to come back on its own port.
+
+        The station reconnects to the URL it was given, so the port is not free to move.
+        While it is down the port is free for anyone to take, and under concurrency another
+        suite's ephemeral bind does take it; the reopen then fails with EADDRINUSE and the
+        case dies of a port clash instead of testing the station. This binds the port the
+        way the other suite would, while the listener is down.
+        """
+
+        async def scenario():
+            csms = MockCSMS()
+            await csms.start()
+            listener = csms.listeners[0]
+            port = listener.port
+            await csms.close_listener(listener)
+            thief = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            thief.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                thief.bind(("127.0.0.1", port))
+                stolen = True
+            except OSError:
+                stolen = False
+            finally:
+                thief.close()
+            reopened = await csms.reopen_listener(listener)
+            await csms.stop()
+            return stolen, reopened.port, port
+
+        stolen, reopened_port, port = asyncio.run(scenario())
+        self.assertFalse(
+            stolen,
+            f"another suite can bind port {port} while the listener is down, so the reopen "
+            "can fail with EADDRINUSE for a reason that has nothing to do with the station",
+        )
+        self.assertEqual(port, reopened_port)
 
 
 if __name__ == "__main__":

@@ -970,7 +970,11 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
         current = ctx.csms.session
         if current is not None:
             await current.ws.close()
-        await ctx.csms.close_listener(tls_listener)
+        # This case changes what the server serves on the address, so the socket has to be
+        # released rather than taken down: a listener that is merely down keeps its port,
+        # which is what stops another suite taking it. Here the port has to change hands
+        # inside the case, so it is the one place the gap is unavoidable.
+        await ctx.csms.close_listener(tls_listener, release=True)
         plain = await ctx.csms.add_listener(port=port)
         before_plain = ctx.csms.connection_count
         await ctx.settle(3.0)
@@ -979,7 +983,7 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
             ctx.csms.connection_count == before_plain,
             f"{ctx.csms.connection_count - before_plain} connection(s) after the server offered profile 1 only",
         )
-        await ctx.csms.close_listener(plain)
+        await ctx.csms.close_listener(plain, release=True)
         await ctx.csms.add_listener(port=port, tls_options=ServerOptions())
         try:
             again = await ctx.csms.wait_for_cp(timeout=8.0, after=before_plain)
