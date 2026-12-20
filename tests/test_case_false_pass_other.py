@@ -288,3 +288,35 @@ class N29RejectedStatusTest(unittest.TestCase):
             "CustomerInformationResponse status is Rejected",
             [check.name for check in case.checks if not check.ok],
         )
+
+
+class AnswersNotFoundStation(ReferenceChargePoint):
+    """Answers NotFound when asked to delete the certificate it is connected with.
+
+    M04.FR.06 names one status for that scenario: "Charging Station SHALL respond with
+    DeleteCertificateReponse with status = Failed." TC_M_23_CS accepted NotFound as well,
+    which is what the reference station answered, so the case and the station agreed on a
+    status the requirement does not name and nothing failed.
+    """
+
+    async def _on_delete_certificate(self, call) -> dict:
+        response = await super()._on_delete_certificate(call)
+        if response.get("status") == "Failed":
+            return {"status": "NotFound"}
+        return response
+
+
+class M23FailedStatusTest(unittest.TestCase):
+    def test_m23_fails_a_station_that_answers_not_found(self) -> None:
+        result = run_with(["TC_M_23_CS"], AnswersNotFoundStation, part6_edition=4)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "M04.FR.06 names status Failed for this scenario: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+        self.assertIn(
+            "DeleteCertificateResponse status is Failed",
+            [check.name for check in case.checks if not check.ok],
+        )

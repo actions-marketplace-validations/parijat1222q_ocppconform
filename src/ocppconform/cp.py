@@ -7414,10 +7414,17 @@ class ReferenceChargePoint:
                     return {"status": "Failed"}
                 self.installed[certificate_type] = remaining
                 return {"status": "Accepted"}
-        if self.faults.on("station_certificate_deleted"):
+        if self.faults.on("station_certificate_deleted") and any(
+            cert.serial.upper() == serial for cert in self.roots
+        ):
             self.roots = []
             self.installed["CSMSRootCertificate"] = []
             return {"status": "Accepted"}
+        if any(cert.serial.upper() == serial for cert in self.roots):
+            # M04.FR.06: the certificate the station needs to stay connected is not deleted,
+            # and the answer says so - Failed, not NotFound, which would claim the station does
+            # not hold a certificate it is using right now.
+            return {"status": "Failed"}
         return {"status": "NotFound"}
 
     # -------------------------------------------------- customer information (N)

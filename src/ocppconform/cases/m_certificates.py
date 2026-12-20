@@ -440,7 +440,7 @@ async def tc_m_22_cs(ctx: CaseContext) -> None:
     "TC_M_23_CS", "Table 218", "Delete a certificate from a Charging Station - Unable to delete the Charging Station Certificate",
     "A certificate the station needs to stay connected is not deleted.",
     "M04.FR.01, M04.FR.06",
-    ("DeleteCertificateResponse status is NotFound or Failed", "the CSMS root is still listed"),
+    ("DeleteCertificateResponse status is Failed", "the CSMS root is still listed"),
     _fault("TC_M_23_CS", "station_certificate_deleted", "Deletes the certificate it uses to talk to the CSMS.",
            "the CSMS root is still listed"),
 )
@@ -475,7 +475,10 @@ async def tc_m_23_cs(ctx: CaseContext) -> None:
         )
         return
     response = await ctx.send("DeleteCertificate", {"certificateHashData": chain["certificateHashData"]})
-    ctx.check_in("DeleteCertificateResponse status is NotFound or Failed", response.get("status"), ("NotFound", "Failed"))
+    # M04.FR.06 names one status for this scenario: "Charging Station SHALL respond with
+    # DeleteCertificateReponse with status = Failed." Accepting NotFound as well would pass a
+    # station that claims not to hold the certificate it is connected with.
+    ctx.check_equal("DeleteCertificateResponse status is Failed", response.get("status"), "Failed")
     after = await _installed(ctx, "CSMSRootCertificate")
     ctx.check(
         "the CSMS root is still listed",
