@@ -989,3 +989,32 @@ class ReportedDisplayMessagesTest(unittest.TestCase):
         with self.assertRaises(external.ActionUnavailable) as caught:
             asyncio.run(self._driver(csms).reported_display_messages())
         self.assertIn("GetDisplayMessages", str(caught.exception))
+
+
+class ExternalDisplayMessageCaseTest(unittest.TestCase):
+    """The display cases that ask what the station holds, against a station that dials in.
+
+    Each read ``ctx.cp.display_messages``, which is the suite's own station's memory, so an
+    external run skipped them. The driver asks instead, and the check is the station's own
+    report - which a station that keeps what it refused, or refuses what it should keep,
+    fails.
+    """
+
+    def test_the_cases_that_ask_what_the_station_holds_run_and_pass(self) -> None:
+        result = run_external_against_reference_station(
+            find(["TC_O_10_CS"]), port=9481
+        )
+        for item in result.cases:
+            failed = [(check.name, check.detail) for check in item.checks if not check.ok]
+            self.assertEqual(item.status, "pass", f"{item.case.id}: {item.error} {failed}")
+
+    def test_a_station_that_keeps_a_message_it_refused_fails_the_case(self) -> None:
+        result = run_external_against_reference_station(
+            find(["TC_O_10_CS"]),
+            port=9482,
+            station_faults=("display_message_unknown_transaction_accepted",),
+        )
+        item = result.cases[0]
+        self.assertEqual(item.status, "fail", item.error)
+        self.assertIn("O10: the station holds no such message", {check.name for check in item.failed_checks})
+

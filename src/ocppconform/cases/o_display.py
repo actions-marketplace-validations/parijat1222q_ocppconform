@@ -46,6 +46,19 @@ async def _installed(ctx: CaseContext, message_id: int = 1) -> None:
     ctx.check_equal(f"setup: display message {message_id} is accepted", response.get("status"), "Accepted")
 
 
+async def _held(ctx: CaseContext) -> dict[int, dict]:
+    """The display messages the station holds, read the way this run can read them.
+
+    The suite's own station keeps them in ``display_messages``. A charge point under test
+    in external mode is somebody else's memory, so the CSMS asks it with
+    GetDisplayMessages and reads the NotifyDisplayMessages that answers. Both readings
+    answer the same question, so the assertion over them does not change.
+    """
+    if getattr(ctx.cp, "external", False):
+        return await ctx.cp.reported_display_messages()
+    return ctx.cp.display_messages
+
+
 def _notified(ctx: CaseContext, request_id: int) -> list[dict]:
     return [
         frame.payload or {}
@@ -373,7 +386,8 @@ async def run_o_10_cs(ctx: CaseContext) -> None:
     message["transactionId"] = "unknown-transaction-10"
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("O10: SetDisplayMessageResponse status is Rejected", response.get("status"), "Rejected")
-    ctx.check("O10: the station holds no such message", 10 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}")
+    held = await _held(ctx)
+    ctx.check("O10: the station holds no such message", 10 not in held, f"held={sorted(held)}")
 
 
 @case(
