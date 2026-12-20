@@ -1894,6 +1894,11 @@ async def tc_b_50_cs(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.4)
     ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
+    if ctx.part6_edition >= 4:
+        # Edition 4 deleted steps 10-11 and the AS-2 AdditionalRootCertificateCheck prerequisite,
+        # so the document no longer asks whether the old root is still listed. Asserting it under
+        # Edition 4 would fail a station that follows the text it is being tested against.
+        return
     installed = await ctx.send("GetInstalledCertificateIds", {"certificateType": ["CSMSRootCertificate"]})
     serials = [
         entry.get("certificateHashData", {}).get("serialNumber")

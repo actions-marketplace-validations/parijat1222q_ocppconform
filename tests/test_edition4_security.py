@@ -68,3 +68,37 @@ class Edition4SecurityTest(unittest.TestCase):
             "A19: the station does not reconnect using security profile 1",
             "A19: the station reconnects once security profile 2 is served again",
         )
+
+
+class MigratedRootEditionTest(unittest.TestCase):
+    """TC_B_50_CS stops asking about the old CSMS root under Edition 4.
+
+    Edition 4 deleted steps 10-11 and the AS-2 AdditionalRootCertificateCheck prerequisite, so
+    the document no longer asks whether the old root is still listed. The case keeps the check
+    under Edition 3, where it is required, and drops it under Edition 4, where asserting it
+    would fail a station that follows the text it is tested against.
+
+    Proof, in both directions: the fault that keeps the old root still trips the check under
+    Edition 3, and passes under Edition 4 because there is no longer a check to trip.
+    """
+
+    def test_the_old_root_check_survives_edition3_and_goes_under_edition4(self) -> None:
+        import asyncio
+
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import build
+        from ocppconform.runner import SuiteRunner
+
+        case = next(case for case in all_cases() if case.id == "TC_B_50_CS")
+        for edition, expect_fault_status in ((3, "fail"), (4, "pass")):
+            with self.subTest(edition=edition):
+                clean = asyncio.run(
+                    SuiteRunner(case_timeout=60, part6_edition=edition).run_case(case)
+                )
+                self.assertEqual("pass", clean.status, [c.name for c in clean.checks if not c.ok])
+                faulted = asyncio.run(
+                    SuiteRunner(
+                        case_timeout=60, part6_edition=edition, faults=build([case.fault.name])
+                    ).run_case(case)
+                )
+                self.assertEqual(expect_fault_status, faulted.status)
