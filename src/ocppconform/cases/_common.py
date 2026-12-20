@@ -293,6 +293,7 @@ async def authorized(
     expect_status: str = "Accepted",
     expect_type: str | None = None,
     expect_event_types: tuple[str, ...] = ("Started", "Updated"),
+    expect_authorize: bool = True,
 ) -> str | None:
     """Reusable state Authorized: a valid idToken is presented and accepted.
 
@@ -310,19 +311,29 @@ async def authorized(
     before_events = len(tx_events(ctx))
     status = await ctx.cp.present_token(token)
     authorize = ctx.cp_calls("Authorize")[before_authorize:]
-    ctx.check(
-        "Authorized: AuthorizeRequest carries the configured idToken",
-        bool(authorize)
-        and (authorize[-1].payload or {}).get("idToken", {}).get("idToken") == token,
-        f"AuthorizeRequest={ (authorize[-1].payload if authorize else None) }",
-    )
+    if not expect_authorize:
+        # The cache cases enter this state to show the station did not ask: the assertion is
+        # the absence of the request, so the value and type checks below have nothing to read.
+        ctx.check(
+            "Authorized: no AuthorizeRequest is sent for the idToken",
+            not authorize,
+            f"AuthorizeRequests={[(frame.payload or {}).get('idToken') for frame in authorize]}",
+        )
+    else:
+        ctx.check(
+            "Authorized: AuthorizeRequest carries the configured idToken",
+            bool(authorize)
+            and (authorize[-1].payload or {}).get("idToken", {}).get("idToken") == token,
+            f"AuthorizeRequest={ (authorize[-1].payload if authorize else None) }",
+        )
     wanted_type = expect_type if expect_type is not None else ctx.cp.cfg.id_token_type
-    ctx.check(
-        "Authorized: the AuthorizeRequest names the idToken type",
-        bool(authorize)
-        and (authorize[-1].payload or {}).get("idToken", {}).get("type") == wanted_type,
-        f"idToken={((authorize[-1].payload or {}).get('idToken') if authorize else None)} wanted type={wanted_type}",
-    )
+    if expect_authorize:
+        ctx.check(
+            "Authorized: the AuthorizeRequest names the idToken type",
+            bool(authorize)
+            and (authorize[-1].payload or {}).get("idToken", {}).get("type") == wanted_type,
+            f"idToken={((authorize[-1].payload or {}).get('idToken') if authorize else None)} wanted type={wanted_type}",
+        )
     events = tx_events(ctx)[before_events:]
     if events:
         # Only when the presentation produced a transaction event: a state entered before the
