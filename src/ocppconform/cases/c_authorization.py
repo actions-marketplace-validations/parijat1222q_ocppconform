@@ -517,17 +517,13 @@ async def tc_c_34_cs(ctx: CaseContext) -> None:
     _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     await common.ev_connected_pre_session(ctx)
     ctx.csms.set_default("TransactionEvent", {"idTokenInfo": {"status": "Invalid"}})
-    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
-    ctx.check("the first presentation starts from the cache", not _authorize_calls(ctx), "the station asked the CSMS")
+    await common.authorized(ctx, expect_authorize=False)
     await ctx.cp.stop_local()
     await ctx.cp.unplug()
     await ctx.cp.plug_in()
-    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
-    ctx.check(
-        "after the CSMS rejects it, the next presentation asks the CSMS",
-        bool(_authorize_calls(ctx)),
-        "the station still trusted its cache",
-    )
+    # The second presentation must ask: the first one showed the cache was used, so an
+    # AuthorizeRequest here is the station having given up on the entry the CSMS refused.
+    await common.authorized(ctx)
 
 
 @_auth_case(
