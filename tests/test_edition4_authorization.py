@@ -60,3 +60,10 @@ class Edition4AuthorizationTest(unittest.TestCase):
             "C15: no ChargingStateChanged event reports SuspendedEVSE",
             "C15: the transaction is still running",
         )
+
+    def test_c34_edition4_ends_the_transaction_on_the_invalid_token(self) -> None:
+        self.assert_passes(
+            "TC_C_34_CS",
+            4,
+            "C34: the invalid token ends the transaction with triggerReason Deauthorized",
+        )

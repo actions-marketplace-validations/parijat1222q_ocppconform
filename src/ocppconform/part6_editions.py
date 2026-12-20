@@ -52,7 +52,6 @@ NOT_YET_ENCODED = frozenset(
         "TC_A_05_CS",
         "TC_C_04_CS",
         "TC_C_17_CS",
-        "TC_C_34_CS",
         # E - Transactions, G - Availability: the E-I survey found an Edition 4 assertion
         # these cases do not make. TC_E_09_CS is the clearest: Edition 4 empties its tool
         # validations ("N/a") and moves everything into the reusable states. TC_G_14_CS is the

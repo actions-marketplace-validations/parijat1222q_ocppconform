@@ -530,14 +530,43 @@ async def tc_c_34_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     await common.ev_connected_pre_session(ctx)
+    if ctx.part6_edition >= 4:
+        # Edition 4's step 2 executes Reusable State Deauthorized, with the configuration that
+        # makes the invalid token end the transaction instead of leaving it running.
+        ctx.cp.device_model.set_value("TxCtrlr", "StopTxOnInvalidId", "true")
+        ctx.cp.device_model.set_value("TxCtrlr", "MaxEnergyOnInvalidId", "0")
     ctx.csms.set_default("TransactionEvent", {"idTokenInfo": {"status": "Invalid"}})
     await common.authorized(ctx, expect_authorize=False)
+    if ctx.part6_edition >= 4:
+        # The CSMS's Invalid on the cached token ends the transaction, and the ending event says
+        # Deauthorized rather than a local stop.
+        await common.wait_until(
+            lambda: any(
+                event.get("eventType") == "Ended" and event.get("triggerReason") == "Deauthorized"
+                for event in _tx(ctx)
+            ),
+            5.0,
+        )
+        ctx.check(
+            "C34: the invalid token ends the transaction with triggerReason Deauthorized",
+            any(
+                event.get("eventType") == "Ended" and event.get("triggerReason") == "Deauthorized"
+                for event in _tx(ctx)
+            ),
+            f"events={[(e.get('eventType'), e.get('triggerReason')) for e in _tx(ctx)]}",
+        )
     await ctx.cp.stop_local()
     await ctx.cp.unplug()
     await ctx.cp.plug_in()
     # The second presentation must ask: the first one showed the cache was used, so an
     # AuthorizeRequest here is the station having given up on the entry the CSMS refused.
+    before_authorize = len(_authorize_calls(ctx))
     await common.authorized(ctx)
+    ctx.check(
+        "after the CSMS rejects it, the next presentation asks the CSMS",
+        len(_authorize_calls(ctx)) > before_authorize,
+        f"{len(_authorize_calls(ctx)) - before_authorize} AuthorizeRequest(s) on the second presentation",
+    )
 
 
 @_auth_case(
