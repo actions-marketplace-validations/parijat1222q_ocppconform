@@ -337,6 +337,23 @@ async def wait_for_events(ctx: CaseContext, done, timeout: float | None = None) 
     return await wait_until(poll, timeout) or [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
 
 
+def listener_in_use(ctx: CaseContext):
+    """The CSMS listener the station's session is actually on.
+
+    A case that takes the CSMS away has to take away the listener the station is connected to.
+    ``listeners[0]`` is the one the run started on, and it is not the same thing: TC_B_45_CS
+    moves the station onto a second profile and leaves it there, so a case that closed
+    listeners[0] afterwards closed a socket nobody was on, the station never noticed, no boot
+    followed, and every assertion that waited for one failed on a station that had done nothing
+    wrong. Two cases read the position; this reads the connection.
+    """
+    session = getattr(ctx.csms, "session", None)
+    listener = getattr(session, "listener", None)
+    if listener is not None:
+        return listener
+    return ctx.csms.listeners[0] if ctx.csms.listeners else None
+
+
 def ask_while_queued(ctx: CaseContext, payload: dict, *, action: str = "GetTransactionStatus") -> list[dict]:
     """Ask the station a question while it still holds the messages it queued offline.
 

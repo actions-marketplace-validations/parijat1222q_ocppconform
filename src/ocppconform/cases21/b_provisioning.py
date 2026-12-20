@@ -1501,6 +1501,23 @@ async def tc_b_45_cs(ctx: CaseContext) -> None:
     await ctx.settle(0.4)
     ctx.check_equal("the boot on the new connection is accepted", ctx.cp.registration_status, "Accepted")
     check_station_payloads(ctx, "tc_b_45_cs")
+    # A case that opens a listener owns closing it. Closing this one also sends the station back
+    # to the profile it started on, because the station is on it: a listener left open is state
+    # the next case inherits, and the next case has no way to know the station is not where the
+    # run started. The slot is pointed at the live CSMS afterwards, which is then the primary.
+    await ctx.csms.close_listener(second, release=True)
+    deadline = asyncio.get_running_loop().time() + 15.0
+    while asyncio.get_running_loop().time() < deadline:
+        session = getattr(ctx.csms, "session", None)
+        if session is not None and getattr(session, "listener", None) is not second:
+            break
+        await asyncio.sleep(0.05)
+    else:
+        ctx.note(
+            "the station did not come back to the profile it started on after the second "
+            "listener was closed, so the rest of the run talks to it on whichever listener it "
+            "reaches"
+        )
     # The slot this case wrote cannot be read back, so it cannot be restored; leave it
     # pointing at the CSMS the station is connected to rather than at a listener that is gone.
     await leave_slot_usable(ctx)

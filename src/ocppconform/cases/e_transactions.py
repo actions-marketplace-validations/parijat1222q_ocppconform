@@ -830,7 +830,7 @@ async def tc_e_16_cs(ctx: CaseContext) -> None:
     from ..authstore import AuthEntry
 
     ctx.cp.auth.cache.store(AuthEntry(id_token=ctx.cp.cfg.valid_id_token, status="Accepted"))
-    listener = ctx.csms.listeners[0]
+    listener = common.listener_in_use(ctx)
     before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
@@ -1153,7 +1153,7 @@ async def tc_e_34_cs(ctx: CaseContext) -> None:
 
 async def _offline_queue(ctx: CaseContext, *, stop: bool, label: str):
     """Go offline mid-transaction, optionally stop, and reconnect."""
-    listener = ctx.csms.listeners[0]
+    listener = common.listener_in_use(ctx)
     before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
@@ -1185,7 +1185,7 @@ async def tc_e_29_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     transaction_id = ctx.cp.transaction.transaction_id
-    listener = ctx.csms.listeners[0]
+    listener = common.listener_in_use(ctx)
     await ctx.csms.go_away(listener)
     await ctx.settle(1.6)
     answers = common.ask_while_queued(ctx, {"transactionId": transaction_id})
@@ -1219,7 +1219,7 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     transaction_id = ctx.cp.transaction.transaction_id
-    listener = ctx.csms.listeners[0]
+    listener = common.listener_in_use(ctx)
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
@@ -1313,7 +1313,7 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
 async def tc_e_33_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
-    listener = ctx.csms.listeners[0]
+    listener = common.listener_in_use(ctx)
     before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(1.6)
@@ -1651,7 +1651,7 @@ async def tc_e_40_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
     connections = ctx.csms.connection_count
-    listener = ctx.csms.listeners[0]
+    listener = common.listener_in_use(ctx)
     await ctx.csms.go_away(listener)
     await ctx.settle(1.8)
     await ctx.csms.come_back(listener)
@@ -1688,7 +1688,7 @@ async def tc_e_43_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
     connections = ctx.csms.connection_count
-    listener = ctx.csms.listeners[0]
+    listener = common.listener_in_use(ctx)
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
     await ctx.cp.enter_parking_bay()
@@ -1744,7 +1744,7 @@ async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> No
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
     connections = ctx.csms.connection_count
-    listener = ctx.csms.listeners[0]
+    listener = common.listener_in_use(ctx)
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
     await ctx.cp.present_token(GROUP_SECOND_TOKEN if group else ctx.cp.cfg.valid_id_token)
