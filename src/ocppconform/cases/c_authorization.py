@@ -379,7 +379,8 @@ async def tc_c_12_cs(ctx: CaseContext) -> None:
 async def tc_c_13_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
-    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
+    # The presentation is the reusable state, with the eventTypes Edition 3 asks of it here.
+    await common.authorized(ctx, expect_authorize=False, expect_event_types=("Started", "Updated"))
     events = _tx(ctx)
     ctx.check(
         "a TransactionEventRequest with triggerReason Authorized is sent",
