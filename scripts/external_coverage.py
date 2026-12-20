@@ -548,6 +548,18 @@ def document(rows: list[dict]) -> str:
     summary = "\n".join(
         f"| {key}. {GROUP_TITLES.get(key, 'unclassified')} | {value} |" for key, value in head
     )
+    # The two editions do not share a case set, so a union figure is not a rate anyone can
+    # run. Count the same rule against the cases each edition actually registers.
+    from ocppconform.cases import all_cases
+    from ocppconform.cases21 import all_cases21
+
+    ids_20 = {case.id for case in all_cases()}
+    ids_21 = {case.id for case in all_cases21()}
+    not_run = {row["id"] for row in rows} | set(self_skipping())
+    stop_20 = len(not_run & ids_20)
+    stop_21 = len(not_run & ids_21)
+    only_21 = len(not_run - ids_20)
+    only_20 = len(not_run - ids_21)
     limitations = "\n".join(
         f"| {case_id} | {why} | `{line}` |" for case_id, (why, line) in sorted(LIMITATIONS.items())
     )
@@ -563,11 +575,18 @@ The hole is a handful of shared reads, not {len(rows)} separate cases: most rows
 of a few helpers that every case in a block goes through, and the substitute that answers the
 helper answers them all at once.
 
-{len(rows)} cases stop at the station's inside, counted at {DEPTH} calls deep from the case
-body across both editions. A further {len(self_skipping())} stop themselves with a reason of
-their own before they read anything - a fault the suite injects, a precondition it cannot set
-up - and they are deliberately not rows here: the station's privacy is not what stops them, and
-counting the two together is what makes a coverage number unreadable.
+The number to read is per edition, because the two editions do not register the same cases: an
+Edition 4 (2.1) external run does not run {stop_21} of its {len(ids_21)} cases, and a 2.0.1 run
+does not run {stop_20} of its {len(ids_20)}.
+
+Each is the same rule counted against the cases that edition registers: {len(rows)} cases stop
+at the station's inside, counted at {DEPTH} calls deep from the case body, and a further
+{len(self_skipping())} stop themselves with a reason of their own before they read anything - a
+fault the suite injects, a precondition it cannot set up - and they are deliberately not rows
+here: the station's privacy is not what stops them, and counting the two together is what makes
+a coverage number unreadable. The two buckets are {len(not_run)} unique case ids across both
+editions; {only_21} of those exist only in 2.1 and {only_20} only in 2.0.1, so the per-edition
+counts do not add up to the union.
 
 | Group | Cases |
 | --- | --- |

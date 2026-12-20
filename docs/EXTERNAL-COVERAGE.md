@@ -10,11 +10,18 @@ The hole is a handful of shared reads, not 240 separate cases: most rows below a
 of a few helpers that every case in a block goes through, and the substitute that answers the
 helper answers them all at once.
 
-240 cases stop at the station's inside, counted at 4 calls deep from the case
-body across both editions. A further 18 stop themselves with a reason of
-their own before they read anything - a fault the suite injects, a precondition it cannot set
-up - and they are deliberately not rows here: the station's privacy is not what stops them, and
-counting the two together is what makes a coverage number unreadable.
+The number to read is per edition, because the two editions do not register the same cases: an
+Edition 4 (2.1) external run does not run 257 of its 577 cases, and a 2.0.1 run
+does not run 172 of its 423.
+
+Each is the same rule counted against the cases that edition registers: 240 cases stop
+at the station's inside, counted at 4 calls deep from the case body, and a further
+18 stop themselves with a reason of their own before they read anything - a
+fault the suite injects, a precondition it cannot set up - and they are deliberately not rows
+here: the station's privacy is not what stops them, and counting the two together is what makes
+a coverage number unreadable. The two buckets are 258 unique case ids across both
+editions; 86 of those exist only in 2.1 and 1 only in 2.0.1, so the per-edition
+counts do not add up to the union.
 
 | Group | Cases |
 | --- | --- |
