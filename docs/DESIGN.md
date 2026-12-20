@@ -253,11 +253,11 @@ fault bends.
 - **Timing is compressed.** Intervals the specification describes in minutes are
   configured to seconds in the cases. Message content and order are what is
   checked, not real-world pacing.
-- **Plug and Charge is exercised, but its chain decision is name-based.** The
+- **Plug and Charge verifies the chain, but not revocation.** The
   contract-certificate store (`pnc.py`) parses the chain, requires every certificate
-  to be valid now, requires a trusted mobility operator root to have issued the leaf,
-  and requires the leaf to name an EMAID; it does not verify the signatures itself and
-  it does not call the OCSP responder the leaf names. The `CertificateSigned` path in
+  to be valid now, verifies every signature in it against an installed mobility operator
+  root through `x509.verify_chain`, and requires the leaf to name an EMAID. It does not
+  call the OCSP responder a certificate names, and neither path checks revocation. The `CertificateSigned` path in
   the reference station does verify signatures through `x509.verify_chain`. The
   plug-and-charge cases assert the decision and the messages, not proof of the chain. Authorization
   is otherwise EIM with an ISO14443 idToken, group idTokens and the authorization

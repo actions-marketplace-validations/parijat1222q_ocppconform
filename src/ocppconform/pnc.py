@@ -9,15 +9,13 @@ point so it can be tested on its own. Three questions live here:
 * may this EMAID start a charge, here and now, online or offline
   (``PlugAndCharge.authorize``).
 
-What it does not do, and says so rather than pretending: this module's own chain
-rule does not verify signatures. A contract chain is accepted when it parses,
-every certificate in it is valid at the moment of the decision, the leaf was
-issued by a root the station trusts, and the leaf carries an EMAID. That is the
-shape of the rule. Signature verification lives in :func:`ocppconform.x509.verify_chain`
-and is what the reference station applies to a ``CertificateSigned`` chain; a real
-station would apply it here too, and check revocation, which neither path does. The
-cases built on this module assert the shape and the decision, and the documentation
-says which part is structural.
+A contract chain is accepted when it parses, every certificate in it is valid at the
+moment of the decision, every signature in it verifies against an installed mobility
+operator root (through :func:`ocppconform.x509.verify_chain`), and the leaf carries an
+EMAID. What it does not do, and says so rather than pretending: it does not check
+revocation and does not call the OCSP responder a certificate names, and neither does
+the ``CertificateSigned`` path. The cases built on this module assert the decision and
+the messages, and the documentation says which part is structural.
 """
 
 from __future__ import annotations
