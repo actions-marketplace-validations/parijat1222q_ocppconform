@@ -67,3 +67,11 @@ class Edition4AuthorizationTest(unittest.TestCase):
             4,
             "C34: the invalid token ends the transaction with triggerReason Deauthorized",
         )
+
+    def test_c04_edition4_forbids_an_idtoken_on_the_transaction_event(self) -> None:
+        self.assert_passes(
+            "TC_C_04_CS",
+            4,
+            "C04: no TransactionEventRequest after the second token carries an idToken",
+            "C04: the station has not sent a TransactionEventRequest with eventType Ended",
+        )

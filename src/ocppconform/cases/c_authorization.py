@@ -227,6 +227,20 @@ async def tc_c_04_cs(ctx: CaseContext) -> None:
         not stopped and ctx.cp.transaction is not None,
         f"events after the second token={[e.get('triggerReason') for e in new_events]}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 withdraws Edition 3's prohibition on the AuthorizeRequest (step 1 is exactly
+        # that), narrows it to a TransactionEventRequest carrying an idToken, and adds the post
+        # scenario check that no Ended event has been sent.
+        ctx.check(
+            "C04: no TransactionEventRequest after the second token carries an idToken",
+            not [event for event in new_events if event.get("idToken")],
+            f"events={[(e.get('triggerReason'), (e.get('idToken') or {}).get('idToken')) for e in new_events]}",
+        )
+        ctx.check(
+            "C04: the station has not sent a TransactionEventRequest with eventType Ended",
+            not [event for event in _tx(ctx) if event.get("eventType") == "Ended"],
+            f"eventTypes={[e.get('eventType') for e in _tx(ctx)]}",
+        )
 
 
 # ---------------------------------------------------------------------------
