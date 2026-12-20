@@ -51,18 +51,17 @@ def _cache_config(config):
 
 
 async def _refused_token(ctx: CaseContext, token: str, status: str, label: str) -> None:
-    """Present a token the CSMS answers with a non-Accepted status."""
+    """Present a token the CSMS answers with a non-Accepted status.
+
+    The presentation itself is the reusable Authorized state, with the status the case expects:
+    the idToken value, its type and the refusal are the state's checks, so the case does not
+    keep a private copy of part of them. What stays here is what the state cannot say - that no
+    transaction follows a refused authorization.
+    """
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": status}})
     await common.ev_connected_pre_session(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
-    result = await ctx.cp.present_token(token)
-    ctx.check_equal(f"{label}: the CSMS answered {status}", result, status)
-    calls = _authorize_calls(ctx)
-    ctx.check(
-        f"{label}: an AuthorizeRequest carries the presented idToken",
-        bool(calls) and (calls[-1].get("idToken") or {}).get("idToken") == token,
-        f"AuthorizeRequest={calls[-1] if calls else None}",
-    )
+    await common.authorized(ctx, token=token, expect_status=status)
     await ctx.settle(0.4)
     ctx.check_equal(
         f"{label}: no TransactionEventRequest follows the refused authorization",
@@ -274,7 +273,7 @@ async def tc_c_08_cs(ctx: CaseContext) -> None:
         name="cache_skips_authorize_for_invalid",
         description="Accepts a cached Invalid token locally without asking the CSMS.",
         expected_case="TC_C_09_CS",
-        expected_check="C09: an AuthorizeRequest carries the presented idToken",
+        expected_check="Authorized: AuthorizeRequest carries the configured idToken",
     ),
     configure=_cache_config,
     preconditions="IdTokenCached (invalid), EVConnectedPreSession",
@@ -293,7 +292,7 @@ async def tc_c_09_cs(ctx: CaseContext) -> None:
         name="cache_skips_authorize_for_blocked",
         description="Accepts a cached Blocked token locally without asking the CSMS.",
         expected_case="TC_C_10_CS",
-        expected_check="C10: an AuthorizeRequest carries the presented idToken",
+        expected_check="Authorized: AuthorizeRequest carries the configured idToken",
     ),
     configure=_cache_config,
     preconditions="IdTokenCached (blocked), EVConnectedPreSession",
