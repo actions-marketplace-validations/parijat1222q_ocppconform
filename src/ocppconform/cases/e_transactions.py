@@ -192,6 +192,11 @@ async def tc_e_10_cs(ctx: CaseContext) -> None:
     ctx.check("the Started event has triggerReason Authorized", (started or {}).get("triggerReason") == "Authorized",
               f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}")
     ctx.check_equal("the Started event carries the idToken", ((started or {}).get("idToken") or {}).get("idToken"), ctx.cp.cfg.valid_id_token)
+    if ctx.part6_edition >= 4:
+        # Edition 4's steps 2-3 execute EVConnectedPreSession and EnergyTransferStarted after the
+        # local Authorized start, so EV connection and the start of energy transfer are validated.
+        await common.ev_connected_pre_session(ctx)
+        await _energy_transfer_started_state(ctx)
 
 
 @_e(
