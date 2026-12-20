@@ -48,3 +48,19 @@ class Edition4DiagnosticsTest(unittest.TestCase):
             "L13: the update completes once the transaction has ended",
             "L13: every connector reports Unavailable after the transaction, by StatusNotification or NotifyEvent",
         )
+
+
+class ClearedMonitorReportTest(unittest.TestCase):
+    """TC_N_52_CS asserts the empty report the erratum adds after a monitor is cleared."""
+
+    def test_n52_asserts_the_empty_monitoring_report(self) -> None:
+        import asyncio
+
+        from ocppconform.cases import find
+        from ocppconform.runner import SuiteRunner
+
+        case = next(case for case in find(["TC_N_52_CS"]))
+        result = asyncio.run(SuiteRunner(case_timeout=60, part6_edition=4).run_case(case))
+        names = [check.name for check in result.checks]
+        self.assertIn("N52: the cleared monitor leaves an empty monitoring report", names)
+        self.assertEqual("pass", result.status, [c.name for c in result.failed_checks])

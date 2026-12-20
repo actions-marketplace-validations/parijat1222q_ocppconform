@@ -1202,6 +1202,23 @@ async def run_n_52_cs(ctx: CaseContext) -> None:
     cleared = await ctx.send("ClearVariableMonitoring", {"id": [monitor_id]})
     results = cleared.get("clearMonitoringResult") or []
     ctx.check_equal("N52: ClearVariableMonitoring accepts the monitor", (results[0] if results else {}).get("status"), "Accepted")
+    # Errata 2026-11 6.2.19 adds the report step after the clear: the cleared monitor is no longer
+    # reported. The erratum writes the validation as "getMonitoringResult[0].status EmptyResultSet",
+    # which is the 2.1 shape of the message; 2.0.1's GetMonitoringReportResponse carries status
+    # and no getMonitoringResult, so the empty result is the top-level status here.
+    report = await ctx.send(
+        "GetMonitoringReport",
+        {
+            "requestId": 1,
+            "monitoringCriteria": ["ThresholdMonitoring"],
+            "componentVariable": [{"component": component, "variable": {"name": "Power"}}],
+        },
+    )
+    ctx.check_equal(
+        "N52: the cleared monitor leaves an empty monitoring report",
+        report.get("status"),
+        "EmptyResultSet",
+    )
     seen = len(ctx.cp_calls("NotifyEvent"))
     # The station stops and starts delivering power again: a monitor that is really
     # gone says nothing about it, and one that is still there fires again.

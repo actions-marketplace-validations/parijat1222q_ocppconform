@@ -317,8 +317,10 @@ that "the message from step 1 is NOT displayed anymore and is replaced by the me
 The case asserts that both AlwaysFront messages are accepted, that both are reported back, and that
 the display shows the newer one.
 
-**`TC_N_52_CS`** - still open. Erratum 6.2.19 adds the GetMonitoringReport step and its validation
-(`getMonitoringResult[0].status EmptyResultSet` for the cleared monitor), plus the note that the
-station should send no NotifyEventRequest for it. The case asserts the Alerting event before the
-clear, the Accepted answer, and that the cleared monitor raises nothing afterwards, but not the
-EmptyResultSet report.
+**`TC_N_52_CS`** - changed. Erratum 6.2.19 adds the GetMonitoringReport step after the clear, with
+the validation `getMonitoringResult[0].status EmptyResultSet` for the cleared monitor, and the note
+that the station sends no NotifyEventRequest for it. The erratum's field name is the 2.1 shape of
+the message: 2.0.1's GetMonitoringReportResponse carries `status` and no `getMonitoringResult`, so
+the empty result is asserted as the top-level status, which the reference station already answers.
+The case also asserts the Alerting event before the clear, the Accepted answer, and that the cleared
+monitor raises nothing afterwards.
