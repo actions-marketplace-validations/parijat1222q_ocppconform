@@ -20,6 +20,8 @@ from dataclasses import replace
 
 from unittest import mock
 
+from ocppconform import x509
+from ocppconform.tls import CERT_DIR
 from ocppconform.case import CaseContext
 from ocppconform.cases import find, l_firmware
 from ocppconform.cp import ChargePointConfig, ReferenceChargePoint
@@ -40,6 +42,7 @@ def run_with(
     transform=None,
     faults: tuple[str, ...] = (),
     case_timeout: float = 60.0,
+    part6_edition: int = 3,
 ):
     """Run cases against ``station``, with ``transform`` applied to its configuration."""
 
@@ -47,7 +50,8 @@ def run_with(
         cp_class = station
 
     async def main():
-        runner = Runner(faults=Faults(names=frozenset(faults)), case_timeout=case_timeout)
+        runner = Runner(faults=Faults(names=frozenset(faults)), case_timeout=case_timeout,
+                        part6_edition=part6_edition)
         if transform is not None:
             runner.cp_config = transform(runner.cp_config)
         return await runner.run(find(case_ids))
@@ -670,6 +674,102 @@ class FirmwareCaseTest(unittest.TestCase):
             case.status,
             "the boot's own Available is not the report L01 asks for; a station that never "
             "reports the connector back after the firmware reboot has to fail",
+        )
+
+
+class OmitsTheStatusStation(ReferenceChargePoint):
+    """Lists the certificates but leaves out GetInstalledCertificateIdsResponse.status."""
+
+    async def _on_get_installed_certificate_ids(self, call):
+        response = await super()._on_get_installed_certificate_ids(call)
+        response.pop("status", None)
+        return response
+
+
+class StoresTheRefusedRootStation(ReferenceChargePoint):
+    """Refuses a certificate and installs it anyway."""
+
+    async def _on_install_certificate(self, call):
+        response = await super()._on_install_certificate(call)
+        if response.get("status") == "Rejected":
+            certificate = x509.first_certificate(call.payload.get("certificate") or "")
+            if certificate is not None:
+                self.installed.setdefault("CSMSRootCertificate", []).append(certificate)
+        return response
+
+
+class AcceptsWithoutListingStation(ReferenceChargePoint):
+    """Accepts a manufacturer root and never lists it."""
+
+    async def _on_get_installed_certificate_ids(self, call):
+        response = await super()._on_get_installed_certificate_ids(call)
+        response.pop("certificateHashDataChain", None)
+        return response
+
+
+class CertificateCaseTest(unittest.TestCase):
+    def test_m20_fails_a_station_that_never_lists_the_certificate(self) -> None:
+        result = run_with(["TC_M_20_CS"], AcceptsWithoutListingStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "a station that lists nothing has to fail a check, not raise StopIteration",
+        )
+        self.assertIn("the installed certificate is listed before the delete",
+                      [x.name for x in case.checks if not x.ok])
+
+    def test_m12_fails_a_listing_without_a_status(self) -> None:
+        result = run_with(["TC_M_12_CS"], OmitsTheStatusStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "GetInstalledCertificateIdsResponse requires status; a missing one is not Accepted",
+        )
+
+    def test_m09_fails_a_station_that_stores_the_refused_root(self) -> None:
+        result = run_with(["TC_M_09_CS"], StoresTheRefusedRootStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            f"the refused certificate must not end up installed: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+
+
+class _NoProfileDeclaration:
+    """A station configuration that does not declare which security profiles it supports."""
+
+    def __init__(self, inner):
+        object.__setattr__(self, "_inner", inner)
+
+    def __getattr__(self, name):
+        if name == "supported_security_profiles":
+            raise AttributeError(name)
+        return getattr(object.__getattribute__(self, "_inner"), name)
+
+    def __setattr__(self, name, value):
+        setattr(object.__getattribute__(self, "_inner"), name, value)
+
+
+class UndeclaredProfilesStation(ReferenceChargePoint):
+    """A station whose configuration says nothing about security profiles, as a rig's may not."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.cfg = _NoProfileDeclaration(self.cfg)
+
+
+class ApplicabilityTest(unittest.TestCase):
+    def test_m18_does_not_skip_a_station_that_declares_no_profiles(self) -> None:
+        result = run_with(["TC_M_18_CS"], UndeclaredProfilesStation, part6_edition=4)
+        case = result.cases[0]
+        self.assertNotEqual(
+            "skip",
+            case.status,
+            "an undeclared capability is not a declaration of security profile 1 only",
         )
 
 
