@@ -543,9 +543,8 @@ class ExternalChargePoint:
         conclude a message was refused because the station stayed quiet.
         """
         request_id = self._next_display_request_id()
-        # The notification is read from the trace, not from connection_calls: the session keeps
-        # the calls it answered from a handler, and a NotifyDisplayMessages is answered without
-        # one, so it never reaches that record. The trace carries every frame either way.
+        # The frame is read from the trace, which carries every message the station sent
+        # whether or not a handler answered it.
         mark = len(self.csms.trace.frames)
         try:
             response = await self.csms.call(
@@ -769,6 +768,12 @@ class ExternalChargePoint:
 
     async def _set_variables(self, wanted: dict[tuple, str]) -> tuple[dict[tuple, bool], dict[tuple, str]]:
         """Ask for every value in one SetVariables. (accepted by key, the status it gave)."""
+        if not wanted:
+            # The other half of the empty-request guard in _read_variables: a case whose
+            # configure hook changes something that is not a device-model variable has
+            # nothing to read and nothing to write, and an empty setVariableData is the same
+            # illegal message the read side was already kept from sending.
+            return {}, {}
         data = [
             {
                 "attributeValue": value,
