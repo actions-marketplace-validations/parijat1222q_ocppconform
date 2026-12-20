@@ -92,6 +92,8 @@ class FakeCSMS:
             return {"versionNumber": self.list_version}
         if action == "ClearCache":
             return {"status": self.clear_cache_status}
+        if action == "ChangeAvailability":
+            return {"status": "Accepted"}
         if action == "SetVariables":
             name = payload["setVariableData"][0]["variable"]["name"]
             if not self.accepts or name in self.rejects:
@@ -102,6 +104,38 @@ class FakeCSMS:
 
 def station(csms: FakeCSMS) -> external.ExternalChargePoint:
     return external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+
+
+class ConnectorStatusTest(unittest.TestCase):
+    def test_the_declared_status_reaches_every_evse(self):
+        csms = FakeCSMS()
+
+        async def scenario() -> None:
+            cp = station(csms)
+            await cp.set_connector_status("Available")
+
+        asyncio.run(scenario())
+        ids = [
+            payload["evse"]["id"]
+            for action, payload in csms.sent
+            if action == "ChangeAvailability"
+        ]
+        self.assertEqual(ids, [1])
+
+    def test_the_restore_puts_every_evse_back(self):
+        csms = FakeCSMS()
+
+        async def scenario() -> None:
+            cp = station(csms)
+            await cp.connectors_operative()
+
+        asyncio.run(scenario())
+        ids = [
+            payload["evse"]["id"]
+            for action, payload in csms.sent
+            if action == "ChangeAvailability"
+        ]
+        self.assertEqual(ids, [1])
 
 
 class EvConnectTimeoutTest(unittest.TestCase):

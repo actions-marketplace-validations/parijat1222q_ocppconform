@@ -421,6 +421,22 @@ class ExternalChargePoint:
             await asyncio.sleep(0.2)
         await self.connectors_operative()
 
+    def _evse_ids(self) -> list[int]:
+        """The EVSE ids this station offers, read from the connector pairs in the configuration.
+
+        ``station.connectors`` is a list of EVSE/connector pairs, not a count, so the ids have
+        to be taken from the pairs: taking ``max()`` of the list raises TypeError and the
+        restore then silently does nothing, which is how a case inherited the connector state
+        of the case before it.
+        """
+        ids: set[int] = set()
+        for pair in list(self.cfg.connectors or []):
+            if isinstance(pair, (list, tuple)) and pair:
+                ids.add(int(pair[0]))
+            elif isinstance(pair, int):
+                ids.add(pair)
+        return sorted(ids) or [1]
+
     async def set_connector_status(self, status: str) -> bool:
         """Put the station's connectors into the status a case declared it needs.
 
@@ -431,7 +447,7 @@ class ExternalChargePoint:
         """
         operational = "Operative" if status == "Available" else "Inoperative"
         accepted = False
-        for evse_id in range(1, max(1, self.cfg.connectors) + 1):
+        for evse_id in self._evse_ids():
             try:
                 answer = await self.csms.call(
                     "ChangeAvailability",
@@ -451,7 +467,7 @@ class ExternalChargePoint:
         Best effort: a station that refuses ChangeAvailability is left as it is, and the
         case that depends on it says so.
         """
-        for evse_id in range(1, max(1, self.cfg.connectors) + 1):
+        for evse_id in self._evse_ids():
             for _attempt in range(2):
                 try:
                     answer = await self.csms.call(
