@@ -214,3 +214,53 @@ class V2xPowerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChargingProfileRefusalTest(unittest.TestCase):
+    """A refused profile says why.
+
+    A rule that answers with a bare status loses its reason on the way out of the handler, and
+    the CSMS is left with "Rejected" and nothing to act on. This pins the case that found it:
+    TC_Q_119_CS could not tell a rate unit the station does not take from a frequency curve it
+    had judged wrong, because both arrived as a bare Rejected.
+    """
+
+    def _station(self):
+        from ocppconform.cp21 import ChargePoint21Config, ReferenceChargePoint21
+
+        return ReferenceChargePoint21(ChargePoint21Config(identity="CP001"))
+
+    def test_an_unsupported_rate_unit_names_itself(self) -> None:
+        station = self._station()
+        error = station._charging_profile_error(
+            1,
+            {
+                "id": 1,
+                "chargingProfilePurpose": "TxDefaultProfile",
+                "chargingProfileKind": "Absolute",
+                "chargingSchedule": {
+                    "chargingRateUnit": "W",
+                    "chargingSchedulePeriod": [{"startPeriod": 0}],
+                },
+            },
+        )
+        self.assertIsInstance(error, dict, error)
+        self.assertEqual("Rejected", error["status"])
+        self.assertEqual("UnsupportedParam", error["statusInfo"]["reasonCode"])
+
+    def test_an_unknown_evse_names_itself(self) -> None:
+        station = self._station()
+        error = station._charging_profile_error(
+            99,
+            {
+                "id": 1,
+                "chargingProfilePurpose": "TxDefaultProfile",
+                "chargingProfileKind": "Absolute",
+                "chargingSchedule": {
+                    "chargingRateUnit": "A",
+                    "chargingSchedulePeriod": [{"startPeriod": 0}],
+                },
+            },
+        )
+        self.assertIsInstance(error, dict, error)
+        self.assertEqual("UnknownEVSE", error["statusInfo"]["reasonCode"])
