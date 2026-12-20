@@ -132,3 +132,27 @@ class ScheduledResetTimingTest(unittest.TestCase):
             "for the cables; the case called that a missing reboot: "
             f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
         )
+
+
+class MasterPassConfigurationTest(unittest.TestCase):
+    """The master-pass cases configure the start and stop points their scenario needs.
+
+    Errata 2026-11 6.2.8 states the configuration for these five cases: "TxCtrlr.TxStartPoint
+    should contain Authorized or PowerPathClosed and not contain ParkingBayOccupancy or
+    EVConnected". A case that leaves it to the station's default paces differently on someone
+    else's station.
+    """
+
+    def test_the_master_pass_cases_configure_the_start_point(self) -> None:
+        from ocppconform.cases import find
+        from ocppconform.cp import ChargePointConfig
+
+        for case_id in ("TC_C_14_CS", "TC_C_45_CS", "TC_C_47_CS", "TC_C_48_CS", "TC_C_49_CS"):
+            with self.subTest(case=case_id):
+                case = next(case for case in find([case_id]))
+                configured = case.configure(ChargePointConfig())
+                self.assertEqual(
+                    "Authorized",
+                    configured.variables.get(("TxCtrlr", "TxStartPoint")),
+                    f"{case_id} leaves TxStartPoint to the station",
+                )

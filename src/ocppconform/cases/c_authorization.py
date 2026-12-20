@@ -860,6 +860,13 @@ async def _master_pass_stops(ctx: CaseContext, *, evse: int | None, label: str) 
         config,
         connectors=((1, 1), (2, 1)),
         master_pass_token=MASTER_PASS,
+        variables={
+            # Errata 2026-11 6.2.8's configuration state for the master-pass cases: TxStartPoint
+            # should contain Authorized or PowerPathClosed and not ParkingBayOccupancy or
+            # EVConnected. Set here rather than left to the station's default.
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("TxCtrlr", "TxStopPoint"): "Authorized",
+        },
     ),
 )
 async def tc_c_47_cs(ctx: CaseContext) -> None:
@@ -918,6 +925,13 @@ async def tc_c_47_cs(ctx: CaseContext) -> None:
         config,
         connectors=((1, 1), (2, 1)),
         master_pass_token=MASTER_PASS,
+        variables={
+            # Errata 2026-11 6.2.8's configuration state for the master-pass cases: TxStartPoint
+            # should contain Authorized or PowerPathClosed and not ParkingBayOccupancy or
+            # EVConnected. Set here rather than left to the station's default.
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("TxCtrlr", "TxStopPoint"): "Authorized",
+        },
     ),
 )
 async def tc_c_48_cs(ctx: CaseContext) -> None:
@@ -949,6 +963,13 @@ async def tc_c_48_cs(ctx: CaseContext) -> None:
         config,
         connectors=((1, 1), (2, 1)),
         master_pass_token=MASTER_PASS,
+        variables={
+            # Errata 2026-11 6.2.8's configuration state for the master-pass cases: TxStartPoint
+            # should contain Authorized or PowerPathClosed and not ParkingBayOccupancy or
+            # EVConnected. Set here rather than left to the station's default.
+            ("TxCtrlr", "TxStartPoint"): "Authorized",
+            ("TxCtrlr", "TxStopPoint"): "Authorized",
+        },
     ),
 )
 async def tc_c_49_cs(ctx: CaseContext) -> None:

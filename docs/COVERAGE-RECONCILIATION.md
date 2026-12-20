@@ -269,3 +269,28 @@ was Rejected; a station that turned the profile down and stored the priority it 
 case the erratum says ends at step 2. The Rejected branch now records why it stops, checks that the
 station kept its current connection, and checks that it still answers a GetVariables, so a station
 that has stopped working is not read as one that refused the profile.
+
+**`TC_C_14_CS`, `TC_C_45_CS`, `TC_C_47_CS`, `TC_C_48_CS` and `TC_C_49_CS`** - configuration
+changed for three of them. Erratum 6.2.8 removed `AuthCtrlr.MasterPassGroupId` from the test tool
+and has the group idToken come back in the `AuthorizeResponse`, which is already how these cases
+work: they set the group idToken on the Authorize answer and read it back off the station. The same
+erratum states their configuration state as "TxCtrlr.TxStartPoint should contain Authorized or
+PowerPathClosed and not contain ParkingBayOccupancy or EVConnected". `TC_C_14_CS` and `TC_C_45_CS`
+already set it; `TC_C_47_CS`, `TC_C_48_CS` and `TC_C_49_CS` did not and now do, rather than relying
+on the station's default.
+
+**`TC_C_26_CS`** - no change needed. Erratum 6.2.10 clarifies that the transaction queue may be
+emptied with one or more `TransactionEventRequest`s, that the Invalid answer goes to the one
+carrying the idToken, and that the `SuspendedEVSE` report "can occur before or during the sending of
+messages from the offline queue". The case accepts any number of queued events and looks for the
+suspended state anywhere in the window, so it never assumed the order the erratum loosens.
+
+**`TC_C_38_CS`** - no change needed. Erratum 6.2.9 removed the memory state `IdTokenCached` because
+a station with `AuthCacheEnabled` false has nothing to cache; the case has no memory state and
+asserts only that `ClearCache` is refused with the cache disabled.
+
+**`TC_C_55_CS`** - no change needed. Erratum 6.2.12 spells out the post-scenario as "the Charging
+Station does not send a TransactionEventRequest with: offline = true, triggerReason = Authorized or
+chargingState = Charging". The case already asserts that no `TransactionEventRequest` reports the
+EMAID authorized or the transaction charging, which forbids it in every event rather than only in
+the offline ones.
