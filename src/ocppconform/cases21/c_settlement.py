@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..case import CaseAborted, CaseContext
 from ..cases import _common as common
-from ..cases.o_display import _held
+from ..cases import o_display as _o_display
 from ..faults import FaultSpec
 from . import case21
 from ._schema_checks import check_station_payloads
@@ -1762,6 +1762,17 @@ async def tc_f_100_cs_21(ctx: CaseContext) -> None:
     check_station_payloads(ctx, "tc_f_100_cs_21")
 
 
+async def _display_held(ctx: CaseContext) -> dict[int, dict]:
+    """What the station says it holds, read the way this run can read it.
+
+    The suite's own station keeps its display memory in an attribute; a station reached over
+    the wire is asked with GetDisplayMessages and answers with NotifyDisplayMessages. The
+    o_display block already reads it both ways for this reason, so the read lives there
+    rather than a second copy here.
+    """
+    return await _o_display._held(ctx)
+
+
 @case21(
     id="TC_O_101_CS",
     block="O",
@@ -1795,6 +1806,12 @@ async def tc_o_101_cs_21(ctx: CaseContext) -> None:
     )
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     await ctx.settle(0.3)
+    if not hasattr(ctx.cp, "driver_language"):
+        ctx.skip(
+            "the driver's language is state the station keeps to itself: a real station would "
+            "have to report the language it took from the authorization - a GetVariables read "
+            "or an event carrying it - before this case can check that it took it"
+        )
     ctx.check_equal(
         "TC_O_101: the station takes the driver's language from the authorization",
         ctx.cp.driver_language.get(ctx.cp._key()),
@@ -1812,7 +1829,8 @@ async def tc_o_101_cs_21(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("TC_O_101: the message is accepted", answer.get("status"), "Accepted")
-    stored = (await _held(ctx)).get(101) or {}
+    held = await _display_held(ctx)
+    stored = held.get(101) or {}
     carried = stored.get("message") or {}
     content = (carried[0] if isinstance(carried, list) else carried).get("content")
     ctx.check_equal(

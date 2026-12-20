@@ -2654,6 +2654,12 @@ def _evse_sleep_claim(event: dict) -> bool | None:
 )
 async def tc_k_135_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if not hasattr(ctx.cp, "evse_sleep"):
+        ctx.skip(
+            "whether the station has put its power electronics to sleep is state it keeps to "
+            "itself: a real station would have to expose it - a GetVariables read or a status "
+            "the CSMS can see - before this case can check it"
+        )
     await common.energy_transfer_started(ctx)
     profile = await ctx.send(
         "SetChargingProfile",

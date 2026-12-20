@@ -545,6 +545,12 @@ def _idle_sleep_profile(ctx: CaseContext, profile_id: int, *, evse_sleep: bool =
 )
 async def tc_q_126_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if not hasattr(ctx.cp, "evse_sleep"):
+        ctx.skip(
+            "whether the station has put its power electronics to sleep is state it keeps to "
+            "itself: a real station would have to expose it - a GetVariables read or a status "
+            "the CSMS can see - before this case can check it"
+        )
     await common.energy_transfer_started(ctx)
     await common.v2x_control_bpt(ctx)
     answer = await ctx.send("SetChargingProfile", _idle_sleep_profile(ctx, 1261))
@@ -606,6 +612,12 @@ async def tc_q_126_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_q_125_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if not hasattr(ctx.cp, "evse_sleep"):
+        ctx.skip(
+            "whether the station has put its power electronics to sleep is state it keeps to "
+            "itself: a real station would have to expose it - a GetVariables read or a status "
+            "the CSMS can see - before this case can check it"
+        )
     ctx.csms.set_default("NotifyEVChargingSchedule", {"status": "Accepted"})
     await common.v2x_control_bpt(ctx)
     await common.energy_transfer_started(ctx)
