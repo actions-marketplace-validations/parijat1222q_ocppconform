@@ -1236,6 +1236,11 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
         # ParkingBayUnoccupied only.
         await common.energy_transfer_started(ctx)
         transaction_id = ctx.cp.transaction.transaction_id
+        # The window this scenario asserts over, taken before anything of it is queued. The
+        # first scenario's Ended is already in the case's frames and is offline too, so a wait
+        # or a read over the whole case can be answered by that event before this scenario has
+        # flushed anything - which is the red CI kept seeing (chargingStates=['EVConnected']).
+        remote_before = len(ctx.cp_calls("TransactionEvent"))
         # Every listener goes away, not just the primary: the station has a fallback URL and
         # reconnects to it within milliseconds, so closing one leaves it online and the
         # suspension is then sent live instead of queued. go_away only stops accepting - the
@@ -1259,9 +1264,10 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
         remote_events = await common.wait_for_events(
             ctx,
             lambda seen: any(
-                e.get("eventType") == "Ended" and e.get("offline") is True for e in seen
+                e.get("eventType") == "Ended" and e.get("offline") is True for e in seen[remote_before:]
             ),
         )
+        remote_events = remote_events[remote_before:]
         states = [
             (event.get("transactionInfo") or {}).get("chargingState")
             for event in remote_events
