@@ -142,6 +142,9 @@ class SuiteResult:
     firmware_image: dict | None = None
     #: Cases the declaration left out, with the capability each needs.
     not_run: list[dict] = field(default_factory=list)
+    #: Set when the station went away and did not come back: the rest of the run cannot be
+    #: read as evidence about it, so it is reported as incomplete rather than green.
+    station_lost: bool = False
     #: The seed the case order was shuffled with, when the run was randomised. Recorded so a
     #: randomised run can be repeated exactly, and so a reader can see the order was not the
     #: registry's.
@@ -325,6 +328,12 @@ def _station_gone(csms: MockCSMS) -> bool:
         return True
     closed = getattr(session.ws, "_closed", None)
     return bool(closed is not None and closed.is_set())
+
+
+_STATION_LOST = (
+    "the station went away (a reset, a reboot or a dropped connection) and did not come back "
+    "within 90s; this run cannot be read as a pass"
+)
 
 
 async def _station_still_there(cp, csms, *, timeout: float = 2.0) -> bool:
@@ -572,22 +581,26 @@ class SuiteRunner:
                         ),
                     )
                 else:
+                    if self.station_lost:
+                        # Already written off: waiting 90 seconds per remaining case would turn
+                        # a dead station into a two-hour run.
+                        result = CaseResult(case=case, status="error", duration_s=0.0, checks=[],
+                                            error=_STATION_LOST)
+                        results.append(result)
+                        if on_case:
+                            on_case(result)
+                        continue
                     if _station_gone(csms):
                         # A Reset, a reboot or a crash: the station is not there any more.
                         # Wait for it to come back and register, the way a lab waits for the
                         # unit to finish rebooting, instead of driving a dead connection.
                         if not await self._await_station_return(csms, cp, 90.0):
-                            result = CaseResult(
-                                case=case,
-                                status="skip",
-                                duration_s=0.0,
-                                checks=[],
-                                error=(
-                                    "the station went away (a reset, a reboot or a dropped "
-                                    "connection) and did not come back within 90s; the rest of "
-                                    "the run needs it registered again"
-                                ),
-                            )
+                            # Not a skip. A skip says this case does not apply; this says the
+                            # station stopped existing, and a run that carries on marking cases
+                            # skipped ends green over a station that was not there.
+                            self.station_lost = True
+                            result = CaseResult(case=case, status="error", duration_s=0.0,
+                                                checks=[], error=_STATION_LOST)
                             results.append(result)
                             if on_case:
                                 on_case(result)
