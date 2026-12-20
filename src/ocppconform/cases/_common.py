@@ -113,6 +113,10 @@ async def boot(
     boot_index = first.index if first is not None else -1
     after_boot = [frame for frame in status_calls if frame.index > boot_index] or status_calls
     first_status: dict[tuple, str | None] = {}
+    if getattr(ctx.cp, "external", False):
+        # The current status, not the boot's: the station has told us it changed, and a case
+        # that needs a connector Available is asking about now, not about the last boot.
+        after_boot = list(reversed(after_boot))
     for frame in after_boot:
         payload = frame.payload or {}
         evse = payload.get("evse") or {}
