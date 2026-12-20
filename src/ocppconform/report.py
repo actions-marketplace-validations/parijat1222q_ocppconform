@@ -20,46 +20,126 @@ def write_json(result: SuiteResult, path: Path) -> Path:
 
 
 def run_case_account(result: SuiteResult) -> str | None:
-    """Say how the cases this run executed relate to the document lists it reports on.
+    """Say how the cases this run executed relate to the case list it reports on.
 
-    A 2.0.1 run executes the union of the 2023-06-30 list and the Edition 4 list, which is
-    one case larger than either: the 2023 list has a case Edition 4 does not. A report that
-    prints both coverage lines and a run count without saying so reads like a contradiction.
+    A 2.0.1 run executes the charge-point case list of the edition it targets, and the
+    two lists differ: Edition 3 has 230 cases the suite all carries; Edition 4 has 423,
+    of which the suite carries 422 (``TC_N_63_CS`` names a field only 2.1 defines) and
+    drops ``TC_B_08_CS``, whose table number Edition 4 gives to a CSMS-side case. A
+    report that prints a coverage line and a run count without saying so reads like a
+    contradiction.
     """
     coverage = result.coverage or {}
     counts = coverage.get("counts") or {}
     document_cases = counts.get("document")
     if not document_cases:
         return None
-    from .coverage import edition4_totals
-
-    edition4 = edition4_totals(coverage)
-    if not edition4:
+    edition = coverage.get("part6_edition")
+    if edition is None:
+        # A 1.6 or 2.1 report: its own coverage renderer says what it implements.
         return None
-    from . import coverage as coverage201
-
-    inventory = {row["id"] for row in coverage201.load_inventory()}
-    from .coverage import load_portability
-
-    edition4_ids = set((load_portability() or {}).get("edition4_ids") or [])
-    overlap = len(inventory & edition4_ids)
-    added = edition4["document_cases"] - overlap
-    registered = document_cases + added
+    carried = counts.get("implemented") or 0
     executed = len(result.cases)
-    if executed != registered:
-        # A scoped run says only what it ran: the union arithmetic describes the whole
-        # registry, and printing it beside a two-case run is a contradiction.
-        return (
-            f"This run executed {executed} of the {registered} cases the suite registers for these two "
-            f"lists. The lists themselves are {document_cases} charge-point cases in the 2023-06-30 list "
-            f"and {edition4['document_cases']} in Edition 4, sharing {overlap} ids."
+    if edition == 3:
+        from . import coverage as coverage201
+
+        added = len(coverage201.edition_ids(4) - coverage201.edition_ids(3))
+        head = (
+            f"This run executed all {carried} charge-point cases of the 2023-06-30 list."
+            if executed == carried
+            else f"This run executed {executed} of the {carried} charge-point cases of the "
+            "2023-06-30 list."
         )
-    return (
-        f"This run executed all {registered} cases. The document lists behind it are {document_cases} "
-        f"charge-point cases in the 2023-06-30 list and {edition4['document_cases']} in Edition 4, and they "
-        f"share {overlap} ids: {document_cases} + {added} = {registered}. The run count is one more than the "
-        "Edition 4 list because the 2023 list has a case Edition 4 does not (TC_B_08_CS, table 25)."
+        return (
+            f"{head} The suite also carries "
+            f"{len(coverage['summary']['extra_cases_not_in_document'])} of the {added} cases "
+            "Edition 4 added; they are not in the 2023-06-30 list, so they do not run against "
+            "Edition 3."
+        )
+    not_carried = [
+        row["id"] for row in coverage.get("cases") or [] if row.get("status") != "implemented"
+    ]
+    head = (
+        f"This run executed all {carried} cases the suite carries of the {document_cases} "
+        "charge-point cases in the Edition 4 list."
+        if executed == carried
+        else f"This run executed {executed} of the {carried} cases the suite carries of the "
+        f"{document_cases} charge-point cases in the Edition 4 list."
     )
+    if not_carried:
+        head += (
+            f" The list has {len(not_carried)} more, which the suite does not carry: "
+            + ", ".join(not_carried) + "."
+        )
+    return head
+
+
+def obligation_labels(result: SuiteResult) -> dict[str, str]:
+    """``M (Core)`` / ``C (Core)`` / ``not in Part 5`` per case, or empty when there is no matrix.
+
+    Empty for a 1.6 run, which has no Part 5 profiles: a report that printed a column of
+    blanks would look like a gap in the data rather than a document without the table.
+    """
+    from . import profiles as profiles_mod
+
+    found = result.obligation_map()
+    if not found:
+        return {}
+    return {case_id: profiles_mod.label(item) for case_id, item in found.items()}
+
+
+def left_out_label(result: SuiteResult, case_id: str) -> str:
+    """The Part 5 label for a case the declaration left out, which has no result to label it."""
+    from . import profiles as profiles_mod
+
+    return profiles_mod.label(result.obligation_for(case_id))
+
+
+def red_by_obligation(result: SuiteResult) -> str | None:
+    """Red counted by what Part 5 makes of each case, not as one number.
+
+    A gate of "no red cases" is a gate no certified product meets. The question a release
+    decision asks is narrower - are any of the mandatory cases red - so the sentence keeps
+    the three counts apart and names the cases no profile lists instead of folding them
+    into the mandatory ones.
+    """
+    counts = result.obligations()
+    if counts is None:
+        return None
+    mandatory = counts["mandatory"]
+    conditional = counts["conditional"]
+    unlisted = counts["not_in_part5"]
+
+    def clause(bucket: dict) -> str:
+        parts = []
+        if bucket["failed"]:
+            parts.append(f"{bucket['failed']} failed")
+        if bucket["errors"]:
+            parts.append(f"{bucket['errors']} error(s)")
+        return f" ({', '.join(parts)})" if parts else ""
+
+    text = (
+        f"Red by obligation: {mandatory['red']} on mandatory cases{clause(mandatory)}, "
+        f"{conditional['red']} on conditional cases{clause(conditional)}, "
+        f"{unlisted['red']} on cases in no Part 5 profile{clause(unlisted)}."
+    )
+    if mandatory["skipped"]:
+        text += (
+            f" {mandatory['skipped']} mandatory case(s) did not run, which is untested rather "
+            "than passed."
+        )
+    if mandatory["left_out"]:
+        core = mandatory.get("left_out_core_mandatory", 0)
+        other = mandatory.get("left_out_unclaimed_profile", 0)
+        text += (
+            f" {mandatory['left_out']} mandatory case(s) were left out by the declaration, which "
+            f"is untested rather than passed: {core} mandatory in Core and {other} mandatory only "
+            "in a profile the declaration does not claim."
+        )
+    if unlisted["total"]:
+        named = ", ".join(unlisted["cases"])
+        text += f" Cases in no Part 5 profile: {named}."
+    return text
 
 
 def slowest_cases(result: SuiteResult, limit: int = 5) -> list[tuple[CaseResult, float, float]]:
@@ -129,15 +209,32 @@ def render_markdown(result: SuiteResult) -> str:
     else:
         lines.append(f"**Verdict: {verdict}** - {summary['passed']}/{summary['total'] - summary.get('skipped', 0)} run cases passed{skipped}, "
                      f"{summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions held.")
-    lines.append("")
-    lines.append("| Case | Status | Checks | Duration | Part 6 reference |")
-    lines.append("| --- | --- | --- | --- | --- |")
+    obligation_line = red_by_obligation(result)
+    if obligation_line:
+        lines.append("")
+        lines.append(f"**{obligation_line}**")
+        lines.append("")
+    labels = obligation_labels(result)
+    header = ["Case", "Status"] + (["Part 5"] if labels else []) + ["Checks", "Duration", "Part 6 reference"]
+    lines.append("| " + " | ".join(header) + " |")
+    lines.append("| " + " | ".join("---" for _ in header) + " |")
     for case in result.cases:
         checks = f"{sum(1 for c in case.checks if c.ok)}/{len(case.checks)}"
-        lines.append(
-            f"| {case.case.id} | {STATUS_LABEL[case.status]} | {checks} | {case.duration_s * 1000:.0f} ms | {_md_escape(case.case.part6)} |"
-        )
+        cells = [case.case.id, STATUS_LABEL[case.status]]
+        if labels:
+            cells.append(_md_escape(labels.get(case.case.id, "")))
+        cells += [checks, f"{case.duration_s * 1000:.0f} ms", _md_escape(case.case.part6)]
+        lines.append("| " + " | ".join(cells) + " |")
     lines.append("")
+    if labels:
+        lines.append(
+            "Part 5 gives two flags per case, one for the charging station and one for the CSMS. "
+            "The station's is the one printed here, because the station is the side this suite "
+            "tests. M is mandatory, C conditional: a conditional case is required only when the "
+            "station's declaration includes the capability it tests, which is how the official "
+            "process filters the case list from the PICS (Test Procedure v3.2.1 section 7.2.2)."
+        )
+        lines.append("")
     performance = result.performance()
     if any(row["samples"] for row in performance["parameters"]):
         lines.append("## Performance parameters")
@@ -188,28 +285,71 @@ def render_markdown(result: SuiteResult) -> str:
     if failures:
         lines.append("What failed, and the message the station sent when it did:")
         lines.append("")
-        lines.append("| Case | Check | What it found | Last charge-point message | Part 6 |")
-        lines.append("| --- | --- | --- | --- | --- |")
+        header = ["Case"] + (["Part 5"] if labels else []) + [
+            "Check", "What it found", "Last charge-point message", "Part 6",
+        ]
+        lines.append("| " + " | ".join(header) + " |")
+        lines.append("| " + " | ".join("---" for _ in header) + " |")
         for case in result.cases:
             for row in case.failures():
-                lines.append(
-                    f"| {case.case.id} | {_md_escape(row['check'] or 'case did not run')} | "
-                    f"{_md_escape(row['detail'] or '')} | {row['last_charge_point_message'] or '-'} | "
-                    f"{_md_escape(row['part6'])} |"
-                )
+                cells = [case.case.id]
+                if labels:
+                    cells.append(_md_escape(labels.get(case.case.id, "")))
+                cells += [
+                    _md_escape(row['check'] or 'case did not run'),
+                    _md_escape(row['detail'] or ''),
+                    row['last_charge_point_message'] or '-',
+                    _md_escape(row['part6']),
+                ]
+                lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
     skipped = [case for case in result.cases if case.status == "skip"]
     if skipped:
         lines.append(f"Not run: {len(skipped)} case(s), each with the reason it could not run.")
         lines.append("")
-        lines.append("| Case | Why it was not run | Part 6 |")
-        lines.append("| --- | --- | --- |")
+        header = ["Case"] + (["Part 5"] if labels else []) + ["Why it was not run", "Part 6"]
+        lines.append("| " + " | ".join(header) + " |")
+        lines.append("| " + " | ".join("---" for _ in header) + " |")
         for case in skipped:
-            lines.append(
-                f"| {case.case.id} | {_md_escape(case.error or 'no reason recorded')} | "
-                f"{_md_escape(case.case.part6)} |"
-            )
+            cells = [case.case.id]
+            if labels:
+                cells.append(_md_escape(labels.get(case.case.id, "")))
+            cells += [_md_escape(case.error or 'no reason recorded'), _md_escape(case.case.part6)]
+            lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
+        if labels:
+            lines.append(
+                "A skip of a case flagged M is not a conditional one: it is a mandatory case that "
+                "did not run, and it counts as untested rather than passed. A skip of a case "
+                "flagged C is legitimate only when the reason is the condition Part 5 states for "
+                "it, so the reason is printed beside the flag rather than replaced by it."
+            )
+            lines.append("")
+    if result.not_run:
+        lines.append(
+            f"Left out by the declaration: {len(result.not_run)} case(s) the declaration does not "
+            "owe, each with the capability it needs."
+        )
+        lines.append("")
+        header = ["Case"] + (["Part 5"] if labels else []) + ["Needs"]
+        lines.append("| " + " | ".join(header) + " |")
+        lines.append("| " + " | ".join("---" for _ in header) + " |")
+        for entry in result.not_run:
+            case_id = str(entry.get("id") or "")
+            cells = [case_id]
+            if labels:
+                cells.append(_md_escape(labels.get(case_id) or left_out_label(result, case_id)))
+            cells.append(_md_escape(str(entry.get("needs") or entry.get("reason") or "")))
+            lines.append("| " + " | ".join(cells) + " |")
+        lines.append("")
+        if labels:
+            lines.append(
+                "A case flagged C is left out because the declaration does not include the "
+                "capability it tests. A case flagged M here is mandatory only in a profile the "
+                "declaration does not claim; a case mandatory in Core cannot appear in this table "
+                "at all, because no declaration may leave one out."
+            )
+            lines.append("")
     slowest = slowest_cases(result)
     if slowest:
         lines.append("Slowest cases, as a share of the time the cases spent (cases run concurrently, "
@@ -241,6 +381,9 @@ def render_markdown(result: SuiteResult) -> str:
         lines.append("")
         lines.append(f"**Part 6:** {case.case.part6}")
         lines.append("")
+        if labels.get(case.case.id):
+            lines.append(f"**Part 5:** {labels[case.case.id]}")
+            lines.append("")
         lines.append(f"**Purpose:** {case.case.purpose}")
         lines.append("")
         if case.case.requirements:
@@ -397,11 +540,20 @@ def render_html(result: SuiteResult) -> str:
     out.append("<h1>Charge-point conformance report</h1>")
     out.append(f'<p class="lede">{esc(result.part6_document)}</p>')
     out.append(f'<div class="verdict {verdict}">{esc(verdict_text)}</div>')
+    obligation_line = red_by_obligation(result)
+    obligation_counts = result.obligations()
+    if obligation_line:
+        out.append(f'<div class="note"><p>{esc(obligation_line)}</p></div>')
     out.append('<div class="cards">')
     out.append(f'<div class="card pass"><span class="num">{summary["passed"]}</span><span class="label">passed</span></div>')
     out.append(f'<div class="card fail"><span class="num">{summary["failed"]}</span><span class="label">failed</span></div>')
     out.append(f'<div class="card error"><span class="num">{summary["errors"]}</span><span class="label">errors</span></div>')
     out.append(f'<div class="card"><span class="num">{summary.get("skipped", 0)}</span><span class="label">skipped</span></div>')
+    if obligation_counts:
+        out.append(
+            f'<div class="card"><span class="num">{obligation_counts["mandatory"]["red"]}</span>'
+            '<span class="label">red on mandatory</span></div>'
+        )
     out.append(f'<div class="card"><span class="num">{summary["checks"]}</span><span class="label">assertions</span></div>')
     out.append(f'<div class="card"><span class="num">{result.duration_s:.1f}s</span><span class="label">duration</span></div>')
     out.append("</div>")
@@ -452,9 +604,9 @@ def render_html(result: SuiteResult) -> str:
                 f'<p>{esc(edition4["document"])} lists {edition4["document_cases"]} charge-point '
                 f'cases; {edition4["implemented"]} of them are implemented.</p>'
             )
-            account = run_case_account(result)
-            if account:
-                out.append(f"<p>{esc(account)}</p>")
+        account = run_case_account(result)
+        if account:
+            out.append(f"<p>{esc(account)}</p>")
     profile_report = result.profiles()
     if profile_report:
         out.append("<h2>Certification profiles</h2>")
@@ -474,21 +626,38 @@ def render_html(result: SuiteResult) -> str:
                 f'<td>{row["conditional_passed"]}</td></tr>'
             )
         out.append("</tbody></table>")
+    labels = obligation_labels(result)
     out.append("<h2>Cases</h2>")
-    out.append("<table><thead><tr><th>Case</th><th>Status</th><th>Title</th><th>Checks</th><th>Duration</th></tr></thead><tbody>")
+    out.append(
+        "<table><thead><tr><th>Case</th><th>Status</th>"
+        + ("<th>Part 5</th>" if labels else "")
+        + "<th>Title</th><th>Checks</th><th>Duration</th></tr></thead><tbody>"
+    )
     for case in result.cases:
         ok = sum(1 for c in case.checks if c.ok)
         ext = ' <span class="pill ext">EXT</span>' if case.case.extension else ""
+        part5 = (
+            f'<td class="id">{esc(labels.get(case.case.id, ""))}</td>' if labels else ""
+        )
         out.append(
             "<tr>"
             f'<td class="id">{esc(case.case.id)}</td>'
             f'<td><span class="pill {_status_class(case.status)}">{STATUS_LABEL[case.status]}</span></td>'
+            f"{part5}"
             f"<td>{esc(case.case.title)}{ext}</td>"
             f"<td>{ok}/{len(case.checks)}</td>"
             f"<td>{case.duration_s * 1000:.0f} ms</td>"
             "</tr>"
         )
     out.append("</tbody></table>")
+    if labels:
+        out.append(
+            "<p>Part 5 gives two flags per case, one for the charging station and one for the CSMS. "
+            "The station's is the one printed here, because the station is the side this suite "
+            "tests. M is mandatory, C conditional: a conditional case is required only when the "
+            "station's declaration includes the capability it tests, which is how the official "
+            "process filters the case list from the PICS (Test Procedure v3.2.1 section 7.2.2).</p>"
+        )
 
     performance = result.performance()
     if any(row["samples"] for row in performance["parameters"]):
@@ -555,13 +724,60 @@ def render_html(result: SuiteResult) -> str:
             f"<p>{len(skipped)} case(s) did not run. Each one states why, and none of them counts as "
             "a pass.</p>"
         )
-        out.append("<table><thead><tr><th>Case</th><th>Why it was not run</th></tr></thead><tbody>")
+        out.append(
+            "<table><thead><tr><th>Case</th>"
+            + ("<th>Part 5</th>" if labels else "")
+            + "<th>Why it was not run</th></tr></thead><tbody>"
+        )
         for case in skipped:
+            part5 = (
+                f'<td class="id">{esc(labels.get(case.case.id, ""))}</td>' if labels else ""
+            )
             out.append(
                 f'<tr><td class="id">{esc(case.case.id)}</td>'
+                f"{part5}"
                 f"<td>{esc(case.error or 'no reason recorded')}</td></tr>"
             )
         out.append("</tbody></table>")
+        if labels:
+            out.append(
+                "<p>A skip of a case flagged M is not a conditional one: it is a mandatory case "
+                "that did not run, and it counts as untested rather than passed. A skip of a case "
+                "flagged C is legitimate only when the reason is the condition Part 5 states for "
+                "it, so the reason is printed beside the flag rather than replaced by it.</p>"
+            )
+
+    if result.not_run:
+        out.append("<h2>Left out by the declaration</h2>")
+        out.append(
+            f"<p>{len(result.not_run)} case(s) the declaration does not owe, each with the "
+            "capability it needs.</p>"
+        )
+        out.append(
+            "<table><thead><tr><th>Case</th>"
+            + ("<th>Part 5</th>" if labels else "")
+            + "<th>Needs</th></tr></thead><tbody>"
+        )
+        for entry in result.not_run:
+            case_id = str(entry.get("id") or "")
+            part5 = (
+                f'<td class="id">{esc(labels.get(case_id) or left_out_label(result, case_id))}</td>'
+                if labels
+                else ""
+            )
+            out.append(
+                f'<tr><td class="id">{esc(str(entry.get("id") or ""))}</td>'
+                f"{part5}"
+                f'<td>{esc(str(entry.get("needs") or entry.get("reason") or ""))}</td></tr>'
+            )
+        out.append("</tbody></table>")
+        if labels:
+            out.append(
+                "<p>A case flagged C is left out because the declaration does not include the "
+                "capability it tests. A case flagged M here is mandatory only in a profile the "
+                "declaration does not claim; a case mandatory in Core cannot appear in this table "
+                "at all, because no declaration may leave one out.</p>"
+            )
 
     failing = [(case, row) for case in result.cases for row in case.failures()]
     if failing:
@@ -572,12 +788,18 @@ def render_html(result: SuiteResult) -> str:
             "was expected.</p>"
         )
         out.append(
-            "<table><thead><tr><th>Case</th><th>Check</th><th>What it found</th>"
+            "<table><thead><tr><th>Case</th>"
+            + ("<th>Part 5</th>" if labels else "")
+            + "<th>Check</th><th>What it found</th>"
             "<th>Last charge-point message</th></tr></thead><tbody>"
         )
         for case, row in failing:
+            part5 = (
+                f'<td class="id">{esc(labels.get(case.case.id, ""))}</td>' if labels else ""
+            )
             out.append(
                 f'<tr><td class="id">{esc(case.case.id)}</td>'
+                f"{part5}"
                 f"<td>{esc(row['check'] or 'case did not run')}</td>"
                 f"<td>{esc(row['detail'] or '')}</td>"
                 f"<td>{esc(row['last_charge_point_message'] or '-')}</td></tr>"
@@ -601,7 +823,7 @@ def render_html(result: SuiteResult) -> str:
 
     out.append("<h2>Case detail</h2>")
     for case in result.cases:
-        out.append(_render_case_html(case, esc))
+        out.append(_render_case_html(case, esc, labels.get(case.case.id, "")))
     out.append("</main>")
     out.append(_footer(result))
     out.append("</body></html>")
@@ -634,7 +856,7 @@ def _footer(result: SuiteResult) -> str:
     )
 
 
-def _render_case_html(case: CaseResult, esc) -> str:
+def _render_case_html(case: CaseResult, esc, part5_label: str = "") -> str:
     parts: list[str] = []
     parts.append(f'<article class="case {_status_class(case.status)}">')
     parts.append(
@@ -643,6 +865,8 @@ def _render_case_html(case: CaseResult, esc) -> str:
     )
     parts.append(f"<h3>{esc(case.case.id)} - {esc(case.case.title)}</h3>")
     parts.append(f'<p class="ref">{esc(case.case.part6)}</p>')
+    if part5_label:
+        parts.append(f'<p class="ref">Part 5: {esc(part5_label)}</p>')
     parts.append(f'<p class="purpose">{esc(case.case.purpose)}</p>')
     if case.case.requirements:
         parts.append(f'<p class="ref">Requirements: {esc(case.case.requirements)}</p>')

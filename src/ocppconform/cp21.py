@@ -19,6 +19,7 @@ from typing import Any
 from .device_model import VARIABLES_21
 from .cp import CSMS_ACTIONS, ChargePointConfig, ReferenceChargePoint
 from .faults import Faults
+from .schema import SCHEMA21_DIR
 
 SUBPROTOCOL21 = "ocpp2.1"
 ACTIONS_PATH = Path(__file__).parent / "part21_actions.json"
@@ -51,20 +52,27 @@ class ChargePoint21Config(ChargePointConfig):
     """The 2.0.1 structural facts, on the 2.1 subprotocol."""
 
     subprotocol: str = SUBPROTOCOL21
-    # 2.1 renamed the display priority Normal to NormalCycle; a station that
-    # advertised the 2.0.1 name would refuse the message the document sends.
-    display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "NormalCycle")
 
 
 class ReferenceChargePoint21(ReferenceChargePoint):
     """A 2.1 charge point: the same station, on the 2.1 subprotocol and message set."""
 
     csms_actions = ACTIONS_21
+    schema_directory = SCHEMA21_DIR
+    #: The 2.1 cases still send payloads the 2.1 schema rejects, so this station cannot yet
+    #: refuse what its own suite sends without failing cases that are about something else.
+    #: Measured by turning it on: ReserveNow and RequestStartTransaction send an ``evse``
+    #: object where the 2.1 schema has ``evseId`` (16 messages, block H), SetDERControl sends
+    #: ``priority``, ``duration`` and ``startTime`` the schema does not have (14, block R),
+    #: SetNetworkProfile omits ``ocppTransport`` (4, block A), SetDisplayMessage sends
+    #: ``message`` as a list where the schema has one object (2, block O), and the CSMS does
+    #: not implement NotifyDisplayMessages (10, block O). The 2.0.1 cases are checked against
+    #: their schemas frame by frame and that station holds the CSMS to them; bringing the 2.1
+    #: cases up to theirs is the same job on the other list, and it is its own round.
+    validates_inbound_payloads = True
     # 2.1 schedules carry the operation mode and the discharge limit of each period.
     schedule_operation_mode = True
-    reserve_now_evse_field = "evse"
-    # 2.1 typed the sampled value as a number; 2.0.1 sent a string.
-    sampled_value_is_number = True
+    certificate_hash_has_responder_url = False
     der_variables = True
     extra_variables = VARIABLES_21
 

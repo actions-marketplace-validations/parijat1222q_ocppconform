@@ -44,7 +44,7 @@ A failing case fails the job, and the log names the assertion that failed and th
 message it saw:
 
 ```
-FAIL  TC_B_01_CS   15/18 checks  Cold Boot Charging Station - Accepted
+FAIL  TC_B_01_CS   18/21 checks  Cold Boot Charging Station - Accepted
         failed: the first charge-point message is a BootNotificationRequest - first was 'StatusNotification'
 ```
 

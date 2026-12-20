@@ -29,23 +29,29 @@ class ActionApiTest(unittest.TestCase):
         return actions.ActionClient(server.url)
 
     def test_the_rig_answers_state_and_drives_the_station(self):
+        asyncio.run(self._test_the_rig_answers_state_and_drives_the_station())
+
+    async def _test_the_rig_answers_state_and_drives_the_station(self):
         station = ReferenceChargePoint(ChargePointConfig())
         client = self.rig(station)
-        state = client.state()
+        state = await client.state()
         self.assertEqual(
             state["connectors"],
             [{"evse_id": 1, "connector_id": 1}, {"evse_id": 1, "connector_id": 2}],
         )
-        client.enter_parking_bay(1)
-        client.plug_in(1, 1)
+        await client.enter_parking_bay(1)
+        await client.plug_in(1, 1)
         self.assertTrue(station.evs[(1, 1)].parked)
         self.assertTrue(station.evs[(1, 1)].connected)
-        client.plug_out(1, 1)
+        await client.plug_out(1, 1)
         self.assertFalse(station.evs[(1, 1)].connected)
-        client.leave_parking_bay(1)
+        await client.leave_parking_bay(1)
         self.assertFalse(station.evs[(1, 1)].parked)
 
     def test_a_rig_that_cannot_do_an_action_says_so(self):
+        asyncio.run(self._test_a_rig_that_cannot_do_an_action_says_so())
+
+    async def _test_a_rig_that_cannot_do_an_action_says_so(self):
         class Limited:
             cfg = ChargePointConfig()
 
@@ -54,12 +60,15 @@ class ActionApiTest(unittest.TestCase):
 
         client = self.rig(Limited())
         with self.assertRaises(actions.ActionNotSupported):
-            client.plug_in(1, 1)
+            await client.plug_in(1, 1)
 
     def test_an_unreachable_rig_is_reported_as_a_failure_not_a_skip(self):
+        asyncio.run(self._test_an_unreachable_rig_is_reported_as_a_failure_not_a_skip())
+
+    async def _test_an_unreachable_rig_is_reported_as_a_failure_not_a_skip(self):
         client = actions.ActionClient("http://127.0.0.1:9", timeout=1.0)
         with self.assertRaises(actions.ActionFailed):
-            client.cold_boot()
+            await client.cold_boot()
 
 
 if __name__ == "__main__":

@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+A 2.0.1 run now says which edition of Part 6 it tested against, and can test against
+either. `--part6-edition 3|4` (or `run.part6_edition`) selects the document: Edition 3
+is the FINAL 2023-06-30 list and stays the default; Edition 4 is the 2025-12-03
+revision that OCA's Test Procedure v3.2.1 section 7.2.1 makes the basis for
+conformance testing, with no transition window.
+
+- The flag picks the edition's case list. Edition 3 runs its 230 charge-point cases;
+  Edition 4 runs the 422 the suite carries of that edition's 423 (`TC_B_08_CS` is
+  retired in Edition 4 and `TC_N_63_CS` needs a field only 2.1 defines). A case the
+  target edition does not list is refused by name, with the edition that does.
+- The report header, the suite JSON and the coverage block record the edition and its
+  document, so a report cannot claim the wrong one.
+- An Edition 4 run no longer passes a case whose Edition 4 assertion is not written.
+  `src/ocppconform/part6_editions.py` carries two checked-in lists, both of which may
+  only shrink: `EXPECTED_FAILURES` (the Edition 4 assertion is written and the station
+  does not meet it, so the case runs and fails) and `NOT_YET_ENCODED` (the assertion is
+  not written, so the runner skips the case under Edition 4 with that reason instead of
+  claiming a pass it cannot support). An Edition 3 run is untouched by both.
+- CI runs both editions. The Edition 3 job must stay green. The Edition 4 job runs with
+  `--fail-on none` and then checks the run against both lists through
+  `scripts/part6_edition4_gate.py`: an expected failure that does not fail, a
+  not-yet-encoded case that runs at all, or any unlisted red or skip fails the job.
+  Under `--fail-on none` the `result:` line now still says red, so a CI log cannot read
+  green over a report with a failed case in it.
+- `TC_E_22_CS` is the one case whose requirement the editions word differently. It now
+  asserts Edition 4's text under `--part6-edition 4`: an Ended event with chargingState
+  `EVConnected` and stoppedReason `StoppedByEV`, where Edition 3 also accepted an
+  Updated event with `SuspendedEV`. The reference station does not meet that, so an
+  Edition 4 run is red on this one case until it does. Nothing else in the case set
+  changed: the remaining Edition 4 assertion changes are not encoded yet.
+
 ## 1.2.1 - 19 December 2026
 
 Three checks were verifying the wrong field, so a station that claimed the EVSE was

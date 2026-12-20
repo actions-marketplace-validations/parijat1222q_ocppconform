@@ -142,6 +142,29 @@ every check with its detail, every frame). Markdown is for reading in a terminal
 a diff. HTML is self-contained, no external assets, one card per case with the
 assertions, the check table and the wire trace behind a disclosure.
 
+Every case entry also carries its Part 5 obligation: the flag that document gives the
+charging station for that case, M or C, and the profiles that give it. Part 5 has a
+second column for the CSMS, and the two disagree for some cases (TC_F_01 is C for the
+station and M for the backend), so the report prints the station's and says which role
+it is quoting. Each report counts red three ways - mandatory, conditional, and cases no
+profile lists, named rather than defaulted to mandatory - so a release gate can ask for
+no red on the mandatory list instead of no red at all, which no certified product meets.
+A case the capability declaration leaves out is printed with its flag beside the
+capability it needs, because that is what makes such a skip a condition rather than an
+omission.
+
+What a declaration is allowed to leave out is Part 5's rule, not the capability model's.
+The model files whole blocks under optional capabilities (J under meter_values, M under
+advanced_security, P under data_transfer) while Part 5 makes many of those cases mandatory
+in Core, so gating on capability alone let a vendor who turned advanced_security off drop
+seventeen Core-mandatory cases and read green. `pics.select` now decides by obligation: a
+case mandatory in Core always runs whatever the flags say; a case conditional in Core runs
+when its capability is declared; a case mandatory in a claimed profile runs; a case
+conditional in a claimed profile runs when its capability is declared; and a case mandatory
+only in an unclaimed profile is left out. A declaration therefore carries the profiles it
+claims, Core always among them, and a file that predates the rule claims all of them,
+because narrowing a claim must be written down rather than implied by a missing line.
+
 ## Fault injection
 
 A fault is a named, single deviation in the reference charge point plus a
@@ -150,8 +173,8 @@ fails. `fault-matrix` runs the affected case once per fault and reports `caught`
 only when that specific check failed. That distinction matters: without it, "the
 run went red" could mean any of a dozen things.
 
-Every one of the 424 cases in the 2.0.1 registry declares exactly one fault, and
-the matrix catches all 424 with the assertion each one names; the 1.6 registry
+Every one of the 423 cases in the 2.0.1 registry declares exactly one fault, and
+the matrix catches all 423 with the assertion each one names; the 1.6 registry
 catches all 107 of its own. The 2.1 registry catches all 577 of its own:
 570 in the per-block passes, and the seven that need minutes of real charging time
 run one at a time, each with its fault caught by the check it names. The faults cover, per block: TLS and certificate handling and
@@ -253,11 +276,11 @@ fault bends.
 - **Timing is compressed.** Intervals the specification describes in minutes are
   configured to seconds in the cases. Message content and order are what is
   checked, not real-world pacing.
-- **Plug and Charge is exercised, but its chain decision is name-based.** The
+- **Plug and Charge verifies the chain, but not revocation.** The
   contract-certificate store (`pnc.py`) parses the chain, requires every certificate
-  to be valid now, requires a trusted mobility operator root to have issued the leaf,
-  and requires the leaf to name an EMAID; it does not verify the signatures itself and
-  it does not call the OCSP responder the leaf names. The `CertificateSigned` path in
+  to be valid now, verifies every signature in it against an installed mobility operator
+  root through `x509.verify_chain`, and requires the leaf to name an EMAID. It does not
+  call the OCSP responder a certificate names, and neither path checks revocation. The `CertificateSigned` path in
   the reference station does verify signatures through `x509.verify_chain`. The
   plug-and-charge cases assert the decision and the messages, not proof of the chain. Authorization
   is otherwise EIM with an ISO14443 idToken, group idTokens and the authorization

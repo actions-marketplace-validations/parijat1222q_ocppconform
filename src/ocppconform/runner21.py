@@ -53,6 +53,9 @@ class SuiteRunner21(SuiteRunner):
 
     ocpp_version = "2.1"
     schema_directory = SCHEMA21_DIR
+    #: The 2.1 cases check every message their body carried themselves, at the end of the
+    #: body (``cases21/_schema_checks.py``), so the runner does not sweep them again.
+    payload_sweep = False
     part6_document = coverage21.DOCUMENT
 
     def __init__(self, **kwargs) -> None:

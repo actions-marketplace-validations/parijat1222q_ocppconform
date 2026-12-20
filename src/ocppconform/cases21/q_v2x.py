@@ -54,13 +54,13 @@ async def tc_k_101_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "limit": 6.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
                     ],
-                },
+                }],
             },
         },
     )
@@ -209,18 +209,18 @@ async def tc_q_109_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 123,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "limit": 6.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
                     ],
-                },
+                }],
             },
         },
     )
     ctx.check_equal("Q109: the dynamic profile is accepted", set_response.get("status"), "Accepted")
-    first = await ctx.send("GetChargingProfiles", {"requestId": 10901, "chargingProfile": {"chargingProfileId": 123}})
+    first = await ctx.send("GetChargingProfiles", {"requestId": 10901, "chargingProfile": {"chargingProfileId": [123]}})
     ctx.check_equal("Q109: the profile is reported", first.get("status"), "Accepted")
     await ctx.settle(0.4)
     first_profile = _reported_profile(ctx, 10901)
@@ -235,7 +235,7 @@ async def tc_q_109_cs_21(ctx: CaseContext) -> None:
         "UpdateDynamicSchedule", {"chargingProfileId": 123, "scheduleUpdate": {"limit": 8.0}}
     )
     ctx.check_equal("Q109: the update is accepted", update.get("status"), "Accepted")
-    second = await ctx.send("GetChargingProfiles", {"requestId": 10902, "chargingProfile": {"chargingProfileId": 123}})
+    second = await ctx.send("GetChargingProfiles", {"requestId": 10902, "chargingProfile": {"chargingProfileId": [123]}})
     ctx.check_equal("Q109: the profile is reported again", second.get("status"), "Accepted")
     await ctx.settle(0.4)
     second_profile = _reported_profile(ctx, 10902)
@@ -254,13 +254,13 @@ def _v2x_profile(profile_id: int, stack_level: int, setpoint: float, *, max_offl
         "stackLevel": stack_level,
         "chargingProfilePurpose": "TxDefaultProfile",
         "chargingProfileKind": "Absolute",
-        "chargingSchedule": {
+        "chargingSchedule": [{
             "id": 1,
             "chargingRateUnit": "A",
             "chargingSchedulePeriod": [
                 {"startPeriod": 0, "setpoint": setpoint, "numberPhases": 3, "operationMode": "CentralSetpoint"}
             ],
-        },
+        }],
     }
     if max_offline is not None:
         profile["maxOfflineDuration"] = max_offline
@@ -378,13 +378,13 @@ async def tc_q_110_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 123,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "limit": 10.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
                     ],
-                },
+                }],
             },
         },
     )
@@ -397,7 +397,7 @@ async def tc_q_110_cs_21(ctx: CaseContext) -> None:
         ((request[-1].payload or {}).get("chargingProfileId") if request else None),
         123,
     )
-    report = await ctx.send("GetChargingProfiles", {"requestId": 11001, "chargingProfile": {"chargingProfileId": 123}})
+    report = await ctx.send("GetChargingProfiles", {"requestId": 11001, "chargingProfile": {"chargingProfileId": [123]}})
     ctx.check_equal("Q110: the profile is reported", report.get("status"), "Accepted")
     await ctx.settle(0.4)
     profile = _reported_profile(ctx, 11001)
@@ -456,11 +456,11 @@ async def tc_q_127_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": profile_id,
                     "chargingRateUnit": "W",
                     "chargingSchedulePeriod": [period],
-                },
+                }],
             },
         }
 
@@ -469,9 +469,9 @@ async def tc_q_127_cs_21(ctx: CaseContext) -> None:
         (
             "discharge limits",
             {
-                "dischargeLimit": 1000.0,
-                "dischargeLimit_L2": 1000.0,
-                "dischargeLimit_L3": 1000.0,
+                "dischargeLimit": -1000.0,
+                "dischargeLimit_L2": -1000.0,
+                "dischargeLimit_L3": -1000.0,
             },
         ),
         ("setpoints", {"setpoint": 1000.0, "setpoint_L2": 1000.0, "setpoint_L3": 1000.0}),
@@ -506,13 +506,13 @@ def _idle_sleep_profile(ctx: CaseContext, profile_id: int, *, evse_sleep: bool =
             "chargingProfilePurpose": "TxProfile",
             "chargingProfileKind": "Relative",
             "transactionId": ctx.cp.transaction.transaction_id,
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": profile_id,
                 "chargingRateUnit": "W",
                 "chargingSchedulePeriod": [
                     {"startPeriod": 0, "operationMode": "Idle", "evseSleep": evse_sleep}
                 ],
-            },
+            }],
         },
     }
 
@@ -545,6 +545,12 @@ def _idle_sleep_profile(ctx: CaseContext, profile_id: int, *, evse_sleep: bool =
 )
 async def tc_q_126_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if not hasattr(ctx.cp, "evse_sleep"):
+        ctx.skip(
+            "whether the station has put its power electronics to sleep is state it keeps to "
+            "itself: a real station would have to expose it - a GetVariables read or a status "
+            "the CSMS can see - before this case can check it"
+        )
     await common.energy_transfer_started(ctx)
     await common.v2x_control_bpt(ctx)
     answer = await ctx.send("SetChargingProfile", _idle_sleep_profile(ctx, 1261))
@@ -606,6 +612,12 @@ async def tc_q_126_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_q_125_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if not hasattr(ctx.cp, "evse_sleep"):
+        ctx.skip(
+            "whether the station has put its power electronics to sleep is state it keeps to "
+            "itself: a real station would have to expose it - a GetVariables read or a status "
+            "the CSMS can see - before this case can check it"
+        )
     ctx.csms.set_default("NotifyEVChargingSchedule", {"status": "Accepted"})
     await common.v2x_control_bpt(ctx)
     await common.energy_transfer_started(ctx)
@@ -703,7 +715,7 @@ def _local_frequency_profile(
         "chargingProfilePurpose": "TxProfile",
         "chargingProfileKind": "Relative",
         "transactionId": transaction_id,
-        "chargingSchedule": {"id": profile_id, "chargingRateUnit": "W", "chargingSchedulePeriod": [period]},
+        "chargingSchedule": [{"id": profile_id, "chargingRateUnit": "W", "chargingSchedulePeriod": [period]}],
     }
 
 
@@ -766,7 +778,7 @@ async def tc_q_119_cs_21(ctx: CaseContext) -> None:
         (
             "a profile that also carries discharge limit fields",
             "InvalidSchedule",
-            {"extra": {"dischargeLimit": 4.0, "dischargeLimit_L2": 4.0, "dischargeLimit_L3": 4.0}},
+            {"extra": {"dischargeLimit": -4.0, "dischargeLimit_L2": -4.0, "dischargeLimit_L3": -4.0}},
         ),
         (
             "a profile that also carries setpoint fields",
@@ -829,11 +841,13 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
     async def install(profile_id: int, *, mode: str, signal_curve: bool) -> dict:
         if mode == "LocalFrequency":
             profile = _local_frequency_profile(profile_id=profile_id, transaction_id=transaction_id, evse_id=evse_id)
-            period = profile["chargingSchedule"]["chargingSchedulePeriod"][0]
+            period = _schedule(profile)["chargingSchedulePeriod"][0]
             if signal_curve:
+                # 2.1's V2XSignalWattPointType maps an AFRRSignal value to a power, so the
+                # curve is keyed by signal, not by frequency.
                 period["v2xSignalWattCurve"] = [
-                    {"frequency": 49.0, "power": 3000.0},
-                    {"frequency": 51.0, "power": -3000.0},
+                    {"signal": 0, "power": 3000.0},
+                    {"signal": 1, "power": -3000.0},
                 ]
         else:
             profile = {
@@ -842,17 +856,17 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": profile_id,
                     "chargingRateUnit": "W",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "ChargingOnly"}],
-                },
+                }],
             }
         return await ctx.send("SetChargingProfile", {"evseId": evse_id, "chargingProfile": profile})
 
     first = await install(801, mode="ChargingOnly", signal_curve=False)
     ctx.check_equal("TC_Q_120: a charging only profile is accepted", first.get("status"), "Accepted")
-    signal = await ctx.send("AFRRSignal", {"activationTime": "2026-01-01T00:00:00Z", "signal": 0.0})
+    signal = await ctx.send("AFRRSignal", {"timestamp": "2026-01-01T00:00:00Z", "signal": 0})
     ctx.check(
         "TC_Q_120: a signal is refused while no local frequency profile is installed",
         signal.get("status") == "Rejected"
@@ -861,7 +875,7 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
     )
     second = await install(802, mode="LocalFrequency", signal_curve=False)
     ctx.check_equal("TC_Q_120: a local frequency profile without a signal curve is accepted", second.get("status"), "Accepted")
-    signal = await ctx.send("AFRRSignal", {"activationTime": "2026-01-01T00:00:00Z", "signal": 0.0})
+    signal = await ctx.send("AFRRSignal", {"timestamp": "2026-01-01T00:00:00Z", "signal": 0})
     ctx.check(
         "TC_Q_120: a signal is refused while the profile carries no signal curve",
         signal.get("status") == "Rejected"
@@ -870,7 +884,7 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
     )
     third = await install(803, mode="LocalFrequency", signal_curve=True)
     ctx.check_equal("TC_Q_120: a local frequency profile with a signal curve is accepted", third.get("status"), "Accepted")
-    signal = await ctx.send("AFRRSignal", {"activationTime": "2026-01-01T00:00:00Z", "signal": 0.0})
+    signal = await ctx.send("AFRRSignal", {"timestamp": "2026-01-01T00:00:00Z", "signal": 0})
     ctx.check_equal("TC_Q_120: a signal is accepted once the profile carries the signal curve", signal.get("status"), "Accepted")
     check_station_payloads(ctx, "tc_q_120_cs_21")
 
@@ -940,11 +954,11 @@ async def tc_q_122_cs_21(ctx: CaseContext) -> None:
                     "chargingProfilePurpose": "TxProfile",
                     "chargingProfileKind": "Relative",
                     "transactionId": transaction_id,
-                    "chargingSchedule": {
+                    "chargingSchedule": [{
                         "id": profile_id,
                         "chargingRateUnit": "W",
                         "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "LocalLoadBalancing"}],
-                    },
+                    }],
                 },
             },
         )
@@ -1026,11 +1040,11 @@ async def tc_q_123_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 950,
                     "chargingRateUnit": "W",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "operationMode": "LocalLoadBalancing"}],
-                },
+                }],
             },
         },
     )

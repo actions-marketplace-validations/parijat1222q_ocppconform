@@ -11,22 +11,23 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from . import OCPP_VERSION, __version__, tls
+from . import OCPP_VERSION, __version__, part6_editions, tls
 from .actions import ActionNotSupported
 from .case import Case, CaseAborted, CaseContext, CaseSkipped, Check
 from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
 from .external import ActionUnavailable, ExternalChargePoint
 from .faults import Faults
+from .payload_checks import check_payloads
 from .schema import SchemaStore
 from .trace import FrameRecord
 
-def _coverage() -> dict:
-    """Reconcile the document's case list against the registered cases."""
+def _coverage(edition: int = 3) -> dict:
+    """Reconcile one Part 6 edition's case list against the registered cases."""
     from . import coverage as coverage_mod
     from .cases import all_cases
 
-    return coverage_mod.build(all_cases())
+    return coverage_mod.build(all_cases(), edition)
 
 
 class _SetupFailed(Exception):
@@ -131,6 +132,9 @@ class SuiteResult:
     #: Which document this run's cases come from, so a report cannot claim the wrong one.
     ocpp_version: str = OCPP_VERSION
     part6_document: str = PART6_DOCUMENT
+    #: Which edition of that document a 2.0.1 run tested against: 3 (FINAL 2023-06-30)
+    #: or 4 (2025-12-03). None for a 1.6 or 2.1 run, whose document has its own edition.
+    part6_edition: int | None = 3
     #: The capability declaration this run was scoped to, if any.
     declaration: dict | None = None
     #: The firmware image the run installed, as {"name", "sha256", "bytes"} when the run was
@@ -138,6 +142,12 @@ class SuiteResult:
     firmware_image: dict | None = None
     #: Cases the declaration left out, with the capability each needs.
     not_run: list[dict] = field(default_factory=list)
+    #: Set when the station went away and did not come back: the rest of the run cannot be
+    #: read as evidence about it, so it is reported as incomplete rather than green.
+    station_lost: bool = False
+    #: Restore steps that raised during the run. A run with any of these measured cases
+    #: against a starting state it did not put back, so it is reported and fails loudly.
+    restore_failures: list[str] = field(default_factory=list)
     #: The seed the case order was shuffled with, when the run was randomised. Recorded so a
     #: randomised run can be repeated exactly, and so a reader can see the order was not the
     #: registry's.
@@ -158,8 +168,10 @@ class SuiteResult:
             registered = [case.id for case in cases21.all_cases21()]
         elif self.ocpp_version == "2.0.1":
             from .cases import all_cases
+            from .coverage import edition_ids
 
-            registered = [case.id for case in all_cases()]
+            wanted = edition_ids(self.part6_edition or 3)
+            registered = [case.id for case in all_cases() if case.id in wanted]
         else:
             return {}
         passed = [case.case.id for case in self.cases if case.status == "pass"]
@@ -168,6 +180,30 @@ class SuiteResult:
             return {}
         report["run_cases"] = len(self.cases)
         return report
+
+    def obligation_for(self, case_id: str) -> dict | None:
+        """This protocol's Part 5 obligation for one case, on the station's side."""
+        from . import profiles as profiles_mod
+
+        return profiles_mod.obligation(self.ocpp_version, case_id)
+
+    def obligation_map(self) -> dict[str, dict] | None:
+        """Every case in this run's Part 5 obligation, with the matrix read once."""
+        from . import profiles as profiles_mod
+
+        return profiles_mod.obligations_for(
+            self.ocpp_version, [case.case.id for case in self.cases]
+        )
+
+    def obligations(self) -> dict | None:
+        """This run's red split by obligation: mandatory, conditional, and no profile at all."""
+        from . import profiles as profiles_mod
+
+        return profiles_mod.by_obligation(
+            self.ocpp_version,
+            self.cases,
+            [str(entry.get("id") or "") for entry in self.not_run],
+        )
 
     @property
     def summary(self) -> dict:
@@ -255,12 +291,14 @@ class SuiteResult:
         return block
 
     def to_dict(self) -> dict:
+        obligation_map = self.obligation_map()
         return {
             "suite": {
                 "name": "ocppconform",
                 "version": __version__,
                 "ocpp_version": self.ocpp_version,
                 "part6_document": self.part6_document,
+                "part6_edition": self.part6_edition if self.ocpp_version == OCPP_VERSION else None,
             },
             "run": {
                 "started_at": self.started_at,
@@ -280,22 +318,36 @@ class SuiteResult:
             "blocks": self.blocks(),
             "coverage": self.coverage or {},
             "profiles": self.profiles(),
+            "by_obligation": self.obligations(),
             "declaration": self.declaration,
             "not_run": self.not_run,
             "performance": self.performance(),
             "firmware": self.firmware(),
-            "cases": [case.to_dict() for case in self.cases],
+            "cases": [self._case_dict(case, obligation_map) for case in self.cases],
         }
 
+    def _case_dict(self, case: CaseResult, obligation_map: dict[str, dict] | None) -> dict:
+        """One case's entry, with the Part 5 flag and profile it is reported under.
 
-def _needs_csms_authorization(case: Case) -> bool:
-    """True when the case configures something under AuthCtrlr, so it expects the CSMS to decide."""
+        The flag is added here rather than in the case, because it is a fact about Part 5
+        and not about the case: a case does not know which certification profile owes it.
+        """
+        row = case.to_dict()
+        row["part5"] = (obligation_map or {}).get(case.case.id)
+        return row
+
+
+def _needs_csms_authorization(case: Case, base=None) -> bool:
+    """True when the case configures something under AuthCtrlr, so it expects the CSMS to decide.
+
+    The configuration the hook is asked about is the one the run is actually driving: a 2.1
+    hook that sets a variable only 2.1 declares raises against a 2.0.1 configuration, and
+    swallowing that answer said "no AuthCtrlr" for a case that had one, so the station's
+    cache was left in place and the case was judged on an answer it never asked for.
+    """
     if case.configure is None:
         return False
-    try:
-        configured = case.configure(ChargePointConfig())
-    except Exception:  # noqa: BLE001 - a hook that needs more context is not this question
-        return False
+    configured = case.configure(base if base is not None else ChargePointConfig())
     return any(component == "AuthCtrlr" for component, _variable in configured.variables)
 
 
@@ -312,17 +364,92 @@ def _station_events(cp) -> list[str]:
 
 
 def _station_gone(csms: MockCSMS) -> bool:
-    """True when the station's connection is closed or there is no session at all."""
+    """True when the station's connection is closed or there is no session at all.
+
+    The peer's own closed event is the signal: the CSMS waits on it for the whole connection,
+    so it is set when the station's socket ends, whoever ended it. ``ws._closed`` is only set
+    when this side closes, which is why a station that simply died went unnoticed until the
+    next message was written to it.
+    """
     session = csms.session
     if session is None:
         return True
-    closed = getattr(session.ws, "_closed", None)
+    closed = getattr(getattr(session, "peer", None), "closed", None)
+    if closed is not None:
+        return closed.is_set()
+    closed = getattr(getattr(session, "ws", None), "_closed", None)
     return bool(closed is not None and closed.is_set())
+
+
+_STATION_LOST = (
+    "the station went away (a reset, a reboot or a dropped connection) and did not come back "
+    "within 90s; this run cannot be read as a pass"
+)
+
+
+def _budget_error(case: Case, cp, budget: float) -> str:
+    """What to say when a case runs out of budget.
+
+    A bare "did not finish" leaves the reader guessing whether the suite or the station
+    stalled. When the case was waiting on a physical action the station knows which one,
+    and naming it is the difference between a hang and a finding.
+    """
+    error = f"case did not finish within {budget:g}s"
+    waiting_on = getattr(cp, "waiting_on", None)
+    if waiting_on:
+        error += f": it was waiting for {waiting_on}"
+    return error
+
+
+async def _station_still_there(cp, csms, *, timeout: float = 2.0) -> bool:
+    """Whether the station is on the wire, with a moment for one that is reconnecting.
+
+    A case that ends with the station gone has not finished testing it: the checks it made
+    before the station vanished are a lower bound, not a pass, and a run that reports PASS
+    over a station that died is reporting on nothing. The grace period is for a station in
+    the middle of a reconnect when the case ends, which the offline cases do on purpose.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    # A station that is somebody else's has no ``online`` flag to read: the driver raises for
+    # every member only the suite's own station has, and what a CSMS can see about it is
+    # whether its connection is still open. Both drivers are judged here, in one place.
+    external = bool(getattr(cp, "external", False))
+    while True:
+        alive = not _station_gone(csms) if external else bool(cp.online)
+        if alive:
+            return True
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(0.05)
+
+
+async def _set_declared_connector_status(cp, case) -> None:
+    """Set the connector status a case declares, or fail the case that declared it.
+
+    A case whose declared precondition could not be set up cannot mean anything: running it
+    against a state it did not ask for is how a case passes or fails for a reason that is
+    not its own. The exception is wrapped in ``_SetupFailed`` rather than collected, so the
+    case is reported as a setup failure instead of quietly running anyway.
+    """
+    try:
+        await cp.set_connector_status(case.boot_connector_status)
+    except Exception as exc:  # noqa: BLE001 - wrapped, so the case fails on purpose
+        raise _SetupFailed(
+            f"the connector status this case declares ({case.boot_connector_status}) "
+            f"could not be set: {type(exc).__name__}: {exc}"
+        ) from exc
 
 
 class SuiteRunner:
     #: The message schemas this runner validates against. A 2.1 run overrides it.
     schema_directory = None
+
+    #: Whether every message a case carried is checked against those schemas after the
+    #: case's body. The 2.0.1 cases do not sweep their own window; the 2.1 cases do, at
+    #: the end of each body (``cases21/_schema_checks.py``), so their runner leaves this off
+    #: rather than reporting every message twice.
+    payload_sweep = True
 
     #: The station and CSMS a protocol runs against. A later protocol replaces these,
     #: so the runner, the reporting and the checks stay one implementation.
@@ -334,7 +461,7 @@ class SuiteRunner:
     part6_document = PART6_DOCUMENT
 
     def _coverage(self) -> dict:
-        return _coverage()
+        return _coverage(self.part6_edition or 3)
 
     def __init__(
         self,
@@ -343,17 +470,35 @@ class SuiteRunner:
         cp_config: ChargePointConfig | None = None,
         faults: Faults | None = None,
         case_timeout: float = 40.0,
+        case_timeout_explicit: bool = False,
         verbose: bool = False,
         on_case=None,
         shuffle_seed: int | None = None,
+        part6_edition: int = 3,
     ) -> None:
         self.csms_config = csms_config or CsmsConfig()
         self.cp_config = cp_config or ChargePointConfig()
         self.faults = faults or Faults()
         self.case_timeout = case_timeout
+        #: Set when the station went away and did not come back: the rest of the run cannot
+        #: be read as evidence about it, so the remaining cases are errors, not skips, and
+        #: the run reports it rather than looking green.
+        self.station_lost = False
+        self.restore_failures: list[str] = []
+        #: True when the timeout came from an explicit choice rather than the default: a cap
+        #: the operator asked for is a cap, even for a case that declares a longer one.
+        self.case_timeout_explicit = case_timeout_explicit
         self.verbose = verbose
         self.on_case = on_case
         self.shuffle_seed = shuffle_seed
+        #: Which edition of the 2.0.1 Part 6 document this run tests against. The 2.1
+        #: runner names its own document and keeps the default; the class attribute is
+        #: the Edition 3 string, so an unparameterised 2.0.1 runner still says 3.
+        self.part6_edition = int(part6_edition)
+        if self.ocpp_version == OCPP_VERSION:
+            from .coverage import document as part6_document
+
+            self.part6_document = part6_document(self.part6_edition)
         self.schemas = SchemaStore(self.schema_directory)
 
     async def run(self, cases: list[Case]) -> SuiteResult:
@@ -378,6 +523,7 @@ class SuiteRunner:
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
+            part6_edition=self.part6_edition if self.ocpp_version == OCPP_VERSION else None,
             shuffle_seed=self.shuffle_seed,
         )
 
@@ -413,8 +559,20 @@ class SuiteRunner:
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
+            part6_edition=self.part6_edition if self.ocpp_version == OCPP_VERSION else None,
             shuffle_seed=self.shuffle_seed,
         )
+
+    def _edition4_skip(self, case: Case) -> str | None:
+        """The reason this case is skipped under Edition 4, or None when it runs.
+
+        A case whose Edition 4 assertion is not written still checks Edition 3 text.
+        Reporting it as a pass under Edition 4 would claim a check the suite did not
+        make, so it is skipped with the reason, and the CI gate keeps the list honest.
+        """
+        if self.ocpp_version != OCPP_VERSION or self.part6_edition < 4:
+            return None
+        return part6_editions.edition4_skip_reason(case.id)
 
     async def run_external(
         self,
@@ -428,10 +586,26 @@ class SuiteRunner:
     ) -> SuiteResult:
         """Run cases against a charge point that dials in to the mock CSMS."""
         parsed = urlsplit(url)
+        # A wss:// URL is how a rig asks for the TLS dial path: the station dials in over TLS
+        # and the cases that assert TLS session properties (A_04, A_22) have a session to
+        # read. Without it the listener is plain ws and those cases can never pass externally.
+        scheme = parsed.scheme or "ws"
+        if scheme not in ("ws", "wss"):
+            raise RuntimeError(f"external mode takes a ws:// or wss:// URL, got {url!r}")
+        tls_options = tls.ServerOptions() if scheme == "wss" else None
         host = parsed.hostname or "127.0.0.1"
+        # The port is the one in the URL the station was given, so it is the user's choice and
+        # not the harness's: an external charge point dials the address it was configured
+        # with, and a suite cannot move it. 9000 is only the default for a URL that names no
+        # port, and the caller who leaves it out is asking for that default.
         port = parsed.port or 9000
         identity = parsed.path.strip("/") or self.cp_config.identity
-        csms = MockCSMS(self.csms_config, host=host, port=port, faults=self.faults)
+        # The runner's own CSMS class, not the 2.0.1 one: the subprotocol follows the
+        # config today, and a 2.1 run whose handlers live on MockCSMS21 must not be
+        # served by a 2.0.1 server in external mode either.
+        csms = self.csms_class(
+            self.csms_config, host=host, port=port, tls_options=tls_options, faults=self.faults
+        )
         await csms.start()
         started_at = _now()
         started = time.perf_counter()
@@ -446,6 +620,9 @@ class SuiteRunner:
 
             rig = ActionClient(actions_url)
         cp = ExternalChargePoint(replace(self.cp_config, identity=identity), csms, actions=rig)
+        # The station's own event log, for the checks that read what it recorded: a CSMS cannot
+        # see it, and the rig is the only way to ask for it.
+        await cp.start_event_mirror()
         # Off unless the run asked: clearing a station's authorization changes the station.
         cp.clear_auth_cache = clear_auth_cache
         # The socket opens before the station has booted. Give the station its boot
@@ -456,13 +633,27 @@ class SuiteRunner:
             await cp.await_connection_boot(20.0)
         except Exception:
             pass
+        # What the station's local authorization list looked like before any case ran. OCPP has
+        # no message that reads the entries, so this version is all a restore can start from.
+        try:
+            await cp.snapshot_local_list_version()
+        except Exception as exc:
+            cp.errors.append(f"could not read the station's local list version at the start: {exc}")
         results: list[CaseResult] = []
         try:
             # With an action API the rig can do what the suite cannot: a case that needs a
             # cable plugged, a card presented or a power cycle runs instead of skipping.
             has_rig = getattr(cp, "actions", None) is not None
             for case in cases:
-                if case.needs_physical_action and not has_rig:
+                # The CSMS's scripted answers are global: take them as this case found them, so
+                # the restore after it puts them back rather than leaving its story in place.
+                cp.remember_defaults()
+                edition_skip = self._edition4_skip(case)
+                if edition_skip is not None:
+                    result = CaseResult(
+                        case=case, status="skip", duration_s=0.0, checks=[], error=edition_skip
+                    )
+                elif case.needs_physical_action and not has_rig:
                     result = CaseResult(
                         case=case,
                         status="skip",
@@ -503,22 +694,26 @@ class SuiteRunner:
                         ),
                     )
                 else:
+                    if self.station_lost:
+                        # Already written off: waiting 90 seconds per remaining case would turn
+                        # a dead station into a two-hour run.
+                        result = CaseResult(case=case, status="error", duration_s=0.0, checks=[],
+                                            error=_STATION_LOST)
+                        results.append(result)
+                        if on_case:
+                            on_case(result)
+                        continue
                     if _station_gone(csms):
                         # A Reset, a reboot or a crash: the station is not there any more.
                         # Wait for it to come back and register, the way a lab waits for the
                         # unit to finish rebooting, instead of driving a dead connection.
                         if not await self._await_station_return(csms, cp, 90.0):
-                            result = CaseResult(
-                                case=case,
-                                status="skip",
-                                duration_s=0.0,
-                                checks=[],
-                                error=(
-                                    "the station went away (a reset, a reboot or a dropped "
-                                    "connection) and did not come back within 90s; the rest of "
-                                    "the run needs it registered again"
-                                ),
-                            )
+                            # Not a skip. A skip says this case does not apply; this says the
+                            # station stopped existing, and a run that carries on marking cases
+                            # skipped ends green over a station that was not there.
+                            self.station_lost = True
+                            result = CaseResult(case=case, status="error", duration_s=0.0,
+                                                checks=[], error=_STATION_LOST)
                             results.append(result)
                             if on_case:
                                 on_case(result)
@@ -544,10 +739,49 @@ class SuiteRunner:
             faults=[],
             case_timeout_s=self.case_timeout,
             mode="external",
+            station_lost=self.station_lost,
+            restore_failures=list(self.restore_failures),
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
+            part6_edition=self.part6_edition if self.ocpp_version == OCPP_VERSION else None,
         )
+
+    async def _restore_station(self, cp) -> list[str]:
+        """Put the station back between cases, and say what would not go back.
+
+        Every step is best effort, because a station that refuses a restore is a finding
+        about the station rather than a failed case. What is not allowed is forgetting that
+        it happened: the failures come back to the caller, which records them on the run so
+        it can report them and exit non-zero. A restore that raised on every case and was
+        collected into a per-case list nobody reads is how the declared connector status was
+        dead for a whole round while the report looked like a normal run.
+        """
+        steps = [
+            ("device model", cp.restore_configuration),
+            ("display messages", cp.restore_display_messages),
+            ("variable monitors", cp.restore_variable_monitors),
+            ("reservations", cp.restore_reservations),
+            ("certificates", cp.restore_certificates),
+            ("local authorization list", cp.restore_local_list),
+            ("charging profiles", cp.restore_charging_profiles),
+            ("transactions", cp.restore_transactions),
+            ("connectors", cp.restore_connectors),
+        ]
+        failures: list[str] = []
+        for name, step in steps:
+            before = len(getattr(cp, "errors", []) or [])
+            try:
+                await step()
+            except Exception as exc:  # noqa: BLE001 - recorded, never raised out of the restore
+                failures.append(f"could not restore {name}: {type(exc).__name__}: {exc}")
+                continue
+            # A step that does not raise can still have failed: ClearCache answered Rejected
+            # is a refusal, not a success, and it was called a success because the answer was
+            # never read. Whatever a step noted while it ran is a failure of the restore.
+            for noted in (getattr(cp, "errors", []) or [])[before:]:
+                failures.append(f"restore step {name}: {noted}")
+        return failures
 
     async def _await_station_return(self, csms: MockCSMS, cp, wait_s: float = 90.0) -> bool:
         """Wait for a station that went away to reconnect and register again."""
@@ -579,6 +813,7 @@ class SuiteRunner:
         status = "pass"
         error: str | None = None
         checks: list[Check] = []
+        suite_errors: list[str] = []
         try:
             if case.configure is not None:
                 # The case's configure hook sets the reference station's device model in
@@ -586,20 +821,58 @@ class SuiteRunner:
                 # SetVariables, and may say no: that is a named skip, not a station failure.
                 configured = case.configure(replace(self.cp_config))
                 wanted = {
-                    key: value
-                    for key, value in configured.variables.items()
-                    if self.cp_config.variables.get(key) != value
+                    **{
+                        key: value
+                        for key, value in configured.variables.items()
+                        if self.cp_config.variables.get(key) != value
+                    },
+                    **{
+                        key: value
+                        for key, value in configured.variable_instances.items()
+                        if self.cp_config.variable_instances.get(key) != value
+                    },
                 }
                 await cp.apply_case_configuration(wanted)
-            if getattr(cp, "clear_auth_cache", False) and _needs_csms_authorization(case):
+                # The connector status the case declared it needs, set before it runs rather
+                # than inherited from whatever the previous case left behind.
+                await _set_declared_connector_status(cp, case)
+            if getattr(cp, "clear_auth_cache", False) and _needs_csms_authorization(case, self.cp_config):
                 # A station that answers from its own cache never asks the CSMS, and the
                 # case is written for the CSMS's answer. Only when the run asked for it.
                 await cp.prepare_authorization()
-            ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
+            ctx = CaseContext(
+                case, csms, cp, self.schemas, frames_start, csms.trace,
+                part6_edition=self.part6_edition,
+            )
             try:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
+                self._check_payloads(case, ctx)
             finally:
                 checks = ctx.checks
+                suite_errors = ctx.suite_errors
+                # A request the station sent that this CSMS refused is a fact about the case,
+                # whatever the case's own checks concluded. Until it was recorded, a refusal
+                # went back to the station's send and raised inside whatever task sent it, so
+                # thirteen required messages were refused while the suite stayed green.
+                injected = getattr(csms, "injected_refusals", set())
+                for refusal in getattr(cp, "refusals", []) or []:
+                    if refusal.get("unique_id") in injected:
+                        # Answers a fault this suite injected to exercise the station's
+                        # handling of a CALLERROR: the fault working, not a refusal.
+                        continue
+                    detail = (
+                        f"the CSMS refused {refusal.get('action')} with "
+                        f"{refusal.get('code')}: {refusal.get('description')}"
+                    )
+                    checks.append(
+                        Check(name="the CSMS answers every request the station sends", ok=False, detail=detail)
+                    )
+                    # A refusal usually makes the station's own send raise, so the case ends as
+                    # an error before its checks are read. The error has to name what was
+                    # refused, or the report says only that something went wrong.
+                    suite_errors.append(detail)
+                    if status == "error" and error and detail not in error:
+                        error = f"{error}; {detail}"
                 # A case that makes the CSMS go away (an offline period, a reconnection)
                 # closes the listener on purpose. In external mode the station is not the
                 # suite's to restart, so the endpoint has to be listening again before the
@@ -613,23 +886,24 @@ class SuiteRunner:
                                 pass
                     # One connection carries the run: the device-model values this case
                     # set, and the connector state it left, would otherwise be the next
-                    # case's starting state.
-                    # A station that will not put its state back is a finding about the
-                    # station, not a failed case: the case's own checks already ran.
+                    # case's starting state. A restore step that raises is not collected
+                    # quietly: the run reports it and exits non-zero, because a run whose
+                    # restore is broken has been measuring the wrong starting state all along.
+                    failures = await self._restore_station(cp)
+                    self.restore_failures.extend(failures)
+                    cp.errors.extend(failures)
+                    # Cleared here, with the rest of the station's state, rather than at the
+                    # start of the next case: a refusal belongs to the case that provoked it.
                     try:
-                        await cp.restore_configuration()
-                    except Exception as exc:
-                        cp.errors.append(f"could not restore device model: {exc}")
-                    try:
-                        await cp.restore_connectors()
-                    except Exception as exc:
-                        cp.errors.append(f"could not restore connectors: {exc}")
+                        cp.clear_refusals()
+                    except Exception:
+                        pass
         except _SetupFailed as exc:
             status = "error"
             error = str(exc)
         except asyncio.TimeoutError:
             status = "error"
-            error = f"case did not finish within {self._case_timeout(case):g}s"
+            error = _budget_error(case, cp, self._case_timeout(case))
         except CaseSkipped as exc:
             # A precondition the run could not set up: not a pass and not a failure.
             status = "skip"
@@ -651,6 +925,14 @@ class SuiteRunner:
                 traceback.print_exc()
         duration = time.perf_counter() - started
         frames = csms.trace.since(frames_start)
+        if status == "pass" and not await _station_still_there(cp, csms):
+            status = "fail"
+            error = ("the station stopped responding: it was not connected when the case ended, so "
+                     "the checks this case made are a lower bound and not a pass")
+        if status == "pass" and suite_errors:
+            # A defect in this tool's own CSMS, not a finding about the station.
+            status = "error"
+            error = "the suite's own CSMS sent a message the schema does not allow: " + "; ".join(suite_errors[:3])
         if status == "pass" and any(not check.ok for check in checks):
             status = "fail"
         if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:
@@ -667,13 +949,30 @@ class SuiteRunner:
             cp_events=_station_events(cp),
         )
 
+    def _check_payloads(self, case: Case, ctx: CaseContext) -> None:
+        """Every message this case carried, against the document's schemas."""
+        if not self.payload_sweep or case.skips_payload_check:
+            return
+        check_payloads(ctx, case.id.lower())
+
     def _case_timeout(self, case: Case) -> float:
-        """A case that watches real time for longer than the suite default brings its own timeout."""
+        """The budget for one case.
+
+        A case that watches real time for longer than the suite default brings its own
+        timeout, so the default never cuts off a case that is doing its job. An explicit
+        --case-timeout is different: the operator asked for a cap and gets exactly that,
+        even when the case wanted longer and will therefore fail.
+        """
+        if self.case_timeout_explicit:
+            return self.case_timeout
         if case.timeout is not None and case.timeout > self.case_timeout:
             return case.timeout
         return self.case_timeout
 
     async def run_case(self, case: Case) -> CaseResult:
+        edition_skip = self._edition4_skip(case)
+        if edition_skip is not None:
+            return CaseResult(case=case, status="skip", duration_s=0.0, checks=[], error=edition_skip)
         csms = self.csms_class(self.csms_config, tls_options=case.csms_tls, faults=self.faults)
         await csms.start()
         started = time.perf_counter()
@@ -682,6 +981,7 @@ class SuiteRunner:
         checks: list[Check] = []
         cp: ReferenceChargePoint | None = None
         frames: list[FrameRecord] = []
+        suite_errors: list[str] = []
         duration = 0.0
         csms.trace.case_id = case.id
         frames_start = csms.trace.mark()
@@ -708,22 +1008,45 @@ class SuiteRunner:
                 # process. A station that is somebody else's has to be asked, and may say
                 # no: that is a named skip, not a failure of the station.
                 wanted = {
-                    key: value
-                    for key, value in config.variables.items()
-                    if self.cp_config.variables.get(key) != value
+                    **{
+                        key: value
+                        for key, value in config.variables.items()
+                        if self.cp_config.variables.get(key) != value
+                    },
+                    **{
+                        key: value
+                        for key, value in config.variable_instances.items()
+                        if self.cp_config.variable_instances.get(key) != value
+                    },
                 }
                 await cp.apply_case_configuration(wanted)
-            ctx = CaseContext(case, csms, cp, self.schemas, frames_start, csms.trace)
+                # The connector status the case declared it needs, set before it runs rather
+                # than inherited from whatever the previous case left behind.
+                await _set_declared_connector_status(cp, case)
+            ctx = CaseContext(
+                case, csms, cp, self.schemas, frames_start, csms.trace,
+                part6_edition=self.part6_edition,
+            )
             try:
                 await asyncio.wait_for(case.run(ctx), self._case_timeout(case))
+                # A case that raised is already a failure or a skip, and a verdict over a
+                # window that stopped halfway is not one a reader can use.
+                self._check_payloads(case, ctx)
             finally:
                 checks = ctx.checks
+                suite_errors = ctx.suite_errors
         except _SetupFailed as exc:
             status = "error"
             error = str(exc)
         except asyncio.TimeoutError:
             status = "error"
-            error = f"case did not finish within {self._case_timeout(case):g}s"
+            error = _budget_error(case, cp, self._case_timeout(case))
+        except CaseSkipped as exc:
+            # A precondition the run could not set up: not a pass and not a failure. The
+            # external path has always read it this way; a case whose precondition depends
+            # on what the station implements needs the same answer against our own station.
+            status = "skip"
+            error = str(exc)
         except CaseAborted as exc:
             status = "fail"
             error = f"case could not complete: {exc}"
@@ -741,9 +1064,33 @@ class SuiteRunner:
             duration = time.perf_counter() - started
             frames = csms.trace.since(frames_start)
             if cp is not None:
+                injected = getattr(csms, "injected_refusals", set())
+                for refusal in getattr(cp, "refusals", []) or []:
+                    if refusal.get("unique_id") in injected:
+                        # Answers a fault this suite injected to exercise the station's
+                        # handling of a CALLERROR: the fault working, not a refusal.
+                        continue
+                    detail = (
+                        f"the CSMS refused {refusal.get('action')} with "
+                        f"{refusal.get('code')}: {refusal.get('description')}"
+                    )
+                    checks.append(
+                        Check(name="the CSMS answers every request the station sends", ok=False, detail=detail)
+                    )
+                    if status == "error" and error and detail not in error:
+                        error = f"{error}; {detail}"
+                if status == "pass" and not await _station_still_there(cp, csms):
+                    status = "fail"
+                    error = ("the station stopped responding: it was not connected when the case "
+                             "ended, so the checks this case made are a lower bound and not a pass")
                 await cp.close()
             await csms.stop()
 
+        if status == "pass" and suite_errors:
+            # The suite's own CSMS sent a message its own schema does not allow: that is a
+            # defect in this tool, and calling it a failed case would blame the station.
+            status = "error"
+            error = "the suite's own CSMS sent a message the schema does not allow: " + "; ".join(suite_errors[:3])
         if status == "pass" and any(not check.ok for check in checks):
             status = "fail"
         if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:

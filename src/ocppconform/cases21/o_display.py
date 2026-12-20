@@ -8,6 +8,8 @@ cases are the same defect seen from each document.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..case import CaseContext
 from ..faults import FaultSpec
 from ..cases import _common as common
@@ -345,6 +347,9 @@ async def tc_o_14_cs_21(ctx: CaseContext) -> None:
         expected_check='O17: SetDisplayMessageResponse status is NotSupportedPriority',
         station_switch='display_unsupported_priority_accepted',
     ),
+    # The schema names three priorities; the station advertises two, so NormalCycle is the
+    # one it does not support, which is what the case is about.
+    configure=lambda config: replace(config, display_priorities=('AlwaysFront', 'InFront')),
 )
 async def tc_o_17_cs_21(ctx: CaseContext) -> None:
     await _twin.run_o_17_cs(ctx)
@@ -695,7 +700,7 @@ async def tc_o_100_cs_21(ctx: CaseContext) -> None:
             "message": {
                 "id": 100,
                 "priority": "NormalCycle",
-                "message": [{"language": ctx.cp.cfg.display_languages[0], "format": "ASCII", "content": "supported"}],
+                "message": {"language": ctx.cp.cfg.display_languages[0], "format": "ASCII", "content": "supported"},
                 "messageExtra": [{"language": unsupported, "format": "ASCII", "content": "not supported"}],
             }
         },
@@ -703,7 +708,6 @@ async def tc_o_100_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal(
         "O100: SetDisplayMessageResponse status is LanguageNotSupported", response.get("status"), "LanguageNotSupported"
     )
-    ctx.check(
-        "O100: the station holds no such message", 100 not in ctx.cp.display_messages, f"held={sorted(ctx.cp.display_messages)}"
-    )
+    held = await _twin._held(ctx)
+    ctx.check("O100: the station holds no such message", 100 not in held, f"held={sorted(held)}")
     check_station_payloads(ctx, "tc_o_100_cs_21")

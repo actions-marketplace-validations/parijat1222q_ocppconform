@@ -33,10 +33,10 @@ ocppconform run --case TC_A_01_CS --out reports/clean
 ```
 
 ```
-PASS  TC_A_01_CS     9/9 checks  Basic Authentication - Valid username/password combination
+PASS  TC_A_01_CS   16/16 checks  Basic Authentication - Valid username/password combination
 ```
 
-That is nine checks of one behaviour: the charge point connects with the identity in
+That is sixteen checks of one behaviour, the three extra being the message types the case sends checked against the 2.0.1 schema: the charge point connects with the identity in
 the URL as its HTTP Basic username and the right password, and the mock CSMS accepts
 it. Nothing was plugged in, because the suite brings its own reference charge point
 for this.
@@ -58,7 +58,7 @@ ocppconform run --case TC_A_01_CS --fault basic_auth_wrong_username --out report
 ```
 
 ```
-FAIL  TC_A_01_CS     8/9 checks  Basic Authentication - Valid username/password combination
+FAIL  TC_A_01_CS   15/16 checks  Basic Authentication - Valid username/password combination
         failed: Authorization username equals the identity in the URL - expected 'CP001', got 'CP-NOT-THE-IDENTITY'
 ```
 
@@ -76,7 +76,7 @@ ocppconform ci --concurrency 8 --out reports/ci --quiet
 ```
 
 ```
-ocppconform 1.2.1 - 424 cases, 424 passed, 0 failed, 0 errors, 0 skipped, 3712/3712 assertions, 38.0s
+ocppconform 1.2.1 - 423 cases, 423 passed, 0 failed, 0 errors, 0 skipped, 8375/8375 assertions, 38.1s
 junit: reports/ci/junit.xml
 json:  reports/ci/suite.json
 profiles: 163/163 mandatory cases passed
@@ -84,9 +84,10 @@ profiles: 163/163 mandatory cases passed
 result: green
 ```
 
-424 cases is the charge-point side of OCPP 2.0.1 Part 6, Edition 4: the 230 cases of
-the 2023 list plus the 194 Edition 4 added, and `TC_B_08_CS`, which Edition 4 no longer
-lists. The 2.1 and 1.6 documents are one flag away:
+423 cases is the charge-point side of OCPP 2.0.1 Part 6, Edition 4: the 230 cases of
+the 2023 list plus the 193 Edition 4 cases the suite carries, and `TC_B_08_CS`, which
+Edition 4 no longer lists. The 423rd Edition 4 case, `TC_N_63_CS`, needs a field only
+2.1 defines and runs in the 2.1 list. The 2.1 and 1.6 documents are one flag away:
 
 ```bash
 ocppconform ci --protocol 2.1 --concurrency 8 --out reports/21
@@ -98,11 +99,16 @@ ocppconform ci --protocol 1.6 --concurrency 8 --out reports/16
 charge-point cases of the document that the suite does not implement. Those four are
 the whole contract a pipeline needs.
 
+`--fail-on-mandatory-red` moves the bar for exit 1 from "any red case" to "a red case
+Part 5 makes mandatory for the charging station". A red conditional case is printed and
+does not fail the job, and the `result:` line says so rather than printing green over a
+report with a failed case in it.
+
 ## 5. What you have on disk
 
 | Path | What it is |
 | --- | --- |
-| `reports/ci/suite.json` | every case, its assertions, the values they saw and its frames |
+| `reports/ci/suite.json` | every case, its assertions, the values they saw, its frames and its Part 5 flag |
 | `reports/ci/junit.xml` | the same run as JUnit, which every CI service renders |
 | `reports/clean/suite.html`, `reports/fault/suite.html` | a readable report per case, from the two `run` steps |
 
@@ -160,7 +166,8 @@ messages in the run is reported as not measured rather than as zero.
   own and `ocppconform run --external ws://…` drives a station that dials in. Cases
   that need a physical action are skipped with the action named, rather than failed.
 - **Say what your product claims.** `ocppconform pics init` writes a capability
-  declaration, and a run scoped to it reports by case id exactly what the claim leaves
-  untested.
+  declaration and the certification profiles it is tested against, and a run scoped to it
+  reports by case id exactly what the claim leaves untested. A case Part 5 makes mandatory
+  in Core always runs, whatever the capability flags say.
 - **See what is covered.** [2.0.1](COVERAGE.md), [2.1](COVERAGE-21.md) and
   [1.6](COVERAGE-16.md) are counted case for case against their documents.

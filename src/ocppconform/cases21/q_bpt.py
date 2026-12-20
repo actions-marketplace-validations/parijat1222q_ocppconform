@@ -451,7 +451,7 @@ async def tc_q_107_cs_21(ctx: CaseContext) -> None:
             f"NotifyEVChargingSchedule count={len(schedules)}",
         )
     answer = await ctx.csms.call(
-        "NotifyAllowedEnergyTransfer", {"evseId": ctx.cp.cfg.evse_id, "allowedEnergyTransfer": ["DC", "DC_BPT"]}
+        "NotifyAllowedEnergyTransfer", {"transactionId": ctx.cp.transaction.transaction_id, "allowedEnergyTransfer": ["DC", "DC_BPT"]}
     )
     ctx.check_equal(
         "TC_Q_107: the station accepts the allowed modes the CSMS names", answer.get("status"), "Accepted"

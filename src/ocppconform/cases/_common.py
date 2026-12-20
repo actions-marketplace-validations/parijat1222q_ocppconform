@@ -58,6 +58,17 @@ async def drain(ctx: CaseContext) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Reading the station from the CSMS side
+# ---------------------------------------------------------------------------
+# A case that needs something a CSMS cannot see has two ways to get it, and only one of them
+# is a check. The observation always comes from the station - what it reported on the wire -
+# and the expectation always comes from the CSMS side: the certificate it signed, the
+# idTokenInfo it answered with, the interval it configured. A case that takes both from the
+# station hashes the station's own claim and agrees with itself however wrong the station is,
+# which is decoration, not a test. Where an expectation can only be had from the station, the
+# case keeps its skip and says why.
+
+# ---------------------------------------------------------------------------
 # Booted
 # ---------------------------------------------------------------------------
 def _calls(ctx: CaseContext, action: str) -> list:
@@ -102,6 +113,10 @@ async def boot(
     boot_index = first.index if first is not None else -1
     after_boot = [frame for frame in status_calls if frame.index > boot_index] or status_calls
     first_status: dict[tuple, str | None] = {}
+    if getattr(ctx.cp, "external", False):
+        # The current status, not the boot's: the station has told us it changed, and a case
+        # that needs a connector Available is asking about now, not about the last boot.
+        after_boot = list(reversed(after_boot))
     for frame in after_boot:
         payload = frame.payload or {}
         evse = payload.get("evse") or {}
@@ -174,20 +189,212 @@ async def booted(ctx: CaseContext, *, require_availability_event: bool = False) 
 
 
 # ---------------------------------------------------------------------------
+# Offline periods: waiting for what the station owes after a reconnect
+# ---------------------------------------------------------------------------
+#: The charge point's own boot budget after a reconnect: cp.py holds every
+#: BootNotificationRequest inside ``asyncio.wait_for(self.boot(...), 8.0)`` before it gives
+#: up on the boot, and the question a case asks the station is asked inside that boot. A
+#: station that takes most of that budget to boot is still behaving, so a deadline for it
+#: cannot be shorter than this.
+BOOT_ANSWER_BUDGET = 8.0
+
+
+def _retry_policy(ctx: CaseContext) -> tuple[float, float, int]:
+    """The station's reconnect policy, as the case configured it.
+
+    Read from the station's device model rather than assumed, because it is the case that
+    sets it: every offline case configures OCPPCommCtrlr.RetryBackOffWaitMinimum and
+    RetryBackOffRandomRange, and cp.py's ladder takes its cap from RetryBackOffRepeatTimes.
+    A station is not obliged to adopt these values (an external one can refuse, and the case
+    then reports a named skip), so a case that reads them here is reading the policy it
+    actually asked for.
+    """
+    model = ctx.cp.device_model
+    wait_min = float(model.get_int("OCPPCommCtrlr", "RetryBackOffWaitMinimum", 1) or 1)
+    jitter = float(model.get_int("OCPPCommCtrlr", "RetryBackOffRandomRange", 0) or 0)
+    repeat = int(model.get_int("OCPPCommCtrlr", "RetryBackOffRepeatTimes", 3) or 0)
+    return max(wait_min, 0.05), max(jitter, 0.0), max(repeat, 0)
+
+
+def reconnect_gap(ctx: CaseContext) -> float:
+    """The longest gap the station's own retry policy puts between two attempts.
+
+    cp.py's ladder is ``RetryBackOffWaitMinimum * 2 ** min(attempt - 1, RepeatTimes)`` plus
+    up to ``RetryBackOffRandomRange`` of jitter, so a station that has already tried a few
+    times waits this long between attempts, and this is the wait a case can be looking at
+    when the listener comes back.
+    """
+    wait_min, jitter, repeat = _retry_policy(ctx)
+    return wait_min * (2 ** repeat) + jitter
+
+
+def station_silence_budget(ctx: CaseContext) -> float:
+    """How long a station that is behaving correctly may stay silent after a reconnect.
+
+    Every term is the station's own, not a number that felt long enough:
+
+    * one ``reconnect_gap`` for the gap the station is already sitting in when the listener
+      comes back - it may have tried a moment before, and a conformant station then waits
+      the top of its ladder before it dials again;
+    * a second gap as margin, because a case cannot see where in the ladder the station is:
+      the station's retry timer and the case's own task share one event loop with every
+      other case in the run, so the case's clock starts later than it thinks. Under the
+      concurrency these runs use, a case can lose a whole gap to scheduling;
+    * ``BOOT_ANSWER_BUDGET`` for the boot that follows the connection.
+
+    With the policy the offline cases set (1 s minimum, three repeats, no jitter) that is
+    8 + 8 + 8 = 24 s, against the 15 s answer deadline and 10 s flush deadline these cases
+    carried before, which a conformant station can beat.
+    """
+    return 2 * reconnect_gap(ctx) + BOOT_ANSWER_BUDGET
+
+
+class SilenceWindow:
+    """The one deadline for everything a station owes after it has been away.
+
+    A case has one question about an offline period: was the station back in time, and did
+    it bring its queue? The waits that answer it - the station dialling in again, the
+    question asked during its boot, the flush after it - share this deadline rather than
+    each carrying its own, so a station that never comes back costs the budget once instead
+    of three times, and the case still ends inside its own timeout.
+    """
+
+    def __init__(self, ctx: CaseContext) -> None:
+        self.seconds = station_silence_budget(ctx)
+        self._deadline = asyncio.get_running_loop().time() + self.seconds
+
+    def remaining(self) -> float:
+        return max(0.0, self._deadline - asyncio.get_running_loop().time())
+
+
+async def station_returned(ctx: CaseContext, after: int, timeout: float) -> bool:
+    """Wait for the station to dial in to *this* CSMS again, and say whether it did."""
+    try:
+        await ctx.csms.wait_for_cp(timeout=timeout, after=after)
+        return True
+    except asyncio.TimeoutError:
+        return False
+
+
+async def check_station_returned(ctx: CaseContext, before: int, window: "SilenceWindow") -> bool:
+    """Check that the station came back to this CSMS, before anything is read from it.
+
+    Every check an offline case makes is about a station that is talking to it. A station
+    that went elsewhere, or never dialled again, has not been tested by them: they read
+    nothing and fail on the fields they were about - ongoingIndicator, messagesInQueue, the
+    flushed batch - which names three symptoms of one cause that is not the station's
+    conformance. This is that cause, as a check, so a red run says it.
+    """
+    returned = await station_returned(ctx, before, window.remaining())
+    ctx.check(
+        "the station reconnected to this CSMS after the outage",
+        returned,
+        f"connections since the outage={ctx.csms.connection_count - before}, "
+        f"waited {window.seconds:.0f}s",
+    )
+    return returned
+
+
+async def wait_until(done, timeout: float):
+    """Poll ``done`` until it returns something truthy, or the deadline passes.
+
+    The one primitive behind every wait a case does on something the station owes it: a
+    deadline rather than a sleep, so a station that is merely slow pays nothing and a
+    station that never sends it pays the whole budget and then fails its own check.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        value = done()
+        if value:
+            return value
+        if loop.time() >= deadline:
+            return value
+        await asyncio.sleep(0.05)
+
+
+async def wait_for_events(ctx: CaseContext, done, timeout: float | None = None) -> list[dict]:
+    """Poll the station's TransactionEvents until `done` holds, or the deadline passes.
+
+    These cases used to wait a fixed second or so after the connection came back. That
+    measured the machine rather than the station: at concurrency 8 the reconnect, the
+    second boot and the queue flush occasionally landed after the window, and the case
+    then read an empty event list and failed checks that had nothing wrong with them.
+    A station that gets the behaviour wrong still fails here, because the predicate never
+    holds; it just takes the deadline to say so.
+    """
+    if timeout is None:
+        # No caller-supplied window: the station's own policy sets how long it may take to
+        # come back, boot and flush, so a case that waits from the moment the listener
+        # returns gets that budget rather than a number written here.
+        timeout = station_silence_budget(ctx)
+
+    def poll():
+        events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+        return events if done(events) else None
+
+    return await wait_until(poll, timeout) or [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
+
+
+def ask_while_queued(ctx: CaseContext, payload: dict, *, action: str = "GetTransactionStatus") -> list[dict]:
+    """Ask the station a question while it still holds the messages it queued offline.
+
+    The station boots before it flushes, so the answer to its BootNotificationRequest is
+    the one moment the CSMS is certain the queue is intact: holding that answer holds the
+    flush, and the question is answered before the boot answer goes out. Asking as soon as
+    the socket is up instead is a race the case loses under load - the station can boot,
+    flush and drain the queue before the case's own task is scheduled to send anything -
+    and the station then reports, correctly, that nothing is queued.
+
+    The returned list is filled by the hook: empty means the question was never asked
+    (no boot) or never answered, and the caller's checks fail on that.
+    """
+    answers: list[dict] = []
+
+    async def hook() -> None:
+        try:
+            answers.append(await asyncio.wait_for(ctx.csms.call(action, payload), 5.0))
+        except Exception:  # noqa: BLE001 - an unanswered question is the caller's failure to report
+            answers.append({})
+
+    ctx.csms.on_next("BootNotification", hook)
+    return answers
+
+
+async def wait_for_answer(answers: list[dict], timeout: float = 15.0) -> dict:
+    """Wait for the hook to have asked and answered, or for the deadline to pass.
+
+    The default is for callers that have no station to ask; a case with one passes
+    ``SilenceWindow(ctx).remaining()`` instead, because the answer arrives inside the
+    station's boot and the station's own retry policy sets how long that can take.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not answers and loop.time() < deadline:
+        await asyncio.sleep(0.02)
+    return answers[0] if answers else {}
+
+
+# ---------------------------------------------------------------------------
 # Transaction states
 # ---------------------------------------------------------------------------
 async def ev_connected_pre_session(ctx: CaseContext) -> None:
     """Reusable state EVConnectedPreSession: the cable is plugged in."""
     await ctx.cp.enter_parking_bay()
+    # Marked before this state's own plug-in. Without the mark an Occupied from any earlier
+    # step satisfied the assertion, so the state could pass on a stale frame - and a station
+    # whose connector reports something else for this plug-in went unnoticed.
+    status_before = len(_calls(ctx, "StatusNotification"))
+    events_before = len(_calls(ctx, "NotifyEvent"))
     await ctx.cp.plug_in()
-    status = _calls(ctx, "StatusNotification")
+    status = _calls(ctx, "StatusNotification")[status_before:]
     occupied = [f for f in status if (f.payload or {}).get("connectorStatus") == "Occupied"]
     ctx.check(
         "EVConnectedPreSession: StatusNotificationRequest reports the connector Occupied",
         bool(occupied),
         f"statuses={[ (f.payload or {}).get('connectorStatus') for f in status ]}",
     )
-    events = [f.payload or {} for f in _calls(ctx, "NotifyEvent")]
+    events = [f.payload or {} for f in _calls(ctx, "NotifyEvent")[events_before:]]
     ctx.check(
         "EVConnectedPreSession: NotifyEventRequest reports AvailabilityState Occupied",
         any(
@@ -200,35 +407,149 @@ async def ev_connected_pre_session(ctx: CaseContext) -> None:
     )
 
 
-async def authorized(ctx: CaseContext, token: str | None = None) -> str | None:
-    """Reusable state Authorized: a valid idToken is presented and accepted."""
+async def authorized(
+    ctx: CaseContext,
+    token: str | None = None,
+    *,
+    expect_status: str = "Accepted",
+    expect_type: str | None = None,
+    expect_event_types: tuple[str, ...] | None = None,
+    expect_authorize: bool = True,
+) -> str | None:
+    """Reusable state Authorized: a valid idToken is presented and accepted.
+
+    The checks here are the ones Edition 3 made inline in the cases that now delegate to this
+    state: the idToken value, its type, and the eventType of the transaction event the
+    presentation produced. A relocation that dropped them would silently weaken every case
+    that uses the state, so they live here rather than in each caller.
+
+    The expectations are parameters because the cases differ: a case about a blocked or expired
+    token enters the same state and expects the CSMS to refuse it, and a case whose token is
+    not the configured type says so. The defaults are the plain accepted presentation.
+    """
     token = token or ctx.cp.cfg.valid_id_token
+    before_authorize = len(ctx.cp_calls("Authorize"))
+    before_events = len(tx_events(ctx))
     status = await ctx.cp.present_token(token)
-    authorize = ctx.cp_calls("Authorize")
-    ctx.check(
-        "Authorized: AuthorizeRequest carries the configured idToken",
-        bool(authorize)
-        and (authorize[-1].payload or {}).get("idToken", {}).get("idToken") == token,
-        f"AuthorizeRequest={ (authorize[-1].payload if authorize else None) }",
-    )
-    ctx.check_equal("Authorized: the CSMS accepted the idToken", status, "Accepted")
+    authorize = ctx.cp_calls("Authorize")[before_authorize:]
+    if not expect_authorize:
+        # The cache cases enter this state to show the station did not ask: the assertion is
+        # the absence of the request, so the value and type checks below have nothing to read.
+        ctx.check(
+            "Authorized: no AuthorizeRequest is sent for the idToken",
+            not authorize,
+            f"AuthorizeRequests={[(frame.payload or {}).get('idToken') for frame in authorize]}",
+        )
+    else:
+        ctx.check(
+            "Authorized: AuthorizeRequest carries the configured idToken",
+            bool(authorize)
+            and (authorize[-1].payload or {}).get("idToken", {}).get("idToken") == token,
+            f"AuthorizeRequest={ (authorize[-1].payload if authorize else None) }",
+        )
+    wanted_type = expect_type if expect_type is not None else ctx.cp.cfg.id_token_type
+    if expect_authorize:
+        ctx.check(
+            "Authorized: the AuthorizeRequest names the idToken type",
+            bool(authorize)
+            and (authorize[-1].payload or {}).get("idToken", {}).get("type") == wanted_type,
+            f"idToken={((authorize[-1].payload or {}).get('idToken') if authorize else None)} wanted type={wanted_type}",
+        )
+    events = tx_events(ctx)[before_events:]
+    if events and expect_event_types is not None:
+        # Only when the presentation produced a transaction event: a state entered before the
+        # cable is in legitimately produces none, and demanding one would fail a conformant
+        # station for the order of two things the document does not order.
+        ctx.check(
+            "Authorized: the transaction event the presentation produced has the eventType the state expects",
+            all(event.get("eventType") in expect_event_types for event in events),
+            f"eventTypes={[event.get('eventType') for event in events]} wanted={list(expect_event_types)}",
+        )
+    if expect_authorize:
+        ctx.check_equal(
+            f"Authorized: the CSMS answered {expect_status} for the idToken", status, expect_status
+        )
+    else:
+        # The cache variant of this state: nothing was asked, so there is no CSMS answer to
+        # check, and the status the rig reports is the station's own decision, which a CSMS
+        # cannot read. What a CSMS can see is the consequence - the presentation the cache
+        # served produced a transaction event - and a station that ignored the token produces
+        # none. The default above is unchanged: a case that expects an exchange still fails
+        # when none happened.
+        ctx.check(
+            "Authorized: the cached token is honoured, so the presentation produces a transaction event",
+            bool(events),
+            f"eventTypes={[event.get('eventType') for event in events]}",
+        )
     return status
+
+
+async def installed_certificate_serials(ctx: CaseContext, certificate_type: str) -> list[str]:
+    """The serials the station lists for one certificate type, asked over the wire.
+
+    A CSMS reads a station's certificate store with GetInstalledCertificateIds and nothing
+    else, so that answer is the observation. What it is compared against has to come from the
+    CSMS side - the certificate the CSMS signed, or the root it shipped - or the case would be
+    hashing the station's own claim and would agree with itself however wrong the station is.
+
+    Serials are hexadecimal and the schema does not fix their case, so both sides are
+    compared upper-cased: a station that emits lowercase hex is conformant.
+    """
+    response = await ctx.send("GetInstalledCertificateIds", {"certificateType": [certificate_type]})
+    serials: list[str] = []
+    for chain in response.get("certificateHashDataChain") or []:
+        if chain.get("certificateType") != certificate_type:
+            continue
+        serial = (chain.get("certificateHashData") or {}).get("serialNumber")
+        if serial:
+            serials.append(str(serial).upper())
+    return serials
+
+
+def ev_connected(ctx: CaseContext) -> bool:
+    """Whether a cable is in the connector this case drives.
+
+    The reference station knows the physical world; a CSMS does not. Against a station that
+    dialled in, the answer is what that station reported: a connector is Occupied while a
+    cable is in it and no transaction is running, and any other status means nothing is
+    plugged in (2.0.1 ConnectorStatusEnumType). The case's own window is read first, so a
+    status an earlier case caused cannot answer for this one, and the connection record is
+    the fallback, because a cable an earlier case plugged in is still plugged in.
+
+    A station that plugs a cable in and still reports the connector Available is caught by
+    the EVConnectedPreSession check that follows, which fails it rather than believing it.
+    """
+    if not getattr(ctx.cp, "external", False):
+        return bool(ctx.cp.ev.connected)
+    evse_id = getattr(ctx.cp.cfg, "evse_id", 1)
+    connector_id = getattr(ctx.cp.cfg, "connector_id", 1)
+    for frame in reversed(_calls(ctx, "StatusNotification")):
+        payload = frame.payload or {}
+        evse = payload.get("evse") or {}
+        if (evse.get("id"), evse.get("connectorId")) != (evse_id, connector_id):
+            continue
+        return payload.get("connectorStatus") == "Occupied"
+    return False
 
 
 async def energy_transfer_started(ctx: CaseContext) -> None:
     """Reusable state EnergyTransferStarted: cable in, authorized, charging."""
     if not _calls(ctx, "StatusNotification"):
         await booted(ctx)
-    if not ctx.cp.ev.connected:
+    if not ev_connected(ctx):
         await ev_connected_pre_session(ctx)
     if ctx.cp.auth_status != "Accepted":
         await authorized(ctx)
+    # Marked before this state's own trigger, the way common.reserved does it: a Charging from
+    # an earlier session satisfied the assertion otherwise, so the state could pass without the
+    # session it set up ever charging.
+    before = len(tx_events(ctx))
     await ctx.cp.start_energy_transfer()
-    events = tx_events(ctx)
+    events = tx_events(ctx)[before:]
     ctx.check(
         "EnergyTransferStarted: the transaction reports chargingState Charging",
         any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events),
-        f"chargingStates={[ (e.get('transactionInfo') or {}).get('chargingState') for e in events ]}",
+        f"chargingStates={[ (event.get('transactionInfo') or {}).get('chargingState') for event in events ]}",
     )
 
 
@@ -300,18 +621,15 @@ async def ev_disconnected(ctx: CaseContext) -> None:
 
 
 def reserve_target(ctx: CaseContext, evse_id: int = 1, connector_id: int | None = None) -> dict:
-    """The EVSE part of a ReserveNowRequest, in the shape this protocol defines.
+    """The EVSE part of a ReserveNowRequest.
 
-    2.0.1 names the EVSE with a flat ``evseId``; 2.1 replaced it with an ``evse``
-    object. A body shared by both protocols asks the station which one it speaks.
+    Both editions name the EVSE with a flat ``evseId`` on ReserveNow and on
+    RequestStartTransaction; the ``evse`` object belongs to the messages that address a
+    connector or an EVSE as a component, such as ChangeAvailability. ``connector_id`` is
+    accepted for the callers that pass one and is carried by ``connectorType`` instead,
+    which is the only way either document lets a reservation pick a connector.
     """
-    field = getattr(ctx.cp, "reserve_now_evse_field", "evseId")
-    if field == "evse":
-        evse: dict = {"id": evse_id}
-        if connector_id is not None:
-            evse["connectorId"] = connector_id
-        return {field: evse}
-    return {field: evse_id}
+    return {"evseId": evse_id}
 
 
 async def reserved(

@@ -32,10 +32,47 @@ jobs:
         run: python -m pip install .
       - name: Unit and case tests (the whole-suite sweep is a separate job)
         run: python -m unittest discover -s tests -v
+      # The table in docs/EXTERNAL-COVERAGE.md is generated from the code, so it drifts
+      # silently when the code moves - it did, and nothing noticed because nothing ran this.
+      # A gate that is only run when someone remembers is not a gate.
+      - name: The external-coverage table matches the code
+        run: PYTHONPATH=src:scripts python3 scripts/external_coverage.py --check
       - name: A report renders from the installed command
         run: |
           ocppconform run --case TC_A_01_CS --out reports/ci --quiet
           test -s reports/ci/suite.html
+
+  part6-edition-3:
+    name: Part 6 Edition 3 (the 2023-06-30 list, 230 cases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install the package
+        run: python -m pip install .
+      - name: The Edition 3 list stays green
+        run: ocppconform ci --part6-edition 3 --concurrency 8 --out reports/part6-edition3
+
+  part6-edition-4:
+    name: Part 6 Edition 4 (the 2025-12-03 list, 422 cases, expected failures checked in)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install the package
+        run: python -m pip install .
+      - name: The Edition 4 run, red only where the expected-failure list says so
+        # --fail-on none leaves the verdict to the gate below, so an expected red is not a
+        # failed step and an unexpected one is named instead of only changing an exit code.
+        run: ocppconform ci --part6-edition 4 --concurrency 8 --fail-on none --out reports/part6-edition4
+      - name: Every red is listed, every listed case is red, and every skip is accounted for
+        run: python scripts/part6_edition4_gate.py reports/part6-edition4/suite.json
 
   packaging:
     name: install path
@@ -59,8 +96,9 @@ jobs:
           /tmp/wheel/bin/python -c "import ocppconform; print('import ok', ocppconform.__version__)"
           /tmp/wheel/bin/ocppconform --version
           # The registries the package carries, counted by case id rather than by line:
-          # 424 2.0.1 (423 Edition 4 cases plus TC_B_08_CS), 577 2.1, 107 1.6.
-          test "$(/tmp/wheel/bin/ocppconform list --protocol 2.0.1 | grep -cE '^(P6 |EXT )')" -eq 424
+          # 423 2.0.1 (422 Edition 4 cases plus TC_B_08_CS; the 423rd Edition 4 case needs
+          # a 2.1 field and runs in the 2.1 list), 577 2.1, 107 1.6.
+          test "$(/tmp/wheel/bin/ocppconform list --protocol 2.0.1 | grep -cE '^(P6 |EXT )')" -eq 423
           test "$(/tmp/wheel/bin/ocppconform list --protocol 2.1 | grep -c '^P6 ')" -eq 577
           test "$(/tmp/wheel/bin/ocppconform list --protocol 1.6 | grep -c '^P6 ')" -eq 107
           /tmp/wheel/bin/ocppconform run --case TC_A_01_CS --out /tmp/wheel-run --quiet
@@ -85,23 +123,56 @@ jobs:
           python-version: "3.10"
       - name: Install the package
         run: python -m pip install .
-      - name: Whole-suite sweep (every 2.1 case clean, then with its fault)
-        env:
-          OCPPCONFORM_SLOW: "1"
-        run: python -m unittest tests.test_21.Cases21Test.test_every_case_passes_and_its_fault_fails_the_check_it_names -v
+      # These seven run first, in their own step, because the sweep below fails the job when a
+      # fault declaration does not hold somewhere else in the suite - and then every step after
+      # it is skipped. That is how the block I cases went unmeasured across two dispatch runs.
       - name: The seven slow 2.1 cases, one at a time
         run: |
           for case in TC_C_121_CS TC_C_122_CS TC_I_116_CS TC_I_118_CS TC_I_119_CS TC_I_120_CS TC_I_121_CS; do
             echo "== $case"
             ocppconform run --protocol 2.1 --case "$case" --case-timeout 900 --out "reports/slow/$case" --quiet
           done
+      - name: Whole-suite sweep (every 2.1 case clean, then with its fault)
+        env:
+          OCPPCONFORM_SLOW: "1"
+        run: python -m unittest tests.test_21.Cases21Test.test_every_case_passes_and_its_fault_fails_the_check_it_names -v
       - name: The 2.1 fault matrix, by block
+        # Runs even when the sweep above failed: the matrix is the measurement that says which
+        # cases still catch their fault, and a broken declaration elsewhere is no reason to skip it.
+        if: always()
         run: |
           # --scope expected runs only the case each fault must fail. Without it the
           # matrix runs the whole suite once per fault, which is days, not minutes.
           for block in A B C D E F G H I J K L M N O P Q R S; do
             echo "== block $block"
             ocppconform fault-matrix --protocol 2.1 --scope expected --only-case "TC_${block}_" --out "reports/matrix/$block" || exit 1
+          done
+
+  slow-2-0-1:
+    name: slow 2.0.1 fault matrix
+    # The whole 2.0.1 fault matrix does not fit in a shell anyone gives it: 423 cases carry a
+    # fault, and without --scope expected the matrix runs the suite once per fault. It runs
+    # here instead, on the same dispatch-or-nightly gate as the other slow sweeps, so it is
+    # measured every night whether or not anyone has an hour to spend, and the result is on
+    # the Actions page rather than in somebody's terminal.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install the package
+        run: python -m pip install .
+      - name: The 2.0.1 fault matrix, by block
+        run: |
+          # --scope expected runs only the case each fault must fail. A block that returns
+          # non-zero means a fault no longer fails the check it names, which is the case
+          # having stopped catching what it claims to catch.
+          for block in A B C D E F G H I J K L M N O P; do
+            echo "== block $block"
+            ocppconform fault-matrix --protocol 2.0.1 --scope expected --only-case "TC_${block}_" --out "reports/matrix-201/$block" || exit 1
           done
 
   slow-1-6:

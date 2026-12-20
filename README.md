@@ -120,7 +120,13 @@ project, including the failures it exists to catch, is in
   power cycle the unit, and it cannot read the station's authorization store or
   offline queue. Cases that need any of those are reported as skipped, with the reason
   and the action named, and they appear under "Not run" in the report. They are never
-  counted as passes.
+  counted as passes. Some of that state has no message at all: no OCPP message asks a
+  station which charging-station certificate it has installed - `GetInstalledCertificateIds`
+  carries roots and V2G chains only - so the cases that want it skip for good, not for want
+  of a substitute. Against a real station most skips are this: in a measured
+  stretch of 118 cases, 35 skipped for it - 19 read the station's own `auth`, 6 its
+  transaction store, 4 its installed certificates, 2 its root certificates and 4 other
+  internals.
 - **External mode is 2.0.1 and 2.1 only.** OCPP 1.6 is simulated only and the CLI refuses
   `--protocol 1.6 --external`. A 2.1 external run checks the messages the station sends;
   it does not carry the coverage a 2.0.1 external run gives, for the reasons under
@@ -230,14 +236,14 @@ again with a plausible way for a station to get it wrong:
 ocppconform run --case TC_B_01_CS
 ```
 ```
-PASS  TC_B_01_CS   15/15 checks  Cold Boot Charging Station - Accepted
+PASS  TC_B_01_CS   21/21 checks  Cold Boot Charging Station - Accepted
 ```
 
 ```bash
 ocppconform run --case TC_B_01_CS --fault status_before_boot
 ```
 ```
-FAIL  TC_B_01_CS   15/18 checks  Cold Boot Charging Station - Accepted
+FAIL  TC_B_01_CS   21/24 checks  Cold Boot Charging Station - Accepted
         failed: the first charge-point message is a BootNotificationRequest - first was 'StatusNotification'
         failed: no other charge-point message arrives before the BootNotificationResponse - sent in between: ['NotifyEvent', 'BootNotification']
         failed: every configured connector is reported once - expected 2, got 3
@@ -270,8 +276,33 @@ ocppconform run --json                                 # also print the JSON rep
 ocppconform run --concurrency 8                        # whole 2.0.1 document in about 42 s
 ocppconform run --shuffle 20261217                     # randomised order, seed recorded in the report
 ocppconform run --case TC_K_ --concurrency 8           # a prefix selects that block
+ocppconform run --part6-edition 4                      # the Edition 4 (2025-12-03) case list and text
 ocppconform list                                       # every case the suite knows
 ```
+
+`--part6-edition` picks which edition of the OCPP 2.0.1 Part 6 document a run tests
+against. Edition 3 (FINAL, 2023-06-30) is the default, and its list is the 230
+charge-point cases above. Edition 4 (2025-12-03) is the edition OCA's Test Procedure
+v3.2.1 section 7.2.1 makes the basis for conformance testing, with no transition window
+for Edition 3; its list has 423 charge-point cases, the 2023 list minus `TC_B_08_CS`
+(Edition 4 puts a CSMS-side case at that table number) plus the cases Edition 4 added.
+The suite carries 422 of them: `TC_N_63_CS` names a field only 2.1 defines. A run
+records the edition and the document in its header and reconciles its coverage against
+that edition's list. A case the target edition does not list is refused by name, with
+the edition that does list it.
+
+CI runs both lists: the Edition 3 job must stay green, and the Edition 4 job runs the
+422-case list against two checked-in debt lists in `src/ocppconform/part6_editions.py`.
+A case whose Edition 4 assertion is not written yet is skipped under Edition 4, never
+reported as a pass, and a case whose Edition 4 assertion is written but unmet must fail;
+the gate fails the job if either list rots or a skip goes unaccounted for.
+
+The number to watch is not the mandatory profile alone. Every Edition 4 case is in exactly
+one of four buckets, and a test fails if a case is in none or in two: it branches on
+`ctx.part6_edition`, it is on `NOT_YET_ENCODED`, it is on `IDENTICAL_TEXT` with a reason for
+why Edition 3 and Edition 4 text are the same, or it is on `UNBRANCHED` - cases nobody has
+read against the Edition 4 text yet. `UNBRANCHED` may only shrink, and a green Edition 4 run
+says nothing about the cases still on it.
 
 ### OCPP 2.1
 
@@ -346,6 +377,15 @@ and in another, within those 30 seconds:
 ocppconform cp --url ws://127.0.0.1:9000/CP001 --identity CP001 --auto-heartbeat --hold 20
 ```
 
+For a 2.1 CSMS, give the station the protocol it has to dial with. The subprotocol is part of
+the WebSocket handshake: a station offering `ocpp2.0.1` to a CSMS that speaks only `ocpp2.1`
+is refused, which is the right answer to a mismatch, so the station has to be told:
+
+```bash
+ocppconform run --protocol 2.1 --external ws://0.0.0.0:9000/CP001 --wait 30 --case TC_K_135_CS
+ocppconform cp --protocol 2.1 --url ws://127.0.0.1:9000/CP001 --identity CP001 --auto-heartbeat --hold 20
+```
+
 The station connects, boots, and the case runs over that one connection in a moment:
 nothing to set up by hand on the station, and the same case the suite runs in
 simulated mode. A station that dialled in before the case started is normal here: the
@@ -357,6 +397,20 @@ block B and C cases that need no physical action: 25 passed, 13 were skipped wit
 reason, 1 failed on a value the station had kept from an earlier case, and 3 failed on
 the connector precondition above. Nothing errored. That is one measurement on one day,
 not a standing promise about your station.
+
+### The network configuration slot the suite reserves
+
+Some cases install a network profile with SetNetworkProfile, to test how a station handles a
+new connection, a fallback and a security-profile change. Neither edition has a message that
+reads a profile back, so what a slot held before a case wrote it cannot be read and cannot be
+restored. The suite therefore writes only slot **20**, and never slot 2, which is the
+alternate or backup CSMS profile on many real charge points.
+
+Leave slot 20 empty on a station you point this suite at. A case that used the slot ends by
+pointing it at the CSMS the station is connected to, so a station that fails over to it still
+finds a CSMS that answers; that is not a restore, because the prior contents are unknowable,
+and the case says so. A station with fewer than 20 profile slots rejects the write, and the
+case reports the refusal rather than assuming the slot is its own.
 
 There is also a standalone reference charge point, useful when you want to test a CSMS
 or watch what a station does:
@@ -376,12 +430,14 @@ ocppconform ci --pics ocppconform-pics.toml
 
 The suite also ships a declaration of its own shape, for the case where there is no
 filled-in PICS to hand: say what the product claims, then report by case ID exactly
-which cases the claim leaves untested, and why. A station that declares only Core runs 236 of the 424 cases and
-is told why each of the other 188 is left out: 41 need advanced security, 45 smart
-charging, 31 the display, 22 a local authorization list, 21 reservations, 16 plug
-and charge, 14 meter values, 3 data transfer and 3 tariff and cost. Those categories
-add to 196 because eight of the 188 cases need more than one of them. Nothing is
-silently skipped and nothing is called a failure.
+which cases the claim leaves untested, and why. A station that declares only Core runs 263 of the 423 cases and
+is told why each of the other 160 is left out: 24 need advanced security, 45 smart
+charging, 31 the display, 22 a local authorization list, 21 reservations, 15 plug
+and charge, 6 meter values, 1 data transfer and 3 tariff and cost. Those categories
+add to 168 because eight of the 160 cases need more than one of them. 67 of the 160
+are mandatory only in a profile the claim does not cover - 35 in ISO 15118 and Smart
+Charging, 24 in ISO 15118 alone, 7 in Advanced Security and 1 in Smart Charging - and
+the rest need a capability the claim does not have. Nothing is silently skipped and nothing is called a failure.
 
 The declaration travels with the result: the JSON report records its path, a SHA-256
 of its contents and the resolved capability values, plus a `not_run` array with each
@@ -451,7 +507,7 @@ also what enforces the install path rather than the prose above asserting it:
   About forty seconds per version.
 - **install path**: builds the wheel with hatchling, installs it into a clean virtual
   environment, checks the import, the version line and the three registry sizes by
-  case id (424, 577, 107), and runs a case from the wheel; then installs the source
+  case id (423, 577, 107), and runs a case from the wheel; then installs the source
   tree into a second environment and runs the same case there.
 - **slow 2.1 sweep** and **slow 1.6 sweeps**, nightly and on demand: the whole-suite
   sweeps, the seven slow 2.1 cases one at a time, the 2.1 fault matrix block by block,
@@ -563,11 +619,13 @@ The table below is the 2023 list this project started from, block by block.
 | P | Data transfer | 2 | 2 | 2 |
 | **Total** | | **230** | **230** | **230** |
 
-On top of the 2023 list the suite runs the cases Edition 4 (2025-12-03) added, so a run
-reports 424 cases: the 230 of the 2023 list plus 194 that Edition 4 added;
-`docs/COVERAGE.md` names which ones those are and which of them the 2023 document does
-not contain. Blocks D, H and I contain no charge-point cases in this edition (D is
-marked "intentionally blank", H and I are reserved). The two certificate cases that
+The suite carries both lists. An Edition 3 run (`--part6-edition 3`, the default)
+executes the 230 cases above; an Edition 4 run (`--part6-edition 4`) executes the 422
+cases the suite carries of that edition's 423, which are the 2023 list minus
+`TC_B_08_CS` plus the 193 cases Edition 4 added that the suite implements;
+`docs/COVERAGE.md` names them. Blocks D, H and I contain no charge-point cases in the
+2023 edition (D is marked "intentionally blank", H and I are reserved); Edition 4 adds
+them, and they run under Edition 4. The two certificate cases that
 need a second CSMS root (`TC_M_30_CS`, `TC_M_31_CS`) run against a second listener
 that serves a certificate signed by the newly installed root, so the migration and the
 fallback are both exercised over TLS.
@@ -610,18 +668,18 @@ others, stated with what was actually done.
   of that wheel into a clean venv imported the package, printed
   `ocppconform 1.2.1 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
   2.1 cases; `pip install` of the source tree into another clean venv imported the
-  package and ran one case end to end (`TC_A_01_CS`, 9 of 9 assertions, PASS), which
+  package and ran one case end to end (`TC_A_01_CS`, 15 of 15 assertions, PASS), which
   is what proves the certificates, schemas and inventories ship inside the package.
   The release workflow runs the same check on the wheel it publishes. The one thing
   not exercised is a machine with no network at all, since the build backend is
   fetched from an index.
 - **Every fault in the matrix was caught by the check it names.** 107 of 107 for 1.6,
-  424 of 424 for 2.0.1 Edition 4, and 577 of 577 for 2.1. The 2.1 matrix does not
+  423 of 423 for 2.0.1 Edition 4, and 577 of 577 for 2.1. The 2.1 matrix does not
   complete inside one command here, so it was run in seven passes by block; the seven
   faults belonging to the cases that need minutes of real charging time were measured
   one case at a time, clean and then with the fault, in a detached process.
-- **The whole documents run green in one sweep.** 2.0.1: 424 of 424 cases, 3712 of
-  3712 assertions, 38.0 seconds at `--concurrency 8`. 2.1: the 570 cases that do not
+- **The whole documents run green in one sweep.** 2.0.1: 423 of 423 cases, 8375 of
+  8375 assertions, 38.0 seconds at `--concurrency 8`. 2.1: the 570 cases that do not
   need minutes of real charging time, all green in one sweep. 1.6: 107 of 107. The
   same runs pass shuffled (`--shuffle 20261217`), and the seed is recorded in the
   report so a randomised run can be repeated exactly.
@@ -697,6 +755,13 @@ assertion catches.
 Please do not paste text from the OCA test-case document into the repository: case IDs
 and table numbers are references, the descriptions and assertions here are written for
 this project.
+
+Two notes for a local run. The unit tests take about two and a half minutes, longer than
+some tooling allows one command to run: `python3 -m unittest discover -s tests -q` works
+from a shell, and splitting `tests/test_*.py` into two halves works where a command is
+capped. Seven 2.1 cases watch minutes of real clock time and declare timeouts of 180 to
+240 seconds, so a full 2.1 run needs a budget above four minutes; CI runs those seven one
+at a time in its slow sweep for exactly that reason.
 
 The design, and why each decision was taken, is in
 [`docs/DESIGN.md`](docs/DESIGN.md) and [`docs/PROJECT.md`](docs/PROJECT.md). Changes

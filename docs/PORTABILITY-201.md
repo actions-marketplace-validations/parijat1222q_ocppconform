@@ -8,8 +8,8 @@ Method: every action name that the 2.1 schemas define is searched for in the cas
 
 | | cases |
 | --- | --- |
-| portable to 2.0.1 | 194 |
-| 2.1-only | 0 |
+| portable to 2.0.1 | 193 |
+| 2.1-only | 1 |
 | undetermined | 0 |
 | total | 194 |
 
@@ -17,6 +17,12 @@ Of the portable cases, 2 name a field in their block that only 2.1 defines. They
 
 - `TC_K_37_CS` is portable, but names the 2.1-only field startPeriod.
 - `TC_K_56_CS` is portable, but names the 2.1-only field startPeriod.
+
+One case was written, then moved out of the 2.0.1 list on the field check rather than the
+action check: `TC_N_63_CS` sends `customerCertificate`, which OCPP 2.1 defines and the
+vendored 2.0.1 FINAL schema set does not, so a real 2.0.1 station would answer it
+FormationViolation. It is registered in the 2.1 list with its assertions unchanged, and
+returns to the 2.0.1 list if an Edition 4 schema set that carries the field is vendored.
 
 No Edition 4 case is 2.1-only any more: `TC_C_127_CS`, the one that was, left
 Edition 4 with Errata 2026-11 and lives only in the 2.1 document now.

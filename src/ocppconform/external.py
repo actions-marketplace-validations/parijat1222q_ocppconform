@@ -10,6 +10,7 @@ faked.
 from __future__ import annotations
 
 import asyncio
+import inspect
 
 from . import rpc
 from .cp import ChargePointConfig
@@ -23,6 +24,11 @@ EV_TIMEOUT_TARGET_S = 5.0
 EV_TIMEOUT_MARGIN_S = 8.0
 #: A station that will not let its timer be shortened is waited out only up to this long.
 EV_TIMEOUT_MAX_WAIT_S = 30.0
+#: How long the driver waits for the NotifyDisplayMessages that answers its GetDisplayMessages.
+DISPLAY_REPORT_TIMEOUT_S = 5.0
+#: The first requestId the driver's own GetDisplayMessages uses. A case numbers its own from 1
+#: and the report is matched by requestId, so the driver's must start clear of the cases'.
+DISPLAY_REQUEST_ID_BASE = 900_000
 
 
 class ActionUnavailable(RuntimeError):
@@ -39,6 +45,40 @@ class StationInternal(ActionUnavailable, AttributeError):
     """
 
 
+class _RigProxy:
+    """The action client, with the station told what it is waiting for.
+
+    A case that times out waiting on the rig has to say so: the failure message names the
+    action, not just the budget. The station keeps that name while the call is in flight and
+    clears it when the call returns, so the runner reads a live answer rather than a guess.
+    """
+
+    def __init__(self, station: "ExternalChargePoint", what: str) -> None:
+        self._station = station
+        self._what = what
+
+    def __getattr__(self, name: str):
+        target = getattr(self._station.actions, name)
+        if not callable(target):
+            return target
+
+        async def call(*args, **kwargs):
+            self._station.waiting_on = self._what
+            try:
+                result = target(*args, **kwargs)
+                if inspect.isawaitable(result):
+                    result = await result
+            except asyncio.CancelledError:
+                # The case ran out of budget here. Leave the name in place: it is what the
+                # failure message reports, and clearing it on the way out would erase the
+                # only account of what the case was waiting for.
+                raise
+            self._station.waiting_on = None
+            return result
+
+        return call
+
+
 class ExternalChargePoint:
     """CSMS-side driver for a charge point that is already connected."""
 
@@ -47,9 +87,24 @@ class ExternalChargePoint:
         self.csms = csms
         self.registration_status: str | None = None
         self.errors: list[str] = []
+        #: What the driver did to the station on the run's behalf, for the report. The
+        #: reference station has the same list; a case against somebody else's station still
+        #: needs an account of the restores, and this is it.
+        self.events: list[str] = []
+        #: How far into the rig's own event log this run has mirrored.
+        self._events_mirrored = 0
+        self._closing = False
+        self._event_mirror: asyncio.Task | None = None
+        #: The certificate serials the station held before the run installed anything. The
+        #: restore deletes only what is not here, so a factory root is never the suite's to
+        #: delete. None means the station would not say, and then nothing is deleted.
+        self.certificates_at_start: set[str] | None = None
         #: The boot this run has seen, kept for the lifetime of the run. A station boots
         #: once per process, not once per connection, so a reconnect must not lose it.
         self.boot_call: rpc.Call | None = None
+        #: The physical action the case is waiting for right now, if any. The runner reads it
+        #: when a case runs out of budget, so the failure says what it was waiting for.
+        self.waiting_on: str | None = None
         #: Every inbound call this run has seen, across reconnects.
         self._all_calls: list[rpc.Call] = []
         self._seen_ids: set[str] = set()
@@ -57,14 +112,26 @@ class ExternalChargePoint:
         #: this run's own endpoint, so the suite never presents it a listener to refuse;
         #: the cases that need one are skipped before they read this.
         self.tls_failure_log: list[tuple[str, str, str]] = []
+        #: The station's local authorization list version when the run started. OCPP has no
+        #: message that reads the entries, so the version is the only starting point a restore
+        #: can have; None means the station would not say, and the restore reports that rather
+        #: than assuming the list was untouched.
+        self.local_list_version_at_start: int | None = None
         self.external = True
+        #: How many display-message reports this run has asked for, so each requestId is its own.
+        self._display_request_seq = 0
         #: The rig's action API, when the station under test has one. Without it the cases
         #: that need hands are skipped; with it they run, which is the difference between
         #: "works on the cases that need no hardware" and "works on the list".
         self.actions = actions
         #: Device-model values this case changed on the station, newest last, so the
         #: station is left as the case found it.
-        self._changed_variables: list[tuple[tuple[str, str], str | None]] = []
+        #: (component, variable[, instance]) -> the value it held before this case.
+        self._changed_variables: list[tuple[tuple, str | None]] = []
+        #: The CSMS answers a case scripted, and a scripted answer is global: it outlives the
+        #: case that set it unless the restore takes it back. Snapshotted here so the restore
+        #: puts back what the case found rather than what the case left.
+        self._defaults_snapshot: dict | None = None
         #: The station's device model is not visible from a CSMS, so the cases read the one
         #: the configuration declares. Anything the configuration does not say is the
         #: default the suite documents, not a guess about this station.
@@ -73,6 +140,11 @@ class ExternalChargePoint:
             config.variables,
             network_slots=config.network_profile_slots,
             connector_types=config.connector_types,
+            der_variables=getattr(config, "der_variables", False),
+            # The variables only one edition declares: a 2.1 station reports PaymentCtrlr,
+            # tariff and DER values that the 2.0.1 list does not carry, and a device model
+            # built without them answers a 2.1 case from the wrong document.
+            extra_variables=getattr(config, "extra_variables", ()),
         )
 
     #: Station state a CSMS cannot see. A case that reads one of these gets a skip that
@@ -94,12 +166,27 @@ class ExternalChargePoint:
         }
     )
 
+    #: The reason for a member whose generic one would be vague. "Not visible to a CSMS" invites
+    #: the reader to look for a substitute, and for some of these there is none: the message has
+    #: to say that, or the next person spends an afternoon building one that cannot exist.
+    STATION_INTERNAL_REASONS = {
+        "installed": (
+            "the case reads the station's installed certificates, and a CSMS can only ask for "
+            "roots and V2G certificate chains: GetInstalledCertificateIds has no "
+            "ChargingStationCertificate type, so which station certificate is installed cannot be "
+            "read from the CSMS side at all"
+        ),
+    }
+
     def __getattr__(self, name: str):
         # Underscore names are the interpreter's and the libraries': a probe for one of
         # those is not a case reading the station, so it stays an ordinary AttributeError.
         if name.startswith("_"):
             raise AttributeError(name)
         if name in type(self).STATION_INTERNAL:
+            specific = type(self).STATION_INTERNAL_REASONS.get(name)
+            if specific:
+                raise StationInternal(specific)
             raise StationInternal(
                 f"the case reads the station's own {name!r}, which lives inside the charge point "
                 "and is not visible to a CSMS"
@@ -113,8 +200,16 @@ class ExternalChargePoint:
     async def connect(self, url: str | None = None) -> None:
         return None
 
+    async def start_event_mirror(self) -> None:
+        """Begin copying the station's own event log, for the checks that read it."""
+        if self.actions is not None and self._event_mirror is None:
+            self._event_mirror = asyncio.create_task(self._mirror_station_events())
+
     async def close(self) -> None:
         # A case that changed the station's settings puts them back, whatever happened.
+        if self._event_mirror is not None:
+            self._event_mirror.cancel()
+            self._event_mirror = None
         await self.restore_configuration()
 
     def connection_calls(self, action: str | None = None) -> list[FrameRecord]:
@@ -198,7 +293,28 @@ class ExternalChargePoint:
         self.boot_call = call
         self.registration_status = self._response_status(call)
         await asyncio.sleep(0.2)
+        await self._snapshot_installed_certificates()
         return True
+
+    async def _snapshot_installed_certificates(self) -> None:
+        """Remember the certificates the station arrived with, before any case installs one.
+
+        A certificate cannot be told from another by asking later which the suite installed:
+        GetInstalledCertificateIds lists what the station holds, whoever put it there. What
+        can be told is the difference between that list at the start of the run and the same
+        list at the end, and that difference is what the restore is allowed to delete.
+        """
+        try:
+            response = await self.csms.call("GetInstalledCertificateIds", {}, timeout=5)
+        except Exception as exc:  # noqa: BLE001 - a station that will not list is a reason
+            self.errors.append(f"certificate snapshot: {type(exc).__name__}: {exc}")
+            return
+        serials = set()
+        for chain in (response or {}).get("certificateHashDataChain") or []:
+            serial = ((chain.get("certificateHashData") or {}).get("serialNumber") or "").upper()
+            if serial:
+                serials.add(serial)
+        self.certificates_at_start = serials
 
     async def boot(self, reason: str = "PowerUp") -> dict:
         session = self.csms.session
@@ -309,6 +425,44 @@ class ExternalChargePoint:
             await asyncio.sleep(0.2)
         await self.connectors_operative()
 
+    def _evse_ids(self) -> list[int]:
+        """The EVSE ids this station offers, read from the connector pairs in the configuration.
+
+        ``station.connectors`` is a list of EVSE/connector pairs, not a count, so the ids have
+        to be taken from the pairs: taking ``max()`` of the list raises TypeError and the
+        restore then silently does nothing, which is how a case inherited the connector state
+        of the case before it.
+        """
+        ids: set[int] = set()
+        for pair in list(self.cfg.connectors or []):
+            if isinstance(pair, (list, tuple)) and pair:
+                ids.add(int(pair[0]))
+            elif isinstance(pair, int):
+                ids.add(pair)
+        return sorted(ids) or [1]
+
+    async def set_connector_status(self, status: str) -> bool:
+        """Put the station's connectors into the status a case declared it needs.
+
+        A case that checks what a station does with an Unavailable connector has to be given
+        one; a case that checks a cable coming back Occupied has to be given an Available one.
+        ChangeAvailability is the only way a CSMS can ask, and the station answers with a
+        StatusNotification the case can then read.
+        """
+        operational = "Operative" if status == "Available" else "Inoperative"
+        accepted = False
+        for evse_id in self._evse_ids():
+            try:
+                answer = await self.csms.call(
+                    "ChangeAvailability",
+                    {"operationalStatus": operational, "evse": {"id": evse_id}},
+                    timeout=3,
+                )
+            except Exception:  # noqa: BLE001 - a station that will not take it says so below
+                continue
+            accepted = accepted or (answer or {}).get("status") in ("Accepted", "Scheduled")
+        return accepted
+
     async def connectors_operative(self) -> None:
         """Put the connectors back to Operative between cases, the way a lab would.
 
@@ -317,15 +471,21 @@ class ExternalChargePoint:
         Best effort: a station that refuses ChangeAvailability is left as it is, and the
         case that depends on it says so.
         """
-        for evse_id in range(1, max(1, self.cfg.connectors) + 1):
-            try:
-                await self.csms.call(
-                    "ChangeAvailability",
-                    {"operationalStatus": "Operative", "evse": {"id": evse_id}},
-                    timeout=3,
-                )
-            except Exception:
-                continue
+        for evse_id in self._evse_ids():
+            for _attempt in range(2):
+                try:
+                    answer = await self.csms.call(
+                        "ChangeAvailability",
+                        {"operationalStatus": "Operative", "evse": {"id": evse_id}},
+                        timeout=3,
+                    )
+                except Exception:
+                    break
+                # Scheduled means the station will do it; Accepted means it has. Anything
+                # else is a station that will not take the restore, and a second ask is the
+                # only way to tell a slow station from a refusing one.
+                if (answer or {}).get("status") in ("Accepted", "Scheduled"):
+                    break
 
     # --------------------------------------------------------- CSMS-driven bits
     async def heartbeat(self) -> dict:
@@ -345,7 +505,7 @@ class ExternalChargePoint:
                 f"{what} is a physical action, and this run has no action API to perform it: "
                 "start the station's rig and pass --actions URL"
             )
-        return self.actions
+        return _RigProxy(self, what)
 
     @property
     def ev(self):
@@ -357,20 +517,20 @@ class ExternalChargePoint:
 
     async def cold_boot(self) -> dict:
         rig = self._rig("a cold boot")
-        rig.cold_boot()
+        await rig.cold_boot()
         return {"status": "booted"}
 
     async def enter_parking_bay(
         self, evse_id: int | None = None, connector_id: int | None = None
     ) -> None:
         rig = self._rig("driving into a parking bay")
-        rig.enter_parking_bay(evse_id or 1)
+        await rig.enter_parking_bay(evse_id or 1)
 
     async def leave_parking_bay(
         self, evse_id: int | None = None, connector_id: int | None = None
     ) -> None:
         rig = self._rig("driving out of a parking bay")
-        rig.leave_parking_bay(evse_id or 1)
+        await rig.leave_parking_bay(evse_id or 1)
 
     @property
     def roots(self):
@@ -381,17 +541,22 @@ class ExternalChargePoint:
 
     async def plug_in(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("plugging a cable into the charge point")
-        rig.plug_in(evse_id or 1, connector_id or 1)
+        await rig.plug_in(evse_id or 1, connector_id or 1)
 
     async def plug_out(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("removing a cable from the charge point")
-        rig.plug_out(evse_id or 1, connector_id or 1)
+        await rig.plug_out(evse_id or 1, connector_id or 1)
 
     async def present_token(
         self, token: str, evse_id: int | None = None, connector_id: int | None = None
     ) -> str | None:
         rig = self._rig("presenting an idToken at the charge point")
-        answer = rig.present_token(token)
+        # Only what this presentation caused counts. The connection record reaches back
+        # before the case, so a stale AuthorizeRequest for the same token - the setup's own
+        # authorization, for instance - would answer for a station that never asked the
+        # CSMS this time, which is a pass the case has not earned.
+        seen_before = {call.unique_id for call in self.connection_calls("Authorize")}
+        answer = await rig.present_token(token)
         status = answer.get("status") if isinstance(answer, dict) else None
         if status:
             return status
@@ -399,14 +564,23 @@ class ExternalChargePoint:
         # The CSMS knows its own answer, so read that: the station's AuthorizeRequest for
         # this token and the response this CSMS gave it. That is the CSMS's own record,
         # not a guess about what the station decided.
-        return await self._authorize_status(token, timeout=3.0)
+        return await self._authorize_status(token, timeout=3.0, seen_before=seen_before)
 
-    async def _authorize_status(self, token: str, timeout: float = 3.0) -> str | None:
-        """The status this CSMS answered the station's AuthorizeRequest for ``token``."""
+    async def _authorize_status(
+        self, token: str, timeout: float = 3.0, *, seen_before: frozenset[str] | set[str] = frozenset()
+    ) -> str | None:
+        """The status this CSMS answered the station's AuthorizeRequest for ``token``.
+
+        ``seen_before`` is the set of AuthorizeRequest ids the connection already carried
+        when the token was presented: one of those was caused by something else, and its
+        answer says nothing about this call.
+        """
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
             unique_ids: list[str] = []
             for frame in self.connection_calls("Authorize"):
+                if frame.unique_id in seen_before:
+                    continue
                 # OCPP 2.0.1 spells the idToken's value "idToken" inside the idToken object.
                 id_token = (frame.payload or {}).get("idToken") or {}
                 value = id_token.get("idToken") or id_token.get("value")
@@ -421,6 +595,118 @@ class ExternalChargePoint:
                 return None
             await asyncio.sleep(0.1)
 
+    async def unplug(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        """The EV is disconnected from the EVSE."""
+        rig = self._rig("removing a cable from the charge point")
+        await rig.unplug(evse_id or 1, connector_id or 1)
+
+    async def disconnect(self, reason: str = "test") -> None:
+        """The connection drops the way a network outage would; the cable stays in."""
+        rig = self._rig("dropping the charge point's connection")
+        await rig.disconnect()
+
+    async def apply_local_generation(self, limit: float, *, source: str = "EMS") -> int:
+        """An external system reports the power available locally."""
+        rig = self._rig("reporting locally available power to the charge point")
+        return int((await rig.local_generation(float(limit))).get("profiles", 0))
+
+    async def generate_external_constraint(self, limit: float | None = None) -> int:
+        """Install the station's external-constraint profile, as an EMS limit would."""
+        rig = self._rig("reporting an external constraint to the charge point")
+        return int((await rig.external_constraint(float(limit or 0))).get("profiles", 0))
+
+    async def start_energy_transfer(
+        self, evse_id: int | None = None, connector_id: int | None = None
+    ) -> None:
+        """The EV starts transferring energy on that connector."""
+        rig = self._rig("starting energy transfer on the charge point")
+        await rig.start_energy_transfer(evse_id or 1, connector_id or 1)
+
+    @property
+    def auth_status(self) -> str | None:
+        """The status this CSMS answered the station's last AuthorizeRequest with.
+
+        Read from the frames the connection carried: the station's most recent AuthorizeRequest
+        and the CALLRESULT or CALLERROR that answered it. None when the connection has carried no
+        AuthorizeRequest, or when the last one is still unanswered, or when the answer is a
+        CALLERROR - a value invented here would be believed by every case that goes through
+        common.energy_transfer_started, and those are most of the transaction block.
+        """
+        requests = self.connection_calls("Authorize")
+        if not requests:
+            return None
+        last = requests[-1]
+        for frame in self.csms.trace.frames:
+            if frame.unique_id != last.unique_id:
+                continue
+            if frame.kind == "CALLERROR":
+                return None
+            if frame.kind == "CALLRESULT":
+                info = (frame.payload or {}).get("idTokenInfo") or {}
+                status = info.get("status")
+                return status if isinstance(status, str) else None
+        return None
+
+    async def reported_display_messages(self) -> dict[int, dict]:
+        """Ask the station which display messages it holds, and return what it reports.
+
+        A CSMS cannot read a station's display memory. It sends GetDisplayMessages, the
+        station answers with a status, and - when it holds anything that matches - sends a
+        NotifyDisplayMessages carrying the messages. The response has no message list of its
+        own in either edition, so the report is that notification, matched by requestId.
+
+        An empty dict means the station reported holding nothing, which is what a case that
+        expects a message to have been refused reads. A station that answers Accepted and
+        then reports nothing has said nothing at all, and that raises: a case must not
+        conclude a message was refused because the station stayed quiet.
+        """
+        request_id = self._next_display_request_id()
+        # The frame is read from the trace, which carries every message the station sent
+        # whether or not a handler answered it.
+        mark = len(self.csms.trace.frames)
+        try:
+            response = await self.csms.call(
+                "GetDisplayMessages", {"requestId": request_id}, timeout=DISPLAY_REPORT_TIMEOUT_S
+            )
+        except rpc.CallErrorResponse as exc:
+            if exc.code in ("NotImplemented", "NotSupported"):
+                raise ActionUnavailable(
+                    "the station does not answer GetDisplayMessages, so the suite cannot ask it "
+                    f"which display messages it holds ({exc.code}: {exc.description})"
+                ) from exc
+            raise
+        if response.get("status") != "Accepted":
+            return {}
+        deadline = asyncio.get_running_loop().time() + DISPLAY_REPORT_TIMEOUT_S
+        while True:
+            for frame in self.csms.trace.frames[mark:]:
+                if frame.direction != "cp->csms" or frame.action != "NotifyDisplayMessages":
+                    continue
+                payload = frame.payload or {}
+                if payload.get("requestId") != request_id:
+                    continue
+                # messageInfo is the field both documents name; a station that sends the
+                # list under "messages" is still reporting, and the case's own schema check
+                # is where that spelling is judged.
+                reported = payload.get("messageInfo") or payload.get("messages") or []
+                return {
+                    message["id"]: message
+                    for message in reported
+                    if isinstance(message, dict) and isinstance(message.get("id"), int)
+                }
+            if asyncio.get_running_loop().time() >= deadline:
+                raise RuntimeError(
+                    "the station answered GetDisplayMessages Accepted and sent no "
+                    f"NotifyDisplayMessages for requestId {request_id}, so the suite cannot tell "
+                    "which display messages it holds"
+                )
+            await asyncio.sleep(0.05)
+
+    def _next_display_request_id(self) -> int:
+        """A requestId no case uses, so the report the driver reads is the answer to its own."""
+        self._display_request_seq += 1
+        return DISPLAY_REQUEST_ID_BASE + self._display_request_seq
+
     async def stop_local(
         self,
         token: str | None = None,
@@ -434,11 +720,11 @@ class ExternalChargePoint:
 
     async def suspend_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("suspending charging on the EV side")
-        rig.suspend_charging(evse_id or 1, connector_id or 1)
+        await rig.suspend_charging(evse_id or 1, connector_id or 1)
 
     async def resume_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("resuming charging on the EV side")
-        rig.resume_charging(evse_id or 1, connector_id or 1)
+        await rig.resume_charging(evse_id or 1, connector_id or 1)
 
     async def ev_connect_timeout(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         """Give the station its EV connection timeout, the way a lab waits it out.
@@ -500,12 +786,15 @@ class ExternalChargePoint:
             frames = self.connection_calls("TransactionEvent")
         return any((frame.payload or {}).get("triggerReason") == "EVConnectTimeout" for frame in frames)
 
-    async def _read_variable(self, component: str, variable: str) -> str | None:
+    async def _read_variable(self, component: str, variable: str, instance: str | None = None) -> str | None:
         """A device-model value as the station reports it, or None when it will not say."""
+        wanted: dict = {"name": variable}
+        if instance is not None:
+            wanted["instance"] = instance
         try:
             answer = await self.csms.call(
                 "GetVariables",
-                {"getVariableData": [{"component": {"name": component}, "variable": {"name": variable}}]},
+                {"getVariableData": [{"component": {"name": component}, "variable": wanted}]},
                 timeout=5,
             )
         except rpc.CallErrorResponse as exc:
@@ -522,8 +811,16 @@ class ExternalChargePoint:
             return None if value is None else str(value)
         return None
 
-    async def _set_variable(self, component: str, variable: str, value: str) -> tuple[bool, str]:
+    async def _set_variable(
+        self, component: str, variable: str, value: str, instance: str | None = None
+    ) -> tuple[bool, str]:
         """Ask the station to use a value. (accepted, the status it gave)."""
+        wanted: dict = {"name": variable}
+        if instance is not None:
+            # The document's variable object carries the instance: MessageAttempts with
+            # instance TransactionEvent is a different value from the plain one. It is not
+            # an attributeType, which is only Actual, Target, MinSet or MaxSet.
+            wanted["instance"] = instance
         try:
             answer = await self.csms.call(
                 "SetVariables",
@@ -532,7 +829,7 @@ class ExternalChargePoint:
                         {
                             "attributeValue": value,
                             "component": {"name": component},
-                            "variable": {"name": variable},
+                            "variable": wanted,
                         }
                     ]
                 },
@@ -550,6 +847,87 @@ class ExternalChargePoint:
                 return True, status
             return False, status
         return False, "no result"
+
+    @staticmethod
+    def _variable_of(key: tuple) -> dict:
+        """The VariableType of one (component, variable[, instance]) key."""
+        wanted: dict = {"name": key[1]}
+        if len(key) > 2 and key[2] is not None:
+            wanted["instance"] = key[2]
+        return wanted
+
+    async def _read_variables(self, keys) -> dict[tuple, str | None]:
+        """The values to put back, in one GetVariables."""
+        data = [
+            {"component": {"name": key[0]}, "variable": self._variable_of(key)}
+            for key in keys
+        ]
+        if not data:
+            # A GetVariablesRequest with an empty getVariableData is not a legal message, and the
+            # schema sweep says so. Nothing to read means nothing to send: three cases errored on
+            # this against a station that had left no variables to put back.
+            return {}
+        try:
+            answer = await self.csms.call("GetVariables", {"getVariableData": data}, timeout=5)
+        except rpc.CallErrorResponse as exc:
+            for key in keys:
+                self.errors.append(f"could not read {key[0]}.{key[1]}: CALLERROR {exc.code}")
+            return {}
+        except Exception:  # noqa: BLE001 - a station that will not answer is a reason, not a crash
+            return {}
+        out: dict[tuple, str | None] = {}
+        results = (answer or {}).get("getVariableResult") or []
+        for key, result in zip(keys, results):
+            if result.get("attributeStatus") != "Accepted":
+                continue
+            value = result.get("attributeValue")
+            out[key] = None if value is None else str(value)
+        return out
+
+    async def _set_variables(self, wanted: dict[tuple, str]) -> tuple[dict[tuple, bool], dict[tuple, str]]:
+        """Ask for every value in one SetVariables. (accepted by key, the status it gave)."""
+        if not wanted:
+            # The other half of the empty-request guard in _read_variables: a case whose
+            # configure hook changes something that is not a device-model variable has
+            # nothing to read and nothing to write, and an empty setVariableData is the same
+            # illegal message the read side was already kept from sending.
+            return {}, {}
+        # A station declares how many items one SetVariables may carry (DeviceDataCtrlr.
+        # ItemsPerMessage, 10 by default in the reference station). A case can configure more
+        # than that, and one oversized request makes the station reject everything past the
+        # limit - which reads as "the station will not take values it declares writable".
+        limit = 10
+        items = list(wanted.items())
+        accepted: dict[tuple, bool] = {}
+        statuses: dict[tuple, str] = {}
+        for start in range(0, len(items), limit):
+            batch = items[start:start + limit]
+            data = [
+                {
+                    "attributeValue": value,
+                    "component": {"name": key[0]},
+                    "variable": self._variable_of(key),
+                }
+                for key, value in batch
+            ]
+            try:
+                answer = await self.csms.call("SetVariables", {"setVariableData": data}, timeout=5)
+            except rpc.CallErrorResponse as exc:
+                status = f"CALLERROR {exc.code}" + (f" ({exc.description})" if exc.description else "")
+                for key, _ in batch:
+                    statuses[key] = status
+                continue
+            except Exception as exc:  # noqa: BLE001
+                for key, _ in batch:
+                    statuses[key] = type(exc).__name__
+                continue
+            results = (answer or {}).get("setVariableResult") or []
+            for (key, _), result in zip(batch, results):
+                statuses[key] = str(result.get("attributeStatus") or "no status")
+        for key in wanted:
+            statuses.setdefault(key, "no result")
+            accepted[key] = statuses[key] in ("Accepted", "RebootRequired")
+        return accepted, statuses
 
     async def _ev_connection_timeout_seconds(self) -> float | None:
         """``TxCtrlr.EVConnectionTimeOut`` as the station reports it, or None."""
@@ -649,7 +1027,25 @@ class ExternalChargePoint:
             return type(exc).__name__
         return str((answer or {}).get("status") or "no status")
 
-    async def apply_case_configuration(self, wanted: dict[tuple[str, str], str]) -> None:
+    async def _mirror_station_events(self) -> None:
+        """Copy the station's own event log into this run, so a check can read it.
+
+        A case that asserts on what the station recorded - "the station tried the new profile
+        twice", "it fell back" - reads ``ctx.cp.events``. Against a real station those events
+        live on the station, and the rig is the only way to ask for them.
+        """
+        while not self._closing:
+            if self.actions is not None:
+                try:
+                    station_events = await self.actions.events()
+                except Exception:  # noqa: BLE001 - a rig that cannot answer is not a case failure
+                    station_events = []
+                if len(station_events) > self._events_mirrored:
+                    self.events.extend(station_events[self._events_mirrored:])
+                    self._events_mirrored = len(station_events)
+            await asyncio.sleep(0.1)
+
+    async def apply_case_configuration(self, wanted: dict[tuple, str]) -> None:
         """Set the device-model values a case declares, on a station that is not the suite's.
 
         The reference station is configured in process, before it starts. A real station
@@ -661,14 +1057,23 @@ class ExternalChargePoint:
         behaving as it was configured, and a case written for CSMS authorization cannot
         be made to fit it from the CSMS side.
         """
+        # One read and one write, whatever the case configures: a case can ask for forty
+        # values, and forty round trips in each direction is how a run that ends in a skip
+        # came to take half a minute before it decided to skip. The messages are the same;
+        # only the batching is new.
+        before = await self._read_variables(wanted)
+        accepted, statuses = await self._set_variables(wanted)
         refusals: list[str] = []
-        for (component, variable), value in wanted.items():
-            before = await self._read_variable(component, variable)
-            accepted, status = await self._set_variable(component, variable, value)
-            if accepted:
-                self._changed_variables.append(((component, variable), before))
+        for key, value in wanted.items():
+            if accepted.get(key):
+                self._changed_variables.append((key, before.get(key)))
+                # The station took the value, so the model the cases read has to carry it: a
+                # case that sets AlignedDataCtrlr.Interval and then checks the timestamps
+                # against it was reading the value the suite declared, not the one it set.
+                self.device_model.set_value(key[0], key[1], value)
             else:
-                refusals.append(f"{component}.{variable} = {value!r} ({status})")
+                component, variable = key[0], key[1]
+                refusals.append(f"{component}.{variable} = {value!r} ({statuses.get(key, 'no status')})")
         if refusals:
             await self.restore_configuration()
             raise ActionUnavailable(
@@ -676,6 +1081,311 @@ class ExternalChargePoint:
                 + ", ".join(refusals)
                 + ". The station keeps its own configuration, so the case cannot run as written "
                 "here; a laboratory sets these before the run."
+            )
+
+    async def restore_display_messages(self) -> None:
+        """Clear the display messages an earlier case installed.
+
+        A display message outlives the case that set it: the next case that asks for every
+        message gets the ones nobody meant to leave, and a case that expects none at all
+        fails for a reason it did not cause. The CSMS knows the ids it set, so it clears
+        those; a station that has already forgotten one answers Rejected, which is ignored.
+        """
+        for message_id in self._display_message_ids():
+            try:
+                await self.csms.call("ClearDisplayMessage", {"id": message_id}, timeout=5)
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                self.errors.append(f"display message restore: {type(exc).__name__}: {exc}")
+
+    def _display_message_ids(self) -> list[int]:
+        ids: list[int] = []
+        for frame in getattr(self.csms.trace, "frames", []):
+            if frame.direction == "csms->cp" and frame.kind == "CALL" and frame.action == "SetDisplayMessage":
+                message_id = ((frame.payload or {}).get("message") or {}).get("id")
+                if isinstance(message_id, int) and message_id not in ids:
+                    ids.append(message_id)
+        return ids
+
+    async def restore_variable_monitors(self) -> None:
+        """Put the station's monitors back to the set it was born with.
+
+        A monitor a case installs changes what a report of every monitor contains, and a
+        case that selects another monitoring base drops monitors it did not mean to lose -
+        including the station's own availability monitors. The specification's way back is
+        SetMonitoringBase FactoryDefault: the station removes the monitors outside that base
+        and restores the ones it shipped with.
+        """
+        try:
+            await self.csms.call("SetMonitoringBase", {"monitoringBase": "FactoryDefault"}, timeout=5)
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            self.errors.append(f"monitor restore: {type(exc).__name__}: {exc}")
+
+    async def restore_reservations(self) -> None:
+        """Cancel the reservations an earlier case made.
+
+        A reservation outlives the case that made it and makes the connector it holds
+        unavailable to the next case: a case that expects an empty connector meets one that
+        is already reserved, and the station answers Occupied for a reservation nobody
+        meant to leave. A lab clears the unit between cases; a CSMS cancels what it made.
+        """
+        for reservation_id in self._reservation_ids():
+            try:
+                await self.csms.call("CancelReservation", {"reservationId": reservation_id}, timeout=5)
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                self.errors.append(f"reservation restore: {type(exc).__name__}: {exc}")
+
+    def _reservation_ids(self) -> list[int]:
+        """Every reservation id this connection's CSMS asked for, oldest first.
+
+        The id comes from the ReserveNow request, not the response: ReserveNowResponse
+        defines only status, statusInfo and customData, so the station cannot answer with
+        the id, and the CSMS is the one that chose it.
+        """
+        ids: list[int] = []
+        for frame in getattr(self.csms.trace, "frames", []):
+            if frame.direction != "csms->cp" or frame.kind != "CALL" or frame.action != "ReserveNow":
+                continue
+            reservation_id = (frame.payload or {}).get("id")
+            if isinstance(reservation_id, int) and reservation_id not in ids:
+                ids.append(reservation_id)
+        return ids
+
+    async def restore_certificates(self) -> None:
+        """Delete the certificates an earlier case installed.
+
+        A certificate a case installs stays installed, so the next case that asks the
+        station what it holds gets a list it did not start with, and a case asserting that
+        nothing is installed fails for a reason it did not cause. Only a run that installed
+        a certificate is cleaned up: the station's own provisioned certificates are not the
+        suite's to delete, and a run that installed none leaves them alone.
+        """
+        if not self._certificates_installed_this_run():
+            return
+        if self.certificates_at_start is None:
+            # The station would not list its certificates when the run started, so there is
+            # no way to tell its own roots from the ones a case installed. Deleting the lot
+            # would strip a real station of its factory CSMS and manufacturer roots, which
+            # is worse than leaving a test certificate behind.
+            self.errors.append(
+                "certificate restore: the station would not list its certificates at the start of "
+                "the run, so the suite cannot tell its own from the ones a case installed; nothing "
+                "was deleted"
+            )
+            return
+        try:
+            response = await self.csms.call("GetInstalledCertificateIds", {}, timeout=5)
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            self.errors.append(f"certificate restore: {type(exc).__name__}: {exc}")
+            return
+        for chain in (response or {}).get("certificateHashDataChain") or []:
+            hash_data = chain.get("certificateHashData") or {}
+            if not hash_data:
+                continue
+            serial = (hash_data.get("serialNumber") or "").upper()
+            if not serial or serial in self.certificates_at_start:
+                # The station arrived with this one: it is not the suite's to delete.
+                continue
+            try:
+                await self.csms.call("DeleteCertificate", {"certificateHashData": hash_data}, timeout=5)
+            except Exception as exc:  # noqa: BLE001
+                self.errors.append(f"certificate restore: {type(exc).__name__}: {exc}")
+
+    def _certificates_installed_this_run(self) -> bool:
+        """Whether this run sent an InstallCertificate at all."""
+        for frame in getattr(self.csms.trace, "frames", []):
+            if (
+                frame.direction == "csms->cp"
+                and frame.kind == "CALL"
+                and frame.action == "InstallCertificate"
+            ):
+                return True
+        return False
+
+    async def restore_charging_profiles(self) -> None:
+        """Clear the charging profiles an earlier case installed.
+
+        A profile outlives the case that set it: the station applies it to the next case's
+        session, which then meets a limit or a schedule nobody asked for and fails a check
+        it did not cause. A lab clears the unit between cases; a CSMS does the same with
+        ClearChargingProfile and no criteria, which the specification defines as every
+        profile the station holds.
+        """
+        ids = self._charging_profile_ids()
+        if not ids:
+            return
+        for profile_id in ids:
+            try:
+                response = await self.csms.call(
+                    "ClearChargingProfile", {"chargingProfileId": profile_id}, timeout=5
+                )
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                self.errors.append(f"charging profile restore: {type(exc).__name__}: {exc}")
+                continue
+            status = (response or {}).get("status")
+            if status not in (None, "Accepted", "Unknown"):
+                self.errors.append(
+                    f"charging profile restore: the station answered {status} to ClearChargingProfile "
+                    f"for profile {profile_id}"
+                )
+
+    def _charging_profile_ids(self) -> list[int]:
+        """Every charging profile id this run set, oldest first.
+
+        ClearChargingProfile with no criteria means every profile the station holds, which
+        includes the operator's own TxDefaultProfile and any site power cap: clearing those
+        silently removes the profile that limits a real installation's load. So the ids come
+        from the SetChargingProfile requests this run sent, the same way the display
+        messages do, and nothing else is touched.
+        """
+        ids: list[int] = []
+        for frame in getattr(self.csms.trace, "frames", []):
+            if frame.direction != "csms->cp" or frame.kind != "CALL" or frame.action != "SetChargingProfile":
+                continue
+            profile = (frame.payload or {}).get("chargingProfile") or {}
+            profile_id = profile.get("id")
+            if isinstance(profile_id, int) and profile_id not in ids:
+                ids.append(profile_id)
+        return ids
+
+    async def restore_transactions(self, timeout: float = 10.0) -> None:
+        """End a transaction an earlier case left running, the way a lab clears the unit.
+
+        One connection carries the whole run. A case that ends early - a check it failed, a
+        station that ignored a stop, a fault the case injected - leaves its transaction open
+        on the station, and every case after it meets a busy connector: ChangeAvailability
+        answers Scheduled instead of Accepted, the connector never reports Available, and a
+        case about availability fails for a reason it did not cause. A CSMS cannot see the
+        station's transaction table, but it does have its own record of the TransactionEvents
+        this connection carried, so the ones that started and never ended are the ones to
+        stop. What the station refuses to stop is recorded in ``errors`` rather than failing
+        the run: the next case's own checks are where the station is judged.
+        """
+        for transaction_id in self._open_transactions():
+            try:
+                await self.csms.call(
+                    "RequestStopTransaction", {"transactionId": transaction_id}, timeout=5
+                )
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                self.errors.append(
+                    f"transaction restore: RequestStopTransaction for {transaction_id} failed: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                continue
+            deadline = asyncio.get_running_loop().time() + timeout
+            while asyncio.get_running_loop().time() < deadline:
+                if transaction_id not in self._open_transactions():
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                self.errors.append(
+                    f"transaction restore: the station did not end transaction {transaction_id}"
+                )
+
+    def _open_transactions(self) -> list[str]:
+        """The transactions this connection saw start and never saw end, oldest first."""
+        open_ids: dict[str, None] = {}
+        for call in self.connection_calls("TransactionEvent"):
+            payload = call.payload or {}
+            info = payload.get("transactionInfo") or {}
+            transaction_id = info.get("transactionId")
+            if not isinstance(transaction_id, str):
+                continue
+            if payload.get("eventType") == "Ended":
+                open_ids.pop(transaction_id, None)
+            else:
+                open_ids[transaction_id] = None
+        return list(open_ids)
+
+    async def snapshot_local_list_version(self) -> None:
+        """Record the station's local authorization list version before any case runs.
+
+        Taken once, at the start of the run: a case that writes the list would otherwise move
+        the number the restore compares against. A station that will not answer leaves this
+        None, and the restore then says it cannot tell whether the list was changed rather
+        than assuming it was not.
+        """
+        if self.local_list_version_at_start is not None:
+            return
+        self.local_list_version_at_start = await self._local_list_version()
+
+    async def restore_local_list(self) -> None:
+        """Put the station's local authorization list back to what the run found.
+
+        OCPP has no message that reads the entries of a local authorization list:
+        GetLocalListVersion returns a version number and nothing else. So this works from the
+        two things a CSMS can see - the version the station reports and the SendLocalList
+        requests this connection sent - and it records what it could not put back instead of
+        leaving it unsaid. A list left modified without a word is a failure the next case gets
+        blamed for.
+        """
+        sent = [
+            frame.payload or {}
+            for frame in getattr(self.csms.trace, "frames", [])
+            if frame.direction == "csms->cp" and frame.kind == "CALL" and frame.action == "SendLocalList"
+        ]
+        if not sent:
+            return
+        start = self.local_list_version_at_start
+        if start is None:
+            self.errors.append(
+                "local list restore: the station did not report its local authorization list "
+                "version at the start of the run, so the suite cannot tell whether a case "
+                "changed the list; a case after this one may be running against a list the "
+                "suite wrote"
+            )
+            return
+        now = await self._local_list_version()
+        if now is None:
+            self.errors.append(
+                "local list restore: the station did not answer GetLocalListVersion after a case "
+                "wrote its local authorization list, so nothing was restored and a case after "
+                "this one may be running against a list the suite wrote"
+            )
+            return
+        replaced = any(payload.get("updateType") == "Full" for payload in sent)
+        if start == 0:
+            # The station held no list when the run started, so an empty Full puts it back:
+            # the one case where the entries do not have to be read to be restored.
+            if not replaced and now == 0:
+                return
+            await self._write_local_list(now + 1, "Full", [], "the station started with an empty list")
+            return
+        if replaced:
+            self.errors.append(
+                f"local list restore: the station held a local authorization list at version {start} "
+                f"when the run started (it reports {now} now) and a case replaced it with a Full "
+                "update. OCPP has no message that reads the entries, so they cannot be put back: "
+                "every case after this one runs against the suite's list, not the station's"
+            )
+            return
+        removed = [
+            {"idToken": entry["idToken"]}
+            for payload in sent
+            if payload.get("updateType") == "Differential"
+            for entry in payload.get("localAuthorizationList") or []
+            if entry.get("idToken") and "idTokenInfo" in entry
+        ]
+        if not removed:
+            return
+        await self._write_local_list(now + 1, "Differential", removed, "the tokens this run added")
+
+    async def _write_local_list(
+        self, version: int, update_type: str, entries: list[dict], why: str
+    ) -> None:
+        """Send one SendLocalList and record what the station did with it."""
+        payload: dict = {"versionNumber": version, "updateType": update_type}
+        if entries:
+            payload["localAuthorizationList"] = entries
+        try:
+            response = await self.csms.call("SendLocalList", payload, timeout=5)
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            self.errors.append(f"local list restore: SendLocalList failed: {type(exc).__name__}: {exc}")
+            return
+        status = (response or {}).get("status")
+        if status != "Accepted":
+            self.errors.append(
+                f"local list restore: the station answered {status} to the SendLocalList that would "
+                f"have put back {why}"
             )
 
     async def restore_connectors(self) -> None:
@@ -692,6 +1402,21 @@ class ExternalChargePoint:
         wanted = list(self.cfg.connectors)
         if not wanted:
             return
+        # The EV state too: a case that plugged a cable in and never took it out leaves the
+        # next case looking at an Occupied connector it did not ask for, which turns a case
+        # that would have run into a skip. Unplug every connector and leave every bay, then
+        # let the case's own declaration set the status it needs.
+        if self.actions is not None:
+            for evse_id, connector_id in wanted:
+                try:
+                    await self.actions.unplug(evse_id, connector_id)
+                except Exception:  # noqa: BLE001 - a rig without a cable to pull says so
+                    pass
+            for evse_id, _connector_id in wanted:
+                try:
+                    await self.actions.leave_parking_bay(evse_id)
+                except Exception:  # noqa: BLE001
+                    pass
         try:
             for evse_id, connector_id in wanted:
                 await self.csms.call(
@@ -709,6 +1434,14 @@ class ExternalChargePoint:
                 for evse_id, connector_id in wanted
                 if states.get((evse_id, connector_id)) not in (None, "Available")
             ]
+            # Recorded rather than printed: a run that skips 187 cases on a connector's status
+            # has to say what the restore saw and what it did, or the skip text is the only
+            # account of it and it blames an earlier case without evidence.
+            self.events.append(f"connector restore: statuses read {sorted(states.items())}")
+            self.events.append(
+                "connector restore: the station holds "
+                f"{sorted((await self._read_connector_availability()).items())} before the restore"
+            )
             if not out_of_service:
                 return
             for evse_id, connector_id in out_of_service:
@@ -721,6 +1454,15 @@ class ExternalChargePoint:
                     timeout=5,
                 )
             await asyncio.sleep(0.3)
+            after = self._connector_states()
+            self.events.append(
+                "connector restore: after ChangeAvailability Operative on "
+                f"{out_of_service} the station reported {sorted(after.items())}"
+            )
+            held = await self._read_connector_availability()
+            self.events.append(
+                f"connector restore: the station holds {sorted(held.items())} after the Operative"
+            )
             still = {
                 key: state
                 for key, state in self._connector_states().items()
@@ -733,6 +1475,43 @@ class ExternalChargePoint:
                 )
         except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
             self.errors.append(f"connector restore: {type(exc).__name__}: {exc}")
+
+    async def _read_connector_availability(self) -> dict[tuple[int, int], str | None]:
+        """Connector.AvailabilityState per connector, as the station's device model reports it.
+
+        The status notifications say what the station sent; this says what it holds. The two
+        disagreeing is a station that keeps two stores, and the boot reading the one the
+        restore did not write is the difference a run of skips turns on.
+        """
+        data = [
+            {
+                "component": {"name": "Connector", "evse": {"id": evse_id, "connectorId": connector_id}},
+                "variable": {"name": "AvailabilityState"},
+            }
+            for evse_id, connector_id in self.cfg.connectors
+        ]
+        if not data:
+            return {}
+        try:
+            answer = await self.csms.call("GetVariables", {"getVariableData": data}, timeout=5)
+        except Exception:  # noqa: BLE001 - a station that will not answer says nothing
+            return {}
+        out: dict[tuple[int, int], str | None] = {}
+        for result in (answer or {}).get("getVariableResult") or []:
+            component = result.get("component") or {}
+            evse = component.get("evse") or {}
+            key = (int(evse.get("id", 0)), int(evse.get("connectorId", 0)))
+            out[key] = result.get("attributeValue")
+        return out
+
+    def connector_states(self) -> dict[tuple[int, int], str]:
+        """The last status each connector reported on this connection.
+
+        A case that needs a connector in a particular state cannot read the station's own
+        table, but the statuses the station sent are the CSMS's record of it, and they
+        outlive the case that caused them.
+        """
+        return self._connector_states()
 
     def _connector_states(self) -> dict[tuple[int, int], str]:
         """The last status each connector reported on this connection."""
@@ -751,9 +1530,81 @@ class ExternalChargePoint:
                 states[key] = status
         return states
 
+    def remember_defaults(self) -> None:
+        """Take the CSMS's scripted answers as the case found them."""
+        try:
+            session = self.csms._session()
+        except Exception:  # noqa: BLE001 - a CSMS that cannot be asked has nothing to restore
+            self._defaults_snapshot = None
+            return
+        self._defaults_snapshot = dict(session.defaults)
+
+    def restore_defaults(self) -> None:
+        """Put the CSMS's scripted answers back, so the next case is not told this one's story.
+
+        A default is global - set_default keeps it on the CSMS and not on the case - so a case
+        that answers Authorize a particular way changes what the next case is told unless this
+        runs. That is the same leak as the connector status and the EV state, one layer up: a
+        case that leaves the CSMS scripted leaves the run describing a CSMS nobody asked for.
+        """
+        if self._defaults_snapshot is None:
+            return
+        try:
+            session = self.csms._session()
+        except Exception:  # noqa: BLE001
+            return
+        session.defaults.clear()
+        session.defaults.update(self._defaults_snapshot)
+        self.csms.global_defaults.clear()
+        self.csms.global_defaults.update(self._defaults_snapshot)
+
     async def restore_configuration(self) -> None:
         """Put back every value this case changed on the station."""
+        self.restore_defaults()
+        # ClearCache on every case, not only the one that primed the cache. An entry in the
+        # station's authorization cache is state, and it is not always this suite's priming that
+        # put it there: TC_E_43_CS leaves the station with an authorization that TC_F_01_CS then
+        # starts a transaction on before the cable is plugged, which is how a case that never
+        # touched the cache inherited one. Same rule as the connector status - anything global a
+        # case can cause to change belongs here, because the next thing that changes it may not
+        # be the thing the guard was written for.
+        #
+        # Not behind --clear-auth-cache: that flag says what a case may assume about the cache
+        # at the start. A station that answers Rejected has caching switched off, which is a
+        # clean cache too.
+        # Whether a Rejected answer is innocent depends on whether the cache is on: a station
+        # with caching switched off has nothing to clear, but one that is caching and refuses
+        # to clear is holding an entry the next case will inherit. Read the switch, because
+        # the answer alone cannot tell those two apart - that assumption is what let TC_E_43_CS
+        # leave an authorization behind while the restore called the clear a success.
+        cache_enabled = await self._read_variable("AuthCacheCtrlr", "Enabled")
+        try:
+            status = await self._clear_cache()
+        except Exception as exc:  # noqa: BLE001 - a restore that fails is reported, not raised
+            self.errors.append(f"authorization cache restore: ClearCache failed: {exc}")
+        else:
+            refused_with_cache_on = status == "Rejected" and (cache_enabled or "").lower() in ("true", "1")
+            if status not in ("Accepted", "Rejected") or refused_with_cache_on:
+                self.errors.append(
+                    f"authorization cache restore: the station answered {status} to ClearCache "
+                    f"with AuthCacheCtrlr.Enabled={cache_enabled}, so whatever the last case left "
+                    "in its cache is still there"
+                )
         while self._changed_variables:
-            (component, variable), before = self._changed_variables.pop()
-            if before is not None:
-                await self._set_variable(component, variable, before)
+            key, before = self._changed_variables.pop()
+            component, variable = key[0], key[1]
+            instance = key[2] if len(key) > 2 else None
+            if before is None:
+                # The station would not say what the value was before the case changed it,
+                # so it cannot be put back. Leaving that unsaid is how a station ends a run
+                # different from how it started without the report mentioning it.
+                self.errors.append(
+                    f"configuration restore: {component}.{variable} was unreadable before the case "
+                    f"changed it, so the value the case set is still on the station"
+                )
+                continue
+            await self._set_variable(component, variable, before, instance)
+            # The model this run reads has to go back too: it is the only view of the station
+            # a CSMS has, and a value left there is one case's configuration deciding the next
+            # case's verdict - the same leak the local authorization list had.
+            self.device_model.set_value(component, variable, before, instance)

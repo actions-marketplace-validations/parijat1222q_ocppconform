@@ -56,6 +56,12 @@ from ..cases.k_edition4 import run_k_53_cs, run_k_54_cs, run_k_56_cs, run_k_57_c
 from . import case21
 from ._schema_checks import check_station_payloads
 
+
+def _schedules(value):
+    """A charging schedule list, from either a single schedule or a list of them."""
+    return value if isinstance(value, list) else [value]
+
+
 BLOCK = "K"
 
 def _schedule(profile: dict) -> dict:
@@ -1036,16 +1042,16 @@ async def tc_k_105_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 105,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "ChargingStationMaxProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 32.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1101,11 +1107,11 @@ async def tc_k_100_cs_21(ctx: CaseContext) -> None:
             "stackLevel": stack_level,
             "chargingProfilePurpose": "TxDefaultProfile",
             "chargingProfileKind": "Absolute",
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": 1,
                 "chargingRateUnit": "A",
                 "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
-            },
+            }],
         }
         if max_offline is not None:
             payload["maxOfflineDuration"] = max_offline
@@ -1113,7 +1119,7 @@ async def tc_k_100_cs_21(ctx: CaseContext) -> None:
         return payload
 
     async def set_profile(payload: dict, label: str) -> None:
-        response = await ctx.send("SetChargingProfile", {"evseId": 0, "csChargingProfiles": payload})
+        response = await ctx.send("SetChargingProfile", {"evseId": 0, "chargingProfile": payload})
         ctx.check_equal(f"K100: {label} is accepted", response.get("status"), "Accepted")
 
     async def limit_now() -> float | None:
@@ -1233,10 +1239,10 @@ def _priority_profile(profile_id: int, evse_id: int, **extra) -> dict:
         "stackLevel": 0,
         "chargingProfilePurpose": "PriorityCharging",
         "chargingProfileKind": "Absolute",
-        "chargingSchedule": schedule,
+        "chargingSchedule": _schedules(schedule),
     }
     profile.update(extra)
-    return {"evseId": evse_id, "csChargingProfiles": profile}
+    return {"evseId": evse_id, "chargingProfile": profile}
 
 
 @case21(
@@ -1287,7 +1293,7 @@ async def tc_k_104_cs_21(ctx: CaseContext) -> None:
     )
     discharging = await ctx.send(
         "SetChargingProfile",
-        _priority_profile(1042, ctx.cp.cfg.evse_id, period={"operationMode": "Discharging"}),
+        _priority_profile(1042, ctx.cp.cfg.evse_id, period={"operationMode": "Idle"}),
     )
     ctx.check_equal(
         "K104: a priority profile whose period leaves charging-only is rejected",
@@ -1305,17 +1311,17 @@ async def tc_k_104_cs_21(ctx: CaseContext) -> None:
 def _delay_profile(profile_id: int, purpose: str, delay: int) -> dict:
     return {
         "evseId": 0,
-        "csChargingProfiles": {
+        "chargingProfile": {
             "id": profile_id,
             "stackLevel": 0,
             "chargingProfilePurpose": purpose,
             "chargingProfileKind": "Absolute",
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": profile_id,
                 "chargingRateUnit": "A",
                 "randomizedDelay": delay,
                 "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-            },
+            }],
         },
     }
 
@@ -1476,16 +1482,16 @@ async def tc_k_110_cs_21(ctx: CaseContext) -> None:
     def profile(profile_id: int) -> dict:
         return {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": profile_id,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         }
 
@@ -1545,17 +1551,17 @@ async def tc_k_102_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1021,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 8.0, "numberPhases": 3}],
-                    "limitAtSoc": {"soc": 60, "limit": 6.0},
-                },
+                    "limitAtSoC": {"soc": 60, "limit": 6.0},
+                }],
             },
         },
     )
@@ -1644,23 +1650,23 @@ async def tc_k_103_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("K103: the variable set is the clock's time offset", (first.get("component") or {}).get("name"), "ClockCtrlr")
     ctx.check_equal("K103: the variable set is TimeOffset", (first.get("variable") or {}).get("name"), "TimeOffset")
 
-    local_start = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=2, minutes=10)
+    local_start = (datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=2, minutes=10)).replace(tzinfo=timezone(timedelta(hours=2)))
     profile = await ctx.send(
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1031,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "useLocalTime": True,
                     "startSchedule": local_start.isoformat(timespec="seconds"),
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1670,7 +1676,7 @@ async def tc_k_103_cs_21(ctx: CaseContext) -> None:
     if not reports:
         request = await ctx.send(
             "GetChargingProfiles",
-            {"requestId": 10301, "chargingProfile": {"chargingProfileId": 1031}},
+            {"requestId": 10301, "chargingProfile": {"chargingProfileId": [1031]}},
         )
         ctx.check_equal("K103: the profile can be read back", request.get("status"), "Accepted")
         await ctx.settle(0.3)
@@ -1688,7 +1694,14 @@ async def tc_k_103_cs_21(ctx: CaseContext) -> None:
         except ValueError:
             reported = None
         expected = datetime.now(timezone.utc) + timedelta(minutes=10)
-        converted = reported is not None and reported.tzinfo is not None
+        # The offset is not enough: a station that keeps the local start and its +02:00 names
+        # the same instant, so comparing instants alone cannot see whether it converted
+        # anything. The converted start is the Zulu one, which is what "minus the offset" means.
+        converted = (
+            reported is not None
+            and reported.tzinfo is not None
+            and reported.utcoffset() == timedelta(0)
+        )
         ctx.check(
             "K103: the converted start is the local time minus the offset",
             converted and abs((reported - expected).total_seconds()) < 60,
@@ -1763,16 +1776,16 @@ async def tc_k_118_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1181,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "PriorityCharging",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1835,16 +1848,16 @@ async def tc_k_119_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1191,
                 "stackLevel": 1,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1860,16 +1873,16 @@ async def tc_k_119_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1192,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "PriorityCharging",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 10.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
@@ -1953,13 +1966,13 @@ async def tc_k_121_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 123,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "limit": 10.0, "numberPhases": 3, "operationMode": "CentralSetpoint"}
                     ],
-                },
+                }],
             },
         },
     )
@@ -1977,7 +1990,7 @@ async def tc_k_121_cs_21(ctx: CaseContext) -> None:
         123,
     )
     report = await ctx.send(
-        "GetChargingProfiles", {"requestId": 12101, "chargingProfile": {"chargingProfileId": 123}}
+        "GetChargingProfiles", {"requestId": 12101, "chargingProfile": {"chargingProfileId": [123]}}
     )
     ctx.check_equal("K121: the profile is reported", report.get("status"), "Accepted")
     await ctx.settle(0.4)
@@ -2031,7 +2044,7 @@ async def tc_k_122_cs_21(ctx: CaseContext) -> None:
                 "stackLevel": stack_level,
                 "chargingProfilePurpose": "ChargingStationMaxProfile",
                 "chargingProfileKind": "Dynamic",
-                "chargingSchedule": schedule,
+                "chargingSchedule": _schedules(schedule),
             },
         }
 
@@ -2042,7 +2055,7 @@ async def tc_k_122_cs_21(ctx: CaseContext) -> None:
 
     async def reported(request_id: int) -> dict:
         answer = await ctx.send(
-            "GetChargingProfiles", {"requestId": request_id, "chargingProfile": {"chargingProfileId": 123}}
+            "GetChargingProfiles", {"requestId": request_id, "chargingProfile": {"chargingProfileId": [123]}}
         )
         ctx.check_equal(f"K122: GetChargingProfiles answers {answer.get('status')}", answer.get("status"), "Accepted")
         await ctx.settle(0.4)
@@ -2114,12 +2127,12 @@ async def tc_k_112_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1121,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "randomizedDelay": 600,
@@ -2130,7 +2143,7 @@ async def tc_k_112_cs_21(ctx: CaseContext) -> None:
                         {"startPeriod": 3600, "limit": 7.0, "numberPhases": 3},
                         {"startPeriod": 7200, "limit": 8.0, "numberPhases": 3},
                     ],
-                },
+                }],
             },
         },
     )
@@ -2205,7 +2218,7 @@ async def tc_k_123_cs_21(ctx: CaseContext) -> None:
             "stackLevel": 0,
             "chargingProfilePurpose": "ChargingStationMaxProfile",
             "chargingProfileKind": "Dynamic",
-            "chargingSchedule": schedule,
+            "chargingSchedule": _schedules(schedule),
         }
         profile.update(schedule_extra)
         return {"evseId": 0, "chargingProfile": profile}
@@ -2311,7 +2324,7 @@ async def tc_k_123_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_124_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    ctx.cp.apply_external_limit(6.0)
+    await ctx.cp.apply_external_limit(6.0)
 
     async def reported(request_id: int) -> list[dict]:
         answer = await ctx.send(
@@ -2341,7 +2354,7 @@ async def tc_k_124_cs_21(ctx: CaseContext) -> None:
         )
         ctx.check_equal("K124: the first constraint starts at period 0", periods[0].get("startPeriod"), 0)
     first_id = first[0].get("id") if first else None
-    ctx.cp.apply_external_limit(7.0)
+    await ctx.cp.apply_external_limit(7.0)
     second = await reported(12402)
     fresh = [
         profile
@@ -2395,13 +2408,13 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
             "stackLevel": 0,
             "chargingProfilePurpose": "ChargingStationMaxProfile",
             "chargingProfileKind": "Dynamic",
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": 1,
                 "chargingRateUnit": "A",
                 "chargingSchedulePeriod": [
                     {"startPeriod": 0, "operationMode": "ExternalSetpoint", "setpoint": 10.0}
                 ],
-            },
+            }],
         },
     }
     limits_profile = {
@@ -2411,13 +2424,13 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
             "stackLevel": 1,
             "chargingProfilePurpose": "ChargingStationMaxProfile",
             "chargingProfileKind": "Dynamic",
-            "chargingSchedule": {
+            "chargingSchedule": [{
                 "id": 2,
                 "chargingRateUnit": "A",
                 "chargingSchedulePeriod": [
                     {"startPeriod": 0, "limit": 8.0, "operationMode": "ExternalLimits"}
                 ],
-            },
+            }],
         },
     }
     for label, payload in (("the setpoint profile", setpoint_profile), ("the limits profile", limits_profile)):
@@ -2427,7 +2440,7 @@ async def tc_k_125_cs_21(ctx: CaseContext) -> None:
         for stored in ctx.cp.charging_profiles.values():
             for period in (_schedule(stored).get("chargingSchedulePeriod") or []):
                 period.pop("operationMode", None)
-    answer = await ctx.send("GetChargingProfiles", {"requestId": 12501, "chargingProfile": {"evseId": 0}})
+    answer = await ctx.send("GetChargingProfiles", {"requestId": 12501, "evseId": 0, "chargingProfile": {}})
     ctx.check_equal("K125: GetChargingProfiles answers", answer.get("status"), "Accepted")
     await ctx.settle(0.4)
     profiles = {
@@ -2491,7 +2504,7 @@ def _profile_with(profile_id: int, purpose: str, **schedule_extra) -> dict:
             "stackLevel": 0,
             "chargingProfilePurpose": purpose,
             "chargingProfileKind": "Absolute",
-            "chargingSchedule": schedule,
+            "chargingSchedule": _schedules(schedule),
         },
     }
 
@@ -2596,7 +2609,7 @@ def _unsupported_feature_case(case_id: str, feature: str, label: str, schedule_e
 
 _unsupported_feature_case("TC_K_132_CS", "UseLocalTime", "local times", {"useLocalTime": True})
 _unsupported_feature_case("TC_K_133_CS", "RandomizedDelay", "a randomized delay", {"randomizedDelay": 600})
-_unsupported_feature_case("TC_K_134_CS", "LimitAtSoC", "a state-of-charge limit", {"limitAtSoc": {"soc": 60, "limit": 6.0}})
+_unsupported_feature_case("TC_K_134_CS", "LimitAtSoC", "a state-of-charge limit", {"limitAtSoC": {"soc": 60, "limit": 6.0}})
 def _evse_sleep_claim(event: dict) -> bool | None:
     """evseSleep as the event carries it: on the event in 2.1, under transactionInfo before."""
     for key in ("transactionInfo", "transactionData"):
@@ -2641,6 +2654,12 @@ def _evse_sleep_claim(event: dict) -> bool | None:
 )
 async def tc_k_135_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if not hasattr(ctx.cp, "evse_sleep"):
+        ctx.skip(
+            "whether the station has put its power electronics to sleep is state it keeps to "
+            "itself: a real station would have to expose it - a GetVariables read or a status "
+            "the CSMS can see - before this case can check it"
+        )
     await common.energy_transfer_started(ctx)
     profile = await ctx.send(
         "SetChargingProfile",
@@ -2652,13 +2671,13 @@ async def tc_k_135_cs_21(ctx: CaseContext) -> None:
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1351,
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [
                         {"startPeriod": 0, "operationMode": "Idle", "evseSleep": True}
                     ],
-                },
+                }],
             },
         },
     )
@@ -2722,7 +2741,7 @@ async def tc_k_129_cs_21(ctx: CaseContext) -> None:
     ctx.check_equal("K129: the priority profile is accepted", answer.get("status"), "Accepted")
     await common.booted(ctx)
     response = await ctx.send(
-        "GetChargingProfiles", {"requestId": 12901, "chargingProfile": {"chargingProfileId": 1291}}
+        "GetChargingProfiles", {"requestId": 12901, "chargingProfile": {"chargingProfileId": [1291]}}
     )
     ctx.check_equal("K129: the profile is still there after the reboot", response.get("status"), "Accepted")
     await ctx.settle(0.3)
@@ -2808,29 +2827,29 @@ async def tc_k_136_cs_21(ctx: CaseContext) -> None:
     )
     ctx.check_equal("K136: the variable set is the clock's offset", (zone.get("component") or {}).get("name"), "ClockCtrlr")
     ctx.check_equal("K136: the variable set is TimeOffset", (zone.get("variable") or {}).get("name"), "TimeOffset")
-    local_start = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=2, minutes=10)
+    local_start = (datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=2, minutes=10)).replace(tzinfo=timezone(timedelta(hours=2)))
     profile = await ctx.send(
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1361,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Absolute",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "useLocalTime": True,
                     "startSchedule": local_start.isoformat(timespec="seconds"),
                     "chargingRateUnit": "A",
                     "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 6.0, "numberPhases": 3}],
-                },
+                }],
             },
         },
     )
     ctx.check_equal("K136: the local-time profile is accepted", profile.get("status"), "Accepted")
     report = await ctx.send(
-        "GetChargingProfiles", {"requestId": 13601, "chargingProfile": {"chargingProfileId": 1361}}
+        "GetChargingProfiles", {"requestId": 13601, "chargingProfile": {"chargingProfileId": [1361]}}
     )
     ctx.check_equal("K136: the profile can be read back", report.get("status"), "Accepted")
     await ctx.settle(0.3)
@@ -2841,10 +2860,14 @@ async def tc_k_136_cs_21(ctx: CaseContext) -> None:
     except ValueError:
         parsed = None
     expected = datetime.now(timezone.utc) + timedelta(minutes=10)
+    # The zone has to be gone, not merely named: a station that reads the local start as UTC
+    # and keeps its +02:00 reports the same instant, so comparing instants alone passes a
+    # station that never applied the zone. The converted start is the Zulu one.
     ctx.check(
         "K136: the profile the station reports carries the Zulu instant the local start named",
         parsed is not None
         and parsed.tzinfo is not None
+        and parsed.utcoffset() == timedelta(0)
         and abs((parsed - expected).total_seconds()) < 60,
         f"reported={start} expected about {expected.isoformat()}",
     )
@@ -2894,13 +2917,13 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1061,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Recurring",
                 "recurrencyKind": "Daily",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "randomizedDelay": 5760,
@@ -2911,7 +2934,7 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
                         {"startPeriod": 1, "limit": 0.0, "numberPhases": 3},
                         {"startPeriod": 28800, "limit": 6.0, "numberPhases": 3},
                     ],
-                },
+                }],
             },
         },
     )
@@ -2950,13 +2973,13 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": ctx.cp.cfg.evse_id,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1062,
                 "stackLevel": 1,
                 "chargingProfilePurpose": "TxProfile",
                 "chargingProfileKind": "Relative",
                 "transactionId": ctx.cp.transaction.transaction_id,
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 2,
                     "chargingRateUnit": "A",
                     "duration": 38400,
@@ -2966,7 +2989,7 @@ async def tc_k_106_cs_21(ctx: CaseContext) -> None:
                         {"startPeriod": 9600, "limit": 0.0, "numberPhases": 3},
                         {"startPeriod": 19200, "limit": 2.0, "numberPhases": 3},
                     ],
-                },
+                }],
             },
         },
     )
@@ -3037,13 +3060,13 @@ async def tc_k_108_cs_21(ctx: CaseContext) -> None:
         "SetChargingProfile",
         {
             "evseId": 0,
-            "csChargingProfiles": {
+            "chargingProfile": {
                 "id": 1081,
                 "stackLevel": 0,
                 "chargingProfilePurpose": "TxDefaultProfile",
                 "chargingProfileKind": "Recurring",
                 "recurrencyKind": "Daily",
-                "chargingSchedule": {
+                "chargingSchedule": [{
                     "id": 1,
                     "chargingRateUnit": "A",
                     "randomizedDelay": 5760,
@@ -3053,7 +3076,7 @@ async def tc_k_108_cs_21(ctx: CaseContext) -> None:
                         {"startPeriod": 0, "limit": 0.0, "numberPhases": 3},
                         {"startPeriod": 28800, "limit": 6.0, "numberPhases": 3},
                     ],
-                },
+                }],
             },
         },
     )

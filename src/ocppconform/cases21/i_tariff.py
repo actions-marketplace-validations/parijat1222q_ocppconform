@@ -1013,10 +1013,11 @@ async def tc_i_114_cs_21(ctx: CaseContext) -> None:
                 "fixedFee": {
                     "prices": [
                         {
+                            "priceFixed": 1.0,
                             "conditions": {
                                 "paymentBrand": "PayMe",
                                 "paymentRecognition": "Debit",
-                            }
+                            },
                         }
                     ]
                 },
@@ -1185,6 +1186,12 @@ async def tc_i_108_cs_21(ctx: CaseContext) -> None:
         not charging,
         f"charging events={charging}",
     )
+    if not hasattr(ctx.cp, "evs"):
+        ctx.skip(
+            "whether the station delivered energy is state it keeps to itself: the meter values "
+            "a real station sends are too sparse to see a register move inside this case's "
+            "window, so a station would have to report the delivery for the case to check it"
+        )
     ctx.check(
         "TC_I_108: no energy is delivered",
         not ctx.cp.evs[ctx.cp._key()].energy_transfer,
@@ -1264,7 +1271,7 @@ async def tc_i_115_cs_21(ctx: CaseContext) -> None:
                 "energy": {"prices": [{"priceKwh": 1.0, "conditions": dict(_ALL_CONDITIONS)}]},
                 "fixedFee": {
                     "prices": [
-                        {"conditions": {"paymentBrand": "PayMe", "paymentRecognition": "Debit"}}
+                        {"priceFixed": 1.0, "conditions": {"paymentBrand": "PayMe", "paymentRecognition": "Debit"}}
                     ]
                 },
             },

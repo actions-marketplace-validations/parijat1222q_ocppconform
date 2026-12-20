@@ -509,6 +509,7 @@ class DeviceModel:
         self,
         connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2)),
         overrides: dict[tuple[str, str], str] | None = None,
+        instance_overrides: dict[tuple[str, str, str], str] | None = None,
         network_slots: tuple[int, ...] = (),
         connector_types: tuple[str, ...] = (),
         der_variables: bool = False,
@@ -622,6 +623,12 @@ class DeviceModel:
             if entry is None:
                 raise KeyError(f"no variable {component}.{variable} to override")
             entry.values["Actual"] = value
+        for (component, variable, instance), value in (instance_overrides or {}).items():
+            key = VariableKey(Component(component), variable, instance)
+            entry = self._entries.get(key)
+            if entry is None:
+                raise KeyError(f"no variable {component}.{variable} with instance {instance} to override")
+            entry.values["Actual"] = value
 
     # ------------------------------------------------------------------ access
     def entries(self) -> list[VariableEntry]:
@@ -655,6 +662,18 @@ class DeviceModel:
 
     def set_value(self, component: str, variable: str, value: str, instance: str | None = None) -> None:
         entry = self._station_entry(component, variable, instance)
+        if entry is not None:
+            entry.values["Actual"] = value
+
+    def set_component_value(self, component: Component, variable: str, value: str) -> None:
+        """Set a variable on a component that names its instance, such as one connector.
+
+        set_value names a station-level component only, so a per-connector variable had no
+        writer at all: Connector.AvailabilityState stayed at its default and GetVariables
+        answered "Available" for a connector the station had taken out of service, while the
+        status notifications said Unavailable. One store, written by the status report.
+        """
+        entry = self._entries.get(VariableKey(component, variable, None))
         if entry is not None:
             entry.values["Actual"] = value
 

@@ -33,6 +33,7 @@ from .authstore import AuthCache, AuthEntry, AuthStore, LocalAuthList
 from .device_model import Component, DeviceModel, normalise, now_iso
 from .monitoring import MonitorStore, _component_from_json, default_monitors
 from .outbox import Outbox
+from .schema import SCHEMA_DIR, SchemaStore
 
 CERT_DIR = Path(__file__).parent / "certs"
 
@@ -54,7 +55,6 @@ CSMS_ACTIONS = (
     "UpdateDynamicSchedule",
     "ChangeAvailability",
     "ClearCache",
-    "ClearCustomerInformation",
     "ClearChargingProfile",
     "ClearDisplayMessage",
     "CostUpdated",
@@ -65,7 +65,6 @@ CSMS_ACTIONS = (
     "GetBaseReport",
     "GetChargingProfiles",
     "GetCompositeSchedule",
-    "GetCustomerInformation",
     "GetDisplayMessages",
     "GetInstalledCertificateIds",
     "GetLocalListVersion",
@@ -84,7 +83,6 @@ CSMS_ACTIONS = (
     "SendLocalList",
     "SetChargingProfile",
     "SetDisplayMessage",
-    "ClearMonitoring",
     "ClearVariableMonitoring",
     "SetMonitoringBase",
     "SetMonitoringLevel",
@@ -161,11 +159,21 @@ def utc_now(offset_s: float = 0.0) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def utc_stamp(moment: datetime) -> str:
+    """The wire format for an absolute moment, in the same shape as :func:`utc_now`."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 @dataclass
 class ChargePointConfig:
     """Structural facts about the charge point under test."""
 
     identity: str = "CP001"
+    #: The connector status the station reports for every connector when it boots. Available is
+    #: what a lab station boots with; Unavailable is what a station reports when it is not ready
+    #: to charge, and a suite that wants to exercise the availability cases from that starting
+    #: point sets it here rather than leaving it to whatever the previous case left behind.
+    boot_connector_status: str | None = None
     #: The idToken the station treats as a master pass. The group idToken that goes with it
     #: comes from the CSMS's AuthorizeResponse; the station no longer holds
     #: AuthCtrlr.MasterPassGroupId, which the OCPP errata removed from the test tool
@@ -177,11 +185,16 @@ class ChargePointConfig:
     model: str = "ReferenceCP"
     serial_number: str = "SN-0001"
     firmware_version: str = "1.0.0"
+    #: Location and signing certificate TC_F_19_CS names in its UpdateFirmware. Both default to
+    #: values no station can accept: the simulated suite downloads nothing, and a rig supplies
+    #: its own in the configuration.
+    firmware_location: str = "ftp://firmware.example/cp.bin"
+    firmware_signing_certificate: str = "PLACEHOLDER-not-a-certificate"
     connectors: tuple[tuple[int, int], ...] = ((1, 1), (1, 2))
     #: ConnectorType of each connector, in the order of ``connectors``. A station
     #: offers what it offers; a case that reserves by connector type says which.
     connector_types: tuple[str, ...] = ()
-    display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "Normal")
+    display_priorities: tuple[str, ...] = ("AlwaysFront", "InFront", "NormalCycle")
     display_formats: tuple[str, ...] = ("ASCII", "UTF8", "URI")
     display_languages: tuple[str, ...] = ("en", "de")
     der_control_types: tuple[str, ...] = ("FixedVar", "LimitMaxDischarge")
@@ -245,6 +258,14 @@ class ChargePointConfig:
     customer_information_supported: bool = True
     #: Whether the station holds a log it can upload when the CSMS asks for one (N01).
     log_upload_available: bool = True
+    #: The log destination TC_F_16_CS names in its GetLog. The default is a host that does not
+    #: exist, so our own station reports UploadFailure after the Uploading it already sent, and a
+    #: rig supplies a URL its station can reach. No constant is acceptable to a real station.
+    log_location: str = "ftp://logs.example/CP001"
+    #: How long this station takes to upload a log, in seconds. A station that uploads instantly
+    #: cannot be caught mid-upload by a trigger, so this is the station's own property and a rig
+    #: sets its own; TC_F_16_CS waits a fraction of it rather than assuming a speed.
+    log_upload_seconds: float = 0.6
     #: The transfer mode a V2X station asks for, and the mode it asks for when the CSMS named no
     #: allowed modes at all (Q02).
     v2x_requested_mode: str = "DC_BPT"
@@ -300,12 +321,36 @@ class ChargePointConfig:
 
     # -- device model overrides -------------------------------------------
     variables: dict[tuple[str, str], str] = field(default_factory=dict)
+    #: Values for one instance of a variable, keyed (component, variable, instance):
+    #: OCPPCommCtrlr.MessageAttempts is a single variable with a TransactionEvent instance
+    #: beside its plain value, and a case that means the instance has to say so.
+    variable_instances: dict[tuple[str, str, str], str] = field(default_factory=dict)
 
     # -- behaviour --------------------------------------------------------
     #: How long the charge point waits for an EV before it gives up, in seconds.
     auto_connect: bool = True
     #: Whether the charge point reconnects on its own after a connection loss.
     auto_reconnect: bool = True
+    #: Whether an invalid token on a running transaction suspends the energy flow when
+    #: StopTxOnInvalidId is false. Part 6 Edition 3 (TC_C_15_CS, step 2) requires the station
+    #: to report transactionInfo.chargingState SuspendedEVSE; Edition 4 (step 3) forbids that
+    #: state and the Deauthorized trigger, so the transaction keeps running. One station cannot
+    #: do both, so the edition the suite is validating is a station setting: True is Edition 3's
+    #: behaviour and the default, False is Edition 4's.
+    suspend_on_invalid_id: bool = True
+    #: Whether clock-aligned values are reported on the transaction instead of on a
+    #: MeterValuesRequest. Part 6's clock-aligned cases let the station choose: TC_J_02_CS steps
+    #: 1-2 are a MeterValuesRequest, steps 3-4 a TransactionEventRequest with triggerReason
+    #: MeterValueClock, and both editions keep both sets of tool validations. Off is the
+    #: MeterValuesRequest the reference station sends by default.
+    clock_aligned_on_transaction_event: bool = False
+    #: Whether this station learns which EVSE a transaction runs on only after it starts. With
+    #: this on and TxCtrlr.TxStartPoint Authorized, a transaction started by an authorization is
+    #: announced by a Started event that names no EVSE and carries no meter values, followed by
+    #: an Updated event that names the EVSE and carries the Transaction.Begin values - what both
+    #: editions of TC_J_08_CS validate. A station that always names the EVSE at Started cannot
+    #: exercise the case's own scenario, so the behaviour is a station setting, off by default.
+    tx_start_evse_unknown: bool = False
     #: TxCtrlr.ResumptionTimeout: 0 means a transaction is ended when the station restarts,
     #: and None that the station does not support resumption at all.
     tx_resumption_timeout: int | None = 0
@@ -321,6 +366,9 @@ class ChargePointConfig:
     base_reports: tuple[str, ...] = ("ConfigurationInventory", "FullInventory")
     #: Component criteria this station can filter a custom report by.
     component_criteria_supported: tuple[str, ...] = ("Enabled", "Available", "Problem")
+    #: The monitoring bases the station can select (N03.FR.02). The schema names three, and
+    #: a station that does not implement one answers NotSupported for it.
+    monitoring_bases_supported: tuple[str, ...] = ("All", "FactoryDefault", "HardWiredOnly")
     #: The monitoring criteria the station understands (N02.FR.02).
     monitoring_criteria_supported: tuple[str, ...] = (
         "ThresholdMonitoring",
@@ -375,6 +423,9 @@ class Transaction:
     meter_start: float = 1000.0
     #: The limit the CSMS set on this transaction, if it set one (2.1).
     transaction_limit: dict | None = None
+    #: Whether the station has told the CSMS which EVSE this transaction runs on. False only for
+    #: a station that starts the transaction before it knows (cfg.tx_start_evse_unknown).
+    evse_announced: bool = True
 
     def to_dict(self) -> dict:
         return {
@@ -392,7 +443,7 @@ class Transaction:
 ACCEPT_ANY_TOKEN_FAULTS = (
     "authorize_accepts_invalid",
     "authorize_accepts_blocked",
-    "authorize_accepts_blocked_with_cable_lock",
+    "authorize_accepts_invalid_with_cable_lock",
     "authorize_accepts_expired",
     "authorize_accepts_unknown",
 )
@@ -437,6 +488,13 @@ class EVState:
         }
 
 
+def _as_list(value):
+    """A criterion field the schema types as an array, read as a list either way."""
+    if value is None:
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
 def _one_rate_unit(value: str) -> str:
     """One charging rate unit from a device-model value that may list several.
 
@@ -457,6 +515,15 @@ class ReferenceChargePoint:
     #: Actions the CSMS may send to this station. A protocol with more messages
     #: replaces this, so one station implementation serves every version.
     csms_actions: tuple[str, ...] = CSMS_ACTIONS
+    #: The document whose schemas this station checks the CSMS's requests against. A
+    #: later protocol names its own set.
+    schema_directory = SCHEMA_DIR
+    #: Whether the station refuses a request its document does not define. A station that
+    #: answers a message it cannot parse is not conformant, so this is on unless a protocol's
+    #: own cases are not yet written to their schemas.
+    validates_inbound_payloads = True
+    #: 2.0.1's CertificateHashDataType carries the OCSP responder URL; 2.1 dropped it.
+    certificate_hash_has_responder_url: bool = True
     #: Whether the station reports the DER controller component (2.1 only).
     der_variables: bool = False
     #: Device-model variables only this protocol version declares.
@@ -464,19 +531,25 @@ class ReferenceChargePoint:
     #: How ReserveNowRequest names the EVSE. 2.0.1 has a flat ``evseId``; 2.1
     #: replaced it with an ``evse`` object, so the field follows the protocol.
     reserve_now_evse_field: str = "evseId"
-    #: How a sampled value is typed. Both documents type SampledValue.value as a
-    #: number in their own JSON schema, so both send a number.
-    sampled_value_is_number: bool = True
 
     def __init__(self, config: ChargePointConfig | None = None, faults: "faults_mod.Faults" | None = None) -> None:
         self.cfg = config or ChargePointConfig()
         self.faults = faults or faults_mod.Faults()
+        #: The message schemas this station holds the CSMS to. The files are read once per
+        #: message name, so a station per case costs one parse of each schema it is sent.
+        self.schemas = SchemaStore(self.schema_directory)
         self.peer: rpc.RpcPeer | None = None
         self.socket: ws.WebSocket | None = None
         self.url: str | None = None
         self.registration_status: str | None = None
         self.connector_status: dict[tuple[int, int], str] = {}
         self.transactions: dict[tuple[int, int], Transaction] = {}
+        #: Connectors whose last session ended by EVConnectionTimeout. The authorization behind
+        #: that session was cached from the CSMS and was never joined by an EV, so the next
+        #: cable plug must not start a new transaction from it (TC_E_39_CS). A token on the
+        #: local authorization list is a standing authorization and still starts, which is what
+        #: TC_E_05_CS asserts; a presented token or a remote start clears the mark.
+        self.ev_timeout_ended: set[tuple[int, int]] = set()
         #: Reservations by id; a reserved connector stays reserved across a reboot.
         self.reservations: dict[int, Reservation] = {}
         #: When each reservation was placed: monotonic for the wait, ISO for the report (I12.FR.07).
@@ -492,6 +565,7 @@ class ReferenceChargePoint:
         self.device_model = DeviceModel(
             self.cfg.connectors,
             self.cfg.variables,
+            instance_overrides=self.cfg.variable_instances,
             network_slots=self.cfg.network_profile_slots,
             connector_types=self.cfg.connector_types,
             der_variables=self.der_variables,
@@ -563,6 +637,8 @@ class ReferenceChargePoint:
         self._controlled_disconnect = False
         self._reconnecting = False
         self._tasks: set[asyncio.Task] = set()
+        #: The EV connection timeout each authorized-without-a-cable session is running on.
+        self._ev_connect_timeouts: dict[tuple[int, int], asyncio.Task] = {}
         self._boot_interval: float = float(self.cfg.heartbeat_interval)
         self._online = asyncio.Event()
         self._closing = False
@@ -627,8 +703,9 @@ class ReferenceChargePoint:
         self.allowed_energy_transfer: list | None = None
         #: The profile id a single external limit is kept under, so a later one replaces it (Q06).
         self.single_external_limit_id: int | None = None
-        if self._external_constraint_band():
-            self.generate_external_constraint()
+        #: Whether the station owes itself an external-constraint profile at connect time; the
+        #: install is a message, so it happens on connect rather than in the constructor.
+        self._external_constraint_pending = self._external_constraint_band()
         #: DER controls the CSMS installed, by controlId (R01, R04).
         self.der_controls: dict[str, dict] = {}
         #: The operation mode the station is running in (2.1, K01.FR.110).
@@ -735,6 +812,9 @@ class ReferenceChargePoint:
         return {"Authorization": f"Basic {token}"}
 
     async def connect(self, url: str | None = None) -> None:
+        if getattr(self, "_external_constraint_pending", False):
+            self._external_constraint_pending = False
+            await self.generate_external_constraint()
         """Open the WebSocket to the CSMS, with TLS and credentials if configured.
 
         A station may know more than one CSMS address (a second network profile);
@@ -795,7 +875,7 @@ class ReferenceChargePoint:
                 # An action whose name carries an acronym binds under the other spelling.
                 handler = getattr(self, f"_on_{_snake_action(action)}", None)
             if handler is not None:
-                self.peer.on_call(action, handler)
+                self.peer.on_call(action, self._checked(action, handler))
         self.peer.start()
         self._online.set()
         self._apply_max_offline_duration()
@@ -881,6 +961,18 @@ class ReferenceChargePoint:
         self.outbox._items.extend(kept)
         return dropped
 
+    @property
+    def refusals(self) -> list[dict]:
+        """Every CALLERROR this station received for a request it sent."""
+        peer = getattr(self, "peer", None)
+        return list(getattr(peer, "refusals", []) or [])
+
+    def clear_refusals(self) -> None:
+        """Forget them, at the same boundary that clears the rest of the station's state."""
+        peer = getattr(self, "peer", None)
+        if peer is not None:
+            peer.refusals.clear()
+
     async def close(self) -> None:
         self._closing = True
         for task in list(self._tasks):
@@ -965,16 +1057,11 @@ class ReferenceChargePoint:
 
     async def _call_with_retry(self, action: str, payload: dict, *, transaction: bool = False) -> dict:
         """Send, retrying the same payload per the configured attempt policy."""
-        attempts = self.device_model.get_int(
-            "OCPPCommCtrlr",
-            "MessageAttemptsTransactionEvent" if transaction else "MessageAttempts",
-            self.device_model.get_int("OCPPCommCtrlr", "MessageAttempts", 1),
-        )
-        interval = self.device_model.get_int(
-            "OCPPCommCtrlr",
-            "MessageAttemptIntervalTransactionEvent" if transaction else "MessageAttemptInterval",
-            self.device_model.get_int("OCPPCommCtrlr", "MessageAttemptInterval", 1),
-        )
+        # The document's model has one MessageAttempts variable with a TransactionEvent
+        # instance beside the plain one, not a second variable named for the message.
+        instance = "TransactionEvent" if transaction else None
+        attempts = self.device_model.get_int("OCPPCommCtrlr", "MessageAttempts", 1, instance=instance)
+        interval = self.device_model.get_int("OCPPCommCtrlr", "MessageAttemptInterval", 1, instance=instance)
         message_timeout = self.device_model.get_int("OCPPCommCtrlr", "MessageTimeout", 30)
         if self.faults.on("no_transaction_retry") and transaction:
             attempts = 1
@@ -1007,6 +1094,14 @@ class ReferenceChargePoint:
             item = self.outbox.peek()
             if item is None:
                 return
+            if item.action == "TransactionEvent":
+                # TransactionEventRequest.offline says the message was *queued* while the
+                # station was offline, so it is set where the message comes off the queue,
+                # not where it was built. The two are not the same moment: the socket can
+                # be dead while the station has not noticed yet, and an event built in
+                # that window is queued with the flag missing.
+                if not self.faults.on("tx_no_offline_flag"):
+                    item.payload["offline"] = True
             try:
                 response = await self._call(item.action, item.payload, queue_when_offline=False)
                 if item.action == "TransactionEvent":
@@ -1056,6 +1151,13 @@ class ReferenceChargePoint:
             for key in list(self.connector_status):
                 self.connector_status[key] = "Available"
         """Send a BootNotificationRequest and follow the status the CSMS returns."""
+        if self.cfg.boot_connector_status is not None and not self.connector_status:
+            # A station told which status to boot with reports it on its first boot, so a lab
+            # station can start from Available and run the cases an Unavailable boot closes
+            # off. Only the first boot: a reconnect is not a fresh start, and a case that
+            # checks a connector keeps the status it had across one would be broken by it.
+            for key in self.cfg.connectors:
+                self.connector_status[key] = self.cfg.boot_connector_status
         if self.faults.on("status_before_boot"):
             await self.status_notification(self.cfg.evse_id, self.cfg.connector_id, "Available")
         payload = {
@@ -1169,6 +1271,13 @@ class ReferenceChargePoint:
         previous_connector = self.connector_status.get((evse_id, connector_id))
         previous_evse = self._variable_value(Component("EVSE", evse_id), "AvailabilityState")
         self.connector_status[(evse_id, connector_id)] = status
+        # The device model is the store GetVariables answers from, and a connector's
+        # AvailabilityState is what the station holds for it. Writing it here keeps the two
+        # from saying different things: before this, a connector the station had taken out of
+        # service still read Available through GetVariables.
+        self.device_model.set_component_value(
+            Component("Connector", evse_id, connector_id), "AvailabilityState", status
+        )
         state = self.evs.get((evse_id, connector_id))
         if state is not None:
             state.availability = status
@@ -1326,7 +1435,15 @@ class ReferenceChargePoint:
 
     # ------------------------------------------------------------ transaction
     def _key(self, evse_id: int | None = None, connector_id: int | None = None) -> tuple[int, int]:
-        return (evse_id or self.cfg.evse_id, connector_id or self.cfg.connector_id)
+        key = (evse_id or self.cfg.evse_id, connector_id or self.cfg.connector_id)
+        if key not in self.cfg.connectors:
+            # A rig asked for a connector this station does not have: say so, rather than let a
+            # KeyError reach the action API as a bare "(2, 1)".
+            raise LookupError(
+                f"this station has no evse {key[0]} connector {key[1]}: "
+                f"its connectors are {', '.join(f'{e}:{c}' for e, c in self.cfg.connectors)}"
+            )
+        return key
 
     @property
     def transaction(self) -> Transaction | None:
@@ -1413,6 +1530,18 @@ class ReferenceChargePoint:
     async def _maybe_start(self, key: tuple[int, int], *, remote_start_id: int | None = None) -> None:
         if self.transactions.get(key) is not None:
             return
+        if key in self.ev_timeout_ended and remote_start_id is None:
+            # Part 6 gives the two cases different reusable states and the difference is the
+            # authorization the station holds: TC_E_05_CS is "State is Authorized (local)" and
+            # expects a later session to start, TC_E_39_CS is "State is Authorized" with no
+            # local qualifier and admits only a CablePluggedIn triggerReason. A local-list
+            # token is standing, so it starts a session; one cached from the CSMS is not, so
+            # after an EV connection timeout ended the session the next cable plug does not
+            # resurrect it.
+            _, token = self._auth_for(key)
+            _, source = self.auth.lookup(token or "")
+            if source != "local_list":
+                return
         if not self.device_model.get_bool("TxCtrlr", "TxBeforeAcceptedEnabled") and self.registration_status != "Accepted":
             return
         trigger = self._tx_start_trigger(key)
@@ -1461,6 +1590,10 @@ class ReferenceChargePoint:
         charging_state = self._charging_state_now(key)
         if self.faults.on("tx_started_with_wrong_charging_state"):
             charging_state = "Idle"
+        if self.cfg.tx_start_evse_unknown and trigger == "Authorized":
+            # The authorization names a driver, not an EVSE: the station starts the transaction
+            # without one, and the Transaction.Begin values wait for the event that names it.
+            transaction.evse_announced = False
         await self._tx_event(
             transaction,
             "Started",
@@ -1468,14 +1601,40 @@ class ReferenceChargePoint:
             charging_state=charging_state,
             id_token=token if status == "Accepted" else None,
             remote_start_id=remote_start_id,
-            meter_values=self._meter_values(transaction, "Transaction.Begin")
-            if self.device_model.get_list("SampledDataCtrlr", "TxStartedMeasurands")
-            and not (self.faults.on("cable_started_without_begin_values") or self.faults.on("started_without_begin_values"))
-            else None,
+            meter_values=None if not transaction.evse_announced else self._begin_values(transaction),
         )
+        if not transaction.evse_announced:
+            await self._announce_evse(key)
         self._start_meter_loop(key)
         self._start_cost_loop(key)
         self._start_limit_loop(key)
+
+    def _begin_values(self, transaction: Transaction) -> list[dict] | None:
+        """The Transaction.Begin meter values, when this station is configured to send them."""
+        if not self.device_model.get_list("SampledDataCtrlr", "TxStartedMeasurands"):
+            return None
+        if self.faults.on("cable_started_without_begin_values") or self.faults.on("started_without_begin_values"):
+            return None
+        return self._meter_values(transaction, "Transaction.Begin")
+
+    async def _announce_evse(self, key: tuple[int, int]) -> None:
+        """Name the EVSE a transaction started without one runs on, with its Begin values.
+
+        TriggerReasonEnumType has no value for "the transaction now has an EVSE", so the event
+        says CablePluggedIn: the cable in the connector this transaction runs on is what ties the
+        session to an EVSE. Both editions of TC_J_08_CS validate this event for the
+        Transaction.Begin values, which is why they are not on the Started event.
+        """
+        transaction = self.transactions.get(key)
+        if transaction is None:
+            return
+        transaction.evse_announced = True
+        await self._tx_update(
+            key,
+            "CablePluggedIn",
+            self._charging_state_now(key),
+            meter_values=self._begin_values(transaction),
+        )
 
     async def _tx_event(
         self,
@@ -1527,6 +1686,11 @@ class ReferenceChargePoint:
             "transactionInfo": transaction_info,
             "evse": {"id": transaction.evse_id, "connectorId": transaction.connector_id},
         }
+        if not transaction.evse_announced:
+            # The station started this transaction without being told which EVSE it runs on, so
+            # the Started event names none: evse is optional in TransactionEventRequest, and a
+            # station that named one would be claiming an EVSE it had not been told (TC_J_08_CS).
+            del payload["evse"]
         if evse_sleep is not None:
             # 2.1 puts evseSleep on the event, not inside transactionInfo: a field in the
             # wrong place is rejected by the schema and ignored by a real CSMS.
@@ -1548,7 +1712,13 @@ class ReferenceChargePoint:
             else:
                 payload["idToken"] = {
                     "idToken": id_token,
-                    "type": self.token_types.get(id_token, self.cfg.id_token_type),
+                    "type": (
+                        # Used by the Authorized reusable state's proof: the station names the
+                        # wrong type for a token it accepts.
+                        "Central"
+                        if self.faults.on("wrong_id_token_type")
+                        else self.token_types.get(id_token, self.cfg.id_token_type)
+                    ),
                 }
         if meter_values:
             payload["meterValue"] = meter_values
@@ -1596,7 +1766,11 @@ class ReferenceChargePoint:
                     }
                 )
             payload.setdefault("meterValue", []).append({"timestamp": utc_now(), "sampledValue": sampled})
-        if transaction.started_offline or not self.online:
+        # offline says this message was queued because the station was offline when it was
+        # built, not that the transaction began offline: a transaction started during an outage
+        # sends its later events online once the connection is back (TC_C_17_CS step 5 asks for
+        # the suspending event to be online).
+        if not self.online:
             payload["offline"] = True
         if self.faults.on("tx_wrong_trigger") and trigger_reason == "Authorized":
             payload["triggerReason"] = "CablePluggedIn"
@@ -1660,7 +1834,7 @@ class ReferenceChargePoint:
             key = (transaction.evse_id, transaction.connector_id)
             if self.device_model.get_bool("TxCtrlr", "StopTxOnInvalidId"):
                 self._spawn(self._deauthorize(key), name=f"deauthorize-{key}")
-            else:
+            elif self.cfg.suspend_on_invalid_id:
                 self._spawn(self._suspend_after_invalid(key), name=f"suspend-{key}")
 
     async def _tx_update(
@@ -1737,9 +1911,10 @@ class ReferenceChargePoint:
         """Meter values for the Ended event: clock-aligned when configured, else sampled."""
         aligned = self.device_model.get_list("AlignedDataCtrlr", "TxEndedMeasurands")
         if aligned:
+            reading = transaction.meter_start + transaction.energy_wh
             values = [
                 {
-                    "value": f"{transaction.meter_start + transaction.energy_wh:.1f}",
+                    "value": self._sampled_number(reading),
                     "context": "Sample.Clock",
                     "measurand": measurand,
                     "unitOfMeasure": {"unit": "Wh"},
@@ -1750,17 +1925,17 @@ class ReferenceChargePoint:
                 self.faults.on("aligned_ended_values_not_signed") or self.faults.on("sampled_ended_values_not_signed")
             ):
                 for value in values:
-                    value["signedMeterValue"] = self._signed_meter_value(value["value"])
+                    value["signedMeterValue"] = self._signed_meter_value(f"{reading:.1f}")
             return [{"timestamp": utc_now(), "sampledValue": values}]
         if self.device_model.get_list("SampledDataCtrlr", "TxEndedMeasurands"):
             return self._meter_values(transaction, "Transaction.End")
         return None
 
-    def _sampled_number(self, value: float) -> float | str:
-        """A sampled value in the type this protocol uses. 2.1 made it a number."""
-        return round(value, 1) if self.sampled_value_is_number else f"{value:.1f}"
+    def _sampled_number(self, value: float) -> float:
+        """A sampled value, in the type both documents' schemas give it: a number."""
+        return round(value, 1)
 
-    def _meter_values(self, transaction: Transaction | None, context: str) -> list[dict]:
+    def _meter_values(self, transaction: Transaction | None, context: str, stamp: str | None = None) -> list[dict]:
         if transaction is None:
             return []
         if context == "Transaction.Begin":
@@ -1778,7 +1953,7 @@ class ReferenceChargePoint:
             value = transaction.meter_start + transaction.energy_wh
             reading = round(value, 1)
             sampled: dict = {
-                "value": reading if self.sampled_value_is_number else f"{value:.1f}",
+                "value": reading,
                 "context": context,
                 "measurand": measurand,
                 "unitOfMeasure": {"unit": "Wh"},
@@ -1788,7 +1963,7 @@ class ReferenceChargePoint:
             ):
                 sampled["signedMeterValue"] = self._signed_meter_value(f"{value:.1f}")
             values.append(sampled)
-        return [{"timestamp": utc_now(), "sampledValue": values}]
+        return [{"timestamp": stamp or utc_now(), "sampledValue": values}]
 
     def _signed_meter_value(self, reading: str) -> dict:
         """A structurally valid signedMeterValue block.
@@ -2214,6 +2389,14 @@ class ReferenceChargePoint:
         if task is not None and not task.done():
             task.cancel()
 
+    def _restart_aligned_loop(self) -> None:
+        """Re-arm the clock-aligned schedule after the CSMS changed its interval or measurands."""
+        for task in list(self._tasks):
+            if task.get_name() == "cp-aligned":
+                task.cancel()
+                self._tasks.discard(task)
+        self._start_aligned_loop()
+
     def _start_aligned_loop(self) -> None:
         interval = self.device_model.get_int("AlignedDataCtrlr", "Interval", 0)
         if interval <= 0 or any(task.get_name() == "cp-aligned" for task in self._tasks):
@@ -2221,9 +2404,21 @@ class ReferenceChargePoint:
         self._spawn(self._aligned_loop(interval), name="cp-aligned")
 
     async def _aligned_loop(self, interval: int) -> None:
-        """MeterValues with context Sample.Clock, and the matching FiscalMetering events."""
+        """MeterValues with context Sample.Clock, and the matching FiscalMetering events.
+
+        Stamped with the interval each tick belongs to, for the reason given in
+        :meth:`_meter_loop`: a loop that wakes late must not read as a station reporting the
+        wrong interval.
+        """
+        loop = asyncio.get_running_loop()
+        base = datetime.now(timezone.utc)
+        deadline = loop.time() + interval
+        index = 1
         while not self._closing:
-            await asyncio.sleep(interval)
+            await self._tick_sleep(deadline)
+            tick_stamp = utc_stamp(base + timedelta(seconds=interval * index))
+            deadline += interval
+            index += 1
             if self.registration_status != "Accepted":
                 continue
             measurands = self.device_model.get_list("AlignedDataCtrlr", "Measurands")
@@ -2231,6 +2426,10 @@ class ReferenceChargePoint:
                 continue
             if self.faults.on("no_clock_aligned_meter_values"):
                 continue
+            # One timestamp for the whole tick: Part 6's clock-aligned post-scenario requires
+            # that the messages carrying one interval's data "must all be the same" timestamp,
+            # because otherwise the CSMS reads two messages for one interval as two intervals.
+            # Stamping each connector's message separately produced exactly that.
             for evse_id, connector_id in self.cfg.connectors:
                 energy_wh = getattr(self.evs.get((evse_id, connector_id)), "energy_wh", 0)
                 values = [
@@ -2243,13 +2442,18 @@ class ReferenceChargePoint:
                 if self.faults.on("clock_aligned_wrong_context"):
                     for value in values:
                         value["context"] = "Sample.Periodic"
-                await self._send(
-                    "MeterValues",
-                    {
-                        "evseId": evse_id,
-                        "meterValue": [{"timestamp": utc_now(), "sampledValue": values}],
-                    },
-                )
+                meter_value = [{"timestamp": tick_stamp, "sampledValue": values}]
+                key = (evse_id, connector_id)
+                if self.cfg.clock_aligned_on_transaction_event:
+                    # The document's other path for the same values: a TransactionEventRequest
+                    # with triggerReason MeterValueClock rather than a MeterValuesRequest. This
+                    # station reports them there and nowhere else.
+                    if self.transactions.get(key) is not None:
+                        await self._tx_update(
+                            key, "MeterValueClock", self._charging_state_now(key), meter_values=meter_value
+                        )
+                else:
+                    await self._send("MeterValues", {"evseId": evse_id, "meterValue": meter_value})
                 await self._notify_fiscal_metering(evse_id, connector_id, measurands)
 
     async def _notify_fiscal_metering(self, evse_id: int, connector_id: int, measurands: list[str]) -> None:
@@ -2260,7 +2464,7 @@ class ReferenceChargePoint:
                 "eventId": self._next_event_id(),
                 "timestamp": utc_now(),
                 "trigger": "Periodic",
-                "cause": "Periodic",
+                "eventNotificationType": "HardWiredNotification",
                 "actualValue": "0",
                 "component": {"name": "FiscalMetering", "evse": {"id": evse_id, "connectorId": connector_id}},
                 "variable": {"name": "Energy.Active.Import.Register"},
@@ -2269,18 +2473,44 @@ class ReferenceChargePoint:
         ]
         await self._send("NotifyEvent", {"generatedAt": utc_now(), "seqNo": 0, "tbc": False, "eventData": event_data})
 
+    async def _tick_sleep(self, deadline: float) -> None:
+        """Wait for the next tick of a meter loop.
+
+        The one place a meter loop's lateness enters the station, and it waits for an
+        absolute deadline rather than sleeping the interval, so a loop that comes back late
+        does not push every later tick further out.
+        """
+        await asyncio.sleep(max(0.0, deadline - asyncio.get_running_loop().time()))
+
     async def _meter_loop(self, key: tuple[int, int], interval: int) -> None:
+        """Periodic values on the configured cadence, stamped with the interval they report.
+
+        The timestamp is the interval this message belongs to, not the moment the loop got
+        round to sending it. Stamping the wake time makes the station's report a function of
+        the machine: a loop that comes back a second late turns one configured interval into
+        a two-second gap in the timestamps, and TC_J_09_CS reads that - correctly - as a
+        station reporting the wrong interval. A real station reports the interval it covers,
+        and when the loop fell behind, the ticks it missed go out at once, each with its own
+        interval, so consecutive stamps stay exactly one interval apart.
+        """
+        loop = asyncio.get_running_loop()
+        base = datetime.now(timezone.utc)
+        deadline = loop.time() + interval
+        index = 1
         while self.transactions.get(key) is not None:
-            await asyncio.sleep(interval)
+            await self._tick_sleep(deadline)
             transaction = self.transactions.get(key)
             if transaction is None:
                 return
+            stamp = utc_stamp(base + timedelta(seconds=interval * index))
+            deadline += interval
+            index += 1
             transaction.energy_wh += 10.0
             await self._tx_update(
                 key,
                 "ChargingStateChanged" if self.faults.on("periodic_values_wrong_trigger") else "MeterValuePeriodic",
                 self._charging_state_now(key),
-                meter_values=self._meter_values(transaction, "Sample.Periodic"),
+                meter_values=self._meter_values(transaction, "Sample.Periodic", stamp=stamp),
             )
 
     # ------------------------------------------------------- physical actions
@@ -2305,9 +2535,13 @@ class ReferenceChargePoint:
         ev = self.evs[key]
         ev.connected = True
         ev.power_path_closed = False
-        await self.status_notification(
-            key[0], key[1], "Available" if self.faults.on("occupied_not_reported") else "Occupied"
-        )
+        self._cancel_ev_connect_timeout(key)
+        status = "Available" if self.faults.on("occupied_not_reported") else "Occupied"
+        if self.lock_problem and self.faults.on("lock_failure_reports_faulted"):
+            # Used by TC_G_20_CS's proof: with the plug retention lock failed the connector is
+            # reported Faulted when the cable goes in, not Occupied.
+            status = "Faulted"
+        await self.status_notification(key[0], key[1], status)
         if self.transactions.get(key) is None:
             await self._maybe_start(key)
         elif not self.faults.on("suspend_does_not_resume"):
@@ -2385,7 +2619,16 @@ class ReferenceChargePoint:
             return
         key = self._key(evse_id, connector_id)
         self.evs[key].suspended_ev = True
-        if self.transactions.get(key) is not None:
+        if self.transactions.get(key) is None:
+            return
+        if "EnergyTransfer" in self.tx_stop_points:
+            # The EV suspending is a stop point of its own when TxStopPoint names
+            # EnergyTransfer: the transaction ends with EVConnected and StoppedByEV rather
+            # than being reported as suspended. Part 6 Edition 4 requires that Ended event;
+            # Edition 3 accepted either branch. Before this, the station always reported
+            # ChargingStateChanged/SuspendedEV and kept the transaction open.
+            await self._tx_stop(key, "ChargingStateChanged", "StoppedByEV", charging_state="EVConnected")
+        else:
             await self._tx_update(key, "ChargingStateChanged", "SuspendedEV")
 
     async def resume_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
@@ -2437,6 +2680,7 @@ class ReferenceChargePoint:
             token = transaction.id_token if transaction is not None else None
             transaction_id = transaction.transaction_id if transaction is not None else None
             await self._tx_stop(key, "EVConnectTimeout", "Timeout", charging_state="Idle")
+            self.ev_timeout_ended.add(key)
             if token and token.startswith("PAY-") and not self.faults.on("payment_settlement_not_sent"):
                 # A paid session that never got an EV is cancelled against its transaction (C06).
                 record = self.payments.get(token)
@@ -2876,6 +3120,7 @@ class ReferenceChargePoint:
     ) -> str | None:
         """An idToken is presented at the reader; returns the status that decided."""
         key = self._key(evse_id, connector_id)
+        self.ev_timeout_ended.discard(key)
         if self.cfg.master_pass_token and token == self.cfg.master_pass_token:
             if not self.faults.on("master_pass_starts_transaction"):
                 status = await self._authorize(key, token)
@@ -2987,10 +3232,16 @@ class ReferenceChargePoint:
         return [self._hash_data_of(certificate)]
 
     def contract_certificate_hash_data(self) -> list[dict]:
-        """The hash data of every contract certificate the station holds (N10)."""
-        return [
-            self._hash_data_of(entry.certificate) for entry in self.contract_certificates.entries.values()
-        ]
+        """The hash data of every contract certificate the station holds (N10).
+
+        This is CertificateHashDataType, which 2.1 no longer gives a responderURL; the OCSP
+        lookup data an AuthorizeRequest carries is a different type and keeps it.
+        """
+        data = [self._hash_data_of(entry.certificate) for entry in self.contract_certificates.entries.values()]
+        if not self.certificate_hash_has_responder_url:
+            for entry in data:
+                entry.pop("responderURL", None)
+        return data
 
     async def request_contract_certificate(
         self,
@@ -3468,7 +3719,17 @@ class ReferenceChargePoint:
             # The CSMS told this station not to authorize remotely: refuse locally.
             self.auth_state[key] = ("Invalid", token)
             return "Invalid"
-        response = await self._send("Authorize", {"idToken": {"idToken": token, "type": self.cfg.id_token_type}})
+        response = await self._send(
+            "Authorize",
+            {
+                "idToken": {
+                    "idToken": token,
+                    # Used by the Authorized reusable state's proof: the station names a type
+                    # for a token the CSMS accepts.
+                    "type": "Central" if self.faults.on("wrong_id_token_type") else self.cfg.id_token_type,
+                }
+            },
+        )
         info = response.get("idTokenInfo") or {}
         status = info.get("status") or "Invalid"
         if status != "Accepted" and any(self.faults.on(name) for name in ACCEPT_ANY_TOKEN_FAULTS):
@@ -3644,7 +3905,11 @@ class ReferenceChargePoint:
         if transaction is None or getattr(transaction, "deauthorized", False):
             return
         transaction.deauthorized = True
-        await self._tx_update(key, "Deauthorized", "SuspendedEVSE")
+        # Part 6 asks for triggerReason ChargingStateChanged on the event that suspends the
+        # transaction (TC_C_17_CS step 5, unchanged between Edition 3 and Edition 4): the state
+        # change is what is being reported, not a deauthorization, which is the ending event's
+        # trigger.
+        await self._tx_update(key, "ChargingStateChanged", "SuspendedEVSE")
 
     async def master_pass_stop(self, token: str, evse_id: int | None = None) -> None:
         """The master pass ends transactions: one EVSE, or all of them without a UI."""
@@ -3656,7 +3921,7 @@ class ReferenceChargePoint:
         keys = [key for key in self.transactions if evse_id is None or key[0] == evse_id]
         for key in keys:
             # The event names the token that ended the transaction (C16.FR.03).
-            await self._tx_stop(key, "MasterPass", reason, charging_state="EVConnected", id_token=token)
+            await self._tx_stop(key, "StopAuthorized", reason, charging_state="EVConnected", id_token=token)
 
     async def stop_local(
         self, token: str | None = None, evse_id: int | None = None, connector_id: int | None = None
@@ -3688,6 +3953,27 @@ class ReferenceChargePoint:
         }
     )
 
+    def _checked(self, action: str, handler):
+        """Wrap a handler so a request that is not the document's message is refused.
+
+        A station answers FormationViolation to a request that does not match the message
+        schema, and that is the only answer that tells the CSMS its message was wrong
+        rather than the request being unacceptable in itself.
+        """
+
+        if not self.validates_inbound_payloads:
+            return handler
+
+        async def checked(call: rpc.Call) -> dict:
+            # The handler keeps its own registration guard, and one that answers a request
+            # while the boot is Pending answers before the guard, as the document asks.
+            errors = self.schemas.validate(f"{action}Request", call.payload or {})
+            if errors:
+                raise rpc.CallErrorResponse("FormationViolation", "; ".join(errors[:3]))
+            return await handler(call)
+
+        return checked
+
     def _guard(self, action: str) -> None:
         """Refuse what a station may not answer until the CSMS accepted the boot.
 
@@ -3705,6 +3991,12 @@ class ReferenceChargePoint:
             return
         if self.faults.on("no_security_error"):
             return
+        if self.faults.on("rejected_boot_disconnects"):
+            # Used by TC_B_30_CS's Edition 4 proof: Edition 4 makes the CSMS's request
+            # conditional on the station not disconnecting, so a station that drops the
+            # connection after a Rejected boot is behaving as the document allows.
+            self._spawn(self.disconnect("boot rejected"), name="cp-rejected-boot-disconnect")
+            raise rpc.CallErrorResponse("GenericError", "closing the connection")
         raise rpc.CallErrorResponse("SecurityError", "Charging station is not registered")
 
     async def _serve_custom_trigger(self, name: str) -> None:
@@ -3877,7 +4169,13 @@ class ReferenceChargePoint:
         await self._send("LogStatusNotification", payload)
 
     async def _send_firmware_status(self) -> None:
-        await self._send("FirmwareStatusNotification", {"status": self.firmware_status})
+        payload: dict = {"status": self.firmware_status}
+        request_id = getattr(self, "_firmware_request_id", None)
+        if request_id is not None:
+            # The schema makes requestId mandatory for a status that belongs to an update,
+            # and Edition 4's L_10 asserts the id follows the request that owns the flow.
+            payload["requestId"] = request_id
+        await self._send("FirmwareStatusNotification", payload)
 
     async def _on_update_firmware(self, call: rpc.Call) -> dict:
         """UpdateFirmware: the station starts (or restarts) the firmware flow."""
@@ -3892,9 +4190,16 @@ class ReferenceChargePoint:
                 pass
             else:
                 return {"status": "Rejected"}
+        if call.payload.get("requestId") is not None:
+            # Recorded before the certificate is judged: the status a refusal produces belongs
+            # to this request, and the schema makes requestId mandatory on it.
+            self._firmware_request_id = int(call.payload["requestId"])
         if self.faults.on("firmware_bad_certificate") and not (
             self.faults.on("firmware_accepts_bad_certificate") or self.faults.on("firmware_accepts_missing_signature")
         ):
+            # Edition 4 (L_05 step 3) requires the security event after the response that
+            # refuses the certificate; Edition 3 asked only for the response.
+            self._spawn(self._firmware_signing_certificate_refused())
             return {"status": "InvalidCertificate"}
         running = self._firmware_task is not None and not self._firmware_task.done()
         if running:
@@ -3933,17 +4238,60 @@ class ReferenceChargePoint:
         ):
             plan.append("InstallScheduled")
         plan.append("Installing")
+        if self.faults.on("firmware_install_verification_failed"):
+            plan.append("InstallVerificationFailed")
+            return plan
         no_reboot = self.faults.on("firmware_no_reboot") and not self.faults.on("firmware_reboots_when_it_should_not")
         plan.append("Installed" if no_reboot else "InstallRebooting")
         return plan
 
+    async def _firmware_signing_certificate_refused(self) -> None:
+        """What a station sends after refusing an update on its signing certificate.
+
+        The security event is what L_05 Edition 4 requires. The firmware status is what a real
+        station reports on the wire as well, and the reference station used to send only the
+        event, so a case that expected a status for the refusal was failing a station that was
+        modelling the refusal wrongly. FirmwareStatusNotification has no InvalidCertificate in
+        its enum - InvalidSignature is the status for a certificate the station will not accept.
+        """
+        await asyncio.sleep(0.05)
+        self.firmware_status = "InvalidSignature"
+        await self._send_firmware_status()
+        await self.security_event(
+            "InvalidFirmwareSigningCertificate", "firmware signing certificate not trusted"
+        )
+
+    async def _firmware_unavailable(self) -> bool:
+        """Take the connectors out of service for the install; False when a fault suppresses it.
+
+        Edition 4 requires the Unavailable report on every path (L_01 step 9, and step 11
+        of the cases that run during a transaction), where Edition 3 only asked about it
+        on the scheduled path. The two faults that used to drive it suppress it instead.
+        """
+        if self.faults.on("firmware_no_unavailable") or self.faults.on("firmware_unavailable_and_schedule_lost"):
+            return False
+        for evse_id, connector_id in self.cfg.connectors:
+            await self.status_notification(evse_id, connector_id, "Unavailable")
+        return True
+
     async def _firmware_flow(self) -> None:
         """Download, verify, install: one FirmwareStatusNotification per step."""
+        request_id = getattr(self, "_firmware_request_id", None)
         busy = bool(self.transactions)
-        if self.faults.on("firmware_marks_unavailable") and busy and not self.faults.on("firmware_no_unavailable") and not self.faults.on("firmware_unavailable_and_schedule_lost"):
-            for evse_id, connector_id in self.cfg.connectors:
-                await self.status_notification(evse_id, connector_id, "Unavailable")
+        # A transaction is running, so the connector goes out of service before the
+        # download is scheduled: that is what L_13 and L_15 assert while it waits.
+        unavailable = await self._firmware_unavailable() if busy else False
         plan = self._firmware_plan(busy)
+        try:
+            await self._firmware_steps(plan, unavailable)
+        finally:
+            # The id belongs to the update that just ended, so a status triggered with no
+            # update ongoing does not carry a stale one. A flow that was cancelled by a
+            # second UpdateFirmware must not clear the id that request installed.
+            if getattr(self, "_firmware_request_id", None) == request_id:
+                self._firmware_request_id = None
+
+    async def _firmware_steps(self, plan: list[str], unavailable: bool) -> None:
         for index, status in enumerate(plan):
             # Downloading waits only when the download itself was scheduled; the
             # installation always waits for the transaction to finish.
@@ -3955,6 +4303,13 @@ class ReferenceChargePoint:
             if waits and self.transactions:
                 while self.transactions:
                     await asyncio.sleep(0.05)
+            if status == "Installing" and not unavailable:
+                unavailable = await self._firmware_unavailable()
+            if status == "InstallVerificationFailed":
+                # Edition 4 (L_08 step 14) has the connector back in service before the
+                # failure is reported.
+                for evse_id, connector_id in self.cfg.connectors:
+                    await self.status_notification(evse_id, connector_id, "Available")
             self.firmware_status = status
             await self._send_firmware_status()
             # A download takes time: the status stays Downloading long enough for
@@ -3965,6 +4320,12 @@ class ReferenceChargePoint:
                     await self.security_event("InvalidFirmwareSignature", "firmware signature invalid")
                 return
         await self.boot(reason="FirmwareUpdate")
+        if plan and plan[-1] == "InstallRebooting":
+            # Edition 4 (L_01 step 18) has the station report Installed once the reboot is
+            # done; Edition 3 stopped at InstallRebooting. Both are on the wire now, so a
+            # case of either edition finds what it asserts.
+            self.firmware_status = "Installed"
+            await self._send_firmware_status()
         await self.security_event("FirmwareUpdated", "firmware installed")
         for evse_id, connector_id in self.cfg.connectors:
             await self.status_notification(evse_id, connector_id, "Available")
@@ -3996,12 +4357,22 @@ class ReferenceChargePoint:
         if not self._reservation_allows(key, token):
             return {"status": "Rejected"}
         remote_start_id = call.payload.get("remoteStartId")
-        if self.device_model.get_bool("AuthCtrlr", "AuthorizeRemoteStart") and not self.faults.on(
-            "remote_start_skips_authorize"
-        ):
-            status = await self._authorize(key, token)
-            if status != "Accepted":
-                return {"status": "Rejected"}
+        # A station may authorize a remote start it was not asked to authorize. Nothing in the
+        # case would see it: with AuthorizeRemoteStart false the case asserted only that the
+        # session started, so this is the deviation that proves the negative check is there.
+        authorize = self.device_model.get_bool("AuthCtrlr", "AuthorizeRemoteStart") or self.faults.on(
+            "remote_start_authorizes_when_not_required"
+        )
+        if authorize and not self.faults.on("remote_start_skips_authorize"):
+            if self.faults.on("remote_start_authorize_async"):
+                # Used by TC_F_02_CS's proof: a station may answer the remote start first and
+                # authorize afterwards, which is what the case has to wait for rather than
+                # reading the Authorize window immediately after the response.
+                self._spawn(self._authorize_after_response(key, token), name="cp-remote-authorize")
+            else:
+                status = await self._authorize(key, token)
+                if status != "Accepted":
+                    return {"status": "Rejected"}
         else:
             self.auth_state[key] = ("Accepted", token)
         transaction = Transaction(
@@ -4018,29 +4389,72 @@ class ReferenceChargePoint:
         self._spawn(self._remote_start(key, remote_start_id, token), name="cp-remote-start")
         return {"status": "Accepted", "transactionId": transaction.transaction_id}
 
+    async def _authorize_after_response(self, key: tuple[int, int], token: str) -> None:
+        """Authorize a remote start a moment after the station has already answered it."""
+        await asyncio.sleep(1.0)
+        await self._authorize(key, token)
+
     async def _remote_start(self, key: tuple[int, int], remote_start_id, token) -> None:
-        self.evs[key].connected = True
-        await self.status_notification(key[0], key[1], "Occupied")
+        """Start the session a RequestStartTransaction asked for.
+
+        With the cable already in, that is a session that charges. Without one, a station
+        whose TxStartPoint is Authorized starts the transaction on the authorization and
+        waits for the EV: the connector stays Available, nothing charges, and a session no
+        EV joins ends on TxCtrlr.EVConnectionTimeOut with triggerReason EVConnectTimeout.
+        Claiming an EV that is not there would let the station pass a case about a cable
+        that never arrives.
+        """
+        ev = self.evs[key]
+        if ev.connected:
+            await self.status_notification(key[0], key[1], "Occupied")
+        else:
+            self._arm_ev_connect_timeout(key)
         transaction = self.transactions.get(key)
         if transaction is None:
             return
-        charging_state = "Charging" if self.evs[key].energy_transfer else "EVConnected"
         await self._tx_event(
             transaction,
             "Started",
             "Authorized" if self.faults.on("remote_start_wrong_trigger") else "RemoteStart",
-            charging_state=charging_state,
+            charging_state=self._charging_state_now(key),
             id_token=token,
             remote_start_id=remote_start_id,
         )
+        if not ev.connected:
+            # The session waits for the cable; plug_in continues it.
+            return
         self._start_meter_loop(key)
         self._start_cost_loop(key)
         self._start_limit_loop(key)
-        if self.evs[key].energy_transfer:
+        if ev.energy_transfer:
             return
-        self.evs[key].energy_transfer = True
-        self.evs[key].power_path_closed = True
+        ev.energy_transfer = True
+        ev.power_path_closed = True
         await self._tx_update(key, "ChargingStateChanged", "Charging")
+
+    def _arm_ev_connect_timeout(self, key: tuple[int, int]) -> None:
+        """Run the station's own EV connection timer for a session that has no EV yet."""
+        previous = self._ev_connect_timeouts.get(key)
+        if previous is not None and not previous.done():
+            previous.cancel()
+        self._ev_connect_timeouts[key] = self._spawn(
+            self._ev_connect_timeout_later(key), name="cp-ev-connect-timeout"
+        )
+
+    async def _ev_connect_timeout_later(self, key: tuple[int, int]) -> None:
+        timeout = self.device_model.get_int("TxCtrlr", "EVConnectionTimeOut", 30)
+        try:
+            await asyncio.sleep(max(0, timeout))
+        except asyncio.CancelledError:
+            return
+        if self.evs[key].connected:
+            return
+        await self.ev_connect_timeout(key[0], key[1])
+
+    def _cancel_ev_connect_timeout(self, key: tuple[int, int]) -> None:
+        task = self._ev_connect_timeouts.pop(key, None)
+        if task is not None and not task.done():
+            task.cancel()
 
     async def _on_request_stop_transaction(self, call: rpc.Call) -> dict:
         self._guard(call.action)
@@ -4521,14 +4935,14 @@ class ReferenceChargePoint:
         return {"clearMonitoringResult": results}
 
     async def _on_clear_variable_monitoring(self, call: rpc.Call) -> dict:
-        """The 2.1 name of the same request (N06)."""
+        """Remove monitors by id (N06); the document's name for the action."""
         return await self._on_clear_monitoring(call)
 
     async def _on_set_monitoring_base(self, call: rpc.Call) -> dict:
         """Select a monitoring base; the monitors outside it are removed (N03.FR.05)."""
         self._guard(call.action)
         base = (call.payload or {}).get("monitoringBase")
-        if base not in ("All", "FactoryDefault", "HardWiredOnly") and not self.faults.on(
+        if base not in self.cfg.monitoring_bases_supported and not self.faults.on(
             "monitoring_base_unknown_accepted"
         ):
             # An unknown base type is a parameter the station cannot support (N03.FR.02).
@@ -4717,7 +5131,9 @@ class ReferenceChargePoint:
         if total is not None:
             self.csms_cost[key] = float(total)
         await self._check_cost_limit(key)
-        return {"totalCost": total}
+        # The response the document defines carries no field of its own: the cost the CSMS
+        # sent is shown to the driver, and the answer says nothing more.
+        return {}
 
     async def _check_cost_limit(self, key: tuple[int, int]) -> None:
         """Suspend the session when the cost reaches the limit that applies to it (E16.FR.05)."""
@@ -4974,6 +5390,9 @@ class ReferenceChargePoint:
                 status = "Reserved" if key in covered else "Unavailable"
                 await self.status_notification(key[0], key[1], status)
         reservation.timer = self._spawn(self._reservation_expiry(reservation), name="cp-reservation-expiry")
+        # The response carries no reservation id: 2.0.1 and 2.1 both define only status,
+        # statusInfo and customData on ReserveNowResponse. The CSMS already holds the id it
+        # sent in the request, and that is the handle it cancels the reservation with.
         return {"status": "Accepted"}
 
     async def _on_cancel_reservation(self, call: rpc.Call) -> dict:
@@ -5209,6 +5628,16 @@ class ReferenceChargePoint:
                 item.get("attributeValue"),
                 before_values.get((component_name, variable_name)),
             )
+        if any(
+            (item.get("component") or {}).get("name") == "AlignedDataCtrlr"
+            and (item.get("variable") or {}).get("name") in ("Interval", "Measurands")
+            and result.get("attributeStatus") in ("Accepted", "RebootRequired")
+            for item, result in zip(call.payload.get("setVariableData") or [], results)
+        ):
+            # The clock-aligned schedule is the station's own timer. A station that is told a
+            # new interval or a new set of measurands re-arms it, rather than waiting for a
+            # reboot that the CSMS never asked for.
+            self._restart_aligned_loop()
         for item, result in zip(call.payload.get("setVariableData") or [], results):
             component = (item.get("component") or {}).get("name")
             variable = (item.get("variable") or {}).get("name")
@@ -5356,10 +5785,12 @@ class ReferenceChargePoint:
             if target_profile > self.cfg.security_profile:
                 if self.faults.on("accept_upgrade_without_root"):
                     continue
+                # StatusInfoType.reasonCode is at most 20 characters, so the station's own
+                # codes are written to fit it.
                 if not self._has_valid_root():
-                    return "NoValidCsmsRootCertificate"
+                    return "NoValidCsmsRoot"
                 if target_profile >= 3 and not self._has_charging_station_certificate():
-                    return "NoValidChargingStationCertificate"
+                    return "NoValidStationCert"
             if target_profile < self.cfg.security_profile and not self.faults.on("allow_downgrade"):
                 return "DowngradeNotAllowed"
         return None
@@ -5572,9 +6003,11 @@ class ReferenceChargePoint:
 
     async def _send_notify_report(self, request_id, entries: list[dict], chunk: int = 200) -> None:
         if not entries:
+            # Nothing matched the selection. reportData is optional but cannot be an empty
+            # array (minItems 1), so the report says so by leaving it out.
             await self._send(
                 "NotifyReport",
-                {"requestId": request_id, "generatedAt": utc_now(), "seqNo": 0, "tbc": False, "reportData": []},
+                {"requestId": request_id, "generatedAt": utc_now(), "seqNo": 0, "tbc": False},
             )
             return
         seq = 0
@@ -5677,7 +6110,7 @@ class ReferenceChargePoint:
             wanted = {
                 "UseLocalTime": bool(schedule.get("useLocalTime")),
                 "RandomizedDelay": bool(schedule.get("randomizedDelay")),
-                "LimitAtSoC": bool(schedule.get("limitAtSoc")),
+                "LimitAtSoC": bool(schedule.get("limitAtSoC")),
             }
             for feature, present in wanted.items():
                 if present and feature not in self.cfg.smart_charging_features:
@@ -5810,18 +6243,26 @@ class ReferenceChargePoint:
             "chargingRateUnit": "A",
             "chargingSchedulePeriod": [{"startPeriod": 0, "limit": limit, "numberPhases": 3}],
         }
+        # 2.1 named a purpose and a flag for a limit a locally connected system imposes;
+        # 2.0.1 has neither, and a limit from outside the CSMS is an external constraint.
+        modern = self.cfg.subprotocol.startswith("ocpp2.1")
         self.charging_profiles[profile_id] = {
             "id": profile_id,
             "stackLevel": 0,
-            "chargingProfilePurpose": "LocalGeneration",
+            "chargingProfilePurpose": "LocalGeneration" if modern else "ChargingStationExternalConstraints",
             "chargingProfileKind": "Absolute",
             "evseId": 0,
+            # Where the limit came from, which ReportChargingProfiles has to name.
+            "chargingLimitSource": source,
             "chargingSchedule": schedule,
         }
         if not self.faults.on("charging_limit_not_notified"):
+            limit: dict = {"chargingLimitSource": source}
+            if modern:
+                limit["isLocalGeneration"] = True
             payload: dict = {
                 "evseId": self.cfg.evse_id,
-                "chargingLimit": {"chargingLimitSource": source, "isLocalGeneration": True},
+                "chargingLimit": limit,
             }
             if self.cfg.notify_charging_limit_with_schedules:
                 payload["chargingSchedule"] = [schedule]
@@ -5856,15 +6297,15 @@ class ReferenceChargePoint:
         ]
         return max(used, default=0) + 1 if used else 9001
 
-    def apply_external_limit(self, limit: float) -> int:
+    async def apply_external_limit(self, limit: float) -> int:
         """An external system replaces the limit it imposed (K12, K24).
 
         A new limit is a new constraint: the station keeps its own profile numbered
         above the old one rather than rewriting the profile the CSMS already saw.
         """
-        return self.generate_external_constraint(limit)
+        return await self.generate_external_constraint(limit)
 
-    def generate_external_constraint(self, limit: float | None = None) -> int:
+    async def generate_external_constraint(self, limit: float | None = None) -> int:
         """Install the station's own external-constraint profile, as it does when an EMS limits it."""
         profile_id = self._next_external_constraint_id()
         if self.faults.on("external_constraint_reused") and self.external_constraints:
@@ -5968,7 +6409,7 @@ class ReferenceChargePoint:
         schedule = profile.get("chargingSchedule") or {}
         if isinstance(schedule, list):
             schedule = schedule[0] if schedule else {}
-        cap = schedule.get("limitAtSoc")
+        cap = schedule.get("limitAtSoC")
         if not cap:
             return value
         try:
@@ -6205,8 +6646,12 @@ class ReferenceChargePoint:
         self._guard(call.action)
         payload = call.payload or {}
         evse_id = payload.get("evseId")
-        # 2.0.1 calls it csChargingProfiles, 2.1 calls it chargingProfile.
-        profile = payload.get("csChargingProfiles") or payload.get("chargingProfile") or {}
+        # Both editions carry the profile in chargingProfile: schemas/ and schemas21/ each
+        # require it on SetChargingProfileRequest. csChargingProfiles is the 1.6 name and
+        # belongs to cp16.py's own handler; reading it here let a 1.6-shaped request be
+        # accepted by a 2.0.1 or 2.1 station, which is exactly what a conformance station
+        # must not do.
+        profile = payload.get("chargingProfile") or {}
         error = self._charging_profile_error(evse_id, profile)
         if error == "NotSupported" and not self.faults.on("smart_charging_disabled_answers_response"):
             # A station without smart charging answers the call itself, not a status (K15).
@@ -6438,7 +6883,7 @@ class ReferenceChargePoint:
         for profile in held:
             if (
                 criteria.get("chargingProfileId") is not None
-                and profile.get("id") != criteria["chargingProfileId"]
+                and profile.get("id") not in _as_list(criteria["chargingProfileId"])
                 and not self.faults.on("charging_profile_id_filter_ignored")
             ):
                 continue
@@ -6457,7 +6902,8 @@ class ReferenceChargePoint:
                 continue
             if (
                 criteria.get("chargingLimitSource")
-                and profile.get("chargingLimitSource") != criteria["chargingLimitSource"]
+                and (profile.get("chargingLimitSource") or "CSO")
+                not in _as_list(criteria["chargingLimitSource"])
                 and not self.faults.on("charging_limit_source_filter_ignored")
             ):
                 continue
@@ -6905,7 +7351,12 @@ class ReferenceChargePoint:
 
     async def _on_get_installed_certificate_ids(self, call: rpc.Call) -> dict:
         self._guard(call.action)
-        requested = call.payload.get("certificateType")
+        # The 2.0.1 schema types certificateType as an array, and omitting it asks for every
+        # type. A bare string is what an older caller sends, and is read as one type.
+        requested_types = call.payload.get("certificateType")
+        requested = (
+            {requested_types} if isinstance(requested_types, str) else set(requested_types or [])
+        )
         chains = []
         sources = {key: list(value) for key, value in self.installed.items()}
         # The configured roots and the installed ones are the same list to a caller.
@@ -6923,7 +7374,7 @@ class ReferenceChargePoint:
             for key in list(sources):
                 if key != "CSMSRootCertificate":
                     sources.pop(key, None)
-        if not requested or requested == "V2GCertificateChain":
+        if not requested or "V2GCertificateChain" in requested:
             for chain in self.installed_chains.get("V2GCertificateChain", []):
                 leaf, children = chain[0], chain[1:]
                 entry: dict = {
@@ -6947,7 +7398,7 @@ class ReferenceChargePoint:
                     ]
                 chains.append(entry)
         for certificate_type, certs in sources.items():
-            if requested and certificate_type != requested:
+            if requested and certificate_type not in requested:
                 continue
             for cert in certs:
                 chains.append(
@@ -6987,10 +7438,17 @@ class ReferenceChargePoint:
                     return {"status": "Failed"}
                 self.installed[certificate_type] = remaining
                 return {"status": "Accepted"}
-        if self.faults.on("station_certificate_deleted"):
+        if self.faults.on("station_certificate_deleted") and any(
+            cert.serial.upper() == serial for cert in self.roots
+        ):
             self.roots = []
             self.installed["CSMSRootCertificate"] = []
             return {"status": "Accepted"}
+        if any(cert.serial.upper() == serial for cert in self.roots):
+            # M04.FR.06: the certificate the station needs to stay connected is not deleted,
+            # and the answer says so - Failed, not NotFound, which would claim the station does
+            # not hold a certificate it is using right now.
+            return {"status": "Failed"}
         return {"status": "NotFound"}
 
     # -------------------------------------------------- customer information (N)
@@ -6998,15 +7456,38 @@ class ReferenceChargePoint:
         rows = [t for t in self.transaction_history if token in (None, t.id_token)]
         return ";".join(f"{t.transaction_id}:{t.energy_wh:.0f}Wh" for t in rows)
 
-    async def _on_get_customer_information(self, call: rpc.Call) -> dict:
+    async def _on_customer_information(self, call: rpc.Call) -> dict:
+        """The one action for a customer's data: report it, clear it, or both (N09, N10).
+
+        ``report`` asks for what the station holds, ``clear`` removes it, and a request may
+        ask for both, which is why the document has one action and not two.
+        """
+        payload = call.payload or {}
+        if payload.get("clear"):
+            return await self._clear_customer_information(call)
+        if payload.get("customerCertificate") is not None:
+            # Report only, for a certificate: the same path with nothing to clear.
+            return await self._clear_customer_information(call)
+        return await self._report_customer_information(call)
+
+    @staticmethod
+    def _customer_reference(payload: dict) -> str | None:
+        """Which customer the request names: an idToken, a certificate, or its own identifier."""
+        token = (payload.get("idToken") or {}).get("idToken")
+        if token:
+            return token
+        return payload.get("customerIdentifier")
+
+    async def _report_customer_information(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         if not self.cfg.customer_information_supported and not self.faults.on(
             "customer_information_processed_anyway"
         ):
-            # The station cannot process the request, and says so rather than pretending (N09.FR.03).
-            return {"status": "Invalid"}
+            # The station cannot process the request and says so rather than pretending: N09.FR.03
+            # names Rejected, not Invalid, and Table 380 has the OCTT answer Rejected.
+            return {"status": "Rejected"}
         request_id = call.payload.get("requestId")
-        token = (call.payload.get("idToken") or {}).get("idToken")
+        token = self._customer_reference(call.payload)
         data = "" if self.faults.on("customer_information_empty") else self._customer_record(token)
         if not (self.faults.on("no_data_notification_missing") and not data):
             self._spawn(self._notify_customer_information(request_id, data), name="cp-customer-information")
@@ -7039,16 +7520,16 @@ class ReferenceChargePoint:
         for emaid in emaids:
             self.contract_certificates.entries.pop(emaid, None)
 
-    async def _on_clear_customer_information(self, call: rpc.Call) -> dict:
+    async def _clear_customer_information(self, call: rpc.Call) -> dict:
         self._guard(call.action)
         if not self.cfg.customer_information_supported and not self.faults.on(
             "customer_information_processed_anyway"
         ):
-            # A request the station cannot process is answered Invalid (N10.FR.05).
-            return {"status": "Invalid"}
+            # A request the station cannot process is answered Rejected (N10.FR.05).
+            return {"status": "Rejected"}
         report = bool(call.payload.get("report"))
         request_id = call.payload.get("requestId")
-        token = (call.payload.get("idToken") or {}).get("idToken")
+        token = self._customer_reference(call.payload)
         certificate = call.payload.get("customerCertificate")
         if certificate is not None:
             # N10.FR.09: report what the station holds for the certificate, then drop it.
@@ -7186,7 +7667,9 @@ class ReferenceChargePoint:
         )
         if chosen is None or self.faults.on("display_language_preference_ignored"):
             return
-        entries = message.get("message") or []
+        content = message.get("message")
+        # 2.1 carries one MessageContentType; 2.0.1 and 1.6 carry a list.
+        entries = content if isinstance(content, list) else ([content] if content else [])
         if entries:
             entries[0]["content"] = chosen.get("content")
             entries[0]["language"] = chosen.get("language")
@@ -7393,6 +7876,14 @@ class ReferenceChargePoint:
         ):
             return {"status": "NotSupported"}
         control = dict(payload)
+        # 2.1 carries the priority inside the setting object; 1.6 and the station's own
+        # bookkeeping use one at the top level, so lift it out of the setting.
+        if "priority" not in control:
+            for key in ("limitMaxDischarge", "fixedVar", "fixedPFInject", "fixedPFAbsorb", "curve", "gradient"):
+                setting = control.get(key)
+                if isinstance(setting, dict) and setting.get("priority") is not None:
+                    control["priority"] = setting["priority"]
+                    break
         superseded = self._der_superseded(control)
         if self.faults.on("der_supersede_not_reported"):
             superseded = []
@@ -7549,7 +8040,10 @@ class ReferenceChargePoint:
         self.log_status = "Uploading"
         if not (self.faults.on("log_upload_never_reports") or self.faults.on("security_log_upload_never_reports")):
             await self._send("LogStatusNotification", {"status": "Uploading", "requestId": request_id})
-        await asyncio.sleep(0.6 if self.faults.on("log_upload_slow") else 0.05)
+        upload_seconds = self.cfg.log_upload_seconds
+        if self.faults.on("log_upload_slow"):
+            upload_seconds = max(upload_seconds, 0.6)
+        await asyncio.sleep(upload_seconds)
         location = getattr(self, "_log_location", "")
         if not self._log_location_is_usable(location) and not self.faults.on("log_upload_failure_hidden"):
             # A location the station cannot upload to is reported as a failed upload.
@@ -7608,6 +8102,3 @@ class ReferenceChargePoint:
             return {"status": "Accepted"}
         return {"status": "UnknownVendorId"}
 
-    async def _on_customer_information(self, call: rpc.Call) -> dict:
-        self._guard(call.action)
-        return {"status": "Rejected"}

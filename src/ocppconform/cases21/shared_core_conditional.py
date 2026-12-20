@@ -15,9 +15,12 @@ in the same way and are not ported yet.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..case import CaseContext
 from ..case import CASES as _CASES
 from ..faults import FaultSpec
+from ..cases import _common as common
 from ..cases import (
     c_authorization as c_authorization,
     d_local_list as d_local_list,
@@ -355,7 +358,7 @@ async def tc_c_34_cs_21(ctx: CaseContext) -> None:
         name='preauthorize_ignored_21',
         description='Consults the authorization cache even though LocalPreAuthorize is false.',
         expected_case='TC_C_36_CS',
-        expected_check='an AuthorizeRequest is sent for a cached token',
+        expected_check='Authorized: AuthorizeRequest carries the configured idToken',
         station_switch='preauthorize_ignored',
     ),
     configure=_TWINS['TC_C_36_CS'].configure,
@@ -1312,6 +1315,7 @@ async def tc_e_31_cs_21(ctx: CaseContext) -> None:
         expected_check='RequestStartTransactionResponse status is Accepted',
         station_switch='remote_start_after_cable_ignored',
     ),
+    configure=_TWINS['TC_F_01_CS'].configure,
 )
 async def tc_f_01_cs_21(ctx: CaseContext) -> None:
     await f_remote_control.tc_f_01_cs(ctx)
@@ -1353,6 +1357,7 @@ async def tc_f_02_cs_21(ctx: CaseContext) -> None:
     assertions=(
         'RequestStartTransactionResponse status is Accepted',
         'the Started event has triggerReason RemoteStart',
+        'no AuthorizeRequest is sent for the remote idToken',
         'the session charges once the cable is in',
     ),
     fault=FaultSpec(
@@ -1665,14 +1670,14 @@ async def tc_f_18_cs_21(ctx: CaseContext) -> None:
     purpose='While a firmware download is running the trigger repeats status Downloading.',
     requirements='F04.FR.01',
     assertions=(
-        'UpdateFirmwareResponse status is Accepted',
-        'FirmwareStatusNotificationRequest status is Downloading',
+        'UpdateFirmware is answered Accepted, Rejected or InvalidCertificate',
+        'a station that accepted the update does not report Idle',
     ),
     fault=FaultSpec(
         name='trigger_firmware_downloading_ignored_21',
         description='Reports Idle while a download is running.',
         expected_case='TC_F_19_CS',
-        expected_check='FirmwareStatusNotificationRequest status is Downloading',
+        expected_check='a station that accepted the update does not report Idle',
         station_switch='trigger_firmware_downloading_ignored',
     ),
 )
@@ -1806,9 +1811,9 @@ async def tc_j_06_cs_21(ctx: CaseContext) -> None:
     ),
     fault=FaultSpec(
         name='cable_started_without_begin_values_21',
-        description='Starts on the cable without Transaction.Begin meter values.',
+        description='Starts a transaction without an EVSE and never reports the Transaction.Begin values.',
         expected_case='TC_J_08_CS',
-        expected_check='the Started event carries meterValue with context Transaction.Begin',
+        expected_check='the Updated event carries meterValue with context Transaction.Begin',
         station_switch='cable_started_without_begin_values',
     ),
     configure=_TWINS['TC_J_08_CS'].configure,
@@ -2123,7 +2128,7 @@ async def tc_n_28_cs_21(ctx: CaseContext) -> None:
     id='TC_N_30_CS',
     title='Clear Customer Information - Clear and report + data',
     block='N',
-    purpose='Clearing with report sends the data that is being removed.',
+    purpose='Clearing with report sends the data that is being removed. The request sets clear true, so on a station that stores customer records this deletes them, and nothing in the suite puts them back.',
     requirements='N03.FR.01',
     preconditions='A transaction has taken place',
     assertions=(
@@ -2146,7 +2151,7 @@ async def tc_n_30_cs_21(ctx: CaseContext) -> None:
     id='TC_N_31_CS',
     title='Clear Customer Information - Clear and report + no data',
     block='N',
-    purpose='Clearing with report and nothing stored still sends a message saying there is no data.',
+    purpose='Clearing with report and nothing stored still sends a message saying there is no data. The request sets clear true, so on a station that stores customer records this deletes them, and nothing in the suite puts them back.',
     requirements='N03.FR.01',
     assertions=(
         'ClearCustomerInformationResponse status is Accepted',
@@ -2168,7 +2173,7 @@ async def tc_n_31_cs_21(ctx: CaseContext) -> None:
     id='TC_N_62_CS',
     title='Clear Customer Information - Clear and report - customerIdentifier',
     block='N',
-    purpose='Clearing by customerIdentifier reports the data and leaves nothing to report afterwards.',
+    purpose='Clearing by customerIdentifier reports the data and leaves nothing to report afterwards. The request sets clear true, so on a station that stores customer records this deletes them, and nothing in the suite puts them back.',
     requirements='N03.FR.01',
     preconditions='A transaction has taken place',
     assertions=(
@@ -2180,7 +2185,7 @@ async def tc_n_31_cs_21(ctx: CaseContext) -> None:
         name='clear_keeps_data_21',
         description='Answers Accepted but keeps the customer data.',
         expected_case='TC_N_62_CS',
-        expected_check='a later GetCustomerInformation reports no data',
+        expected_check='a later CustomerInformation request reports no data',
         station_switch='clear_keeps_data',
     ),
 )
@@ -3317,12 +3322,18 @@ async def run_n_16_cs_21(ctx: CaseContext) -> None:
     id='TC_N_17_CS',
     title='Set Monitoring Level - Out of range',
     block='N',
-    purpose='A severity above 9 is refused with ValueTooHigh and a negative one with ValueTooLow.',
+    purpose=(
+        'A severity above 9 is refused with ValueTooHigh. The 2.1 schema gives severity a '
+        'minimum of 0, so the negative half of the 2.0.1 case is not asserted here: it is not '
+        'representable on the wire. The station\'s prior level is not readable, so the case '
+        'ends by setting the default rather than restoring it.'
+    ),
     requirements='N05.FR.02',
     preconditions='the station implements device model monitoring',
+    # 2.1's severity has a minimum of 0, so the negative half of this case is not
+    # representable on the wire and is not asserted here; see the body below.
     assertions=(
         'severity 10 is rejected as too high',
-        'severity -1 is rejected as too low',
     ),
     fault=FaultSpec(
         name='monitoring_level_out_of_range_accepted_21',
@@ -3333,8 +3344,27 @@ async def run_n_16_cs_21(ctx: CaseContext) -> None:
     ),
 )
 async def run_n_17_cs_21(ctx: CaseContext) -> None:
-    await n_monitoring.run_n_17_cs(ctx)
+    """Only the too-high half of N_17 runs here.
+
+    2.1's SetMonitoringLevelRequest gives severity a minimum of 0, so a negative level
+    cannot be put on the wire at all: there is nothing for the station to refuse, and the
+    frame would be refused by the schema before the station saw it. The 2.0.1 case keeps
+    both halves, where the schema has no minimum.
+    """
+    await common.booted(ctx)
+    high = await ctx.send("SetMonitoringLevel", {"severity": 10})
+    ctx.check_equal("N17: severity 10 is rejected as too high", high.get("status"), "Rejected")
+    ctx.check(
+        "N17: the refusal of severity 10 carries an out-of-range reason",
+        (high.get("statusInfo") or {}).get("reasonCode") in (None, "ValueOutOfRange", "ValueTooHigh"),
+        f"statusInfo={high.get('statusInfo')}",
+    )
     check_station_payloads(ctx, "run_n_17_cs_21")
+    # SetMonitoringLevel has no message that reads the level back, so the level this case
+    # found cannot be restored. The default is the best available end state: it is what the
+    # station boots with, and leaving the level where a case put it would hide events a
+    # later case expects.
+    await ctx.send("SetMonitoringLevel", {"severity": 0})
 
 @case21(
     id='TC_N_18_CS',
@@ -3397,7 +3427,7 @@ async def run_n_19_cs_21(ctx: CaseContext) -> None:
         name='clear_monitoring_removes_hardwired_21',
         description='Removes a hard-wired monitor when the CSMS asks.',
         expected_case='TC_N_44_CS',
-        expected_check='N44: ClearMonitoring is rejected for it',
+        expected_check='N44: ClearVariableMonitoring is rejected for it',
         station_switch='clear_monitoring_removes_hardwired',
     ),
 )
@@ -3666,7 +3696,19 @@ async def run_k_24_cs_21(ctx: CaseContext) -> None:
         expected_check='N63: the second report carries no data',
         station_switch='customer_certificate_not_cleared',
     ),
-    configure=_TWINS['TC_N_63_CS'].configure,
+    # The 2.0.1 list no longer registers this case (customerCertificate is 2.1 only), so its
+    # configuration lives here rather than in the twin it used to borrow.
+    configure=lambda config: replace(
+        config,
+        variables={
+            ('ISO15118Ctrlr', 'PnCEnabled'): 'true',
+            ('ISO15118Ctrlr', 'CentralContractValidationAllowed'): 'false',
+            ('ISO15118Ctrlr', 'V2GCertificateInstallationEnabled'): 'true',
+            ('ISO15118Ctrlr', 'ContractCertificateInstallationEnabled'): 'true',
+            ('AuthCtrlr', 'AuthEnabled'): 'true',
+            ('AuthCtrlr', 'DisableRemoteAuthorization'): 'false',
+        },
+    ),
 )
 async def run_n_63_cs_21(ctx: CaseContext) -> None:
     await n_diagnostics.run_n_63_cs(ctx)
@@ -3869,12 +3911,12 @@ async def run_i_07_cs_21(ctx: CaseContext) -> None:
     purpose='A station that cannot process customer information requests says so instead of answering Accepted.',
     requirements='N09.FR.03',
     preconditions='the station is in a state where it cannot process customer information requests',
-    assertions=('CustomerInformationResponse status is Invalid',),
+    assertions=('CustomerInformationResponse status is Rejected',),
     fault=FaultSpec(
         name='customer_information_invalid_ignored_21',
         description='Answers Accepted although it cannot process the request.',
         expected_case='TC_N_29_CS',
-        expected_check='CustomerInformationResponse status is Invalid',
+        expected_check='CustomerInformationResponse status is Rejected',
         station_switch='customer_information_processed_anyway',
     ),
     configure=_TWINS['TC_N_29_CS'].configure,
@@ -3890,12 +3932,12 @@ async def run_n_29_cs_21(ctx: CaseContext) -> None:
     purpose='A station that cannot process customer information requests answers a clear request Invalid.',
     requirements='N10.FR.01, N10.FR.05',
     preconditions='the station is in a state where it cannot process customer information requests',
-    assertions=('CustomerInformationResponse status is Invalid',),
+    assertions=('CustomerInformationResponse status is Rejected',),
     fault=FaultSpec(
         name='clear_customer_information_invalid_ignored_21',
         description='Answers Accepted to a clear request it cannot process.',
         expected_case='TC_N_33_CS',
-        expected_check='CustomerInformationResponse status is Invalid',
+        expected_check='CustomerInformationResponse status is Rejected',
         station_switch='customer_information_processed_anyway',
     ),
     configure=_TWINS['TC_N_33_CS'].configure,
@@ -3939,6 +3981,9 @@ async def run_n_34_cs_21(ctx: CaseContext) -> None:
         expected_check='N04: GetMonitoringReportResponse status is NotSupported',
         station_switch='monitoring_report_unknown_criteria_accepted',
     ),
+    configure=lambda config: replace(
+        config, monitoring_criteria_supported=('ThresholdMonitoring', 'DeltaMonitoring')
+    ),
 )
 async def run_n_04_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_04_cs(ctx)
@@ -3961,6 +4006,7 @@ async def run_n_04_cs_21(ctx: CaseContext) -> None:
         expected_check='N07: SetMonitoringBaseResponse status is NotSupported',
         station_switch='monitoring_base_unknown_accepted',
     ),
+    configure=lambda config: replace(config, monitoring_bases_supported=('All', 'HardWiredOnly')),
 )
 async def run_n_07_cs_21(ctx: CaseContext) -> None:
     await n_monitoring.run_n_07_cs(ctx)
@@ -3980,6 +4026,10 @@ async def run_n_07_cs_21(ctx: CaseContext) -> None:
         expected_case='TC_O_18_CS',
         expected_check='O18: SetDisplayMessageResponse status is NotSupportedState',
         station_switch='display_unsupported_state_accepted',
+    ),
+    # The schema names four states; the station advertises three.
+    configure=lambda config: replace(
+        config, display_message_states_supported=('Charging', 'Faulted', 'Idle')
     ),
 )
 async def run_o_18_cs_21(ctx: CaseContext) -> None:

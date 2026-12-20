@@ -939,6 +939,18 @@ async def run_h_15_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
 
 
+async def _require_empty_connectors(ctx: CaseContext) -> None:
+    """Skip when a cable an earlier case plugged in is still there: a CSMS cannot remove one."""
+    states = getattr(ctx.cp, "connector_states", None)
+    if not callable(states):
+        return
+    if any(status == "Occupied" for status in states().values()):
+        ctx.skip(
+            "the case needs an empty connector; a cable is plugged in from an earlier case "
+            "and a CSMS cannot remove it"
+        )
+
+
 @_h(
     "TC_H_16_CS",
     "Reserve a connector with a specific type - Amount of available connectors of a type equals the amount of reservations",
@@ -960,6 +972,7 @@ async def run_h_15_cs(ctx: CaseContext) -> None:
 )
 async def run_h_16_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    await _require_empty_connectors(ctx)
     first = await ctx.send(
         "ReserveNow",
         {

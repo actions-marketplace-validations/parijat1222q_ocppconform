@@ -18,6 +18,7 @@ import asyncio
 #: Seconds a teardown may take before the test moves on.
 TEARDOWN_TIMEOUT = 2.0
 import errno
+import socket
 import base64
 import ssl
 from collections import defaultdict, deque
@@ -37,6 +38,11 @@ CHARGING_STATION_ACTIONS = (
     "Heartbeat",
     "StatusNotification",
     "TransactionEvent",
+    # Both are messages a station is entitled to send, and answering either with
+    # NotImplemented refuses a message the document requires the CSMS to accept. They were
+    # missing from this list, so the peer had no handler and the fallback refused them.
+    "NotifyDisplayMessages",
+    "NotifyCustomerInformation",
     "MeterValues",
     "NotifyEvent",
     "NotifyReport",
@@ -171,6 +177,7 @@ class Session:
             name=f"csms:{self.identity}",
             call_timeout=csms.cfg.call_timeout,
             on_frame=self._on_frame,
+            on_violation=self._on_violation,
         )
         for action in CHARGING_STATION_ACTIONS:
             self.peer.on_call(action, self._handle)
@@ -178,6 +185,18 @@ class Session:
 
     def _on_frame(self, direction: str, message: rpc.Message) -> None:
         self.csms.trace.record("csms->cp" if direction == "out" else "cp->csms", message)
+        if direction != "out" and isinstance(message, rpc.Call):
+            # The record of what the station sent is what every wire-derived answer is built
+            # on, and it used to hold only the actions this CSMS had a handler for:
+            # NotifyDisplayMessages and NotifyCustomerInformation were answered without ever
+            # reaching it, so a case reading the record saw nothing where the station had
+            # spoken. The handler still records its own calls; this catches the rest.
+            if not any(existing.unique_id == message.unique_id for existing in self.calls):
+                self.calls.append(message)
+
+    def _on_violation(self, violation: rpc.RpcViolation) -> None:
+        """Keep a response that answered no request this CSMS was waiting for."""
+        self.csms.protocol_violations.append({"identity": self.identity, **violation.as_dict()})
 
     @property
     def client_certificate(self):
@@ -205,15 +224,23 @@ class Session:
         for _ in range(count):
             self.forced_errors[action].append(rpc.CallErrorResponse(code, description))
 
-    async def _handle(self, call: rpc.Call) -> dict:
+    async def _handle(self, call: rpc.Call) -> dict | None:
         self.calls.append(call)
         if self.ignored[call.action] > 0:
             self.ignored[call.action] -= 1
-            # Never answered: the charge point has to time out and retry.
-            await asyncio.sleep(self.csms.cfg.call_timeout + 0.5)
-            raise rpc.RpcTimeout(f"injected: {call.action} left unanswered")
+            # Never answered: the charge point has to time out and retry on its own.
+            # Returning is what leaves the request unanswered. Raising RpcTimeout here
+            # reached the peer's catch-all, which put CALLERROR(InternalError) on the
+            # wire: the station was told the CSMS had failed instead of being left to
+            # time out, and a station that gives up on an error never retries.
+            return None
         if self.forced_errors[call.action]:
-            raise self.forced_errors[call.action].popleft()
+            injected = self.forced_errors[call.action].popleft()
+            # A CALLERROR that answers a fault this suite injected is the fault working, not
+            # the CSMS refusing a message it had to answer. The injection machinery is what
+            # knows the difference, so it records the request and the judgement asks it.
+            self.csms.injected_refusals.add(call.unique_id)
+            raise injected
         response: ResponseSpec | None = None
         hook = None
         if self.csms.global_after_hooks.get(call.action):
@@ -286,6 +313,48 @@ class Session:
         if call.action == "PullDynamicScheduleUpdate":
             # The station asked for the current setpoint of a dynamic schedule.
             return {"status": "Accepted", "scheduleUpdate": {"limit": 6.0}}
+        if call.action in (
+            # Messages a station may send whose response the document leaves empty. An answer
+            # is required and there is nothing to put in it, so it is answered with nothing
+            # rather than refused: a CALLERROR for one of these fails a conformant station.
+            "ClearedChargingLimit",
+            "CostUpdated",
+            "NotifyChargingLimit",
+            "NotifyMonitoringReport",
+            "NotifyPriorityCharging",
+            "NotifyWebPaymentStarted",
+            "PublishFirmwareStatusNotification",
+        ):
+            return {}
+        # Messages a station may send whose response carries fields. None of these is answered
+        # with an invented value: a CSMS with no certificate authority says so in the status the
+        # document defines, because a fabricated certificate would pass a check and look right.
+        if call.action == "Get15118EVCertificate":
+            # status and exiResponse are both required. There is no certificate to hand out, so
+            # the status says Failed and the response body is empty: an empty string satisfies
+            # the schema, which sets no minimum length.
+            return {"status": "Failed", "exiResponse": ""}
+        if call.action == "GetCertificateStatus":
+            return {"status": "Failed"}
+        if call.action == "ChangeTransactionTariff":
+            return {"status": "Rejected"}
+        if call.action == "NotifyAllowedEnergyTransfer":
+            return {"status": "Rejected"}
+        if call.action == "UpdateDynamicSchedule":
+            return {"status": "Rejected"}
+        if call.action == "ClearVariableMonitoring":
+            wanted = (call.payload or {}).get("clearMonitoringId") or []
+            return {
+                "clearMonitoringResult": [
+                    {"status": "NotFound", "id": monitor_id} for monitor_id in wanted
+                ]
+                or [{"status": "NotFound", "id": 0}]
+            }
+        if call.action in ("NotifyDisplayMessages", "NotifyCustomerInformation"):
+            # Both are messages a station is entitled to send, and the CSMS answers them with
+            # an empty CALLRESULT. Refusing either with NotImplemented would fail a conformant
+            # station for a message the document requires the CSMS to accept.
+            return {}
         return rpc.CallErrorResponse("NotImplemented", f"Action {call.action} is not implemented")
 
     # ------------------------------------------------------------------ calls
@@ -330,6 +399,18 @@ class Listener:
     legacy: bool = False
     server: asyncio.AbstractServer | None = None
     alert_server: tls.ProtocolVersionAlertServer | None = None
+    #: True while the listener is "down": the socket stays bound, connections are dropped.
+    #:
+    #: A listener that a case takes away has to come back on the same port: the station
+    #: reconnects to the URL it was given, so a new port is a different server to it. A
+    #: closed port is free for anyone to take, and under concurrency another suite's
+    #: ephemeral bind does take it, after which the reopen fails with EADDRINUSE and the
+    #: case dies of a port clash rather than of anything the station did. Closing the socket
+    #: and holding the port some other way does not work either: SO_REUSEADDR lets a second
+    #: socket bind a port that is bound but not listening. So the socket is not closed at
+    #: all - it stays bound and every connection on it is dropped at once, which is what a
+    #: station sees from a listener that is not there.
+    down: bool = False
 
 
 class MockCSMS:
@@ -358,8 +439,14 @@ class MockCSMS:
         #: Callbacks that run inside the handling of a call, before it is answered.
         self.global_after_hooks: dict[str, deque] = {}
         self.handshake_failures: list[str] = []
+        #: Requests whose CALLERROR this suite injected on purpose: answering one is the
+        #: fault working, not a refusal of a message the CSMS had to answer.
+        self.injected_refusals: set[str] = set()
         #: Upgrades refused for missing or wrong HTTP Basic credentials (profile 1).
         self.auth_failures: list[dict] = []
+        #: CALLRESULT/CALLERROR frames that answered no request: unsolicited, duplicate
+        #: or late, with the uniqueId and action that make the three tellable apart.
+        self.protocol_violations: list[dict] = []
         self.listeners: list[Listener] = []
         self.faults = faults if faults is not None else _NO_FAULTS
         self._connected = asyncio.Event()
@@ -430,8 +517,16 @@ class MockCSMS:
                 await asyncio.sleep(min(0.05 * (attempt + 1), 0.25))
         raise AssertionError("unreachable")
 
-    async def close_listener(self, listener: Listener) -> None:
-        """Stop accepting new connections on ``listener`` (the old session stays up)."""
+    async def close_listener(self, listener: Listener, *, release: bool = False) -> None:
+        """Take the listener down: connections on it are dropped, the port stays ours.
+
+        ``release`` closes the socket for good, which is what the end of a run needs; a case
+        that takes a listener away and brings it back keeps the socket so the port cannot be
+        taken by another suite in the gap.
+        """
+        if not release:
+            listener.down = True
+            return
         if listener.server is not None:
             listener.server.close()
             try:
@@ -446,10 +541,18 @@ class MockCSMS:
             await listener.alert_server.stop()
             listener.alert_server = None
 
+
     async def reopen_listener(self, listener: Listener) -> Listener:
-        """Bind the same address again, after :meth:`close_listener`."""
+        """Bring the listener back up, after :meth:`close_listener`.
+
+        The socket was never closed, so this only stops dropping connections: the port, the
+        URL and the certificate are the ones the station already knows.
+        """
         if listener.legacy:
             return await self.add_listener(legacy_protocols=True)
+        listener.down = False
+        if listener.server is not None:
+            return listener
         context = tls.server_context(listener.tls_options) if listener.tls_options is not None else None
         # Through the bind path, so a port another case has not released yet is
         # retried rather than ending the case with EADDRINUSE.
@@ -460,6 +563,11 @@ class MockCSMS:
 
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         listener = self._listener_for(writer)
+        if listener is not None and listener.down:
+            # The listener is down: the station gets a closed connection, not a handshake,
+            # exactly as it would from a server that is not running.
+            writer.close()
+            return
         try:
             socket = await ws.accept(reader, writer, subprotocols=self.cfg.subprotocols)
         except ws.HandshakeError as exc:
@@ -527,7 +635,8 @@ class MockCSMS:
         if self.session:
             await self.session.peer.close()
         for listener in self.listeners:
-            await self.close_listener(listener)
+            # The run is over, so the socket is closed and the port goes back to the system.
+            await self.close_listener(listener, release=True)
         self.listeners.clear()
 
     # ------------------------------------------------------ connection control

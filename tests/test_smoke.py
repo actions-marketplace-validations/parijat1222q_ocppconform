@@ -12,16 +12,19 @@ import os
 import subprocess
 import sys
 import tempfile
+import asyncio
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_suite(*cases: str, protocol: str = "2.0.1", config: Path | None = None) -> dict:
+def run_suite(*cases: str, protocol: str = "2.0.1", config: Path | None = None, edition: int = 3) -> dict:
     out = Path(tempfile.mkdtemp())
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
     args = [sys.executable, "-m", "ocppconform", "run", "--quiet", "--out", str(out), "--protocol", protocol]
+    if protocol == "2.0.1":
+        args += ["--part6-edition", str(edition)]
     if config is not None:
         args += ["--config", str(config)]
     for case in cases:
@@ -48,15 +51,16 @@ class SmokeTest(unittest.TestCase):
         idToken and no device-model variable, and they pass only if the station accepts the
         group token the CSMS returns.
         """
-        report = run_suite("TC_C_14_CS", "TC_C_45_CS", "TC_C_47_CS", "TC_C_48_CS", "TC_C_49_CS")
-        statuses = {case["id"]: case["status"] for case in report["cases"]}
+        # TC_C_14_CS is one of the cases Edition 4 added, so it runs under Edition 4.
+        # TC_C_47_CS is on the not-yet-encoded list: its Edition 4 assertion is not
+        # written, so an Edition 4 run skips it and its Edition 3 run is the evidence.
+        report = run_suite("TC_C_45_CS", "TC_C_47_CS", "TC_C_48_CS", "TC_C_49_CS", edition=3)
+        added = run_suite("TC_C_14_CS", edition=4)
+        cases = report["cases"] + added["cases"]
+        statuses = {case["id"]: case["status"] for case in cases}
         for case_id, status in statuses.items():
             self.assertEqual(status, "pass", f"{case_id} did not pass")
-        checks = {
-            check["name"]
-            for case in report["cases"]
-            for check in case["checks"]
-        }
+        checks = {check["name"] for case in cases for check in case["checks"]}
         self.assertIn(
             "C14: the station takes the master pass group idToken from the AuthorizeResponse", checks
         )
@@ -207,8 +211,8 @@ class SmokeTest(unittest.TestCase):
         tree would describe itself differently each time it is run.
         """
         cases = ("TC_A_11_CS", "TC_B_06_CS", "TC_C_50_CS", "TC_C_54_CS", "TC_E_10_CS", "TC_K_04_CS")
-        first = run_suite(*cases)
-        second = run_suite(*cases)
+        first = run_suite(*cases, edition=4)
+        second = run_suite(*cases, edition=4)
         counts = lambda report: {case["id"]: len(case["checks"]) for case in report["cases"]}
         self.assertEqual(counts(first), counts(second), "a case asserted a different number of things on the second run")
         self.assertEqual(first["summary"]["checks"], second["summary"]["checks"])
@@ -231,3 +235,52 @@ class SmokeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReusableStateMarkTest(unittest.TestCase):
+    """The shared reusable states assert on their own step, not on the whole window.
+
+    energy_transfer_started asserted that some TransactionEvent in the whole window reported
+    chargingState Charging, so a Charging from an earlier session satisfied it and the state
+    could pass without the session it had just started ever charging. It now marks before its
+    own trigger, the way common.reserved already did.
+    """
+
+    def test_energy_transfer_started_marks_before_its_trigger(self) -> None:
+        import inspect
+
+        from ocppconform.cases._common import energy_transfer_started
+
+        source = inspect.getsource(energy_transfer_started)
+        self.assertIn("before = len(tx_events(ctx))", source)
+        self.assertLess(source.index("before = len(tx_events(ctx))"), source.index("await ctx.cp.start_energy_transfer()"))
+        self.assertIn("[before:]", source)
+
+
+class AuthorizedStateChecksTest(unittest.TestCase):
+    """The Authorized reusable state checks the idToken type, not only its value.
+
+    Edition 3 made that check inline in the cases that now enter the state, so a state that
+    checked only the value dropped it for every caller at once. The station switch
+    wrong_id_token_type makes the reference station name a type the document does not, and a
+    case that enters the state must fail on it.
+    """
+
+    def test_a_station_that_names_the_wrong_idtoken_type_fails(self) -> None:
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import Faults
+        from ocppconform.runner import SuiteRunner
+
+        case = next(case for case in all_cases() if case.id == "TC_E_35_CS")
+        clean = asyncio.run(SuiteRunner(case_timeout=60).run_case(case))
+        self.assertEqual("pass", clean.status, [c.name for c in clean.checks if not c.ok])
+        wrong = asyncio.run(
+            SuiteRunner(
+                case_timeout=60, faults=Faults(frozenset({"wrong_id_token_type"}))
+            ).run_case(case)
+        )
+        self.assertEqual("fail", wrong.status)
+        self.assertIn(
+            "Authorized: the AuthorizeRequest names the idToken type",
+            [check.name for check in wrong.checks if not check.ok],
+        )

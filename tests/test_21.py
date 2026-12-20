@@ -82,15 +82,21 @@ class Cases21Test(unittest.TestCase):
 
             return await asyncio.gather(*(one(case) for case in cases))
 
+        # Every offender in one pass, not the first one. A sweep that stops at the first broken
+        # declaration tells you about one case per run, and with 423 fault-bearing cases that is
+        # not something anyone can act on: a dispatch run reported K_103, K_136 and F_17 across
+        # two runs and each time the rest of the list stayed unknown.
+        problems: list[str] = []
         for case_id, status, clean_failed, failed, expected in asyncio.run(run()):
-            # The message names the checks that failed, so a case that fails only
-            # now and then says which one to look at.
-            self.assertEqual(status, "pass", f"{case_id} did not pass clean: {clean_failed}")
-            self.assertTrue(expected, f"{case_id} declares no fault")
-            self.assertTrue(
-                any(expected in name for name in failed),
-                f"{case_id}: the declared fault did not fail {expected!r}",
-            )
+            if status != "pass":
+                problems.append(f"{case_id} did not pass clean: {clean_failed}")
+            elif not expected:
+                problems.append(f"{case_id} declares no fault")
+            elif not any(expected in name for name in failed):
+                problems.append(
+                    f"{case_id}: the declared fault did not fail {expected!r}; failed checks={failed}"
+                )
+        self.assertEqual([], problems, "fault declarations that do not hold:\n" + "\n".join(problems))
 
 
 class Inventory21Test(unittest.TestCase):

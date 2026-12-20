@@ -14,6 +14,7 @@ from pathlib import Path
 from . import OCPP_VERSION, __version__
 from . import ci as ci_mod
 from . import config as config_mod
+from . import coverage as coverage_mod
 from . import pics as pics_mod
 from . import pics_form
 from . import coverage16
@@ -28,6 +29,7 @@ from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
 from .faults import CATALOGUE, PROTOCOLS, build, names as fault_names
 from .report import (
+    red_by_obligation,
     render_fault_matrix_html,
     render_fault_matrix_markdown,
     render_html,
@@ -77,7 +79,7 @@ async def _run16_cases(cases, case_timeout: float, on_case=None, faults=None, sh
     )
 
 
-def _apply_pics(cases, path: str | None, policy: str):
+def _apply_pics(cases, path: str | None, policy: str, protocol: str = "2.0.1"):
     """Scope the registry to a capability declaration, reporting what it leaves out.
 
     Returns the selected cases, the cases the declaration left out (as report rows),
@@ -88,7 +90,7 @@ def _apply_pics(cases, path: str | None, policy: str):
     if str(path).lower().endswith((".xlsx", ".xlsm")):
         return _apply_pics_form(cases, path, policy)
     declaration = pics_mod.load(path)
-    selection = pics_mod.select(cases, declaration)
+    selection = pics_mod.select(cases, declaration, protocol)
     by_id = {case.id: case for case in cases}
     not_run = []
     for case_id, reason in selection.untestable:
@@ -98,7 +100,7 @@ def _apply_pics(cases, path: str | None, policy: str):
                 "id": case_id,
                 "block": case.block if case else "",
                 "title": case.title if case else "",
-                "needs": reason.replace("needs ", ""),
+                "needs": reason[len("needs "):] if reason.startswith("needs ") else "",
                 "reason": reason,
                 "outcome": policy,
             }
@@ -115,11 +117,33 @@ def _apply_pics(cases, path: str | None, policy: str):
         "vendor": declaration.vendor,
         "model": declaration.model,
         "capabilities": {name: declaration.declares(name) for name in pics_mod.FEATURES},
+        "profiles": {name: declaration.claims(name) for name in pics_mod.PROFILES},
         "policy": policy,
     }
     if policy == "skip":
         return selection.selected, not_run, described
     return selection.selected, not_run, described
+
+
+def _report_restore_failures(result) -> int:
+    """Say which restore steps failed, and return the exit code that goes with it.
+
+    A restore that raised means the cases after it started from a state the suite did not
+    put back. That is not a station finding and not a normal run: it is the tool failing to
+    measure, so it is said out loud and the run exits 4. A clean run prints nothing and
+    returns 0, which is what the test beside this one pins.
+    """
+    failures = list(getattr(result, "restore_failures", None) or [])
+    if not failures:
+        return 0
+    print("")
+    print(f"restore: {len(failures)} restore step(s) failed during this run, so the "
+          "cases after them were measured from a state the suite did not put back:")
+    for line in failures[:10]:
+        print(f"  {line}")
+    if len(failures) > 10:
+        print(f"  ... and {len(failures) - 10} more")
+    return 4
 
 
 def _coverage_gap(result) -> list[str]:
@@ -199,8 +223,15 @@ def _exit_for(result) -> int:
     return 0 if result.verdict == "pass" else 1
 
 
-def _cases_for(protocol: str, wanted: list[str] | None) -> list:
-    """The cases of one protocol, optionally narrowed by id or id prefix."""
+def _cases_for(protocol: str, wanted: list[str] | None, part6_edition: int = 3) -> list:
+    """The cases of one protocol and Part 6 edition, optionally narrowed by id or prefix.
+
+    A 2.0.1 run executes the case list of the edition it targets, not the suite's whole
+    registry: the Edition 3 list and the Edition 4 list differ by one case either way
+    (``TC_B_08_CS`` is retired in Edition 4, ``TC_N_63_CS`` is not carried here), and a
+    run that reported on cases its target document does not contain would be measuring
+    the wrong document.
+    """
     if protocol == "2.1":
         from . import runner21
 
@@ -212,21 +243,39 @@ def _cases_for(protocol: str, wanted: list[str] | None) -> list:
 
         registry = all_cases()
     else:
-        registry = all_cases()
+        wanted_ids = coverage_mod.edition_ids(part6_edition)
+        registry = [case for case in all_cases() if case.id in wanted_ids]
     if not wanted:
         return registry
     chosen = [case for case in registry if case.id in wanted or any(case.id.startswith(w) for w in wanted)]
     return chosen
 
 
+def _other_edition_hint(edition: int, wanted: list[str]) -> str:
+    """Where a case that the target edition does not list can be found, if it is registered."""
+    known = {case.id: case for case in all_cases()}
+    elsewhere = [case_id for case_id in wanted if case_id in known]
+    if not elsewhere:
+        return ""
+    other = 4 if edition == 3 else 3
+    found = [case_id for case_id in elsewhere if case_id in coverage_mod.edition_ids(other)]
+    if not found:
+        return ""
+    verb = "is" if len(found) == 1 else "are"
+    return (
+        f" {', '.join(found)} {verb} in the Part 6 Edition {other} list; "
+        f"pass --part6-edition {other} to run {'it' if len(found) == 1 else 'them'}."
+    )
+
+
 async def _cmd_run(args: argparse.Namespace) -> int:
     protocol = getattr(args, "protocol", "2.0.1")
-    cases = _cases_for(protocol, args.case)
     faults = build(args.fault)
     cfg = config_mod.set_active(
         config_mod.load(
             getattr(args, "config", None),
             overrides={
+                "run.part6_edition": getattr(args, "part6_edition", None),
                 "run.out": args.out,
                 "run.formats": args.format,
                 "run.case_timeout": args.case_timeout,
@@ -237,6 +286,23 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             },
         )
     )
+    edition = cfg.get("run", "part6_edition")
+    if edition not in coverage_mod.EDITIONS:
+        print(
+            f"error: run.part6_edition = {edition!r} is not an edition this suite can run "
+            f"(known: {', '.join(str(value) for value in coverage_mod.EDITIONS)}). Nothing was run.",
+            file=sys.stderr,
+        )
+        return 2
+    cases = _cases_for(protocol, args.case, edition)
+    if protocol == "2.0.1" and args.case and not cases:
+        print(
+            f"error: no case of the Part 6 Edition {edition} list matches "
+            f"{', '.join(args.case)}. Nothing was run."
+            + _other_edition_hint(edition, args.case),
+            file=sys.stderr,
+        )
+        return 2
     if protocol == "1.6" and cfg.get("run", "external_url"):
         # Refused rather than ignored: a 1.6 run that quietly fell back to the suite's own
         # station would report "passed" for a station it never spoke to.
@@ -251,7 +317,10 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         return 2
     print(config_mod.header(cfg))
     cases, not_run, declaration = _apply_pics(
-        cases, getattr(args, "pics", None) or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")
+        cases,
+        getattr(args, "pics", None) or cfg.get("pics", "path"),
+        cfg.get("pics", "untestable_policy"),
+        protocol,
     )
     shuffle_seed = _shuffle_seed(getattr(args, "shuffle", None))
     if shuffle_seed is not None:
@@ -267,6 +336,7 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             shuffle_seed=shuffle_seed,
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
+            case_timeout_explicit=getattr(args, "case_timeout", None) is not None,
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
         )
@@ -277,8 +347,10 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             shuffle_seed=shuffle_seed,
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
+            case_timeout_explicit=getattr(args, "case_timeout", None) is not None,
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
+            part6_edition=edition,
         )
     if protocol == "1.6":
         cases16 = runner16.find16(args.case or None)
@@ -334,6 +406,9 @@ async def _cmd_run(args: argparse.Namespace) -> int:
     )
     if faults.enabled():
         print(f"faults: {', '.join(faults.enabled())}")
+    obligation_line = red_by_obligation(result)
+    if obligation_line:
+        print(obligation_line)
     written = _write_reports(
         result,
         Path(cfg.get("run", "out")),
@@ -362,6 +437,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         config_mod.load(
             args.config,
             overrides={
+                "run.part6_edition": getattr(args, "part6_edition", None),
                 "run.out": args.out,
                 "run.case_timeout": args.case_timeout,
                 "run.concurrency": args.concurrency,
@@ -369,6 +445,14 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         )
     )
     protocol = getattr(args, "protocol", "2.0.1")
+    edition = cfg.get("run", "part6_edition")
+    if edition not in coverage_mod.EDITIONS:
+        print(
+            f"error: run.part6_edition = {edition!r} is not an edition this suite can run "
+            f"(known: {', '.join(str(value) for value in coverage_mod.EDITIONS)}). Nothing was run.",
+            file=sys.stderr,
+        )
+        return 2
     if protocol == "2.1":
         from . import runner21
 
@@ -378,7 +462,15 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         registry = runner16.register_all()
         selected = [case for case in registry if not args.case or case.id in set(args.case)]
     else:
-        selected = find(args.case) if args.case else all_cases()
+        selected = _cases_for(protocol, args.case, edition)
+        if args.case and not selected:
+            print(
+                f"error: no case of the Part 6 Edition {edition} list matches "
+                f"{', '.join(args.case)}. Nothing was run."
+                + _other_edition_hint(edition, args.case),
+                file=sys.stderr,
+            )
+            return 2
     shuffle_seed = _shuffle_seed(getattr(args, "shuffle", None))
     if shuffle_seed is not None:
         import random as _random
@@ -419,7 +511,10 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         return 0 if red16 == 0 else 1
 
     selected, not_run, declaration = _apply_pics(
-        selected, args.pics or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")
+        selected,
+        args.pics or cfg.get("pics", "path"),
+        cfg.get("pics", "untestable_policy"),
+        protocol,
     )
     faults = build(args.fault)
     if protocol == "2.1":
@@ -428,6 +523,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         runner = runner21.SuiteRunner21(
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
+            case_timeout_explicit=getattr(args, "case_timeout", None) is not None,
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
         )
@@ -437,8 +533,10 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
             cp_config=cfg.cp_config(),
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
+            case_timeout_explicit=getattr(args, "case_timeout", None) is not None,
             verbose=args.verbose,
             on_case=None if args.quiet else _print_case,
+            part6_edition=edition,
         )
     concurrency = cfg.get("run", "concurrency")
     if concurrency > 1:
@@ -479,11 +577,26 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
     profile_report = result.profiles() if not (args.case or args.block) else {}
     if profile_report:
         print(
-            f"profiles: {profile_report['mandatory_passed']}/{profile_report['mandatory_distinct']} "
+            f"profiles: {profile_report['mandatory_passed']}/{profile_report['mandatory_implemented']} "
             f"mandatory cases passed"
         )
+    obligation_line = red_by_obligation(result)
+    if obligation_line:
+        print(obligation_line)
 
-    exit_code = 0 if red == 0 else 1
+    obligation_counts = result.obligations() or {}
+    mandatory_red = (obligation_counts.get("mandatory") or {}).get("red", 0)
+    if args.fail_on_mandatory_red:
+        # The bar is the mandatory list of the profiles this station is certifying against.
+        # A conditional case is required only when the declaration includes it, so a red one
+        # is printed and does not fail the job - and the line below says so rather than
+        # printing "green" over a report with a failed case in it.
+        exit_code = 0 if mandatory_red == 0 else 1
+    else:
+        exit_code = 0 if red == 0 else 1
+    restore_exit = _report_restore_failures(result)
+    if restore_exit:
+        exit_code = exit_code or restore_exit
     gap = _coverage_gap(result) if args.require_coverage else []
     if gap:
         print(f"coverage: {len(gap)} charge-point case(s) of the document are not implemented: "
@@ -495,10 +608,22 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         print(ci_mod.render_comparison(comparison), end="")
         if not comparison.ok and args.fail_on_regression:
             exit_code = 2
+    verdict = "green" if exit_code == 0 else ("regression" if exit_code == 2 else "red")
+    if args.fail_on_mandatory_red and red and not mandatory_red:
+        verdict = "green on mandatory cases"
+    suppressed = args.fail_on == "none" and verdict != "green"
     if args.fail_on == "none":
+        # The exit status is the pipeline's business; the line still says what the run found,
+        # or a CI log would read "green" over a report with a failed case in it.
         exit_code = 0
     print("")
-    print("result: " + ("green" if exit_code == 0 else ("regression" if exit_code == 2 else "red")))
+    gate_note = ""
+    if args.fail_on_mandatory_red and red and not mandatory_red:
+        gate_note = (
+            f" (fail-on-mandatory-red: {red} conditional case(s) red, which this gate does not "
+            "fail on)"
+        )
+    print(f"result: {verdict}" + (" (fail-on none: the exit status stays 0)" if suppressed else "") + gate_note)
     return exit_code
 
 
@@ -651,7 +776,7 @@ def _cmd_pics(args: argparse.Namespace) -> int:
     print(pics_mod.explain(all_cases()), end="")
     if args.pics:
         declaration = pics_mod.load(args.pics)
-        selection = pics_mod.select(all_cases(), declaration)
+        selection = pics_mod.select(all_cases(), declaration, args.protocol)
         print("")
         print(f"untestable under {args.pics}: {len(selection.untestable)} of {len(all_cases())} case(s)")
         for case_id, reason in selection.untestable:
@@ -853,10 +978,39 @@ async def _cmd_csms(args: argparse.Namespace) -> int:
 
 
 # ------------------------------------------------------ reference CP client
+def _parse_connectors(spec: str | None) -> tuple[tuple[int, int], ...]:
+    """Read an ``EVSE:CONNECTOR,...`` topology, or keep the default when nothing was given."""
+    if not spec:
+        return ChargePointConfig().connectors
+    pairs = []
+    for item in spec.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        evse, _, connector = item.partition(":")
+        pairs.append((int(evse), int(connector or 1)))
+    if not pairs:
+        raise SystemExit("--connectors needs at least one EVSE:CONNECTOR pair")
+    return tuple(pairs)
+
+
 async def _cmd_cp(args: argparse.Namespace) -> int:
-    cp = ReferenceChargePoint(
-        ChargePointConfig(identity=args.identity, auto_heartbeat=args.auto_heartbeat, heartbeat_interval=args.interval)
+    settings = dict(
+        identity=args.identity,
+        auto_heartbeat=args.auto_heartbeat,
+        heartbeat_interval=args.interval,
+        boot_connector_status=args.boot_connector_status,
+        connectors=_parse_connectors(args.connectors),
     )
+    if args.protocol == "2.1":
+        # The 2.1 station is the same station on the 2.1 subprotocol and message set; dialling
+        # a 2.1 CSMS with the 2.0.1 subprotocol is refused at the handshake, which is the
+        # correct answer to a mismatch and looked like a broken station until this flag existed.
+        from .cp21 import ChargePoint21Config, ReferenceChargePoint21
+
+        cp = ReferenceChargePoint21(ChargePoint21Config(**settings))
+    else:
+        cp = ReferenceChargePoint(ChargePointConfig(**settings))
     deadline = time.monotonic() + args.retry
     while True:
         try:
@@ -966,11 +1120,32 @@ def build_parser() -> argparse.ArgumentParser:
         choices=PROTOCOL_CHOICES,
         help="which case registry to run (default 2.0.1)",
     )
+    run.add_argument(
+        "--part6-edition",
+        type=int,
+        choices=coverage_mod.EDITIONS,
+        default=None,
+        metavar="{3,4}",
+        help=(
+            "which edition of the OCPP 2.0.1 Part 6 document to test against: 3 (FINAL, "
+            "2023-06-30) or 4 (2025-12-03). A 3 run executes the 2023-06-30 case list; a 4 "
+            "run executes the Edition 4 list. Default: the configuration's "
+            "run.part6_edition, which starts at 3"
+        ),
+    )
 
     ci_parser = sub.add_parser("ci", help="run the suite for a pipeline: JUnit XML, JSON, exit code")
     ci_parser.add_argument("--config", default=None, metavar="PATH")
     ci_parser.add_argument("--pics", default=None, metavar="PATH")
     ci_parser.add_argument("--protocol", default="2.0.1", choices=PROTOCOL_CHOICES)
+    ci_parser.add_argument(
+        "--part6-edition",
+        type=int,
+        choices=coverage_mod.EDITIONS,
+        default=None,
+        metavar="{3,4}",
+        help="which edition of the OCPP 2.0.1 Part 6 document to test against (default 3)",
+    )
     ci_parser.add_argument("--case", action="append", default=[], metavar="ID")
     ci_parser.add_argument("--block", default="", metavar="A,B", help="only these blocks")
     ci_parser.add_argument("--fault", action="append", default=[], metavar="NAME")
@@ -985,6 +1160,12 @@ def build_parser() -> argparse.ArgumentParser:
                            help="exit 3 when the document has charge-point cases this suite does not implement")
     ci_parser.add_argument("--fail-on", default="red", choices=("red", "none"),
                            help="red: exit 1 on any failed or errored case (default). none: always exit 0")
+    ci_parser.add_argument(
+        "--fail-on-mandatory-red",
+        action="store_true",
+        help="exit 1 only when a case Part 5 makes mandatory for the charging station is red; "
+        "a red conditional case is printed and does not fail the job",
+    )
     ci_parser.add_argument("--verbose", action="store_true")
     ci_parser.add_argument("--quiet", action="store_true", help="no per-case progress output")
 
@@ -1081,6 +1262,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     cp = sub.add_parser("cp", help="run the reference charge point against an external CSMS")
     cp.add_argument("--url", required=True)
+    cp.add_argument(
+        "--protocol",
+        default="2.0.1",
+        choices=["2.0.1", "2.1"],
+        help="the OCPP-J subprotocol the station dials with (default 2.0.1)",
+    )
     cp.add_argument("--identity", default="CP001")
     cp.add_argument(
         "--rig-port",
@@ -1090,6 +1277,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="also serve the action API on this port, so cases that need a physical action can run",
     )
     cp.add_argument("--hold", type=float, default=5.0)
+    cp.add_argument(
+        "--connectors",
+        default=None,
+        metavar="EVSE:CONNECTOR,...",
+        help="the connectors this station has, such as 1:1,1:2,2:1 (default: the two on evse 1)",
+    )
+    cp.add_argument(
+        "--boot-connector-status",
+        default=None,
+        choices=["Available", "Unavailable"],
+        help="the status the station reports for its connectors when it boots",
+    )
     cp.add_argument("--auto-heartbeat", action="store_true", help="send periodic Heartbeats like a real charge point")
     cp.add_argument("--interval", type=int, default=300, help="heartbeat interval in seconds")
     cp.add_argument("--retry", type=float, default=30.0, help="seconds to keep retrying the connection")

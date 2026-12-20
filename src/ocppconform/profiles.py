@@ -25,6 +25,11 @@ MATRIX_PATHS = {
 MANDATORY = "M"
 CONDITIONAL = "C"
 
+#: The role this suite tests. A Part 5 row carries a flag per role, and the two disagree
+#: for some cases (TC_F_01 is conditional for the station and mandatory for the CSMS), so
+#: a report has to say which one it is quoting.
+ROLE = "charging_station"
+
 
 def matrix(protocol: str) -> dict | None:
     """The Part 5 matrix for a protocol, or None when that document has no matrix here."""
@@ -86,6 +91,134 @@ def summary(protocol: str, registered: list[str], passed: list[str]) -> dict | N
         "mandatory_implemented": sum(1 for case_id in mandatory_ids if case_id in have),
         "mandatory_passed": sum(1 for case_id in mandatory_ids if case_id in green),
         "profiles": rows,
+    }
+
+
+def _rows_by_case(data: dict) -> dict[str, list[dict]]:
+    """The matrix's rows keyed by bare case id, keeping only rows a profile requires."""
+    out: dict[str, list[dict]] = {}
+    for row in data.get("rows") or []:
+        if (row.get("cs") or "").strip() in (MANDATORY, CONDITIONAL):
+            out.setdefault(row.get("id") or "", []).append(row)
+    return out
+
+
+def _obligation_of(rows: list[dict] | None) -> dict:
+    if not rows:
+        return {"role": ROLE, "requirement": None, "profiles": []}
+    listed = [
+        {"profile": row.get("profile") or "", "requirement": (row.get("cs") or "").strip()}
+        for row in rows
+    ]
+    requirement = MANDATORY if any(item["requirement"] == MANDATORY for item in listed) else CONDITIONAL
+    return {"role": ROLE, "requirement": requirement, "profiles": listed}
+
+
+def obligation(protocol: str, case_id: str) -> dict | None:
+    """What Part 5 makes of one case for the role this suite tests.
+
+    The station's flag is the one reported, never the CSMS's: TC_F_01 is ``C`` for the
+    station and ``M`` for the CSMS, and a station suite that reported ``M`` would be
+    holding a station to the backend's obligation. A case a profile does not mention gets
+    ``requirement: None`` rather than a default, so a caller can name it instead of
+    counting it as mandatory.
+
+    ``None`` means this protocol has no matrix here (1.6), not that the case is missing.
+    """
+    data = matrix(protocol)
+    if data is None:
+        return None
+    return _obligation_of(_rows_by_case(data).get(_bare(case_id)))
+
+
+def obligations_for(protocol: str, case_ids: list[str]) -> dict[str, dict] | None:
+    """The obligation of each case id, reading the matrix once instead of once per case."""
+    data = matrix(protocol)
+    if data is None:
+        return None
+    rows = _rows_by_case(data)
+    return {case_id: _obligation_of(rows.get(_bare(case_id))) for case_id in case_ids}
+
+
+def label(obligation_: dict | None) -> str:
+    """``M (Core)``, ``C (Core, Smart Charging)``, ``not in Part 5``, or empty for no matrix."""
+    if obligation_ is None:
+        return ""
+    requirement = obligation_.get("requirement")
+    if requirement is None:
+        return "not in Part 5"
+    names = sorted({item["profile"] for item in obligation_.get("profiles") or [] if item.get("profile")})
+    return f"{requirement} ({', '.join(names)})" if names else requirement
+
+
+def by_obligation(protocol: str, cases: list, left_out: list[str] = ()) -> dict | None:
+    """Red split by what Part 5 makes of each case, so a gate can be set on the mandatory ones.
+
+    ``cases`` are results carrying ``case.id`` and ``status``; ``left_out`` are the ids a
+    capability declaration did not owe, which never reach a result. A red case is a failure
+    or an error: a skip is not red, and a case that did not run - skipped or left out - is
+    counted apart because it is untested rather than failed. Cases no profile lists are
+    named, never folded into either count, so a matrix gap cannot pass for an obligation.
+    """
+    data = matrix(protocol)
+    if data is None:
+        return None
+    rows = _rows_by_case(data)
+    buckets = {
+        MANDATORY: {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "left_out": 0},
+        CONDITIONAL: {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "left_out": 0},
+        "none": {
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "errors": 0,
+            "skipped": 0,
+            "left_out": 0,
+            "cases": [],
+        },
+    }
+    for result in cases:
+        found = _obligation_of(rows.get(_bare(result.case.id)))
+        requirement = found.get("requirement") or "none"
+        bucket = buckets[requirement]
+        bucket["total"] += 1
+        status = getattr(result, "status", "")
+        if status == "pass":
+            bucket["passed"] += 1
+        elif status == "skip":
+            bucket["skipped"] += 1
+        elif status == "error":
+            bucket["errors"] += 1
+        elif status == "fail":
+            bucket["failed"] += 1
+        if requirement == "none":
+            bucket["cases"].append(result.case.id)
+    for case_id in left_out:
+        found = _obligation_of(rows.get(_bare(case_id)))
+        requirement = found.get("requirement") or "none"
+        bucket = buckets[requirement]
+        bucket["left_out"] += 1
+        if requirement == MANDATORY:
+            # Two different facts hide behind one count: a case mandatory in Core, which no
+            # declaration may leave out, and one mandatory only in a profile the declaration
+            # does not claim, which is the legitimate kind.
+            if any(
+                row["profile"] == "Core" and row["requirement"] == MANDATORY
+                for row in found.get("profiles") or []
+            ):
+                bucket["left_out_core_mandatory"] = bucket.get("left_out_core_mandatory", 0) + 1
+            else:
+                bucket["left_out_unclaimed_profile"] = bucket.get("left_out_unclaimed_profile", 0) + 1
+        if requirement == "none":
+            bucket["cases"].append(case_id)
+    for bucket in buckets.values():
+        bucket["red"] = bucket["failed"] + bucket["errors"]
+    return {
+        "role": ROLE,
+        "document": data.get("document", ""),
+        "mandatory": buckets[MANDATORY],
+        "conditional": buckets[CONDITIONAL],
+        "not_in_part5": buckets["none"],
     }
 
 

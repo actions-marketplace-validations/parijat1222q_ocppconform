@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import tls, x509
+from .. import certissue, tls, x509
 from ..cases import _common as common
 from ..cases.a_edition4 import run_a_12_cs
 from ..case import CaseContext
 from ..faults import FaultSpec
+from ..netprofile import RESERVED_SLOT, leave_slot_usable
 from ..tls import ServerOptions
 from . import case21
 from ._schema_checks import check_station_payloads
@@ -22,6 +23,33 @@ from ._schema_checks import check_station_payloads
 BLOCK = "A"
 
 NEW_PASSWORD = "ocppconform-NewPass-2026"
+
+#: How long a station may take to reboot and dial in again. A station that resets on a
+#: RemoteReset takes tens of seconds, not the six this suite used to allow.
+REBOOT_WINDOW_S = 120.0
+
+#: A case that waits out a reboot has to be allowed to finish after it.
+REBOOT_CASE_TIMEOUT_S = REBOOT_WINDOW_S + 60.0
+
+#: The key strength a certificate has to reach, by family; the 2.0.1 rule, because the
+#: 2.1 document keeps it. See the note in cases/a_security.py.
+MIN_RSA_KEY_BITS = 2048
+MIN_EC_KEY_BITS = 256
+
+
+def key_is_strong(key_type: str, key_bits: int) -> bool:
+    """True when a key of this family and length meets the strength the suite requires."""
+    if key_type == "RSA":
+        return key_bits >= MIN_RSA_KEY_BITS
+    if key_type == "EC":
+        return key_bits >= MIN_EC_KEY_BITS
+    return False
+
+#: TC_A_23_CS configures CertSigningWaitMinimum 1s and CertSigningRepeatTimes 2, so the
+#: second retry comes after 1 + 2 seconds: the budget the case waits for that third
+#: request, long enough for a loaded machine and bounded so a station that never retries
+#: fails instead of hanging the run.
+SIGN_RETRY_BUDGET_S = 4.0
 
 
 def _session_tls(ctx: CaseContext):
@@ -108,21 +136,61 @@ def _csr_is_acceptable(ctx: CaseContext, label: str) -> bool:
         return False
     ctx.check(f"{label}: the csr field holds a PEM certificate signing request", True)
     ctx.check(
-        f"{label}: the CSR public key is at least 2048 bits",
-        csr.key_bits >= 2048,
+        f"{label}: the CSR public key meets the strength the document asks for",
+        key_is_strong(csr.key_type, csr.key_bits),
         f"key is {csr.key_type} {csr.key_bits} bits",
     )
     return True
 
-def _install_root(ctx: CaseContext) -> None:
-    ctx.cp.installed.setdefault("CSMSRootCertificate", []).append(
-        x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+async def _install_root(ctx: CaseContext) -> None:
+    """Put the CSMS root this suite's listeners are configured with into the station.
+
+    Against the reference station that is a write to its own store. Against a station that
+    dialled in it is InstallCertificate, the only way a CSMS can put a root anywhere - and the
+    case needs the station to trust root-ca-1.pem before it can ask it to move to a TLS profile
+    whose listener presents a chain from it.
+
+    A station that refuses the install is not failed here: it may already hold that root. What
+    is checked is whether it has it afterwards, asked over the wire, and a station that neither
+    took it nor holds it skips with that reason rather than going on to fail the TLS reconnect
+    for a cause the case could not set up.
+    """
+    root = x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+    if not getattr(ctx.cp, "external", False):
+        ctx.cp.installed.setdefault("CSMSRootCertificate", []).append(root)
+        return
+    pem = (tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8")
+    response = await ctx.send(
+        "InstallCertificate", {"certificateType": "CSMSRootCertificate", "certificate": pem}
     )
+    if response.get("status") == "Accepted":
+        return
+    listed = await common.installed_certificate_serials(ctx, "CSMSRootCertificate")
+    if str(root.serial).upper() in listed:
+        return
+    ctx.skip(
+        f"the station answered {response.get('status')} to InstallCertificate of the CSMS root this "
+        "case needs, and does not list it among its CSMS roots: the profile upgrade cannot be set "
+        "up against this station"
+    )
+
+#: How long a station may take to answer TriggerMessage(SignChargingStationCertificate)
+#: with a SignCertificateRequest. The request is the station's own, made after it has
+#: processed the trigger, so a fixed sleep is a race: a loaded station that answers in a
+#: second was reported as never sending a CSR at all.
+CSR_WINDOW_S = 5.0
+
+
+async def _wait_for_csr(ctx: CaseContext, count: int = 1, timeout: float = CSR_WINDOW_S) -> bool:
+    """Wait until the station has sent ``count`` SignCertificateRequest(s), or give up."""
+    return await ctx.wait_until(lambda: len(ctx.cp_calls("SignCertificate")) >= count, timeout=timeout)
+
 
 async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
     response = await ctx.send("TriggerMessage", {"requestedMessage": "SignChargingStationCertificate"})
     ctx.check_equal(f"{label}: TriggerMessageResponse.status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.2)
+    # The CSR follows the accepted trigger; wait for it instead of sleeping and hoping.
+    await _wait_for_csr(ctx)
     return response
 
 
@@ -308,7 +376,7 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
     assertions=(
         "the TLS handshake completes with a client certificate presented",
         "the client certificate commonName is the charging station serial number",
-        "the client certificate key is at least 2048 bits",
+        "the client certificate key meets the strength the document asks for",
         "the client certificate is inside its validity window",
         "the boot on that connection is accepted",
     ),
@@ -340,8 +408,8 @@ async def tc_a_07_cs(ctx: CaseContext) -> None:
         ctx.cp.cfg.identity,
     )
     ctx.check(
-        "the client certificate key is at least 2048 bits",
-        cert.key_bits >= 2048,
+        "the client certificate key meets the strength the document asks for",
+        key_is_strong(cert.key_type, cert.key_bits),
         f"key is {cert.key_type} {cert.key_bits} bits",
     )
     ctx.check("the client certificate is inside its validity window", cert.valid_at(), f"valid until {cert.not_after}")
@@ -368,6 +436,7 @@ async def tc_a_07_cs(ctx: CaseContext) -> None:
         "the username is still the identity in the URL",
         "the boot on the new connection is accepted",
     ),
+    timeout=REBOOT_CASE_TIMEOUT_S,
     fault=FaultSpec(
         name="password_change_no_reconnect",
         description="Accepts the new BasicAuthPassword but keeps the old connection instead of reconnecting with it.",
@@ -385,11 +454,23 @@ async def tc_a_09_cs(ctx: CaseContext) -> None:
         status in ("Accepted", "RebootRequired"),
         f"attributeStatus={status}",
     )
+    if status == "RebootRequired":
+        # A station that answers RebootRequired will not use the new password until it
+        # reboots, and waiting for a reboot nobody asked for is not a step of the case:
+        # the station is told to reset, and the reconnect is what is measured.
+        ctx.note("the station answered RebootRequired, so a Reset is sent before the reconnect is expected")
+        answer = await ctx.send("Reset", {"type": "Immediate"})
+        if answer.get("status") != "Accepted":
+            ctx.note(f"the station answered Reset with {answer.get('status')!r}")
     try:
-        session = await ctx.csms.wait_for_cp(timeout=6.0, after=before)
+        session = await ctx.csms.wait_for_cp(timeout=REBOOT_WINDOW_S, after=before)
     except Exception:  # noqa: BLE001 - reported as a check below
         session = None
-    ctx.check("the charge point opens a new WebSocket upgrade", session is not None, "no reconnect within 6s")
+    ctx.check(
+        "the charge point opens a new WebSocket upgrade",
+        session is not None,
+        f"no reconnect within {REBOOT_WINDOW_S:g}s",
+    )
     if session is None:
         return
     ctx.check_equal("the new upgrade authenticates with the new password", session.basic_auth.password, NEW_PASSWORD)
@@ -415,9 +496,10 @@ async def tc_a_09_cs(ctx: CaseContext) -> None:
     assertions=(
         "SetVariablesResponse.attributeStatus is Rejected for a 10-character password",
         "the charge point reconnects after a reset",
-        "the new connection still uses the configured password",
+        "the new connection still uses the password the station was configured with",
         "the boot on that connection is accepted",
     ),
+    timeout=REBOOT_CASE_TIMEOUT_S,
     fault=FaultSpec(
         name="password_short_accepted",
         description="Accepts a BasicAuthPassword shorter than the 16 characters the specification requires.",
@@ -427,7 +509,15 @@ async def tc_a_09_cs(ctx: CaseContext) -> None:
 )
 async def tc_a_10_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    old_password = ctx.cp.cfg.basic_auth_password
+    # The password is the station's own, not the suite's default: the only place it is
+    # visible here is the connection the station just made.
+    first_session = ctx.csms.session
+    old_password = first_session.basic_auth.password if first_session is not None else None
+    if not old_password:
+        ctx.skip(
+            "the station connected without HTTP Basic credentials, so there is no password "
+            "to compare the new connection against"
+        )
     before = ctx.csms.connection_count
     results = await common.set_variables(ctx, [("SecurityCtrlr", "BasicAuthPassword", "short-pass")])
     status = results[0].get("attributeStatus") if results else None
@@ -435,13 +525,21 @@ async def tc_a_10_cs(ctx: CaseContext) -> None:
 
     await ctx.send("Reset", {"type": "Immediate"})
     try:
-        session = await ctx.csms.wait_for_cp(timeout=6.0, after=before)
+        session = await ctx.csms.wait_for_cp(timeout=REBOOT_WINDOW_S, after=before)
     except Exception:  # noqa: BLE001
         session = None
-    ctx.check("the charge point reconnects after a reset", session is not None, "no reconnect within 6s")
+    ctx.check(
+        "the charge point reconnects after a reset",
+        session is not None,
+        f"no reconnect within {REBOOT_WINDOW_S:g}s",
+    )
     if session is None:
         return
-    ctx.check_equal("the new connection still uses the configured password", session.basic_auth.password, old_password)
+    ctx.check_equal(
+        "the new connection still uses the password the station was configured with",
+        session.basic_auth.password,
+        old_password,
+    )
     await ctx.settle(0.3)
     ctx.check_equal("the boot on that connection is accepted", ctx.cp.registration_status, "Accepted")
     check_station_payloads(ctx, "tc_a_10_cs")
@@ -464,19 +562,62 @@ def _csr_is_acceptable(ctx: CaseContext, label: str) -> bool:
         return False
     ctx.check(f"{label}: the csr field holds a PEM certificate signing request", True)
     ctx.check(
-        f"{label}: the CSR public key is at least 2048 bits",
-        csr.key_bits >= 2048,
+        f"{label}: the CSR public key meets the strength the document asks for",
+        key_is_strong(csr.key_type, csr.key_bits),
         f"key is {csr.key_type} {csr.key_bits} bits",
     )
     return True
 
 
+#: How long a station may take to answer TriggerMessage(SignChargingStationCertificate)
+#: with a SignCertificateRequest. The request is the station's own, made after it has
+#: processed the trigger, so a fixed sleep is a race: a loaded station that answers in a
+#: second was reported as never sending a CSR at all.
+CSR_WINDOW_S = 5.0
+
+
+async def _wait_for_csr(ctx: CaseContext, count: int = 1, timeout: float = CSR_WINDOW_S) -> bool:
+    """Wait until the station has sent ``count`` SignCertificateRequest(s), or give up."""
+    return await ctx.wait_until(lambda: len(ctx.cp_calls("SignCertificate")) >= count, timeout=timeout)
+
+
 async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
     response = await ctx.send("TriggerMessage", {"requestedMessage": "SignChargingStationCertificate"})
     ctx.check_equal(f"{label}: TriggerMessageResponse.status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.2)
+    # The CSR follows the accepted trigger; wait for it instead of sleeping and hoping.
+    await _wait_for_csr(ctx)
     return response
 
+
+
+def _signed_chain(ctx: CaseContext, label: str) -> str | None:
+    """A chain for the CSR the station sent, signed by the root the case installed.
+
+    A station checks that the certificate answers the request it made, and a conformant
+    one rejects a chain whose key is not the CSR's key. The fixtures ship a certificate
+    for the reference station's own CSR, so sending one of those answers a request no real
+    station made; the suite signs what actually arrived instead.
+    """
+    requests = ctx.cp_calls("SignCertificate")
+    csr_text = (requests[-1].payload or {}).get("csr") if requests else None
+    if not csr_text:
+        ctx.fail(f"{label}: the CSR the station sent is answered", "no SignCertificateRequest on the wire")
+        return None
+    ca_certificate = (tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8")
+    ca_key = (tls.CERT_DIR / "root-ca-1.key").read_text(encoding="utf-8")
+    try:
+        chain = certissue.certificate_for_csr(csr_text, ca_certificate, ca_key)
+        csr_key = certissue.csr_parts(csr_text)[1]
+    except (x509.X509Error, ValueError) as exc:
+        ctx.skip(f"{label}: the suite could not issue a certificate for the station's CSR: {exc}")
+        return None
+    leaf = x509.first_certificate(chain)
+    ctx.check(
+        f"{label}: the certificate answers the CSR the station sent",
+        leaf.spki == csr_key,
+        f"the certificate holds a {leaf.key_type} key of {leaf.key_bits} bits that is not the CSR's",
+    )
+    return chain
 
 
 @case21(
@@ -488,7 +629,8 @@ async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
     preconditions="security profile 3",
     assertions=(
         "TriggerMessageResponse.status is Accepted",
-        "SignCertificateRequest follows with a PEM CSR of at least 2048 bits",
+        "SignCertificateRequest follows with a PEM CSR whose key meets the strength the document asks for",
+        "the certificate answers the CSR the station sent",
         "CertificateSignedResponse.status is Accepted for a chain from the installed root",
         "the certificate is stored as ChargingStationCertificate",
     ),
@@ -506,10 +648,11 @@ async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
 async def tc_a_11_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _trigger_sign_certificate(ctx, "A11")
-    await ctx.settle(0.2)
     if not _csr_is_acceptable(ctx, "A11"):
         return
-    chain = (tls.CERT_DIR / "chain-valid.pem").read_text(encoding="utf-8")
+    chain = _signed_chain(ctx, "A11")
+    if chain is None:
+        return
     response = await ctx.send(
         "CertificateSigned", {"certificateChain": chain, "certificateType": "ChargingStationCertificate"}
     )
@@ -550,7 +693,6 @@ async def tc_a_11_cs(ctx: CaseContext) -> None:
 async def tc_a_14_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _trigger_sign_certificate(ctx, "A14")
-    await ctx.settle(0.2)
     if not _csr_is_acceptable(ctx, "A14"):
         return
     chain = (tls.CERT_DIR / "chain-untrusted.pem").read_text(encoding="utf-8")
@@ -616,6 +758,39 @@ async def tc_a_15_cs(ctx: CaseContext) -> None:
 
 
 
+def _station_identity(ctx: CaseContext) -> str:
+    """The identity the station connected with, or the configured one before it has.
+
+    A profile this suite installs points the station at a URL, and that URL has to name the
+    station itself: "/CP001" is the reference station's identity, and a station with any
+    other identity would be told to reconnect as somebody else.
+    """
+    session = ctx.csms.session
+    if session is not None and session.identity:
+        return session.identity
+    return ctx.cp.cfg.identity
+
+
+async def _network_slots(ctx: CaseContext) -> tuple[int, int]:
+    """The network configuration slot in use, and the one this suite may write.
+
+    A case that installs a profile writes the slot this suite reserves (see
+    :mod:`ocppconform.netprofile`), never slot 2: there is no message that reads a profile
+    back, so anything written to a station's own spare slot is permanent, and slot 2 is the
+    alternate or backup CSMS profile on many real charge points. The priority still names
+    the active slot as well, because a case that changes the priority is asking the station
+    to reconfigure what it is running on. The active slot is read from the station, with the
+    device model's default of 1 as the fallback for a station that will not say.
+    """
+    reported = await common.get_variable(ctx, "OCPPCommCtrlr", "ActiveNetworkProfile")
+    try:
+        active = int((reported or {}).get("attributeValue") or 1)
+    except (TypeError, ValueError):
+        active = 1
+    reserved = RESERVED_SLOT if active != RESERVED_SLOT else RESERVED_SLOT - 1
+    return active, reserved
+
+
 @case21(
     id="TC_A_19_CS",
     block=BLOCK,
@@ -639,14 +814,17 @@ async def tc_a_15_cs(ctx: CaseContext) -> None:
 )
 async def tc_a_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _install_root(ctx)
+    await _install_root(ctx)
     tls_listener = await ctx.csms.add_listener(tls_options=ServerOptions())
+    identity = _station_identity(ctx)
+    active_slot, new_slot = await _network_slots(ctx)
     before = ctx.csms.connection_count
     profile = {
-        "configurationSlot": 2,
+        "configurationSlot": new_slot,
         "connectionData": {
+            "ocppTransport": "JSON",
             "messageTimeout": 30,
-            "ocppCsmsUrl": f"{tls_listener.url}/CP001",
+            "ocppCsmsUrl": f"{tls_listener.url}/{identity}",
             "securityProfile": 2,
             "ocppInterface": "Wired0",
             "ocppVersion": "OCPP20",
@@ -654,7 +832,7 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
     }
     response = await ctx.send("SetNetworkProfile", profile)
     ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
-    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])
     status = results[0].get("attributeStatus") if results else None
     ctx.check(
         "SetVariablesResponse.attributeStatus is Accepted or RebootRequired",
@@ -681,10 +859,13 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
     value = (priority or {}).get("attributeValue") or ""
     ctx.check(
         "NetworkConfigurationPriority no longer contains the old slot",
-        "1" not in [part.strip() for part in value.split(",")],
+        str(active_slot) not in [part.strip() for part in value.split(",")],
         f"NetworkConfigurationPriority={value!r}",
     )
     check_station_payloads(ctx, "tc_a_19_cs")
+    # The slot this case wrote cannot be read back, so it cannot be restored; leave it
+    # pointing at the CSMS the station is connected to rather than at a listener that is gone.
+    await leave_slot_usable(ctx)
 
 
 
@@ -710,14 +891,17 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
 async def tc_a_20_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     tls_listener = await ctx.csms.add_listener(tls_options=ServerOptions())
+    identity = _station_identity(ctx)
+    active_slot, new_slot = await _network_slots(ctx)
     before = ctx.csms.connection_count
     response = await ctx.send(
         "SetNetworkProfile",
         {
-            "configurationSlot": 2,
+            "configurationSlot": new_slot,
             "connectionData": {
+                "ocppTransport": "JSON",
                 "messageTimeout": 30,
-                "ocppCsmsUrl": f"{tls_listener.url}/CP001",
+                "ocppCsmsUrl": f"{tls_listener.url}/{identity}",
                 "securityProfile": 2,
                 "ocppInterface": "Wired0",
                 "ocppVersion": "OCPP20",
@@ -725,7 +909,7 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
-    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])
     status = results[0].get("attributeStatus") if results else None
     ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for the new priority", status, "Rejected")
     await ctx.settle(0.4)
@@ -735,6 +919,9 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
         before,
     )
     check_station_payloads(ctx, "tc_a_20_cs")
+    # The slot this case wrote cannot be read back, so it cannot be restored; leave it
+    # pointing at the CSMS the station is connected to rather than at a listener that is gone.
+    await leave_slot_usable(ctx)
 
 
 
@@ -759,18 +946,21 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
 )
 async def tc_a_21_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _install_root(ctx)
+    await _install_root(ctx)
     tls_listener = await ctx.csms.add_listener(
         tls_options=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem")
     )
+    identity = _station_identity(ctx)
+    active_slot, new_slot = await _network_slots(ctx)
     before = ctx.csms.connection_count
     response = await ctx.send(
         "SetNetworkProfile",
         {
-            "configurationSlot": 2,
+            "configurationSlot": new_slot,
             "connectionData": {
+                "ocppTransport": "JSON",
                 "messageTimeout": 30,
-                "ocppCsmsUrl": f"{tls_listener.url}/CP001",
+                "ocppCsmsUrl": f"{tls_listener.url}/{identity}",
                 "securityProfile": 3,
                 "ocppInterface": "Wired0",
                 "ocppVersion": "OCPP20",
@@ -778,7 +968,7 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
-    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])
     status = results[0].get("attributeStatus") if results else None
     ctx.check_equal(
         "SetVariablesResponse.attributeStatus is Rejected for the security profile 3 slot", status, "Rejected"
@@ -786,6 +976,9 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
     await ctx.settle(0.4)
     ctx.check_equal("the charge point keeps its current connection", ctx.csms.connection_count, before)
     check_station_payloads(ctx, "tc_a_21_cs")
+    # The slot this case wrote cannot be read back, so it cannot be restored; leave it
+    # pointing at the CSMS the station is connected to rather than at a listener that is gone.
+    await leave_slot_usable(ctx)
 
 
 
@@ -813,14 +1006,17 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
 async def tc_a_22_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     plain = await ctx.csms.add_listener()
+    identity = _station_identity(ctx)
+    active_slot, new_slot = await _network_slots(ctx)
     before = ctx.csms.connection_count
     response = await ctx.send(
         "SetNetworkProfile",
         {
-            "configurationSlot": 2,
+            "configurationSlot": new_slot,
             "connectionData": {
+                "ocppTransport": "JSON",
                 "messageTimeout": 30,
-                "ocppCsmsUrl": f"{plain.url}/CP001",
+                "ocppCsmsUrl": f"{plain.url}/{identity}",
                 "securityProfile": 1,
                 "ocppInterface": "Wired0",
                 "ocppVersion": "OCPP20",
@@ -828,12 +1024,15 @@ async def tc_a_22_cs(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
-    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])
     status = results[0].get("attributeStatus") if results else None
     ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for a lower security profile", status, "Rejected")
     await ctx.settle(0.4)
     ctx.check_equal("the charge point keeps its current connection", ctx.csms.connection_count, before)
     check_station_payloads(ctx, "tc_a_22_cs")
+    # The slot this case wrote cannot be read back, so it cannot be restored; leave it
+    # pointing at the CSMS the station is connected to rather than at a listener that is gone.
+    await leave_slot_usable(ctx)
 
 
 
@@ -847,7 +1046,9 @@ async def tc_a_22_cs(ctx: CaseContext) -> None:
     assertions=(
         "TriggerMessageResponse.status is Accepted",
         "the first SignCertificateRequest is followed by a retry after CertSigningWaitMinimum",
-        "the retry after the second wait follows the doubling rule",
+        "a third SignCertificateRequest follows the second wait",
+        "the second wait is twice the first",
+        "the certificate answers the CSR the station sent",
         "CertificateSignedResponse.status is Accepted once the CSMS finally answers",
     ),
     csms_tls=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem"),
@@ -868,27 +1069,34 @@ async def tc_a_22_cs(ctx: CaseContext) -> None:
 async def tc_a_23_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _trigger_sign_certificate(ctx, "A23")
-    await ctx.settle(2.6)
+    # CertSigningRepeatTimes is 2 and the wait doubles, so the third request is the one
+    # that shows the schedule: wait for it, or for the budget to run out.
+    await ctx.wait_until(
+        lambda: len(ctx.cp_calls("SignCertificate")) >= 3,
+        timeout=SIGN_RETRY_BUDGET_S,
+    )
     requests = ctx.cp_calls("SignCertificate")
     ctx.check(
         "the first SignCertificateRequest is followed by a retry after CertSigningWaitMinimum",
         len(requests) >= 2,
         f"{len(requests)} SignCertificateRequest(s) seen",
     )
-    if len(requests) >= 2:
-        gap = requests[1].t - requests[0].t
+    ctx.check(
+        "a third SignCertificateRequest follows the second wait",
+        len(requests) >= 3,
+        f"{len(requests)} SignCertificateRequest(s) seen, CertSigningRepeatTimes is 2",
+    )
+    if len(requests) >= 3:
+        first_gap = requests[1].t - requests[0].t
+        second_gap = requests[2].t - requests[1].t
         ctx.check(
-            "the retry after the second wait follows the doubling rule",
-            gap >= 0.9,
-            f"first retry came after {gap:.2f}s, CertSigningWaitMinimum is 1s",
+            "the second wait is twice the first",
+            first_gap >= 0.9 and second_gap >= 1.8 and second_gap > first_gap * 1.5,
+            f"first wait {first_gap:.2f}s, second wait {second_gap:.2f}s, CertSigningWaitMinimum is 1s",
         )
-    if requests:
-        ctx.check(
-            "the resend is not earlier than the configured wait",
-            (requests[-1].t - requests[0].t) >= 0.9,
-            f"last retry after {requests[-1].t - requests[0].t:.2f}s",
-        )
-    chain = (tls.CERT_DIR / "chain-valid.pem").read_text(encoding="utf-8")
+    chain = _signed_chain(ctx, "A23")
+    if chain is None:
+        return
     response = await ctx.send(
         "CertificateSigned", {"certificateChain": chain, "certificateType": "ChargingStationCertificate"}
     )
@@ -979,9 +1187,36 @@ async def tc_a_112_cs(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 # Security profile upgrade (A19 to A22)
 # ---------------------------------------------------------------------------
-def _install_root(ctx: CaseContext) -> None:
-    ctx.cp.installed.setdefault("CSMSRootCertificate", []).append(
-        x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+async def _install_root(ctx: CaseContext) -> None:
+    """Put the CSMS root this suite's listeners are configured with into the station.
+
+    Against the reference station that is a write to its own store. Against a station that
+    dialled in it is InstallCertificate, the only way a CSMS can put a root anywhere - and the
+    case needs the station to trust root-ca-1.pem before it can ask it to move to a TLS profile
+    whose listener presents a chain from it.
+
+    A station that refuses the install is not failed here: it may already hold that root. What
+    is checked is whether it has it afterwards, asked over the wire, and a station that neither
+    took it nor holds it skips with that reason rather than going on to fail the TLS reconnect
+    for a cause the case could not set up.
+    """
+    root = x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+    if not getattr(ctx.cp, "external", False):
+        ctx.cp.installed.setdefault("CSMSRootCertificate", []).append(root)
+        return
+    pem = (tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8")
+    response = await ctx.send(
+        "InstallCertificate", {"certificateType": "CSMSRootCertificate", "certificate": pem}
+    )
+    if response.get("status") == "Accepted":
+        return
+    listed = await common.installed_certificate_serials(ctx, "CSMSRootCertificate")
+    if str(root.serial).upper() in listed:
+        return
+    ctx.skip(
+        f"the station answered {response.get('status')} to InstallCertificate of the CSMS root this "
+        "case needs, and does not list it among its CSMS roots: the profile upgrade cannot be set "
+        "up against this station"
     )
 
 

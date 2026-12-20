@@ -24,7 +24,7 @@ DOC = "Part 6 (2023-06-30)"
     title="Remote start transaction with charging profile - Ignore chargingProfile",
     part6=f"{DOC} Table 189, TC_K_38_CS",
     purpose="A remote start that carries a TxProfile is accepted, authorized and reported as a remote start.",
-    requirements="K01.FR.01",
+    requirements="F01.FR.12",
     preconditions="State is EVConnectedPreSession",
     assertions=(
         "RequestStartTransactionResponse status is Accepted",
@@ -151,7 +151,7 @@ async def tc_k_15_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_52_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    ctx.cp.generate_external_constraint(8.0)
+    await ctx.cp.generate_external_constraint(8.0)
     await ctx.settle(0.3)
     response = await ctx.send(
         "GetChargingProfiles",

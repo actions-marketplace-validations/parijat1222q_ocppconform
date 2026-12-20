@@ -75,6 +75,42 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("station", "model", "ReferenceCP", "Model reported in BootNotification."),
     Setting("station", "serial_number", "SN-0001", "SerialNumber reported in BootNotification."),
     Setting("station", "firmware_version", "1.0.0", "FirmwareVersion reported in BootNotification."),
+    Setting(
+        "station",
+        "firmware_location",
+        "ftp://firmware.example/cp.bin",
+        "Location an UpdateFirmware names. The default is a host that does not exist: the "
+        "simulated suite never downloads anything. A rig must set this to a URL its station "
+        "can reach, or the station is right to refuse the update and TC_F_19_CS tests only "
+        "the FirmwareStatusNotification trigger.",
+    ),
+    Setting(
+        "station",
+        "firmware_signing_certificate",
+        "PLACEHOLDER-not-a-certificate",
+        "signingCertificate an UpdateFirmware names, as a single-line PEM or a path to one. "
+        "The default is a placeholder no station can validate, and it is single-line so the "
+        "generated config template round-trips: a real PEM's newlines have to be written as "
+        "\\n escapes in that file. A rig must set this to a certificate its station trusts, "
+        "or the station is right to answer InvalidCertificate.",
+    ),
+    Setting(
+        "station",
+        "log_location",
+        "ftp://logs.example/CP001",
+        "remoteLocation TC_F_16_CS names in its GetLog. The default is a host that does not "
+        "exist: our own station reports UploadFailure after the Uploading it has already sent. "
+        "A rig must set this to a URL its station can upload to.",
+    ),
+    Setting(
+        "station",
+        "log_upload_seconds",
+        0.6,
+        "How long the station takes to upload a log, in seconds. TC_F_16_CS has to catch the "
+        "upload while it is running, so a station that uploads instantly cannot be tested by a "
+        "trigger; a rig whose station uploads in milliseconds sets its own value here.",
+        "float",
+    ),
     Setting("station", "connectors", [[1, 1], [1, 2]], "EVSE/connector pairs the station offers.", "pairs"),
     Setting(
         "station",
@@ -87,7 +123,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting(
         "station",
         "display_priorities",
-        ["AlwaysFront", "InFront", "Normal"],
+        ["AlwaysFront", "InFront", "NormalCycle"],
         "DisplayMessage priorities the display supports. Anything else is answered NotSupportedPriority.",
         "list",
     ),
@@ -180,6 +216,18 @@ SETTINGS: tuple[Setting, ...] = (
     # -- device model -----------------------------------------------------
     Setting("device_model", "variables", {}, "Device-model overrides as \"Component.Variable\" = \"value\".", "table"),
     # -- run --------------------------------------------------------------
+    Setting(
+        "run",
+        "part6_edition",
+        3,
+        "Which edition of the OCPP 2.0.1 Part 6 document a 2.0.1 run tests against: 3 "
+        "(FINAL, 2023-06-30) or 4 (2025-12-03). A 3 run executes the 2023-06-30 "
+        "charge-point case list; a 4 run executes the Edition 4 list, which retired "
+        "TC_B_08_CS and added the cases Edition 4 defines. A 1.6 or 2.1 run names its "
+        "own document and ignores this.",
+        "int",
+        ("3", "4"),
+    ),
     Setting(
         "run",
         "concurrency",
@@ -302,6 +350,10 @@ class Config:
             model=s["model"],
             serial_number=s["serial_number"],
             firmware_version=s["firmware_version"],
+            firmware_location=s["firmware_location"],
+            log_location=s["log_location"],
+            log_upload_seconds=float(s["log_upload_seconds"]),
+            firmware_signing_certificate=s["firmware_signing_certificate"],
             connectors=s["connectors"],
             connector_types=tuple(s["connector_types"]),
             display_priorities=tuple(s["display_priorities"]),

@@ -51,7 +51,17 @@ class ActionClient:
     base_url: str
     timeout: float = 10.0
 
-    def _call(self, method: str, path: str, payload: dict | None = None) -> dict:
+    async def _call(self, method: str, path: str, payload: dict | None = None) -> dict:
+        """Call the rig without blocking the loop.
+
+        The HTTP client underneath is urllib, which blocks. Run in the loop's own thread it
+        holds the loop for the length of the request, and a per-case budget cannot fire
+        while it does: asyncio can only cancel at an await point. Off the loop, a case
+        waiting on a rig that never answers is cut by its own budget.
+        """
+        return await asyncio.to_thread(self._call_blocking, method, path, payload)
+
+    def _call_blocking(self, method: str, path: str, payload: dict | None = None) -> dict:
         url = self.base_url.rstrip("/") + path
         data = json.dumps(payload).encode() if payload is not None else None
         request = urllib.request.Request(url, data=data, method=method)
@@ -74,32 +84,52 @@ class ActionClient:
             raise ActionFailed(f"the action API at {self.base_url} is unreachable: {exc.reason}") from None
 
     # ------------------------------------------------------------- actions
-    def state(self) -> dict:
-        return self._call("GET", "/state")
+    async def state(self) -> dict:
+        return await self._call("GET", "/state")
 
-    def cold_boot(self) -> dict:
-        return self._call("POST", "/cold-boot")
+    async def events(self) -> list[str]:
+        """The station's own event log, as the rig can report it."""
+        answer = await self._call("GET", "/events")
+        return list((answer or {}).get("events") or [])
 
-    def plug_in(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/plug-in")
+    async def cold_boot(self) -> dict:
+        return await self._call("POST", "/cold-boot")
 
-    def plug_out(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/plug-out")
+    async def plug_in(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/plug-in")
 
-    def present_token(self, token: str) -> dict:
-        return self._call("POST", "/tokens", {"token": token})
+    async def plug_out(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/plug-out")
 
-    def suspend_charging(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/suspend")
+    async def unplug(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/unplug")
 
-    def resume_charging(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/resume")
+    async def disconnect(self) -> dict:
+        return await self._call("POST", "/disconnect")
 
-    def enter_parking_bay(self, evse_id: int) -> dict:
-        return self._call("POST", f"/parking-bay/{evse_id}/enter")
+    async def local_generation(self, limit: float) -> dict:
+        return await self._call("POST", "/local-generation", {"limit": limit})
 
-    def leave_parking_bay(self, evse_id: int) -> dict:
-        return self._call("POST", f"/parking-bay/{evse_id}/leave")
+    async def external_constraint(self, limit: float) -> dict:
+        return await self._call("POST", "/external-constraint", {"limit": limit})
+
+    async def present_token(self, token: str) -> dict:
+        return await self._call("POST", "/tokens", {"token": token})
+
+    async def start_energy_transfer(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/start-energy-transfer")
+
+    async def suspend_charging(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/suspend")
+
+    async def resume_charging(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/resume")
+
+    async def enter_parking_bay(self, evse_id: int) -> dict:
+        return await self._call("POST", f"/parking-bay/{evse_id}/enter")
+
+    async def leave_parking_bay(self, evse_id: int) -> dict:
+        return await self._call("POST", f"/parking-bay/{evse_id}/leave")
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -124,6 +154,13 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             future = asyncio.run_coroutine_threadsafe(coro_factory(), loop)
             result = future.result(timeout=30)
+            # A station method that answers with a bare string is reporting the decision it
+            # made - present_token returns the status that settled the token - so the rig
+            # names it instead of dropping it. A case that reads a local refusal, which is one
+            # the CSMS never sees because no AuthorizeRequest was sent, has nothing else to go
+            # on.
+            if isinstance(result, str):
+                result = {"status": result}
             self._reply(200, {"done": True, **(result if isinstance(result, dict) else {})})
         except NotImplementedError as exc:
             self._reply(501, {"error": str(exc) or "this rig cannot do that action"})
@@ -137,6 +174,13 @@ class _Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length).decode() or "{}")
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's name
+        if self.path == "/events":
+            # What the station itself recorded, for the checks that read the station's own
+            # account of what it did. A CSMS cannot see those events, so a run against a real
+            # station has to ask the rig for them.
+            station = type(self).station
+            self._reply(200, {"events": list(getattr(station, "events", []))})
+            return
         if self.path == "/state":
             station = type(self).station
             self._reply(
@@ -180,12 +224,39 @@ class _Handler(BaseHTTPRequestHandler):
             if action == "plug-out":
                 self._run(lambda: station.unplug(evse_id, connector_id))
                 return
+            if action == "start-energy-transfer":
+                self._run(lambda: station.start_energy_transfer(evse_id, connector_id))
+                return
+            if action == "unplug":
+                self._run(lambda: station.unplug(evse_id, connector_id))
+                return
             if action == "suspend":
-                self._run(lambda: station.suspend_evse(evse_id, connector_id))
+                # The EV stops taking energy, so the state is SuspendedEV: Part 2 defines
+                # SuspendedEV as "the EVSE is offering energy but the EV is not taking any" and
+                # SuspendedEVSE as "the EVSE is not offering energy". Suspending the EVSE here
+                # made every case that asks for the EV side report the other actor's state.
+                self._run(lambda: station.suspend_ev(evse_id, connector_id))
                 return
             if action == "resume":
                 self._run(lambda: station.resume_evse(evse_id, connector_id))
                 return
+        if parts == ["disconnect"]:
+            self._run(lambda: station.disconnect())
+            return
+        if parts == ["local-generation"]:
+            limit = self._body().get("limit")
+            if limit is None:
+                self._reply(400, {"error": "a limit in watts is required"})
+                return
+            self._run(lambda: station.apply_local_generation(float(limit)))
+            return
+        if parts == ["external-constraint"]:
+            limit = self._body().get("limit")
+            if limit is None:
+                self._reply(400, {"error": "a limit in watts is required"})
+                return
+            self._run(lambda: station.generate_external_constraint(float(limit)))
+            return
         if len(parts) == 3 and parts[0] == "parking-bay":
             evse_id, action = int(parts[1]), parts[2]
             if action == "enter":

@@ -131,7 +131,7 @@ async def tc_e_51_cs_21(ctx: CaseContext) -> None:
         name='offline_events_not_queued_21',
         description='Drops the events produced while the connection was down.',
         expected_case='TC_E_40_CS',
-        expected_check='every flushed TransactionEventRequest is marked offline',
+        expected_check='every event in the flushed batch is marked offline',
         station_switch='offline_events_not_queued',
     ),
     configure=_TWINS['TC_E_40_CS'].configure,
@@ -836,13 +836,13 @@ async def tc_j_01_cs_21(ctx: CaseContext) -> None:
     requirements='J01.FR.01',
     preconditions='State is EnergyTransferStarted',
     assertions=(
-        'a MeterValuesRequest carries context Sample.Clock during the transaction',
+        'a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction',
     ),
     fault=FaultSpec(
         name='clock_aligned_wrong_context_21',
         description='Sends clock-aligned values with the wrong context.',
         expected_case='TC_J_02_CS',
-        expected_check='a MeterValuesRequest carries context Sample.Clock during the transaction',
+        expected_check='a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction',
         station_switch='clock_aligned_wrong_context',
     ),
     configure=_TWINS['TC_J_02_CS'].configure,
@@ -1409,7 +1409,7 @@ async def tc_n_35_cs_21(ctx: CaseContext) -> None:
     id='TC_N_32_CS',
     title='Clear Customer Information - Clear and no report',
     block='N',
-    purpose='Clearing without report sends no notification.',
+    purpose='Clearing without report sends no notification. The request sets clear true, so on a station that stores customer records this deletes them, and nothing in the suite puts them back.',
     requirements='N03.FR.01',
     preconditions='A transaction has taken place',
     assertions=(

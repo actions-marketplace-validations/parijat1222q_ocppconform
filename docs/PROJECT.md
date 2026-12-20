@@ -1,7 +1,7 @@
 # ocppconform - project definition
 
 Status: every charge-point case of the three documents the suite carries is
-implemented, and every one of the 1,108 declared faults is caught by the check it
+implemented, and every one of the 1,107 declared faults is caught by the check it
 names. The seven 2.1 cases that need minutes of real charging time are too slow for
 one sweep here, so each was run on its own, clean and then with its fault, and all
 seven pass. The counts per document are in the section below.
@@ -26,10 +26,12 @@ Everything from "Decisions taken" down is the record of what was decided on
 2026-12-15, before the 2.1 and 1.6 work. Where it describes what the suite does, the
 current state is:
 
-- Three documents, not one: OCPP 2.0.1 Part 6 with 424 cases in the registry (all 423
-  Edition 4 charge-point cases plus `TC_B_08_CS`, which Edition 4 no longer lists),
+- Three documents, not one: OCPP 2.0.1 Part 6 with 423 cases in the registry (all 422
+  Edition 4 charge-point cases plus `TC_B_08_CS`, which Edition 4 no longer lists; the
+  423rd Edition 4 case, `TC_N_63_CS`, needs a field only 2.1 defines and runs in the 2.1
+  list),
   OCPP 2.1 Part 6 Edition 2 with 577 cases, and the OCPP 1.6 OCTT document of 2026-02
-  with 107 cases. One injected fault per case, 1,108 in all.
+  with 107 cases. One injected fault per case, 1,107 in all.
 - Smart charging, ISO 15118 Plug and Charge, firmware management, diagnostics,
   security profiles 2 and 3, the offline queue and the reusable states are in. The
   "out of scope" list and the "next milestones" list below are history, not plans.
@@ -68,7 +70,7 @@ In:
 - per-case wire trace, both directions
 - JSON, Markdown and HTML reports
 - twenty-five injected faults at that point, each mapped to the assertion that must
-  catch it (1,108 now, one per case across the three documents)
+  catch it (1,107 now, one per case across the three documents)
 - external charge point mode: the suite hosts the mock CSMS and a charge point
   dials in over a real socket; cases that need a physical action or a cold boot
   are reported as skipped rather than faked

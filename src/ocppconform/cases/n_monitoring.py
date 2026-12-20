@@ -26,6 +26,25 @@ DOC = "OCPP 2.0.1 Part 6, Edition 4 (2025-12-03)"
 AVAILABILITY = "AvailabilityState"
 
 
+#: The monitoring level a station boots with, and the value the specification calls the
+#: default severity for a monitoring event. There is no message that reads the level a
+#: station had before a case set one, so a case cannot put the old level back; it ends by
+#: setting this one, which leaves the station in a known state instead of at whatever
+#: level the case happened to need.
+DEFAULT_MONITORING_LEVEL = 0
+
+
+async def _reset_monitoring_level(ctx: CaseContext) -> None:
+    """Leave the station at the default monitoring level.
+
+    SetMonitoringLevel has no counterpart that reads the level back, so the level a case
+    found cannot be restored. The default is the best available end state: it is what the
+    station boots with, and a case that leaves the level at 8 would otherwise hide every
+    event a later case expects.
+    """
+    await ctx.send("SetMonitoringLevel", {"severity": DEFAULT_MONITORING_LEVEL})
+
+
 def _n(case_id, title, purpose, requirements, assertions, fault, *, preconditions="", notes="", configure=None):
     return case(
         id=case_id,
@@ -376,7 +395,7 @@ async def run_n_06_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_16_CS",
     "Set Monitoring Level - Success",
-    "A monitoring level below a monitor's severity hides that monitor's event.",
+    "A monitoring level below a monitor's severity hides that monitor's event. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N05.FR.01, N05.FR.03",
     (
         "the monitor is active on the EVSE availability with severity 8",
@@ -421,16 +440,16 @@ async def run_n_16_cs(ctx: CaseContext) -> None:
         not evse_events,
         f"events={[(e.get('actualValue'), e.get('severity')) for e in evse_events]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
     "TC_N_17_CS",
     "Set Monitoring Level - Out of range",
-    "A severity above 9 is refused with ValueTooHigh and a negative one with ValueTooLow.",
+    "A severity above 9 is refused with ValueTooHigh. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N05.FR.02",
     (
         "severity 10 is rejected as too high",
-        "severity -1 is rejected as too low",
     ),
     FaultSpec(
         name="monitoring_level_out_of_range_accepted",
@@ -441,6 +460,13 @@ async def run_n_16_cs(ctx: CaseContext) -> None:
     preconditions="the station implements device model monitoring",
 )
 async def run_n_17_cs(ctx: CaseContext) -> None:
+    """Only the too-high half of N_17 runs here.
+
+    The specification's severity range is 0-9. The 2.1 schema states the minimum of 0;
+    this edition's schema leaves severity an unbounded integer, but a negative level is
+    outside the range the message defines all the same, so a case must not put one on the
+    wire: what a station does with it is undefined and proves nothing about conformance.
+    """
     await common.booted(ctx)
     high = await ctx.send("SetMonitoringLevel", {"severity": 10})
     ctx.check_equal("N17: severity 10 is rejected as too high", high.get("status"), "Rejected")
@@ -449,8 +475,7 @@ async def run_n_17_cs(ctx: CaseContext) -> None:
         (high.get("statusInfo") or {}).get("reasonCode") in (None, "ValueOutOfRange", "ValueTooHigh"),
         f"statusInfo={high.get('statusInfo')}",
     )
-    low = await ctx.send("SetMonitoringLevel", {"severity": -1})
-    ctx.check_equal("N17: severity -1 is rejected as too low", low.get("status"), "Rejected")
+    await _reset_monitoring_level(ctx)
 
 
 # ---------------------------------------------------------------------------
@@ -750,7 +775,7 @@ async def run_n_15_cs(ctx: CaseContext) -> None:
     "A monitor that exists is removed and the station no longer reports it.",
     "N06.FR.01",
     (
-        "ClearMonitoring answers Accepted for the monitor",
+        "ClearVariableMonitoring answers Accepted for the monitor",
         "the station no longer reports the monitor",
     ),
     FaultSpec(
@@ -767,9 +792,9 @@ async def run_n_18_cs(ctx: CaseContext) -> None:
     _clear_monitors(ctx, Component("EVSE", ctx.cp.cfg.evse_id), AVAILABILITY)
     installed = await _set_monitors(ctx, _monitoring_data(component, AVAILABILITY, "Delta", 1, 8))
     monitor_id = (installed[0] if installed else {}).get("id")
-    response = await ctx.send("ClearMonitoring", {"id": [monitor_id]})
+    response = await ctx.send("ClearVariableMonitoring", {"id": [monitor_id]})
     results = response.get("clearMonitoringResult") or []
-    ctx.check_equal("N18: ClearMonitoring answers Accepted for the monitor", (results[0] if results else {}).get("status"), "Accepted")
+    ctx.check_equal("N18: ClearVariableMonitoring answers Accepted for the monitor", (results[0] if results else {}).get("status"), "Accepted")
     await _report(ctx, 1801, component_variables=[{"component": component, "variable": {"name": AVAILABILITY}}])
     ctx.check(
         "N18: the station no longer reports the monitor",
@@ -796,7 +821,7 @@ async def run_n_18_cs(ctx: CaseContext) -> None:
 )
 async def run_n_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    response = await ctx.send("ClearMonitoring", {"id": [9999]})
+    response = await ctx.send("ClearVariableMonitoring", {"id": [9999]})
     results = response.get("clearMonitoringResult") or []
     ctx.check_equal("N19: an unknown monitor id is answered NotFound", (results[0] if results else {}).get("status"), "NotFound")
 
@@ -808,14 +833,14 @@ async def run_n_19_cs(ctx: CaseContext) -> None:
     "N06.FR.02",
     (
         "the station holds the hard-wired monitor",
-        "ClearMonitoring is rejected for it",
+        "ClearVariableMonitoring is rejected for it",
         "the station still holds it",
     ),
     FaultSpec(
         name="clear_monitoring_removes_hardwired",
         description="Removes a hard-wired monitor when the CSMS asks.",
         expected_case="TC_N_44_CS",
-        expected_check="N44: ClearMonitoring is rejected for it",
+        expected_check="N44: ClearVariableMonitoring is rejected for it",
     ),
     preconditions="the station implements device model monitoring",
 )
@@ -829,9 +854,9 @@ async def run_n_44_cs(ctx: CaseContext) -> None:
         monitor in ctx.cp.monitors.for_variable(component, "Power"),
         f"monitors={[(m.id, m.config) for m in ctx.cp.monitors.for_variable(component, 'Power')]}",
     )
-    response = await ctx.send("ClearMonitoring", {"id": [monitor.id]})
+    response = await ctx.send("ClearVariableMonitoring", {"id": [monitor.id]})
     results = response.get("clearMonitoringResult") or []
-    ctx.check_equal("N44: ClearMonitoring is rejected for it", (results[0] if results else {}).get("status"), "Rejected")
+    ctx.check_equal("N44: ClearVariableMonitoring is rejected for it", (results[0] if results else {}).get("status"), "Rejected")
     ctx.check(
         "N44: the station still holds it",
         monitor in ctx.cp.monitors.for_variable(component, "Power"),
@@ -1098,7 +1123,7 @@ async def run_n_20_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_51_CS",
     "Set Variable Monitoring - Modifying a VariableMonitor and trigger",
-    "Changing a monitor's threshold to a value the variable already exceeds raises the event at once.",
+    "Changing a monitor's threshold to a value the variable already exceeds raises the event at once. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N07.FR.11",
     (
         "the monitor is installed with a value the variable does not exceed",
@@ -1139,16 +1164,17 @@ async def run_n_51_cs(ctx: CaseContext) -> None:
         any(event.get("variableMonitoringId") == monitor_id for event in alerts),
         f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in alerts]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
     "TC_N_52_CS",
     "Set Variable Monitoring - Removing a VariableMonitor",
-    "A monitor that raised an event can be cleared, and after that it raises nothing.",
+    "A monitor that raised an event can be cleared, and after that it raises nothing. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N07.FR.12",
     (
         "the monitor raises an Alerting event before it is cleared",
-        "ClearMonitoring accepts the monitor",
+        "ClearVariableMonitoring accepts the monitor",
         "the cleared monitor raises nothing afterwards",
     ),
     FaultSpec(
@@ -1173,9 +1199,26 @@ async def run_n_52_cs(ctx: CaseContext) -> None:
         any(event.get("variableMonitoringId") == monitor_id for event in _alert_events(ctx, seen)),
         f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in _alert_events(ctx, seen)]}",
     )
-    cleared = await ctx.send("ClearMonitoring", {"id": [monitor_id]})
+    cleared = await ctx.send("ClearVariableMonitoring", {"id": [monitor_id]})
     results = cleared.get("clearMonitoringResult") or []
-    ctx.check_equal("N52: ClearMonitoring accepts the monitor", (results[0] if results else {}).get("status"), "Accepted")
+    ctx.check_equal("N52: ClearVariableMonitoring accepts the monitor", (results[0] if results else {}).get("status"), "Accepted")
+    # Errata 2026-11 6.2.19 adds the report step after the clear: the cleared monitor is no longer
+    # reported. The erratum writes the validation as "getMonitoringResult[0].status EmptyResultSet",
+    # which is the 2.1 shape of the message; 2.0.1's GetMonitoringReportResponse carries status
+    # and no getMonitoringResult, so the empty result is the top-level status here.
+    report = await ctx.send(
+        "GetMonitoringReport",
+        {
+            "requestId": 1,
+            "monitoringCriteria": ["ThresholdMonitoring"],
+            "componentVariable": [{"component": component, "variable": {"name": "Power"}}],
+        },
+    )
+    ctx.check_equal(
+        "N52: the cleared monitor leaves an empty monitoring report",
+        report.get("status"),
+        "EmptyResultSet",
+    )
     seen = len(ctx.cp_calls("NotifyEvent"))
     # The station stops and starts delivering power again: a monitor that is really
     # gone says nothing about it, and one that is still there fires again.
@@ -1187,6 +1230,7 @@ async def run_n_52_cs(ctx: CaseContext) -> None:
         not any(event.get("variableMonitoringId") == monitor_id for event in _alert_events(ctx, seen)),
         f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in _alert_events(ctx, seen)]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
@@ -1312,7 +1356,7 @@ async def run_n_22_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_24_CS",
     "Set Variable Monitoring - Periodic event",
-    "A Periodic monitor reports the value it watches every interval.",
+    "A Periodic monitor reports the value it watches every interval. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N04.FR.01, N04.FR.08, N08.FR.05, N08.FR.06",
     (
         "the periodic monitor is accepted",
@@ -1351,6 +1395,7 @@ async def run_n_24_cs(ctx: CaseContext) -> None:
         any(event.get("variableMonitoringId") == (installed[0] if installed else {}).get("id") for event in periodic),
         f"ids={[e.get('variableMonitoringId') for e in periodic]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 def _periodic_events(ctx: CaseContext, since: int = 0) -> list[dict]:
@@ -1365,7 +1410,7 @@ def _periodic_events(ctx: CaseContext, since: int = 0) -> list[dict]:
 @_n(
     "TC_N_45_CS",
     "Alert Event - Delta value exceeded",
-    "A delta monitor reports the change with trigger Delta, naming the monitor that saw it.",
+    "A delta monitor reports the change with trigger Delta, naming the monitor that saw it. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N07.FR.06, N07.FR.07, N07.FR.18, N07.FR.19",
     (
         "the delta monitor is accepted",
@@ -1406,12 +1451,13 @@ async def run_n_45_cs(ctx: CaseContext) -> None:
         bool(events),
         f"ids={[e.get('variableMonitoringId') for e in events]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
     "TC_N_56_CS",
     "Alert Event - Delta value NOT numeric exceeded",
-    "A delta monitor on a non-numeric variable reports any change of it.",
+    "A delta monitor on a non-numeric variable reports any change of it. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N07.FR.06, N07.FR.07, N07.FR.18, N07.FR.19",
     (
         "the monitor on the non-numeric variable is accepted",
@@ -1452,6 +1498,7 @@ async def run_n_56_cs(ctx: CaseContext) -> None:
         any(event.get("actualValue") == "Occupied" for event in events),
         f"events={[(e.get('trigger'), e.get('actualValue')) for e in events]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
@@ -1623,11 +1670,21 @@ async def run_n_23_cs(ctx: CaseContext) -> None:
         expected_case="TC_N_04_CS",
         expected_check="N04: GetMonitoringReportResponse status is NotSupported",
     ),
+    configure=lambda config: replace(
+        config, monitoring_criteria_supported=("ThresholdMonitoring", "DeltaMonitoring")
+    ),
 )
 async def run_n_04_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    if "PeriodicMonitoring" in getattr(ctx.cp.cfg, "monitoring_criteria_supported", ()):
+        ctx.skip(
+            "the case needs a station that does not know the PeriodicMonitoring criterion; this "
+            "one supports it, and a CSMS cannot take that capability away"
+        )
+    # The schema names three criteria; this station supports two of them, so
+    # PeriodicMonitoring is a criterion it does not know, which is what the case is about.
     response = await ctx.send(
-        "GetMonitoringReport", {"requestId": 41, "monitoringCriteria": ["NotACriterion"]}
+        "GetMonitoringReport", {"requestId": 41, "monitoringCriteria": ["PeriodicMonitoring"]}
     )
     ctx.check_equal(
         "N04: GetMonitoringReportResponse status is NotSupported", response.get("status"), "NotSupported"
@@ -1649,10 +1706,18 @@ async def run_n_04_cs(ctx: CaseContext) -> None:
         expected_case="TC_N_07_CS",
         expected_check="N07: SetMonitoringBaseResponse status is NotSupported",
     ),
+    configure=lambda config: replace(config, monitoring_bases_supported=("All", "HardWiredOnly")),
 )
 async def run_n_07_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    response = await ctx.send("SetMonitoringBase", {"monitoringBase": "NotABase"})
+    if "FactoryDefault" in getattr(ctx.cp.cfg, "monitoring_bases_supported", ()):
+        ctx.skip(
+            "the case needs a station that does not know the FactoryDefault monitoring base; this "
+            "one supports it, and a CSMS cannot take that capability away"
+        )
+    # The schema names three bases; this station implements two of them, so FactoryDefault
+    # is a base it does not know, which is what the case is about.
+    response = await ctx.send("SetMonitoringBase", {"monitoringBase": "FactoryDefault"})
     ctx.check_equal("N07: SetMonitoringBaseResponse status is NotSupported", response.get("status"), "NotSupported")
     info = response.get("statusInfo") or {}
     ctx.check(
