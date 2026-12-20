@@ -291,6 +291,21 @@ class RunTest(unittest.TestCase):
             self.skipTest("the Edition 4 debt list is empty: every case asserts Edition 4 or says why not")
         return candidates[0]
 
+    def test_an_empty_debt_list_skips_instead_of_failing(self) -> None:
+        """The empty list is the normal state now, not a milestone that will pass.
+
+        The case above reads one entry from NOT_YET_ENCODED, so with the list at zero it has
+        nothing to run. It must say so and skip rather than fail: a test that breaks when the
+        thing it measures is finished punishes the progress it exists to track.
+        """
+        original = part6_editions.NOT_YET_ENCODED
+        part6_editions.NOT_YET_ENCODED = frozenset()
+        try:
+            with self.assertRaises(unittest.SkipTest):
+                self._a_not_yet_encoded_case()
+        finally:
+            part6_editions.NOT_YET_ENCODED = original
+
     def test_a_not_yet_encoded_case_skips_under_edition_4_and_runs_under_3(self) -> None:
         case_id = self._a_not_yet_encoded_case()
         four = self._run("--case", case_id, "--part6-edition", "4")
