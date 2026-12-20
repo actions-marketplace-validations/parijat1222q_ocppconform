@@ -496,9 +496,7 @@ class ExternalRunStationMemberTest(unittest.TestCase):
         # both, so a case that reads them runs instead of skipping. They are checked below.
         # unplug is gone from this list too: the driver has it now, so the case reaches the
         # rig and skips because this run has none, which the assertion below checks.
-        expected = {
-            "TC_X_02_CS": "transaction",
-        }
+        expected: dict[str, str] = {}
         result = self._run(
             [
                 self._case("TC_X_01_CS", unplug),
@@ -522,6 +520,11 @@ class ExternalRunStationMemberTest(unittest.TestCase):
         self.assertEqual("fail", by_id["TC_X_03_CS"].status)
         self.assertEqual("skip", by_id["TC_X_04_CS"].status)
         self.assertIn("rig", (by_id["TC_X_04_CS"].error or "").lower())
+        # transaction is answered now too, so the case that reads it runs: nothing is running
+        # in this run, so its check decides and fails. That is the read being honest about an
+        # empty station rather than the case being hidden behind a skip.
+        self.assertNotIn("transaction", by_id["TC_X_02_CS"].error or "")
+        self.assertEqual("fail", by_id["TC_X_02_CS"].status)
 
     def test_the_2_0_1_cases_that_need_the_station_report_skips_and_no_error(self) -> None:
         ids = ["TC_E_06_CS", "TC_E_14_CS", "TC_E_32_CS", "TC_I_02_CS", "TC_G_11_CS"]
@@ -748,11 +751,17 @@ class CacheAuthorizedWireCheckTest(unittest.TestCase):
     one whose event carries a transactionId.
     """
 
-    def test_an_external_station_has_no_transaction_object(self) -> None:
+    def test_the_transaction_object_comes_from_the_frames(self) -> None:
         from ocppconform import external
 
         station = external.ExternalChargePoint(ChargePointConfig(), FakeCSMS())  # type: ignore[arg-type]
-        self.assertFalse(hasattr(station, "transaction"))
+        # The station's own transaction table is not visible to a CSMS, so the read is built
+        # from the TransactionEvent frames this connection carried: nothing sent, nothing
+        # running. What it returns when a transaction is reported is pinned in
+        # TransactionsFromFramesTest.
+        self.assertTrue(hasattr(station, "transaction"))
+        self.assertIsNone(station.transaction)
+        self.assertEqual({}, station.transactions)
 
     def test_the_case_does_not_read_the_station_object(self) -> None:
         import inspect
@@ -1419,3 +1428,69 @@ class TransactionEventsNotReportedTest(unittest.TestCase):
         self.assertEqual("fail", silent.cases[0].status, silent.cases[0].error)
         failed = [check.name for check in silent.cases[0].checks if not check.ok]
         self.assertIn("energy transfer is started", failed, failed)
+        # The control tests itself, not only its effect: if the fault stopped working - a
+        # renamed gate, a gate moved below the send - the case would pass again for the wrong
+        # reason and the control would look intact. The frames are the thing that says whether
+        # the station really said nothing.
+        def tx_frames(result):
+            return [
+                frame for frame in result.cases[0].frames
+                if getattr(frame, "action", "") == "TransactionEvent"
+            ]
+
+        self.assertTrue(tx_frames(clean), "the clean run sent no TransactionEvent, so the fault proves nothing")
+        self.assertEqual([], tx_frames(silent), "the station with the fault on still sent TransactionEvent")
+
+
+class TransactionsFromFramesTest(unittest.TestCase):
+    """The read itself, driven by frames, independent of the cases that use it.
+
+    A read that 80 cases depend on cannot be validated by those cases: they are what it is
+    for. These pin what it returns, including the empty answer, so a change to the read fails
+    here rather than silently redefining what those cases mean.
+    """
+
+    def _station(self, events):
+        cp = external.ExternalChargePoint.__new__(external.ExternalChargePoint)
+        cp.cfg = ChargePointConfig()
+        cp.connection_calls = lambda action=None: [
+            types.SimpleNamespace(action="TransactionEvent", payload=payload) for payload in events
+        ]
+        return cp
+
+    def _started(self, transaction_id="T1", token="TOKEN1", state="Charging"):
+        return {
+            "eventType": "Started",
+            "seqNo": 0,
+            "idToken": {"idToken": token, "type": "ISO14443"},
+            "transactionInfo": {
+                "transactionId": transaction_id,
+                "chargingState": state,
+                "evse": {"id": 1},
+                "connectorId": 1,
+            },
+        }
+
+    def test_nothing_reported_is_nothing_running(self) -> None:
+        cp = self._station([])
+        self.assertEqual({}, cp.transactions)
+        self.assertIsNone(cp.transaction)
+
+    def test_a_started_transaction_is_running_with_what_the_frame_carried(self) -> None:
+        cp = self._station([self._started()])
+        running = cp.transactions[(1, 1)]
+        self.assertEqual("T1", running.transaction_id)
+        self.assertEqual("TOKEN1", running.id_token)
+        self.assertEqual("Charging", running.charging_state)
+        self.assertEqual("T1", cp.transaction.transaction_id)
+
+    def test_an_ended_transaction_is_not_running(self) -> None:
+        ended = {"eventType": "Ended", "transactionInfo": {"transactionId": "T1", "evse": {"id": 1}, "connectorId": 1}}
+        cp = self._station([self._started(), ended])
+        self.assertEqual({}, cp.transactions)
+
+    def test_a_second_transaction_does_not_replace_the_first_connector(self) -> None:
+        other = self._started(transaction_id="T2", token="TOKEN2")
+        other["transactionInfo"]["connectorId"] = 2
+        cp = self._station([self._started(), other])
+        self.assertEqual({"T1", "T2"}, {t.transaction_id for t in cp.transactions.values()})

@@ -1283,18 +1283,59 @@ class ExternalChargePoint:
 
     def _open_transactions(self) -> list[str]:
         """The transactions this connection saw start and never saw end, oldest first."""
-        open_ids: dict[str, None] = {}
+        return [transaction.transaction_id for transaction in self.transactions.values()]
+
+    @property
+    def transactions(self) -> dict[tuple[int, int], "Transaction"]:
+        """The transactions running now, as the frames this connection carried describe them.
+
+        A CSMS cannot read a station's transaction table. What it has is the TransactionEvents
+        the station sent: a transaction that started and has not ended is running, and that is
+        the whole of what a CSMS knows. The fields come from the frames, so the object is the
+        station's own report of itself, not a guess - and what the frames do not carry (the
+        energy register, whether the station announced its EVSE) is left at the default rather
+        than invented.
+
+        A station that never reports its transactions leaves this empty, which is the honest
+        answer for a CSMS: it is why a case that asserts a transaction is running must fail
+        against such a station rather than pass on an empty mapping.
+        """
+        from .cp import Transaction
+
+        running: dict[tuple[int, int], Transaction] = {}
         for call in self.connection_calls("TransactionEvent"):
             payload = call.payload or {}
             info = payload.get("transactionInfo") or {}
             transaction_id = info.get("transactionId")
             if not isinstance(transaction_id, str):
                 continue
+            evse = info.get("evse") or {}
+            evse_id = evse.get("id") if isinstance(evse, dict) else None
+            connector_id = info.get("connectorId")
+            key = (
+                int(evse_id) if isinstance(evse_id, int) else self.cfg.evse_id,
+                int(connector_id) if isinstance(connector_id, int) else self.cfg.connector_id,
+            )
             if payload.get("eventType") == "Ended":
-                open_ids.pop(transaction_id, None)
-            else:
-                open_ids[transaction_id] = None
-        return list(open_ids)
+                running.pop(key, None)
+                continue
+            token = (payload.get("idToken") or {}).get("idToken")
+            running[key] = Transaction(
+                transaction_id=transaction_id,
+                evse_id=key[0],
+                connector_id=key[1],
+                seq_no=int(payload.get("seqNo") or 0),
+                charging_state=str(info.get("chargingState") or "EVConnected"),
+                id_token=token if isinstance(token, str) else None,
+                remote_start_id=info.get("remoteStartId"),
+                stopped_reason=info.get("stoppedReason"),
+            )
+        return running
+
+    @property
+    def transaction(self) -> "Transaction | None":
+        """The transaction on this station's default connector, or None."""
+        return self.transactions.get((self.cfg.evse_id, self.cfg.connector_id))
 
     async def snapshot_local_list_version(self) -> None:
         """Record the station's local authorization list version before any case runs.
