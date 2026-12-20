@@ -923,12 +923,29 @@ async def _cmd_csms(args: argparse.Namespace) -> int:
 
 
 # ------------------------------------------------------ reference CP client
+def _parse_connectors(spec: str | None) -> tuple[tuple[int, int], ...]:
+    """Read an ``EVSE:CONNECTOR,...`` topology, or keep the default when nothing was given."""
+    if not spec:
+        return ChargePointConfig().connectors
+    pairs = []
+    for item in spec.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        evse, _, connector = item.partition(":")
+        pairs.append((int(evse), int(connector or 1)))
+    if not pairs:
+        raise SystemExit("--connectors needs at least one EVSE:CONNECTOR pair")
+    return tuple(pairs)
+
+
 async def _cmd_cp(args: argparse.Namespace) -> int:
     settings = dict(
         identity=args.identity,
         auto_heartbeat=args.auto_heartbeat,
         heartbeat_interval=args.interval,
         boot_connector_status=args.boot_connector_status,
+        connectors=_parse_connectors(args.connectors),
     )
     if args.protocol == "2.1":
         # The 2.1 station is the same station on the 2.1 subprotocol and message set; dialling
@@ -1199,6 +1216,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="also serve the action API on this port, so cases that need a physical action can run",
     )
     cp.add_argument("--hold", type=float, default=5.0)
+    cp.add_argument(
+        "--connectors",
+        default=None,
+        metavar="EVSE:CONNECTOR,...",
+        help="the connectors this station has, such as 1:1,1:2,2:1 (default: the two on evse 1)",
+    )
     cp.add_argument(
         "--boot-connector-status",
         default=None,

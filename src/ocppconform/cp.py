@@ -1435,7 +1435,15 @@ class ReferenceChargePoint:
 
     # ------------------------------------------------------------ transaction
     def _key(self, evse_id: int | None = None, connector_id: int | None = None) -> tuple[int, int]:
-        return (evse_id or self.cfg.evse_id, connector_id or self.cfg.connector_id)
+        key = (evse_id or self.cfg.evse_id, connector_id or self.cfg.connector_id)
+        if key not in self.cfg.connectors:
+            # A rig asked for a connector this station does not have: say so, rather than let a
+            # KeyError reach the action API as a bare "(2, 1)".
+            raise LookupError(
+                f"this station has no evse {key[0]} connector {key[1]}: "
+                f"its connectors are {', '.join(f'{e}:{c}' for e, c in self.cfg.connectors)}"
+            )
+        return key
 
     @property
     def transaction(self) -> Transaction | None:
