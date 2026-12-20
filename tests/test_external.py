@@ -456,11 +456,11 @@ class ExternalRunStationMemberTest(unittest.TestCase):
         async def start_energy_transfer(ctx) -> None:
             await ctx.cp.start_energy_transfer()
 
+        # auth_status and start_energy_transfer are no longer in this list: the driver answers
+        # both, so a case that reads them runs instead of skipping. They are checked below.
         expected = {
             "TC_X_01_CS": "unplug",
             "TC_X_02_CS": "transaction",
-            "TC_X_03_CS": "auth_status",
-            "TC_X_04_CS": "start_energy_transfer",
         }
         result = self._run(
             [
@@ -471,11 +471,18 @@ class ExternalRunStationMemberTest(unittest.TestCase):
             ],
             port=9475,
         )
-        self.assertEqual([item.case.id for item in result.cases], list(expected))
-        for item in result.cases:
-            self.assertEqual(item.status, "skip", f"{item.case.id}: {item.error}")
-            self.assertIn(expected[item.case.id], item.error or "")
+        by_id = {item.case.id: item for item in result.cases}
+        for case_id, member in expected.items():
+            item = by_id[case_id]
+            self.assertEqual(item.status, "skip", f"{case_id}: {item.error}")
+            self.assertIn(member, item.error or "")
             self.assertNotIn("AttributeError", item.error or "")
+        # The two the driver now answers: the auth_status case runs and its check decides, and
+        # the energy-transfer case gets as far as the rig, which this run has none of.
+        self.assertNotIn("auth_status", by_id["TC_X_03_CS"].error or "")
+        self.assertEqual("fail", by_id["TC_X_03_CS"].status)
+        self.assertEqual("skip", by_id["TC_X_04_CS"].status)
+        self.assertIn("rig", (by_id["TC_X_04_CS"].error or "").lower())
 
     def test_the_2_0_1_cases_that_need_the_station_report_skips_and_no_error(self) -> None:
         ids = ["TC_E_06_CS", "TC_E_14_CS", "TC_E_32_CS", "TC_I_02_CS", "TC_G_11_CS"]
