@@ -1125,15 +1125,13 @@ async def _offline_invalid_case(
     status_before = len(ctx.cp_calls("StatusNotification"))
     notify_before = len(ctx.cp_calls("NotifyEvent"))
     await ctx.csms.come_back(listener)
-    try:
-        await ctx.csms.wait_for_cp(timeout=10.0, after=before)
-    except Exception:  # noqa: BLE001
-        pass
+    silence = common.SilenceWindow(ctx)
+    await common.check_station_returned(ctx, before, silence)
 
     if reconnect_state:
         # The reports Edition 4 asks for at step 1 arrive with the boot that follows the
         # reconnect, not with the connection itself, so wait for them before reading.
-        for _ in range(60):
+        while silence.remaining() > 0:
             reported = [frame.payload or {} for frame in ctx.cp_calls("StatusNotification")][status_before:]
             if any(payload.get("connectorStatus") == "Occupied" for payload in reported):
                 break
@@ -1174,7 +1172,7 @@ async def _offline_invalid_case(
             for event in events
         )
 
-    events = await common.wait_for_events(ctx, done, common.OFFLINE_FLUSH_DEADLINE)
+    events = await common.wait_for_events(ctx, done, silence.remaining())
     offline_events = [event for event in events if event.get("offline") is True]
     ctx.check(f"{label}: the queued events are marked offline", bool(offline_events), f"events={[(e.get('triggerReason'), e.get('offline')) for e in events]}")
     # The case knows what the outage was: the cable went in, the token was presented and the

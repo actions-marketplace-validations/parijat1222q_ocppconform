@@ -1247,11 +1247,14 @@ async def tc_e_33_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     listener = ctx.csms.listeners[0]
+    before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
     await ctx.settle(1.6)
     answers = common.ask_while_queued(ctx, {})
     await ctx.csms.come_back(listener)
-    status = await common.wait_for_answer(answers)
+    silence = common.SilenceWindow(ctx)
+    await common.check_station_returned(ctx, before, silence)
+    status = await common.wait_for_answer(answers, silence.remaining())
     ctx.check("ongoingIndicator is omitted", "ongoingIndicator" not in status, f"response={status}")
     ctx.check_equal("messagesInQueue is true", status.get("messagesInQueue"), True)
 
@@ -1520,12 +1523,15 @@ async def tc_e_40_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
+    connections = ctx.csms.connection_count
     listener = ctx.csms.listeners[0]
     await ctx.csms.go_away(listener)
     await ctx.settle(1.8)
     await ctx.csms.come_back(listener)
+    silence = common.SilenceWindow(ctx)
+    await common.check_station_returned(ctx, connections, silence)
     window = await common.wait_for_events(
-        ctx, lambda seen: bool(_offline_batch(seen[before:]))
+        ctx, lambda seen: bool(_offline_batch(seen[before:])), silence.remaining()
     )
     window = window[before:]
     batch = _offline_batch(window)
@@ -1554,6 +1560,7 @@ async def tc_e_40_cs(ctx: CaseContext) -> None:
 async def tc_e_43_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
+    connections = ctx.csms.connection_count
     listener = ctx.csms.listeners[0]
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
@@ -1564,9 +1571,12 @@ async def tc_e_43_cs(ctx: CaseContext) -> None:
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     await ctx.cp.unplug()
     await ctx.csms.come_back(listener)
+    silence = common.SilenceWindow(ctx)
+    await common.check_station_returned(ctx, connections, silence)
     events = await common.wait_for_events(
         ctx,
         lambda seen: {"Started", "Ended"} <= {e.get("eventType") for e in seen[before:] if e.get("offline") is True},
+        silence.remaining(),
     )
     flushed = events[before:]
     ctx.check("every flushed event is marked offline", bool(flushed) and all(e.get("offline") is True for e in flushed),
@@ -1596,6 +1606,7 @@ async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> No
         )
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("TransactionEvent"))
+    connections = ctx.csms.connection_count
     listener = ctx.csms.listeners[0]
     await ctx.csms.go_away(listener)
     await ctx.settle(0.2)
@@ -1603,8 +1614,11 @@ async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> No
     await ctx.cp.unplug()
     await ctx.cp.leave_parking_bay()
     await ctx.csms.come_back(listener)
+    silence = common.SilenceWindow(ctx)
+    await common.check_station_returned(ctx, connections, silence)
     events = await common.wait_for_events(
-        ctx, lambda seen: any(e.get("eventType") == "Ended" and e.get("offline") is True for e in seen[before:])
+        ctx, lambda seen: any(e.get("eventType") == "Ended" and e.get("offline") is True for e in seen[before:]),
+        silence.remaining(),
     )
     flushed = events[before:]
     ctx.check(f"{label}: every flushed event is marked offline", bool(flushed) and all(e.get("offline") is True for e in flushed),

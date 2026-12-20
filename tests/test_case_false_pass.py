@@ -603,6 +603,81 @@ class OfflineFlushWaitTest(unittest.TestCase):
                 )
 
 
+class TopOfTheLadderStation(ReferenceChargePoint):
+    """A station that is at the top of its retry ladder, and boots slowly when it dials again.
+
+    Both habits are the station's own and neither is a defect. The reconnect ladder is
+    RetryBackOffWaitMinimum doubling up to RetryBackOffRepeatTimes, so a station that has
+    already tried a few times - which is what it was doing while the listener was away -
+    waits the longest gap its policy allows before it dials again. The boot that follows is
+    bounded by the CSMS's own patience, not by the case's: cp.py holds it inside
+    ``asyncio.wait_for(self.boot(...), 8.0)``, so a station that takes most of that budget
+    is still behaving.
+
+    With the policy the offline cases set, that is 9 s to dial (the top gap plus the
+    ladder's first rung) and 7 s to boot: 16 s of silence a case has to sit through before
+    it can read anything. The flush deadline these cases carried was 10 s, so they failed a
+    station that had done nothing wrong - E_40 and E_44 did, on four checks each, and the
+    events they read were the live ones that followed the reconnect.
+    """
+
+    #: How long the boot after a reconnect takes. Under cp.py's 8 s boot budget.
+    boot_delay = 7.0
+
+    def _top_gap(self) -> float:
+        model = self.device_model
+        wait_min = float(model.get_int("OCPPCommCtrlr", "RetryBackOffWaitMinimum", 1) or 1)
+        repeat = int(model.get_int("OCPPCommCtrlr", "RetryBackOffRepeatTimes", 3) or 0)
+        jitter = float(model.get_int("OCPPCommCtrlr", "RetryBackOffRandomRange", 0) or 0)
+        return wait_min * (2 ** max(repeat, 0)) + jitter
+
+    async def _reconnect_loop(self) -> None:
+        await asyncio.sleep(self._top_gap())
+        await super()._reconnect_loop()
+
+    async def boot(self, reason: str = "PowerUp") -> dict:
+        if self._reconnecting:
+            await asyncio.sleep(self.boot_delay)
+        return await super().boot(reason)
+
+
+class NeverComesBackStation(ReferenceChargePoint):
+    """Loses the connection and never dials the CSMS again.
+
+    The case cannot say anything about a station that is not there, and it must not say
+    three things about the fields it happened to read: the red has to name the silence.
+    """
+
+    async def _reconnect_loop(self) -> None:
+        return
+
+
+class OfflineSilenceDeadlineTest(unittest.TestCase):
+    def test_a_station_at_the_top_of_its_ladder_is_waited_for(self) -> None:
+        for case_id in ("TC_E_40_CS", "TC_E_44_CS"):
+            with self.subTest(case=case_id):
+                result = run_with([case_id], TopOfTheLadderStation, case_timeout=90.0)
+                case = result.cases[0]
+                self.assertEqual(
+                    "pass",
+                    case.status,
+                    f"{case_id} has to wait for a station that comes back at the top of its own "
+                    "retry ladder and then takes most of the boot budget: "
+                    f"{[(c.name, c.detail[:160]) for c in case.checks if not c.ok]}",
+                )
+
+    def test_a_station_that_never_comes_back_fails_on_the_silence(self) -> None:
+        result = run_with(["TC_E_40_CS"], NeverComesBackStation, case_timeout=90.0)
+        case = result.cases[0]
+        self.assertEqual("fail", case.status, "a station that never reconnects cannot be a pass")
+        failed = [check.name for check in case.checks if not check.ok]
+        self.assertIn(
+            "the station reconnected to this CSMS after the outage",
+            failed,
+            f"the red has to name the silence rather than the fields: {failed}",
+        )
+
+
 class RefusesTheCertificateStation(ReferenceChargePoint):
     """A station that does not trust the signing certificate the CSMS offers.
 

@@ -176,13 +176,108 @@ async def booted(ctx: CaseContext, *, require_availability_event: bool = False) 
 # ---------------------------------------------------------------------------
 # Offline periods: waiting for what the station owes after a reconnect
 # ---------------------------------------------------------------------------
-#: How long the offline cases give the station to reconnect, boot again and flush its
-#: queue before the event they assert on is expected. The station's own path is about
-#: a second and a half (RetryBackOffWaitMinimum 1 s, then the boot, then the flush), and
-#: the boot alone may take up to 8 s inside cp.py, so this is a deadline for a station
-#: that is slow under load rather than a sleep: the wait returns the moment the event
-#: arrives, and only a station that will never send it pays the whole budget.
-OFFLINE_FLUSH_DEADLINE = 10.0
+#: The charge point's own boot budget after a reconnect: cp.py holds every
+#: BootNotificationRequest inside ``asyncio.wait_for(self.boot(...), 8.0)`` before it gives
+#: up on the boot, and the question a case asks the station is asked inside that boot. A
+#: station that takes most of that budget to boot is still behaving, so a deadline for it
+#: cannot be shorter than this.
+BOOT_ANSWER_BUDGET = 8.0
+
+
+def _retry_policy(ctx: CaseContext) -> tuple[float, float, int]:
+    """The station's reconnect policy, as the case configured it.
+
+    Read from the station's device model rather than assumed, because it is the case that
+    sets it: every offline case configures OCPPCommCtrlr.RetryBackOffWaitMinimum and
+    RetryBackOffRandomRange, and cp.py's ladder takes its cap from RetryBackOffRepeatTimes.
+    A station is not obliged to adopt these values (an external one can refuse, and the case
+    then reports a named skip), so a case that reads them here is reading the policy it
+    actually asked for.
+    """
+    model = ctx.cp.device_model
+    wait_min = float(model.get_int("OCPPCommCtrlr", "RetryBackOffWaitMinimum", 1) or 1)
+    jitter = float(model.get_int("OCPPCommCtrlr", "RetryBackOffRandomRange", 0) or 0)
+    repeat = int(model.get_int("OCPPCommCtrlr", "RetryBackOffRepeatTimes", 3) or 0)
+    return max(wait_min, 0.05), max(jitter, 0.0), max(repeat, 0)
+
+
+def reconnect_gap(ctx: CaseContext) -> float:
+    """The longest gap the station's own retry policy puts between two attempts.
+
+    cp.py's ladder is ``RetryBackOffWaitMinimum * 2 ** min(attempt - 1, RepeatTimes)`` plus
+    up to ``RetryBackOffRandomRange`` of jitter, so a station that has already tried a few
+    times waits this long between attempts, and this is the wait a case can be looking at
+    when the listener comes back.
+    """
+    wait_min, jitter, repeat = _retry_policy(ctx)
+    return wait_min * (2 ** repeat) + jitter
+
+
+def station_silence_budget(ctx: CaseContext) -> float:
+    """How long a station that is behaving correctly may stay silent after a reconnect.
+
+    Every term is the station's own, not a number that felt long enough:
+
+    * one ``reconnect_gap`` for the gap the station is already sitting in when the listener
+      comes back - it may have tried a moment before, and a conformant station then waits
+      the top of its ladder before it dials again;
+    * a second gap as margin, because a case cannot see where in the ladder the station is:
+      the station's retry timer and the case's own task share one event loop with every
+      other case in the run, so the case's clock starts later than it thinks. Under the
+      concurrency these runs use, a case can lose a whole gap to scheduling;
+    * ``BOOT_ANSWER_BUDGET`` for the boot that follows the connection.
+
+    With the policy the offline cases set (1 s minimum, three repeats, no jitter) that is
+    8 + 8 + 8 = 24 s, against the 15 s answer deadline and 10 s flush deadline these cases
+    carried before, which a conformant station can beat.
+    """
+    return 2 * reconnect_gap(ctx) + BOOT_ANSWER_BUDGET
+
+
+class SilenceWindow:
+    """The one deadline for everything a station owes after it has been away.
+
+    A case has one question about an offline period: was the station back in time, and did
+    it bring its queue? The waits that answer it - the station dialling in again, the
+    question asked during its boot, the flush after it - share this deadline rather than
+    each carrying its own, so a station that never comes back costs the budget once instead
+    of three times, and the case still ends inside its own timeout.
+    """
+
+    def __init__(self, ctx: CaseContext) -> None:
+        self.seconds = station_silence_budget(ctx)
+        self._deadline = asyncio.get_running_loop().time() + self.seconds
+
+    def remaining(self) -> float:
+        return max(0.0, self._deadline - asyncio.get_running_loop().time())
+
+
+async def station_returned(ctx: CaseContext, after: int, timeout: float) -> bool:
+    """Wait for the station to dial in to *this* CSMS again, and say whether it did."""
+    try:
+        await ctx.csms.wait_for_cp(timeout=timeout, after=after)
+        return True
+    except asyncio.TimeoutError:
+        return False
+
+
+async def check_station_returned(ctx: CaseContext, before: int, window: "SilenceWindow") -> bool:
+    """Check that the station came back to this CSMS, before anything is read from it.
+
+    Every check an offline case makes is about a station that is talking to it. A station
+    that went elsewhere, or never dialled again, has not been tested by them: they read
+    nothing and fail on the fields they were about - ongoingIndicator, messagesInQueue, the
+    flushed batch - which names three symptoms of one cause that is not the station's
+    conformance. This is that cause, as a check, so a red run says it.
+    """
+    returned = await station_returned(ctx, before, window.remaining())
+    ctx.check(
+        "the station reconnected to this CSMS after the outage",
+        returned,
+        f"connections since the outage={ctx.csms.connection_count - before}, "
+        f"waited {window.seconds:.0f}s",
+    )
+    return returned
 
 
 async def wait_until(done, timeout: float):
@@ -203,7 +298,7 @@ async def wait_until(done, timeout: float):
         await asyncio.sleep(0.05)
 
 
-async def wait_for_events(ctx: CaseContext, done, timeout: float = OFFLINE_FLUSH_DEADLINE) -> list[dict]:
+async def wait_for_events(ctx: CaseContext, done, timeout: float | None = None) -> list[dict]:
     """Poll the station's TransactionEvents until `done` holds, or the deadline passes.
 
     These cases used to wait a fixed second or so after the connection came back. That
@@ -213,6 +308,12 @@ async def wait_for_events(ctx: CaseContext, done, timeout: float = OFFLINE_FLUSH
     A station that gets the behaviour wrong still fails here, because the predicate never
     holds; it just takes the deadline to say so.
     """
+    if timeout is None:
+        # No caller-supplied window: the station's own policy sets how long it may take to
+        # come back, boot and flush, so a case that waits from the moment the listener
+        # returns gets that budget rather than a number written here.
+        timeout = station_silence_budget(ctx)
+
     def poll():
         events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
         return events if done(events) else None
@@ -246,7 +347,12 @@ def ask_while_queued(ctx: CaseContext, payload: dict, *, action: str = "GetTrans
 
 
 async def wait_for_answer(answers: list[dict], timeout: float = 15.0) -> dict:
-    """Wait for the hook to have asked and answered, or for the deadline to pass."""
+    """Wait for the hook to have asked and answered, or for the deadline to pass.
+
+    The default is for callers that have no station to ask; a case with one passes
+    ``SilenceWindow(ctx).remaining()`` instead, because the answer arrives inside the
+    station's boot and the station's own retry policy sets how long that can take.
+    """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     while not answers and loop.time() < deadline:
