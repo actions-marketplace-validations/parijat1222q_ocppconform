@@ -296,6 +296,31 @@ Two things in the tables the suite does not assert, recorded rather than encoded
   `TriggerReasonEnumType` value in OCPP 2.0.1. Worth raising with the Open Charge Alliance
   alongside `TC_F_04_CS`.
 
+## What a lock failure does not ask for
+
+**`TC_G_20_CS`** used to assert that the connector reports `Occupied` once the cable went in, on
+a station whose retention lock the case had just failed. It does not, and the case no longer
+does.
+
+The requirements the case cites, `G05.FR.01` and `G05.FR.02` for Table 132, ask two things: that
+the lock problem is reported on `ConnectorPlugRetentionLock.Problem`, and that no charge starts
+through that connector. Neither names a connector status, and a station whose lock has failed
+may legitimately report `Faulted` when the cable is plugged - `Faulted` is one of the statuses
+`ConnectorStatusEnumType` defines, and a station that has detected a fault is entitled to report
+it. A station that reports the problem and refuses to charge has done both things the
+requirement asks, whatever status it puts on the connector.
+
+So the assertion was removed rather than widened to "Occupied or Faulted". Widening is the
+repair that turns a case into one that cannot fail: it accepts either answer without ever
+saying which one the requirement asks for, and it leaves the next reader believing the status
+is part of the check. The case asserts the problem report and the absence of charging on the
+wire, which are the two things the requirement names.
+
+The same judgement decides `TC_C_15_CS` above, in the other direction. There the table names
+messages the case must not see, and the requirement's own branch - `MaxEnergyOnInvalidId`, in
+`C15.FR.06` and `C15.FR.07` - says when a suspend is owed at all. In both cases the question is
+what the requirement asks for, not what the station happened to do the first time the case ran.
+
 ## Errata 2026-11, case by case
 
 Errata 2026-11 names 38 Part 6 cases. Each is checked against its erratum, and the ones that
