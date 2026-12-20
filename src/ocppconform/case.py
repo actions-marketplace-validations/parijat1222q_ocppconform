@@ -49,6 +49,11 @@ class Case:
     #: legacy TLS version) and to watch the station refuse it. A station that dialled in to
     #: the run's own endpoint is already connected, so external mode skips the case.
     needs_tls_listener: bool = False
+    #: The connector status this case needs the station to be in before it runs. A case that
+    #: checks what a station does with an Unavailable connector has to say so, rather than
+    #: inherit whatever the previous case left: the run sets it before the case and puts the
+    #: station back afterwards. Default Available, which is what a station offers when idle.
+    boot_connector_status: str = "Available"
     #: The injected fault this case must catch, if one is declared.
     fault: FaultSpec | None = None
     #: Notes shown in the report (limits, configuration used).
@@ -104,6 +109,7 @@ def case(
     assertions: tuple[str, ...] = (),
     requirements: str = "",
     preconditions: str = "",
+    boot_connector_status: str = "Available",
     extension: bool = False,
     configure: Callable | None = None,
     needs_physical_action: bool = False,
@@ -131,6 +137,7 @@ def case(
                 table=table,
                 requirements=requirements,
                 preconditions=preconditions,
+                boot_connector_status=boot_connector_status,
                 extension=extension,
                 assertions=assertions,
                 configure=configure,

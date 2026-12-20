@@ -46,7 +46,7 @@ def _availability_events(ctx: CaseContext, since: int = 0) -> list[dict]:
     return events
 
 
-def _g(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes=""):
+def _g(case_id, table, title, purpose, requirements, assertions, fault, *, configure=None, preconditions="", notes="", boot_connector_status="Available"):
     return case(
         id=case_id,
         block=BLOCK,
@@ -59,6 +59,7 @@ def _g(case_id, table, title, purpose, requirements, assertions, fault, *, confi
         assertions=assertions,
         fault=fault,
         configure=configure,
+        boot_connector_status=boot_connector_status,
         notes=notes,
     )
 
@@ -524,6 +525,7 @@ async def _persist_case(ctx: CaseContext, *, evse: dict | None, label: str) -> N
            "the connectors report Unavailable again after the reboot"),
     configure=_two_connectors,
     preconditions="state is Unavailable",
+    boot_connector_status="Unavailable",
 )
 async def tc_g_18_cs(ctx: CaseContext) -> None:
     await _persist_case(ctx, evse={"id": 1}, label="G18")
@@ -537,6 +539,7 @@ async def tc_g_18_cs(ctx: CaseContext) -> None:
     _fault("TC_G_19_CS", "connector_unavailable_lost_on_reboot", "Forgets the inoperative connector across a reboot.",
            "the connectors report Unavailable again after the reboot"),
     preconditions="state is Unavailable",
+    boot_connector_status="Unavailable",
     notes=(
         "The mechanical Edition 3 to Edition 4 classification marks this case BOTH with four new "
         "assertions. The only difference in the two editions is where the pre-state is recorded: "
@@ -565,6 +568,7 @@ async def tc_g_19_cs(ctx: CaseContext) -> None:
            "the connectors report Unavailable again after the reboot"),
     configure=_two_connectors,
     preconditions="State is Unavailable",
+    boot_connector_status="Unavailable",
 )
 async def tc_g_21_cs(ctx: CaseContext) -> None:
     await _persist_case(ctx, evse=None, label="G21")

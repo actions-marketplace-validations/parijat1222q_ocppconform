@@ -772,6 +772,12 @@ class SuiteRunner:
                     },
                 }
                 await cp.apply_case_configuration(wanted)
+                # The connector status the case declared it needs, set before it runs rather
+                # than inherited from whatever the previous case left behind.
+                try:
+                    await cp.set_connector_status(case.boot_connector_status)
+                except Exception as exc:  # noqa: BLE001
+                    cp.errors.append(f"could not set the connector status to {case.boot_connector_status}: {exc}")
             if getattr(cp, "clear_auth_cache", False) and _needs_csms_authorization(case, self.cp_config):
                 # A station that answers from its own cache never asks the CSMS, and the
                 # case is written for the CSMS's answer. Only when the run asked for it.
@@ -992,6 +998,12 @@ class SuiteRunner:
                     },
                 }
                 await cp.apply_case_configuration(wanted)
+                # The connector status the case declared it needs, set before it runs rather
+                # than inherited from whatever the previous case left behind.
+                try:
+                    await cp.set_connector_status(case.boot_connector_status)
+                except Exception as exc:  # noqa: BLE001
+                    cp.errors.append(f"could not set the connector status to {case.boot_connector_status}: {exc}")
             ctx = CaseContext(
                 case, csms, cp, self.schemas, frames_start, csms.trace,
                 part6_edition=self.part6_edition,

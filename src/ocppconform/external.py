@@ -406,6 +406,28 @@ class ExternalChargePoint:
             await asyncio.sleep(0.2)
         await self.connectors_operative()
 
+    async def set_connector_status(self, status: str) -> bool:
+        """Put the station's connectors into the status a case declared it needs.
+
+        A case that checks what a station does with an Unavailable connector has to be given
+        one; a case that checks a cable coming back Occupied has to be given an Available one.
+        ChangeAvailability is the only way a CSMS can ask, and the station answers with a
+        StatusNotification the case can then read.
+        """
+        operational = "Operative" if status == "Available" else "Inoperative"
+        accepted = False
+        for evse_id in range(1, max(1, self.cfg.connectors) + 1):
+            try:
+                answer = await self.csms.call(
+                    "ChangeAvailability",
+                    {"operationalStatus": operational, "evse": {"id": evse_id}},
+                    timeout=3,
+                )
+            except Exception:  # noqa: BLE001 - a station that will not take it says so below
+                continue
+            accepted = accepted or (answer or {}).get("status") in ("Accepted", "Scheduled")
+        return accepted
+
     async def connectors_operative(self) -> None:
         """Put the connectors back to Operative between cases, the way a lab would.
 
