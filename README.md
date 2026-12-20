@@ -123,7 +123,10 @@ project, including the failures it exists to catch, is in
   counted as passes. Some of that state has no message at all: no OCPP message asks a
   station which charging-station certificate it has installed - `GetInstalledCertificateIds`
   carries roots and V2G chains only - so the cases that want it skip for good, not for want
-  of a substitute.
+  of a substitute. Against a real station most skips are this: in a measured
+  stretch of 118 cases, 35 skipped for it - 19 read the station's own `auth`, 6 its
+  transaction store, 4 its installed certificates, 2 its root certificates and 4 other
+  internals.
 - **External mode is 2.0.1 and 2.1 only.** OCPP 1.6 is simulated only and the CLI refuses
   `--protocol 1.6 --external`. A 2.1 external run checks the messages the station sends;
   it does not carry the coverage a 2.0.1 external run gives, for the reasons under
@@ -427,12 +430,14 @@ ocppconform ci --pics ocppconform-pics.toml
 
 The suite also ships a declaration of its own shape, for the case where there is no
 filled-in PICS to hand: say what the product claims, then report by case ID exactly
-which cases the claim leaves untested, and why. A station that declares only Core runs 236 of the 423 cases and
-is told why each of the other 187 is left out: 41 need advanced security, 45 smart
+which cases the claim leaves untested, and why. A station that declares only Core runs 263 of the 423 cases and
+is told why each of the other 160 is left out: 24 need advanced security, 45 smart
 charging, 31 the display, 22 a local authorization list, 21 reservations, 15 plug
-and charge, 14 meter values, 3 data transfer and 3 tariff and cost. Those categories
-add to 195 because eight of the 187 cases need more than one of them. Nothing is
-silently skipped and nothing is called a failure.
+and charge, 6 meter values, 1 data transfer and 3 tariff and cost. Those categories
+add to 168 because eight of the 160 cases need more than one of them. 67 of the 160
+are mandatory only in a profile the claim does not cover - 35 in ISO 15118 and Smart
+Charging, 24 in ISO 15118 alone, 7 in Advanced Security and 1 in Smart Charging - and
+the rest need a capability the claim does not have. Nothing is silently skipped and nothing is called a failure.
 
 The declaration travels with the result: the JSON report records its path, a SHA-256
 of its contents and the resolved capability values, plus a `not_run` array with each
