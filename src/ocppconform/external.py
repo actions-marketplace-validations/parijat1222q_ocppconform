@@ -85,7 +85,7 @@ class ExternalChargePoint:
     def __init__(self, config: ChargePointConfig, csms: MockCSMS, actions=None) -> None:
         self.cfg = config
         self.csms = csms
-        self.registration_status: str | None = None
+        self._registration_status: str | None = None
         self.errors: list[str] = []
         #: What the driver did to the station on the run's behalf, for the report. The
         #: reference station has the same list; a case against somebody else's station still
@@ -271,6 +271,25 @@ class ExternalChargePoint:
                     ),
                 )
         return frames
+
+    @property
+    def registration_status(self) -> str | None:
+        """The answer the CSMS gave to the last boot this connection sent.
+
+        Read from the connection instead of remembered: a case that triggers a boot, or powers
+        the station on again, asks about the boot that has just happened, and a stored string
+        would still be describing the one before it.
+        """
+        call = self._boot_on_connection()
+        if call is not None:
+            status = self._response_status(call)
+            if status is not None:
+                return status
+        return self._registration_status
+
+    @registration_status.setter
+    def registration_status(self, value: str | None) -> None:
+        self._registration_status = value
 
     # ------------------------------------------------------------------- boot
     async def await_connection_boot(self, timeout: float = 20.0) -> bool:
@@ -522,8 +541,26 @@ class ExternalChargePoint:
 
     async def cold_boot(self) -> dict:
         rig = self._rig("a cold boot")
+        # The answer to the boot this causes is the one a controlled-boot case judges, so the
+        # run's first boot is forgotten here: registration_status means "the answer to the boot
+        # the station has just made", and a case that has set the CSMS to answer Pending or
+        # Rejected reads it from this.
+        self.boot_call = None
+        self.registration_status = None
+        floor = len(self.csms.trace.frames)
         await rig.cold_boot()
-        return {"status": "booted"}
+        deadline = asyncio.get_running_loop().time() + 20.0
+        while asyncio.get_running_loop().time() < deadline:
+            # Only a boot that arrived after the power cycle counts: the run's first boot is on
+            # the same trace, and it was answered before the case set the CSMS's answer.
+            call = self._boot_already_seen(floor)
+            status = self._response_status(call) if call is not None else None
+            if status is not None:
+                self.boot_call = call
+                self.registration_status = status
+                return {"status": status}
+            await asyncio.sleep(0.05)
+        raise ActionUnavailable("the station did not boot on the connection the power cycle made")
 
     async def enter_parking_bay(
         self, evse_id: int | None = None, connector_id: int | None = None

@@ -693,7 +693,7 @@ class SuiteRunner:
                             "endpoint"
                         ),
                     )
-                elif case.needs_controlled_boot:
+                elif case.needs_controlled_boot and not has_rig:
                     result = CaseResult(
                         case=case,
                         status="skip",
@@ -701,7 +701,8 @@ class SuiteRunner:
                         checks=[],
                         error=(
                             "asserts on the CSMS's answer to a boot the suite triggers, and this station "
-                            "booted before the case started; not run in external mode"
+                            "booted before the case started; not run in external mode, and this run has "
+                            "no action API to power-cycle the station"
                         ),
                     )
                 else:
