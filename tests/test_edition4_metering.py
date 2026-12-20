@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import unittest
 
+from ocppconform.cp import ReferenceChargePoint
+
 
 class Edition4MeteringTest(unittest.TestCase):
     def run_case(self, case_id: str, edition: int):
@@ -86,3 +88,44 @@ class Edition4MeteringTest(unittest.TestCase):
 
     def test_j11_edition4_adds_the_location_rule(self) -> None:
         self.assert_passes("TC_J_11_CS", 4, "J11: no sampledValue carries location EV except when measurand is SoC")
+
+
+def run_with_station(case_id: str, station, edition: int):
+    """Run one case against a station that answers differently from the reference one."""
+    import asyncio
+
+    from ocppconform.cases import find
+    from ocppconform.runner import SuiteRunner
+
+    class Runner(SuiteRunner):
+        cp_class = station
+
+    return asyncio.run(Runner(case_timeout=60, part6_edition=edition).run(find([case_id])))
+
+
+class ClockValueSecondStation(ReferenceChargePoint):
+    """Sends the clock-aligned reading second, behind a periodic one.
+
+    Both editions validate "sampledValue[0].context must be Sample.Clock" for the clock-aligned
+    cases. A case that accepted Sample.Clock anywhere in the message passed this station.
+    """
+
+    async def _send(self, action: str, payload: dict) -> dict:
+        if action == "MeterValues":
+            for meter in payload.get("meterValue") or []:
+                meter["sampledValue"] = [
+                    {"value": 0.0, "context": "Sample.Periodic", "measurand": "Energy.Active.Import.Register"}
+                ] + list(meter.get("sampledValue") or [])
+        return await super()._send(action, payload)
+
+
+class ClockAlignedIndexTest(unittest.TestCase):
+    def test_j01_fails_a_station_whose_first_sampled_value_is_not_the_clock_one(self) -> None:
+        result = run_with_station("TC_J_01_CS", ClockValueSecondStation, 3)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "sampledValue[0].context is Sample.Periodic here, which is what the document forbids; "
+            f"the case accepted the clock value anywhere in the message: {[(x.name, x.detail[:160]) for x in case.checks if x.ok]}",
+        )

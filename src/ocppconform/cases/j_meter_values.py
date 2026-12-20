@@ -73,6 +73,17 @@ def _contexts(payload: dict) -> list[str]:
     ]
 
 
+def _first_context(payload: dict) -> str | None:
+    """The context of sampledValue[0], which is the one the clock-aligned cases name.
+
+    Every clock-aligned validation in both editions reads "sampledValue[0].context must be
+    Sample.Clock". Accepting Sample.Clock anywhere in the message let a station pass with the
+    clock reading second, which is not what the document asks for.
+    """
+    contexts = _contexts(payload)
+    return contexts[0] if contexts else None
+
+
 def _check_no_ev_location(ctx: CaseContext, label: str) -> None:
     """Edition 4's post-scenario rule about where a sampled value may be measured.
 
@@ -117,8 +128,8 @@ async def tc_j_01_cs(ctx: CaseContext) -> None:
     values = _samples(ctx, "MeterValues")
     ctx.check(
         "a MeterValuesRequest carries context Sample.Clock",
-        any("Sample.Clock" in _contexts(payload) for payload in values),
-        f"MeterValues={[_contexts(p) for p in values]}",
+        any(_first_context(payload) == "Sample.Clock" for payload in values),
+        f"sampledValue[0] contexts={[_first_context(p) for p in values]}",
     )
     if ctx.part6_edition >= 4:
         # Edition 4 deleted the NotifyEvent FiscalMetering validation and the NotifyEvent
@@ -161,9 +172,10 @@ async def tc_j_02_cs(ctx: CaseContext) -> None:
     # validations for both. Accepting only the first failed a station that took the second.
     ctx.check(
         "a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction",
-        any("Sample.Clock" in _contexts(payload) for payload in values)
-        or any("Sample.Clock" in _contexts(event) for event in clocked),
-        f"MeterValues={[_contexts(p) for p in values]} MeterValueClock events={[_contexts(e) for e in clocked]}",
+        any(_first_context(payload) == "Sample.Clock" for payload in values)
+        or any(_first_context(event) == "Sample.Clock" for event in clocked),
+        f"sampledValue[0] contexts={[_first_context(p) for p in values]} "
+        f"MeterValueClock events={[_first_context(e) for e in clocked]}",
     )
     if ctx.part6_edition >= 4:
         # Edition 4 deletes this case's NotifyEvent FiscalMetering validation, adds
@@ -279,7 +291,7 @@ async def tc_j_06_cs(ctx: CaseContext) -> None:
               f"events with periodic values={len(periodic)}")
     ctx.check(
         "clock-aligned meter values keep arriving",
-        any("Sample.Clock" in _contexts(p) for p in _samples(ctx, "MeterValues")[before:]),
+        any(_first_context(p) == "Sample.Clock" for p in _samples(ctx, "MeterValues")[before:]),
         "no clock-aligned MeterValues after the transaction started",
     )
     if ctx.part6_edition >= 4:
