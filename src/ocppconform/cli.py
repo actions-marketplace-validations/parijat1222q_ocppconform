@@ -556,7 +556,16 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
     if obligation_line:
         print(obligation_line)
 
-    exit_code = 0 if red == 0 else 1
+    obligation_counts = result.obligations() or {}
+    mandatory_red = (obligation_counts.get("mandatory") or {}).get("red", 0)
+    if args.fail_on_mandatory_red:
+        # The bar is the mandatory list of the profiles this station is certifying against.
+        # A conditional case is required only when the declaration includes it, so a red one
+        # is printed and does not fail the job - and the line below says so rather than
+        # printing "green" over a report with a failed case in it.
+        exit_code = 0 if mandatory_red == 0 else 1
+    else:
+        exit_code = 0 if red == 0 else 1
     gap = _coverage_gap(result) if args.require_coverage else []
     if gap:
         print(f"coverage: {len(gap)} charge-point case(s) of the document are not implemented: "
@@ -569,13 +578,21 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         if not comparison.ok and args.fail_on_regression:
             exit_code = 2
     verdict = "green" if exit_code == 0 else ("regression" if exit_code == 2 else "red")
+    if args.fail_on_mandatory_red and red and not mandatory_red:
+        verdict = "green on mandatory cases"
     suppressed = args.fail_on == "none" and verdict != "green"
     if args.fail_on == "none":
         # The exit status is the pipeline's business; the line still says what the run found,
         # or a CI log would read "green" over a report with a failed case in it.
         exit_code = 0
     print("")
-    print(f"result: {verdict}" + (" (fail-on none: the exit status stays 0)" if suppressed else ""))
+    gate_note = ""
+    if args.fail_on_mandatory_red and red and not mandatory_red:
+        gate_note = (
+            f" (fail-on-mandatory-red: {red} conditional case(s) red, which this gate does not "
+            "fail on)"
+        )
+    print(f"result: {verdict}" + (" (fail-on none: the exit status stays 0)" if suppressed else "") + gate_note)
     return exit_code
 
 
@@ -1112,6 +1129,12 @@ def build_parser() -> argparse.ArgumentParser:
                            help="exit 3 when the document has charge-point cases this suite does not implement")
     ci_parser.add_argument("--fail-on", default="red", choices=("red", "none"),
                            help="red: exit 1 on any failed or errored case (default). none: always exit 0")
+    ci_parser.add_argument(
+        "--fail-on-mandatory-red",
+        action="store_true",
+        help="exit 1 only when a case Part 5 makes mandatory for the charging station is red; "
+        "a red conditional case is printed and does not fail the job",
+    )
     ci_parser.add_argument("--verbose", action="store_true")
     ci_parser.add_argument("--quiet", action="store_true", help="no per-case progress output")
 

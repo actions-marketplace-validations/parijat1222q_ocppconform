@@ -218,5 +218,54 @@ class DeclaredRunTest(unittest.TestCase):
         self.assertEqual(1, document["by_obligation"]["mandatory"]["left_out"])
 
 
+class MandatoryRedGateTest(unittest.TestCase):
+    """``ci --fail-on-mandatory-red``: the release question, asked as a gate.
+
+    The flag moves the bar from "no red case" to "no red case Part 5 makes mandatory for the
+    charging station". A red conditional case is printed and does not fail the job, and the
+    result line says which of the two it is, so a green exit cannot be read as a clean run.
+    """
+
+    def run_ci(self, *args: str) -> subprocess.CompletedProcess:
+        out = Path(tempfile.mkdtemp())
+        return subprocess.run(
+            [sys.executable, "-m", "ocppconform", "ci", "--quiet", "--out", str(out), *args],
+            cwd=str(ROOT),
+            env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+
+    def test_a_red_conditional_case_does_not_fail_the_gate(self) -> None:
+        completed = self.run_ci(
+            "--case", "TC_B_01_CS", "--case", "TC_F_01_CS",
+            "--fault", "remote_start_after_cable_ignored", "--fail-on-mandatory-red",
+        )
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        self.assertIn("green on mandatory cases", completed.stdout)
+        self.assertIn("1 conditional case(s) red", completed.stdout)
+
+    def test_the_same_run_fails_without_the_gate(self) -> None:
+        completed = self.run_ci(
+            "--case", "TC_B_01_CS", "--case", "TC_F_01_CS",
+            "--fault", "remote_start_after_cable_ignored",
+        )
+        self.assertEqual(1, completed.returncode, completed.stdout + completed.stderr)
+        self.assertIn("result: red", completed.stdout)
+
+    def test_a_red_mandatory_case_fails_the_gate(self) -> None:
+        completed = self.run_ci(
+            "--case", "TC_B_01_CS", "--fault", "status_before_boot", "--fail-on-mandatory-red",
+        )
+        self.assertEqual(1, completed.returncode, completed.stdout + completed.stderr)
+        self.assertIn("result: red", completed.stdout)
+
+    def test_a_green_run_passes_the_gate(self) -> None:
+        completed = self.run_ci("--case", "TC_B_01_CS", "--case", "TC_F_01_CS", "--fail-on-mandatory-red")
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        self.assertIn("result: green", completed.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

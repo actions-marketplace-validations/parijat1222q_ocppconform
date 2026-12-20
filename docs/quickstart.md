@@ -99,6 +99,11 @@ ocppconform ci --protocol 1.6 --concurrency 8 --out reports/16
 charge-point cases of the document that the suite does not implement. Those four are
 the whole contract a pipeline needs.
 
+`--fail-on-mandatory-red` moves the bar for exit 1 from "any red case" to "a red case
+Part 5 makes mandatory for the charging station". A red conditional case is printed and
+does not fail the job, and the `result:` line says so rather than printing green over a
+report with a failed case in it.
+
 ## 5. What you have on disk
 
 | Path | What it is |
