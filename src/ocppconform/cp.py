@@ -952,6 +952,18 @@ class ReferenceChargePoint:
         self.outbox._items.extend(kept)
         return dropped
 
+    @property
+    def refusals(self) -> list[dict]:
+        """Every CALLERROR this station received for a request it sent."""
+        peer = getattr(self, "peer", None)
+        return list(getattr(peer, "refusals", []) or [])
+
+    def clear_refusals(self) -> None:
+        """Forget them, at the same boundary that clears the rest of the station's state."""
+        peer = getattr(self, "peer", None)
+        if peer is not None:
+            peer.refusals.clear()
+
     async def close(self) -> None:
         self._closing = True
         for task in list(self._tasks):

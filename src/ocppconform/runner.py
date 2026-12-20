@@ -727,6 +727,24 @@ class SuiteRunner:
             finally:
                 checks = ctx.checks
                 suite_errors = ctx.suite_errors
+                # A request the station sent that this CSMS refused is a fact about the case,
+                # whatever the case's own checks concluded. Until it was recorded, a refusal
+                # went back to the station's send and raised inside whatever task sent it, so
+                # thirteen required messages were refused while the suite stayed green.
+                for refusal in getattr(cp, "refusals", []) or []:
+                    detail = (
+                        f"the CSMS refused {refusal.get('action')} with "
+                        f"{refusal.get('code')}: {refusal.get('description')}"
+                    )
+                    checks.append(
+                        Check(name="the CSMS answers every request the station sends", ok=False, detail=detail)
+                    )
+                    # A refusal usually makes the station's own send raise, so the case ends as
+                    # an error before its checks are read. The error has to name what was
+                    # refused, or the report says only that something went wrong.
+                    suite_errors.append(detail)
+                    if status == "error" and error and detail not in error:
+                        error = f"{error}; {detail}"
                 # A case that makes the CSMS go away (an offline period, a reconnection)
                 # closes the listener on purpose. In external mode the station is not the
                 # suite's to restart, so the endpoint has to be listening again before the
@@ -778,6 +796,12 @@ class SuiteRunner:
                         await cp.restore_connectors()
                     except Exception as exc:
                         cp.errors.append(f"could not restore connectors: {exc}")
+                    # Cleared here, with the rest of the station's state, rather than at the
+                    # start of the next case: a refusal belongs to the case that provoked it.
+                    try:
+                        cp.clear_refusals()
+                    except Exception:
+                        pass
         except _SetupFailed as exc:
             status = "error"
             error = str(exc)
@@ -941,6 +965,16 @@ class SuiteRunner:
             duration = time.perf_counter() - started
             frames = csms.trace.since(frames_start)
             if cp is not None:
+                for refusal in getattr(cp, "refusals", []) or []:
+                    detail = (
+                        f"the CSMS refused {refusal.get('action')} with "
+                        f"{refusal.get('code')}: {refusal.get('description')}"
+                    )
+                    checks.append(
+                        Check(name="the CSMS answers every request the station sends", ok=False, detail=detail)
+                    )
+                    if status == "error" and error and detail not in error:
+                        error = f"{error}; {detail}"
                 if status == "pass" and not await _station_still_there(cp, csms):
                     status = "fail"
                     error = ("the station stopped responding: it was not connected when the case "

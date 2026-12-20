@@ -252,6 +252,10 @@ class RpcPeer:
         self._issued: dict[str, str] = {}
         #: uniqueIds that already came back, so a second answer is told from a first.
         self._answered: set[str] = set()
+        #: Every CALLERROR this peer received for a request it sent, with the action and code.
+        #: A refusal is a fact about the run even when the sender swallows the exception, which
+        #: is how thirteen refused messages stayed invisible while the suite was green.
+        self.refusals: list[dict] = []
         self._handlers: dict[str, Handler] = {}
         self._any_handler: Handler | None = None
         self._pending: dict[str, asyncio.Future] = {}
@@ -374,6 +378,14 @@ class RpcPeer:
                         continue
                     self._answered.add(message.unique_id)
                     if isinstance(message, CallError):
+                        self.refusals.append(
+                            {
+                                "unique_id": message.unique_id,
+                                "action": self._issued.get(message.unique_id, "?"),
+                                "code": message.code,
+                                "description": message.description,
+                            }
+                        )
                         future.set_exception(
                             CallErrorResponse(message.code, message.description, message.details)
                         )

@@ -546,3 +546,50 @@ class NoStationMessageReachesTheFallbackTest(unittest.TestCase):
             "the CSMS refuses messages a station may send: "
             + ", ".join(f"{action} ({code})" for action, code in refused),
         )
+
+
+class ARefusedRequestFailsTheCaseTest(unittest.TestCase):
+    """A case in which the CSMS refused something the station sent fails, and names it.
+
+    The refusal goes back to the station's send and raises inside whatever task sent it, so
+    nothing on the case side used to notice: thirteen required messages were refused while the
+    suite stayed green. The case now fails with the action and the code.
+    """
+
+    def test_a_refused_request_fails_the_case_and_names_the_action(self) -> None:
+        import asyncio
+
+        from ocppconform.cases import all_cases
+        from ocppconform.csms import MockCSMS
+        from ocppconform.runner import SuiteRunner
+
+        async def scenario():
+            runner = SuiteRunner()
+            case = next(c for c in all_cases() if c.id == "TC_A_01_CS")
+            original = runner.csms_class
+
+            def refusing(*args, **kwargs):
+                csms = original(*args, **kwargs)
+
+                async def refuse_the_status_report(*_args, **_kwargs) -> None:
+                    # Once the station has booted there is a session, and the next thing it
+                    # sends is a status report: refusing that is refusing a message the
+                    # document requires the CSMS to answer.
+                    csms.error_next("StatusNotification", 1, "InternalError")
+
+                csms.on_next("BootNotification", refuse_the_status_report)
+                return csms
+
+            runner.csms_class = refusing  # type: ignore[assignment]
+            return await runner.run_case(case)
+
+        result = asyncio.run(scenario())
+        named = [c for c in result.checks if c.name == "the CSMS answers every request the station sends"]
+        detail = named[0].detail if named else (result.error or "")
+        self.assertIn(
+            "StatusNotification",
+            detail,
+            f"the refusal was not named: status={result.status} error={result.error} checks={[c.name for c in result.checks]}",
+        )
+        self.assertIn("InternalError", detail)
+        self.assertIn(result.status, ("fail", "error"))
