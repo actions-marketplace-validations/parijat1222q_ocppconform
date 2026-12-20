@@ -573,6 +573,12 @@ class SuiteRunner:
             await cp.await_connection_boot(20.0)
         except Exception:
             pass
+        # What the station's local authorization list looked like before any case ran. OCPP has
+        # no message that reads the entries, so this version is all a restore can start from.
+        try:
+            await cp.snapshot_local_list_version()
+        except Exception as exc:
+            cp.errors.append(f"could not read the station's local list version at the start: {exc}")
         results: list[CaseResult] = []
         try:
             # With an action API the rig can do what the suite cannot: a case that needs a
@@ -803,6 +809,10 @@ class SuiteRunner:
                         await cp.restore_certificates()
                     except Exception as exc:
                         cp.errors.append(f"could not remove the certificates a case installed: {exc}")
+                    try:
+                        await cp.restore_local_list()
+                    except Exception as exc:
+                        cp.errors.append(f"could not restore the local authorization list: {exc}")
                     try:
                         await cp.restore_charging_profiles()
                     except Exception as exc:

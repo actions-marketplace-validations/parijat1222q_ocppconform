@@ -108,6 +108,11 @@ class ExternalChargePoint:
         #: this run's own endpoint, so the suite never presents it a listener to refuse;
         #: the cases that need one are skipped before they read this.
         self.tls_failure_log: list[tuple[str, str, str]] = []
+        #: The station's local authorization list version when the run started. OCPP has no
+        #: message that reads the entries, so the version is the only starting point a restore
+        #: can have; None means the station would not say, and the restore reports that rather
+        #: than assuming the list was untouched.
+        self.local_list_version_at_start: int | None = None
         self.external = True
         #: How many display-message reports this run has asked for, so each requestId is its own.
         self._display_request_seq = 0
@@ -1184,6 +1189,98 @@ class ExternalChargePoint:
             else:
                 open_ids[transaction_id] = None
         return list(open_ids)
+
+    async def snapshot_local_list_version(self) -> None:
+        """Record the station's local authorization list version before any case runs.
+
+        Taken once, at the start of the run: a case that writes the list would otherwise move
+        the number the restore compares against. A station that will not answer leaves this
+        None, and the restore then says it cannot tell whether the list was changed rather
+        than assuming it was not.
+        """
+        if self.local_list_version_at_start is not None:
+            return
+        self.local_list_version_at_start = await self._local_list_version()
+
+    async def restore_local_list(self) -> None:
+        """Put the station's local authorization list back to what the run found.
+
+        OCPP has no message that reads the entries of a local authorization list:
+        GetLocalListVersion returns a version number and nothing else. So this works from the
+        two things a CSMS can see - the version the station reports and the SendLocalList
+        requests this connection sent - and it records what it could not put back instead of
+        leaving it unsaid. A list left modified without a word is a failure the next case gets
+        blamed for.
+        """
+        sent = [
+            frame.payload or {}
+            for frame in getattr(self.csms.trace, "frames", [])
+            if frame.direction == "csms->cp" and frame.kind == "CALL" and frame.action == "SendLocalList"
+        ]
+        if not sent:
+            return
+        start = self.local_list_version_at_start
+        if start is None:
+            self.errors.append(
+                "local list restore: the station did not report its local authorization list "
+                "version at the start of the run, so the suite cannot tell whether a case "
+                "changed the list; a case after this one may be running against a list the "
+                "suite wrote"
+            )
+            return
+        now = await self._local_list_version()
+        if now is None:
+            self.errors.append(
+                "local list restore: the station did not answer GetLocalListVersion after a case "
+                "wrote its local authorization list, so nothing was restored and a case after "
+                "this one may be running against a list the suite wrote"
+            )
+            return
+        replaced = any(payload.get("updateType") == "Full" for payload in sent)
+        if start == 0:
+            # The station held no list when the run started, so an empty Full puts it back:
+            # the one case where the entries do not have to be read to be restored.
+            if not replaced and now == 0:
+                return
+            await self._write_local_list(now + 1, "Full", [], "the station started with an empty list")
+            return
+        if replaced:
+            self.errors.append(
+                f"local list restore: the station held a local authorization list at version {start} "
+                f"when the run started (it reports {now} now) and a case replaced it with a Full "
+                "update. OCPP has no message that reads the entries, so they cannot be put back: "
+                "every case after this one runs against the suite's list, not the station's"
+            )
+            return
+        removed = [
+            {"idToken": entry["idToken"]}
+            for payload in sent
+            if payload.get("updateType") == "Differential"
+            for entry in payload.get("localAuthorizationList") or []
+            if entry.get("idToken") and "idTokenInfo" in entry
+        ]
+        if not removed:
+            return
+        await self._write_local_list(now + 1, "Differential", removed, "the tokens this run added")
+
+    async def _write_local_list(
+        self, version: int, update_type: str, entries: list[dict], why: str
+    ) -> None:
+        """Send one SendLocalList and record what the station did with it."""
+        payload: dict = {"versionNumber": version, "updateType": update_type}
+        if entries:
+            payload["localAuthorizationList"] = entries
+        try:
+            response = await self.csms.call("SendLocalList", payload, timeout=5)
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            self.errors.append(f"local list restore: SendLocalList failed: {type(exc).__name__}: {exc}")
+            return
+        status = (response or {}).get("status")
+        if status != "Accepted":
+            self.errors.append(
+                f"local list restore: the station answered {status} to the SendLocalList that would "
+                f"have put back {why}"
+            )
 
     async def restore_connectors(self) -> None:
         """Put every connector back in service after a case, whatever the case left behind.
