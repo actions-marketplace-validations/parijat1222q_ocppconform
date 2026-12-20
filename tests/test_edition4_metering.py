@@ -129,3 +129,31 @@ class ClockAlignedIndexTest(unittest.TestCase):
             "sampledValue[0].context is Sample.Periodic here, which is what the document forbids; "
             f"the case accepted the clock value anywhere in the message: {[(x.name, x.detail[:160]) for x in case.checks if x.ok]}",
         )
+
+
+class ReportsAnotherMeasurandStation(ReferenceChargePoint):
+    """Reports a measurand the case did not configure.
+
+    Every J case carries the tool validation "sampledValue must contain <An element per configured
+    measurand at the ... Measurands>". A station that reports a different measurand has not met it,
+    and before the check existed the cases passed it.
+    """
+
+    async def _send(self, action: str, payload: dict) -> dict:
+        if action == "MeterValues":
+            for meter in payload.get("meterValue") or []:
+                for value in meter.get("sampledValue") or []:
+                    value["measurand"] = "Current.Import"
+        return await super()._send(action, payload)
+
+
+class ConfiguredMeasurandTest(unittest.TestCase):
+    def test_j01_fails_a_station_that_reports_another_measurand(self) -> None:
+        result = run_with_station("TC_J_01_CS", ReportsAnotherMeasurandStation, 3)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "the case configures Energy.Active.Import.Register and the station reports Current.Import, "
+            f"so no sampled value carries the configured measurand: {[(x.name, x.detail[:160]) for x in case.checks if x.ok]}",
+        )

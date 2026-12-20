@@ -58,6 +58,11 @@ def _samples(ctx: CaseContext, action: str) -> list[dict]:
 #: context is a periodic reading rather than an unknown one.
 DEFAULT_READING_CONTEXT = "Sample.Periodic"
 
+#: The measurand a sampled value reports when it leaves the field out, per the same tool
+#: validation: "The measurand field may be omitted when the measurand is
+#: 'Energy.Active.Import.Register'".
+DEFAULT_MEASURAND = "Energy.Active.Import.Register"
+
 
 def _contexts(payload: dict) -> list[str]:
     """Every sampled value's reading context, with the schema's default applied.
@@ -71,6 +76,30 @@ def _contexts(payload: dict) -> list[str]:
         for meter in payload.get("meterValue") or []
         for value in meter.get("sampledValue") or []
     ]
+
+
+def _check_measurands(
+    ctx: CaseContext, label: str, payload: dict, component: str, variable: str
+) -> None:
+    """Every measurand the case configured is reported by at least one sampled value.
+
+    Every case in this block carries the same tool validation in both editions: "sampledValue must
+    contain <An element per configured measurand at the ... Measurands. The measurand field may be
+    omitted when the measurand is 'Energy.Active.Import.Register'>". It is per measurand in the
+    configuration the case set up, not per measurand the station happens to report: a station that
+    reports one measurand where two were configured has not met it.
+    """
+    configured = list(ctx.cp.device_model.get_list(component, variable))
+    reported = {
+        value.get("measurand") or DEFAULT_MEASURAND
+        for meter in payload.get("meterValue") or []
+        for value in meter.get("sampledValue") or []
+    }
+    ctx.check(
+        f"{label}: every configured measurand at {component}.{variable} has a sampled value",
+        bool(configured) and all(measurand in reported for measurand in configured),
+        f"configured={configured} reported={sorted(reported)}",
+    )
 
 
 def _first_context(payload: dict) -> str | None:
@@ -131,6 +160,8 @@ async def tc_j_01_cs(ctx: CaseContext) -> None:
         any(_first_context(payload) == "Sample.Clock" for payload in values),
         f"sampledValue[0] contexts={[_first_context(p) for p in values]}",
     )
+    clocked = next((p for p in values if _first_context(p) == "Sample.Clock"), {})
+    _check_measurands(ctx, "J01", clocked, "AlignedDataCtrlr", "Measurands")
     if ctx.part6_edition >= 4:
         # Edition 4 deleted the NotifyEvent FiscalMetering validation and the NotifyEvent
         # post-scenario check from this case, and added the sampledValue location rule.
@@ -177,6 +208,10 @@ async def tc_j_02_cs(ctx: CaseContext) -> None:
         f"sampledValue[0] contexts={[_first_context(p) for p in values]} "
         f"MeterValueClock events={[_first_context(e) for e in clocked]}",
     )
+    clocked_payload = next((p for p in values if _first_context(p) == "Sample.Clock"), None)
+    if clocked_payload is None:
+        clocked_payload = next((e for e in clocked if _first_context(e) == "Sample.Clock"), {})
+    _check_measurands(ctx, "J02", clocked_payload, "AlignedDataCtrlr", "Measurands")
     if ctx.part6_edition >= 4:
         # Edition 4 deletes this case's NotifyEvent FiscalMetering validation, adds
         # "RegisterValuesWithoutPhases is false (If implemented)" to its configuration state,
@@ -205,6 +240,7 @@ async def tc_j_03_cs(ctx: CaseContext) -> None:
     event = ended[-1] if ended else {}
     ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
     ctx.check_equal("its sampled values have context Sample.Clock", (_contexts(event) or [None])[0], "Sample.Clock")
+    _check_measurands(ctx, "J03", event, "AlignedDataCtrlr", "TxEndedMeasurands")
     if ctx.part6_edition >= 4:
         # Edition 4 widens the context rule from sampledValue[0] to every sampledValue and adds
         # the timestamp window: the first meterValue is at or after the transaction start and the
@@ -266,6 +302,7 @@ async def tc_j_04_cs(ctx: CaseContext) -> None:
         bool(signed) and all(key in signed[0]["signedMeterValue"] for key in ("encodingMethod", "publicKey", "signedMeterData", "signingMethod")),
         f"signed={signed[0] if signed else None}",
     )
+    _check_measurands(ctx, "J04", event, "AlignedDataCtrlr", "TxEndedMeasurands")
     if ctx.part6_edition >= 4:
         # Edition 4's added post-scenario rule for this case, the same one TC_J_09_CS carries.
         _check_no_ev_location(ctx, "J04")
@@ -294,6 +331,10 @@ async def tc_j_06_cs(ctx: CaseContext) -> None:
         any(_first_context(p) == "Sample.Clock" for p in _samples(ctx, "MeterValues")[before:]),
         "no clock-aligned MeterValues after the transaction started",
     )
+    clocked = next(
+        (p for p in _samples(ctx, "MeterValues")[before:] if _first_context(p) == "Sample.Clock"), {}
+    )
+    _check_measurands(ctx, "J06", clocked, "AlignedDataCtrlr", "Measurands")
     if ctx.part6_edition >= 4:
         # Edition 4 deleted the NotifyEvent FiscalMetering validation and the NotifyEvent
         # post-scenario check from this case, and added the sampledValue location rule.
@@ -317,6 +358,7 @@ async def tc_j_07_cs(ctx: CaseContext) -> None:
     event = started[-1] if started else {}
     ctx.check("the Started event carries meterValue", bool(event.get("meterValue")), f"Started={event}")
     ctx.check_equal("its sampled values have context Transaction.Begin", (_contexts(event) or [None])[0], "Transaction.Begin")
+    _check_measurands(ctx, "J07", event, "SampledDataCtrlr", "TxStartedMeasurands")
     if ctx.part6_edition >= 4:
         # Edition 4's added post-scenario rule for this case.
         _check_no_ev_location(ctx, "J07")
@@ -359,6 +401,7 @@ async def tc_j_08_cs(ctx: CaseContext) -> None:
         f"eventTypes={[e.get('eventType') for e in events]} evse={[bool(e.get('evse')) for e in events]} "
         f"contexts={_contexts(event)}",
     )
+    _check_measurands(ctx, "J08", event, "SampledDataCtrlr", "TxStartedMeasurands")
     if ctx.part6_edition >= 4:
         # Edition 4 re-targets the validated message from "the TransactionEventRequest containing
         # eventType Updated" to "the first TransactionEventRequest containing a value for evse",
@@ -391,6 +434,7 @@ async def tc_j_09_cs(ctx: CaseContext) -> None:
     ctx.check("an Updated event has triggerReason MeterValuePeriodic", bool(periodic),
               f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}")
     ctx.check_equal("its sampled values have context Sample.Periodic", (_contexts(periodic[-1]) if periodic else [None])[0], "Sample.Periodic")
+    _check_measurands(ctx, "J09", periodic[-1] if periodic else {}, "SampledDataCtrlr", "TxUpdatedMeasurands")
     if ctx.part6_edition >= 4:
         # Edition 4's added post-scenario rule for this case.
         _check_no_ev_location(ctx, "J09")
@@ -420,6 +464,7 @@ async def tc_j_10_cs(ctx: CaseContext) -> None:
     event = await _sampled_ended(ctx)
     ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
     ctx.check("one sampled value has context Transaction.End", "Transaction.End" in _contexts(event), f"contexts={_contexts(event)}")
+    _check_measurands(ctx, "J10", event, "SampledDataCtrlr", "TxEndedMeasurands")
     if ctx.part6_edition >= 4:
         # Edition 4's added post-scenario rule for this case; the configuration line it adds is
         # setup this case already applies.
@@ -442,6 +487,7 @@ async def tc_j_10_cs(ctx: CaseContext) -> None:
 async def tc_j_11_cs(ctx: CaseContext) -> None:
     event = await _sampled_ended(ctx)
     ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
+    _check_measurands(ctx, "J11", event, "SampledDataCtrlr", "TxEndedMeasurands")
     if ctx.part6_edition >= 4:
         # Edition 4's added post-scenario rule for this case; every other bullet is unchanged.
         _check_no_ev_location(ctx, "J11")

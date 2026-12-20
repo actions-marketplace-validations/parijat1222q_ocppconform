@@ -324,3 +324,12 @@ the message: 2.0.1's GetMonitoringReportResponse carries `status` and no `getMon
 the empty result is asserted as the top-level status, which the reference station already answers.
 The case also asserts the Alerting event before the clear, the Accepted answer, and that the cleared
 monitor raises nothing afterwards.
+
+**The J block's measurand validation.** Every J case carries the same tool validation in both
+editions - "sampledValue must contain <An element per configured measurand at the ... Measurands.
+The measurand field may be omitted when the measurand is 'Energy.Active.Import.Register'>" - and no
+case asserted it, so a station that reported a different measurand, or one of two configured ones,
+passed all ten. All ten now check it against the configuration the case itself set up
+(`AlignedDataCtrlr.Measurands` for the clock-aligned cases, `TxEndedMeasurands` for the Ended ones,
+and the three `SampledDataCtrlr` lists for the transaction cases), with an omitted measurand read as
+`Energy.Active.Import.Register` per the same sentence.
