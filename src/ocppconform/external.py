@@ -817,32 +817,41 @@ class ExternalChargePoint:
             # nothing to read and nothing to write, and an empty setVariableData is the same
             # illegal message the read side was already kept from sending.
             return {}, {}
-        data = [
-            {
-                "attributeValue": value,
-                "component": {"name": key[0]},
-                "variable": self._variable_of(key),
-            }
-            for key, value in wanted.items()
-        ]
-        try:
-            answer = await self.csms.call("SetVariables", {"setVariableData": data}, timeout=5)
-        except rpc.CallErrorResponse as exc:
-            status = f"CALLERROR {exc.code}" + (f" ({exc.description})" if exc.description else "")
-            return {}, {key: status for key in wanted}
-        except Exception as exc:  # noqa: BLE001
-            return {}, {key: type(exc).__name__ for key in wanted}
+        # A station declares how many items one SetVariables may carry (DeviceDataCtrlr.
+        # ItemsPerMessage, 10 by default in the reference station). A case can configure more
+        # than that, and one oversized request makes the station reject everything past the
+        # limit - which reads as "the station will not take values it declares writable".
+        limit = 10
+        items = list(wanted.items())
         accepted: dict[tuple, bool] = {}
         statuses: dict[tuple, str] = {}
-        results = (answer or {}).get("setVariableResult") or []
-        for key, result in zip(wanted, results):
-            status = str(result.get("attributeStatus") or "no status")
-            statuses[key] = status
-            accepted[key] = status in ("Accepted", "RebootRequired")
+        for start in range(0, len(items), limit):
+            batch = items[start:start + limit]
+            data = [
+                {
+                    "attributeValue": value,
+                    "component": {"name": key[0]},
+                    "variable": self._variable_of(key),
+                }
+                for key, value in batch
+            ]
+            try:
+                answer = await self.csms.call("SetVariables", {"setVariableData": data}, timeout=5)
+            except rpc.CallErrorResponse as exc:
+                status = f"CALLERROR {exc.code}" + (f" ({exc.description})" if exc.description else "")
+                for key, _ in batch:
+                    statuses[key] = status
+                continue
+            except Exception as exc:  # noqa: BLE001
+                for key, _ in batch:
+                    statuses[key] = type(exc).__name__
+                continue
+            results = (answer or {}).get("setVariableResult") or []
+            for (key, _), result in zip(batch, results):
+                statuses[key] = str(result.get("attributeStatus") or "no status")
         for key in wanted:
-            if key not in statuses:
-                accepted[key] = False
-                statuses[key] = "no result"
+            statuses.setdefault(key, "no result")
+            accepted[key] = statuses[key] in ("Accepted", "RebootRequired")
         return accepted, statuses
 
     async def _ev_connection_timeout_seconds(self) -> float | None:
