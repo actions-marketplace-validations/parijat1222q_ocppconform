@@ -272,13 +272,24 @@ async def ev_connected_pre_session(ctx: CaseContext) -> None:
     )
 
 
-async def authorized(ctx: CaseContext, token: str | None = None) -> str | None:
+async def authorized(
+    ctx: CaseContext,
+    token: str | None = None,
+    *,
+    expect_status: str = "Accepted",
+    expect_type: str | None = None,
+    expect_event_types: tuple[str, ...] = ("Started", "Updated"),
+) -> str | None:
     """Reusable state Authorized: a valid idToken is presented and accepted.
 
     The checks here are the ones Edition 3 made inline in the cases that now delegate to this
     state: the idToken value, its type, and the eventType of the transaction event the
     presentation produced. A relocation that dropped them would silently weaken every case
     that uses the state, so they live here rather than in each caller.
+
+    The expectations are parameters because the cases differ: a case about a blocked or expired
+    token enters the same state and expects the CSMS to refuse it, and a case whose token is
+    not the configured type says so. The defaults are the plain accepted presentation.
     """
     token = token or ctx.cp.cfg.valid_id_token
     before_authorize = len(ctx.cp_calls("Authorize"))
@@ -291,11 +302,12 @@ async def authorized(ctx: CaseContext, token: str | None = None) -> str | None:
         and (authorize[-1].payload or {}).get("idToken", {}).get("idToken") == token,
         f"AuthorizeRequest={ (authorize[-1].payload if authorize else None) }",
     )
+    wanted_type = expect_type if expect_type is not None else ctx.cp.cfg.id_token_type
     ctx.check(
         "Authorized: the AuthorizeRequest names the idToken type",
         bool(authorize)
-        and (authorize[-1].payload or {}).get("idToken", {}).get("type") == ctx.cp.cfg.id_token_type,
-        f"idToken={((authorize[-1].payload or {}).get('idToken') if authorize else None)}",
+        and (authorize[-1].payload or {}).get("idToken", {}).get("type") == wanted_type,
+        f"idToken={((authorize[-1].payload or {}).get('idToken') if authorize else None)} wanted type={wanted_type}",
     )
     events = tx_events(ctx)[before_events:]
     if events:
@@ -303,11 +315,13 @@ async def authorized(ctx: CaseContext, token: str | None = None) -> str | None:
         # cable is in legitimately produces none, and demanding one would fail a conformant
         # station for the order of two things the document does not order.
         ctx.check(
-            "Authorized: the transaction event the presentation produced is Started or Updated",
-            all(event.get("eventType") in ("Started", "Updated") for event in events),
-            f"eventTypes={[event.get('eventType') for event in events]}",
+            "Authorized: the transaction event the presentation produced has the eventType the state expects",
+            all(event.get("eventType") in expect_event_types for event in events),
+            f"eventTypes={[event.get('eventType') for event in events]} wanted={list(expect_event_types)}",
         )
-    ctx.check_equal("Authorized: the CSMS accepted the idToken", status, "Accepted")
+    ctx.check_equal(
+        f"Authorized: the CSMS answered {expect_status} for the idToken", status, expect_status
+    )
     return status
 
 
