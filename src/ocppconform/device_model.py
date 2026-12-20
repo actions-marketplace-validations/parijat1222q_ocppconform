@@ -665,6 +665,18 @@ class DeviceModel:
         if entry is not None:
             entry.values["Actual"] = value
 
+    def set_component_value(self, component: Component, variable: str, value: str) -> None:
+        """Set a variable on a component that names its instance, such as one connector.
+
+        set_value names a station-level component only, so a per-connector variable had no
+        writer at all: Connector.AvailabilityState stayed at its default and GetVariables
+        answered "Available" for a connector the station had taken out of service, while the
+        status notifications said Unavailable. One store, written by the status report.
+        """
+        entry = self._entries.get(VariableKey(component, variable, None))
+        if entry is not None:
+            entry.values["Actual"] = value
+
     # -------------------------------------------------------------- operations
     def _items_limit(self, instance: str) -> int:
         return self.get_int("DeviceDataCtrlr", "ItemsPerMessage", 0, instance=instance)

@@ -1238,6 +1238,13 @@ class ReferenceChargePoint:
         previous_connector = self.connector_status.get((evse_id, connector_id))
         previous_evse = self._variable_value(Component("EVSE", evse_id), "AvailabilityState")
         self.connector_status[(evse_id, connector_id)] = status
+        # The device model is the store GetVariables answers from, and a connector's
+        # AvailabilityState is what the station holds for it. Writing it here keeps the two
+        # from saying different things: before this, a connector the station had taken out of
+        # service still read Available through GetVariables.
+        self.device_model.set_component_value(
+            Component("Connector", evse_id, connector_id), "AvailabilityState", status
+        )
         state = self.evs.get((evse_id, connector_id))
         if state is not None:
             state.availability = status

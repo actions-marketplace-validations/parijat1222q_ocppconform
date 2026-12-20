@@ -368,3 +368,53 @@ class SeedingDoesNotAssumeAnEmptyStationTest(unittest.TestCase):
         case = next(c for c in all_cases() if c.id == "TC_K_31_CS")
         result = asyncio.run(runner.run_case(case))
         self.assertEqual("pass", result.status, result.error or [c.name for c in result.checks if not c.ok])
+
+
+class ConnectorAvailabilityIsOneStoreTest(unittest.TestCase):
+    """A connector taken out of service reads Unavailable through GetVariables too.
+
+    The station kept the status on the wire and the device model separately, and nothing
+    wrote Connector.AvailabilityState: GetVariables answered the default "Available" for a
+    connector the station had just reported Unavailable. Any case that asks the station what
+    it holds, rather than reading the status it sent, was told the opposite of the truth.
+    """
+
+    def test_a_connector_out_of_service_reads_unavailable_through_get_variables(self) -> None:
+        import asyncio
+
+        from ocppconform.config import ChargePointConfig
+        from ocppconform.cp import ReferenceChargePoint
+        from ocppconform.csms import MockCSMS
+
+        async def scenario() -> tuple:
+            csms = MockCSMS()
+            await csms.start()
+            cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"), None)
+            try:
+                await cp.connect(csms.url + "/CP001")
+                await cp.boot("PowerUp")
+                await asyncio.sleep(0.3)
+                await cp.status_notification(1, 1, "Unavailable")
+                await asyncio.sleep(0.2)
+                answer = cp.device_model.get_variables(
+                    {
+                        "getVariableData": [
+                            {
+                                "component": {"name": "Connector", "evse": {"id": 1, "connectorId": 1}},
+                                "variable": {"name": "AvailabilityState"},
+                            }
+                        ]
+                    }
+                )
+                return answer[0].get("attributeValue"), cp.connector_status[(1, 1)]
+            finally:
+                await cp.close()
+                await csms.stop()
+
+        held, reported = asyncio.run(scenario())
+        self.assertEqual("Unavailable", reported)
+        self.assertEqual(
+            "Unavailable",
+            held,
+            "the device model still says the connector is Available while the station reported it Unavailable",
+        )
