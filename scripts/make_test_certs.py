@@ -136,8 +136,11 @@ def make_csr(cn: str) -> tuple[rsa.RSAPrivateKey, x509.CertificateSigningRequest
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for stale in OUT.glob("*.pem"):
-        stale.unlink()
+    # Nothing is deleted up front. The certs directory is not this script's alone: it also holds
+    # the contract-cert-* and cp-v2g-csr fixtures, which another generator writes, so a glob over
+    # *.pem here deleted them and left TC_M_30_CS failing with FileNotFoundError. Every file below
+    # is written by name, which overwrites the previous copy; a fixture that is renamed or dropped
+    # has to be removed by hand, and that is the price of not deleting someone else's files.
 
     ca1_key, ca1 = make_root("ocppconform Test Root CA 1", 1)
     ca2_key, ca2 = make_root("ocppconform Test Root CA 2", 2)
