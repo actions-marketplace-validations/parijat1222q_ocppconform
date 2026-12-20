@@ -532,6 +532,15 @@ async def _firmware_trigger(ctx: CaseContext, *, with_update: bool, label: str) 
             bool(statuses) and statuses[-1] != "Idle",
             f"statuses={statuses}",
         )
+    elif not with_update:
+        # No update was sent, so the station's firmware status is Idle and the trigger must
+        # repeat it: this is the assertion F_17 and F_18 are about, under the name their faults
+        # already declare.
+        ctx.check(
+            f"{label}: FirmwareStatusNotificationRequest status is Idle",
+            bool(statuses) and statuses[-1] == "Idle",
+            f"statuses={statuses}",
+        )
 
 
 @_f(
