@@ -19,6 +19,21 @@ from __future__ import annotations
 RESERVED_SLOT = 20
 
 
+def _live_csms_url(ctx) -> str | None:
+    """The URL the station is connected to, when the CSMS in use has one.
+
+    A CSMS that is listening knows its own URL. A harness CSMS that answers messages without
+    listening for a connection does not, and a case run against one has no URL to write.
+    None says exactly that, rather than an empty string that would put a profile pointing
+    nowhere into the slot and call the slot usable.
+    """
+    session = getattr(ctx.csms, "session", None)
+    for candidate in (getattr(session, "url", None), getattr(ctx.csms, "url", None)):
+        if candidate:
+            return str(candidate).rstrip("/")
+    return None
+
+
 async def leave_slot_usable(ctx, slot: int = RESERVED_SLOT) -> None:
     """Point the suite's own slot at the CSMS the station is connected to.
 
@@ -32,9 +47,17 @@ async def leave_slot_usable(ctx, slot: int = RESERVED_SLOT) -> None:
     that could turn a passing case red would be a check on the station's slot policy that no
     case claims to make.
     """
+    base = _live_csms_url(ctx)
+    if base is None:
+        ctx.note(
+            f"the CSMS this case ran against reports no URL of its own, so the reserved slot "
+            f"{slot} could not be pointed at it. What the slot held before the case is not "
+            "readable and nothing was written: a station tested this way keeps whatever the "
+            "case left in the slot."
+        )
+        return
     session = getattr(ctx.csms, "session", None)
     identity = getattr(session, "identity", None) or ctx.cp.cfg.identity
-    base = (ctx.csms.url or "").rstrip("/")
     response = await ctx.send(
         "SetNetworkProfile",
         {

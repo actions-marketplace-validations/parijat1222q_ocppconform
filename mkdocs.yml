@@ -60,6 +60,7 @@ nav:
       - 2.1 Part 5 profiles: COVERAGE-PART5-21.md
       - Reconciling the counts: COVERAGE-RECONCILIATION.md
       - Portability of the 2.0.1 registry: PORTABILITY-201.md
+      - What external mode can test: EXTERNAL-COVERAGE.md
   - Why this exists: WHY.md
   - What is different: DIFFERENTIATORS.md
   - Design: DESIGN.md

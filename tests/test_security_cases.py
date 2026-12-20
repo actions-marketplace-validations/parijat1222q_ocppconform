@@ -18,7 +18,7 @@ import types
 import unittest
 from unittest import mock
 
-from ocppconform import certissue, tls, x509
+from ocppconform import certissue, netprofile, tls, x509
 from ocppconform.case import CaseContext
 from ocppconform.cases import a_security, find
 from ocppconform.cp import ChargePointConfig
@@ -391,7 +391,7 @@ class NetworkProfileCaseTest(unittest.TestCase):
     a station already using slot 2 the case reconfigures the slot it is running on.
     """
 
-    def _run(self, *, identity: str, active_slot: str):
+    def _run(self, *, identity: str, active_slot: str, csms_url: str | None = "ws://csms.example.org:9000"):
         answers = {
             "SetNetworkProfile": {"status": "Accepted"},
             "SetVariables": {"setVariableResult": [{"attributeStatus": "Accepted"}]},
@@ -399,6 +399,8 @@ class NetworkProfileCaseTest(unittest.TestCase):
         session = FakeSession("Station-Own-Pass-2026", identity)
         session.tls = types.SimpleNamespace(version="TLSv1.3")
         csms = FakeCSMS(answers=answers, session=session, connections=[session])
+        if csms_url is not None:
+            csms.url = csms_url
         csms.variables = {
             "ActiveNetworkProfile": active_slot,
             "SecurityProfile": "2",
@@ -409,16 +411,49 @@ class NetworkProfileCaseTest(unittest.TestCase):
         run_case(a_security.tc_a_19_cs, ctx)
         return ctx, csms
 
-    def test_the_profile_names_the_station_and_a_slot_it_is_not_using(self) -> None:
+    def test_the_profile_names_the_station_and_the_slot_the_suite_reserves(self) -> None:
         ctx, csms = self._run(identity="STATION-XYZ", active_slot="2")
-        profile = [payload for action, payload in csms.sent if action == "SetNetworkProfile"][-1]
+        profiles = [payload for action, payload in csms.sent if action == "SetNetworkProfile"]
+        profile = profiles[0]
         self.assertTrue(
             profile["connectionData"]["ocppCsmsUrl"].endswith("/STATION-XYZ"),
             profile["connectionData"]["ocppCsmsUrl"],
         )
-        self.assertEqual(1, profile["configurationSlot"], "the profile went on the slot in use")
+        self.assertEqual(
+            netprofile.RESERVED_SLOT,
+            profile["configurationSlot"],
+            "the profile went on the station's own spare slot",
+        )
         priority = [payload for action, payload in csms.sent if action == "SetVariables"][-1]
-        self.assertEqual("1,2", priority["setVariableData"][0]["attributeValue"])
+        self.assertEqual(f"{netprofile.RESERVED_SLOT},2", priority["setVariableData"][0]["attributeValue"])
+        self.assertEqual([], failed(ctx))
+
+    def test_the_slot_ends_pointing_at_the_csms_the_station_is_connected_to(self) -> None:
+        """Not a restore: the prior contents cannot be read, so the case leaves a working URL."""
+        ctx, csms = self._run(identity="STATION-XYZ", active_slot="1")
+        profiles = [payload for action, payload in csms.sent if action == "SetNetworkProfile"]
+        self.assertEqual(2, len(profiles), "the case installs one profile and then leaves one behind")
+        last = profiles[-1]
+        self.assertEqual(netprofile.RESERVED_SLOT, last["configurationSlot"])
+        self.assertEqual(
+            "ws://csms.example.org:9000/STATION-XYZ", last["connectionData"]["ocppCsmsUrl"]
+        )
+        self.assertEqual([], failed(ctx))
+
+    def test_a_csms_with_no_url_of_its_own_writes_nothing_and_says_so(self) -> None:
+        """A harness CSMS has no URL to point the slot at, so the slot is left alone.
+
+        Writing an empty or invented URL would leave a station's slot pointing at nothing
+        and call it a working failover, which is the failure this cleanup exists to avoid.
+        """
+        ctx, csms = self._run(identity="STATION-XYZ", active_slot="1", csms_url=None)
+        profiles = [payload for action, payload in csms.sent if action == "SetNetworkProfile"]
+        self.assertEqual(1, len(profiles), "the cleanup wrote a profile with no URL to write")
+        notes = [check.name for check in ctx.checks if check.name.startswith("note:")]
+        self.assertTrue(
+            any("no URL of its own" in note for note in notes),
+            f"the case did not record why the slot was left alone: {notes}",
+        )
         self.assertEqual([], failed(ctx))
 
 
