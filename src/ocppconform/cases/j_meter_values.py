@@ -306,35 +306,50 @@ async def tc_j_07_cs(ctx: CaseContext) -> None:
 
 @_j(
     "TC_J_08_CS", "Table 185", "Sampled Meter Values - Context Transaction.Begin - EVSE not known",
-    "A transaction started at the cable carries Transaction.Begin values too.",
+    "A transaction the station starts without being told its EVSE reports the Transaction.Begin values on the event that names the EVSE.",
     "J02.FR.01",
-    ("the Started event carries meterValue with context Transaction.Begin",),
-    _fault("TC_J_08_CS", "cable_started_without_begin_values", "Starts on the cable without Transaction.Begin meter values.",
-           "the Started event carries meterValue with context Transaction.Begin"),
+    ("the Updated event carries meterValue with context Transaction.Begin",),
+    _fault("TC_J_08_CS", "cable_started_without_begin_values",
+           "Starts a transaction without an EVSE and never reports the Transaction.Begin values.",
+           "the Updated event carries meterValue with context Transaction.Begin"),
     configure=_cfg(**{"SampledDataCtrlr.TxStartedMeasurands": "Energy.Active.Import.Register",
-                      "TxCtrlr.TxStartPoint": "EVConnected"}),
+                      "TxCtrlr.TxStartPoint": "Authorized"}),
     preconditions="State is EVConnectedPreSession",
+    notes=(
+        "Both editions validate the Transaction.Begin values on a later event than Started: Edition 3 "
+        "names the Updated event, Edition 4 the first request carrying an evse. The station this case "
+        "needs therefore starts the transaction on the authorization without naming an EVSE, which is "
+        "the behaviour cfg.tx_start_evse_unknown gives the reference station; a station that always "
+        "names the EVSE at Started sends no such event and fails this case, which is what both "
+        "editions' validations say of it."
+    ),
 )
 async def tc_j_08_cs(ctx: CaseContext) -> None:
+    # The reusable state has the cable in and no session yet; the authorization starts the session,
+    # and this station does not know which EVSE it runs on until it has announced one.
+    ctx.cp.cfg = replace(ctx.cp.cfg, tx_start_evse_unknown=True)
     await common.booted(ctx)
     await common.ev_connected_pre_session(ctx)
+    await common.authorized(ctx)
     await ctx.settle(0.3)
-    started = [e for e in _tx(ctx) if e.get("eventType") == "Started"]
-    event = started[-1] if started else {}
+    events = _tx(ctx)
+    updated = [e for e in events if e.get("eventType") == "Updated"]
+    event = updated[-1] if updated else {}
     ctx.check(
-        "the Started event carries meterValue with context Transaction.Begin",
+        "the Updated event carries meterValue with context Transaction.Begin",
         "Transaction.Begin" in _contexts(event),
+        f"eventTypes={[e.get('eventType') for e in events]} evse={[bool(e.get('evse')) for e in events]} "
         f"contexts={_contexts(event)}",
     )
     if ctx.part6_edition >= 4:
         # Edition 4 re-targets the validated message from "the TransactionEventRequest containing
         # eventType Updated" to "the first TransactionEventRequest containing a value for evse",
         # and adds the sampledValue location rule.
-        first_with_evse = next((e for e in _tx(ctx) if e.get("evse")), {})
+        first_with_evse = next((e for e in events if e.get("evse")), {})
         ctx.check(
             "J08: the first TransactionEventRequest carrying an evse value carries Transaction.Begin values",
             "Transaction.Begin" in _contexts(first_with_evse),
-            f"eventTypes={[e.get('eventType') for e in _tx(ctx)]} contexts={_contexts(first_with_evse)}",
+            f"eventTypes={[e.get('eventType') for e in events]} contexts={_contexts(first_with_evse)}",
         )
         _check_no_ev_location(ctx, "J08")
 

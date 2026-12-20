@@ -328,6 +328,13 @@ class ChargePointConfig:
     #: do both, so the edition the suite is validating is a station setting: True is Edition 3's
     #: behaviour and the default, False is Edition 4's.
     suspend_on_invalid_id: bool = True
+    #: Whether this station learns which EVSE a transaction runs on only after it starts. With
+    #: this on and TxCtrlr.TxStartPoint Authorized, a transaction started by an authorization is
+    #: announced by a Started event that names no EVSE and carries no meter values, followed by
+    #: an Updated event that names the EVSE and carries the Transaction.Begin values - what both
+    #: editions of TC_J_08_CS validate. A station that always names the EVSE at Started cannot
+    #: exercise the case's own scenario, so the behaviour is a station setting, off by default.
+    tx_start_evse_unknown: bool = False
     #: TxCtrlr.ResumptionTimeout: 0 means a transaction is ended when the station restarts,
     #: and None that the station does not support resumption at all.
     tx_resumption_timeout: int | None = 0
@@ -400,6 +407,9 @@ class Transaction:
     meter_start: float = 1000.0
     #: The limit the CSMS set on this transaction, if it set one (2.1).
     transaction_limit: dict | None = None
+    #: Whether the station has told the CSMS which EVSE this transaction runs on. False only for
+    #: a station that starts the transaction before it knows (cfg.tx_start_evse_unknown).
+    evse_announced: bool = True
 
     def to_dict(self) -> dict:
         return {
@@ -1526,6 +1536,10 @@ class ReferenceChargePoint:
         charging_state = self._charging_state_now(key)
         if self.faults.on("tx_started_with_wrong_charging_state"):
             charging_state = "Idle"
+        if self.cfg.tx_start_evse_unknown and trigger == "Authorized":
+            # The authorization names a driver, not an EVSE: the station starts the transaction
+            # without one, and the Transaction.Begin values wait for the event that names it.
+            transaction.evse_announced = False
         await self._tx_event(
             transaction,
             "Started",
@@ -1533,14 +1547,40 @@ class ReferenceChargePoint:
             charging_state=charging_state,
             id_token=token if status == "Accepted" else None,
             remote_start_id=remote_start_id,
-            meter_values=self._meter_values(transaction, "Transaction.Begin")
-            if self.device_model.get_list("SampledDataCtrlr", "TxStartedMeasurands")
-            and not (self.faults.on("cable_started_without_begin_values") or self.faults.on("started_without_begin_values"))
-            else None,
+            meter_values=None if not transaction.evse_announced else self._begin_values(transaction),
         )
+        if not transaction.evse_announced:
+            await self._announce_evse(key)
         self._start_meter_loop(key)
         self._start_cost_loop(key)
         self._start_limit_loop(key)
+
+    def _begin_values(self, transaction: Transaction) -> list[dict] | None:
+        """The Transaction.Begin meter values, when this station is configured to send them."""
+        if not self.device_model.get_list("SampledDataCtrlr", "TxStartedMeasurands"):
+            return None
+        if self.faults.on("cable_started_without_begin_values") or self.faults.on("started_without_begin_values"):
+            return None
+        return self._meter_values(transaction, "Transaction.Begin")
+
+    async def _announce_evse(self, key: tuple[int, int]) -> None:
+        """Name the EVSE a transaction started without one runs on, with its Begin values.
+
+        TriggerReasonEnumType has no value for "the transaction now has an EVSE", so the event
+        says CablePluggedIn: the cable in the connector this transaction runs on is what ties the
+        session to an EVSE. Both editions of TC_J_08_CS validate this event for the
+        Transaction.Begin values, which is why they are not on the Started event.
+        """
+        transaction = self.transactions.get(key)
+        if transaction is None:
+            return
+        transaction.evse_announced = True
+        await self._tx_update(
+            key,
+            "CablePluggedIn",
+            self._charging_state_now(key),
+            meter_values=self._begin_values(transaction),
+        )
 
     async def _tx_event(
         self,
@@ -1592,6 +1632,11 @@ class ReferenceChargePoint:
             "transactionInfo": transaction_info,
             "evse": {"id": transaction.evse_id, "connectorId": transaction.connector_id},
         }
+        if not transaction.evse_announced:
+            # The station started this transaction without being told which EVSE it runs on, so
+            # the Started event names none: evse is optional in TransactionEventRequest, and a
+            # station that named one would be claiming an EVSE it had not been told (TC_J_08_CS).
+            del payload["evse"]
         if evse_sleep is not None:
             # 2.1 puts evseSleep on the event, not inside transactionInfo: a field in the
             # wrong place is rejected by the schema and ignored by a real CSMS.

@@ -1276,3 +1276,31 @@ class ReadingContextDefaultTest(unittest.TestCase):
             "the default is Sample.Periodic, which is not the Transaction.Begin context the "
             "Started event must carry: the default must not excuse a missing context",
         )
+
+
+class NamesTheEvseAtStartedStation(ReferenceChargePoint):
+    """Always knows its EVSE at Started and puts the Transaction.Begin values there.
+
+    Both editions of TC_J_08_CS validate those values on a later event than Started (Edition 3 on
+    the Updated event, Edition 4 on the first request carrying an evse), so a station that names
+    the EVSE at Started is not in this case's scenario. The case passed it while it read the
+    Started event, which is what made it a copy of TC_J_07_CS.
+    """
+
+    async def _maybe_start(self, key, **kwargs):
+        if self.cfg.tx_start_evse_unknown:
+            self.cfg = replace(self.cfg, tx_start_evse_unknown=False)
+        return await super()._maybe_start(key, **kwargs)
+
+
+class EvseNotKnownCaseTest(unittest.TestCase):
+    def test_j08_fails_a_station_that_names_the_evse_at_started(self) -> None:
+        result = run_with(["TC_J_08_CS"], NamesTheEvseAtStartedStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "the case validates the event that names the EVSE, so a station that names it at "
+            "Started and never sends that event has not shown the behaviour the case is about: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if x.ok]}",
+        )

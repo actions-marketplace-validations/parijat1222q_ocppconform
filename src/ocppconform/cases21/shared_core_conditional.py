@@ -1809,9 +1809,9 @@ async def tc_j_06_cs_21(ctx: CaseContext) -> None:
     ),
     fault=FaultSpec(
         name='cable_started_without_begin_values_21',
-        description='Starts on the cable without Transaction.Begin meter values.',
+        description='Starts a transaction without an EVSE and never reports the Transaction.Begin values.',
         expected_case='TC_J_08_CS',
-        expected_check='the Started event carries meterValue with context Transaction.Begin',
+        expected_check='the Updated event carries meterValue with context Transaction.Begin',
         station_switch='cable_started_without_begin_values',
     ),
     configure=_TWINS['TC_J_08_CS'].configure,
