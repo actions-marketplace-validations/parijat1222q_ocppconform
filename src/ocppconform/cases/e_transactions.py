@@ -274,6 +274,18 @@ async def tc_e_12_cs(ctx: CaseContext) -> None:
     started = _started(ctx)
     ctx.check("a TransactionEventRequest with eventType Started is sent", started is not None, f"events={[e.get('eventType') for e in _tx(ctx)]}")
     ctx.check_equal("its triggerReason is EVDetected", (started or {}).get("triggerReason"), "EVDetected")
+    if ctx.part6_edition >= 4:
+        # Edition 4's steps 2-4 execute Authorized, EVConnectedPreSession and
+        # EnergyTransferStarted after the bay-occupancy start. The Authorized state cannot be
+        # entered here: the transaction started at the bay, so presenting its own token again is
+        # a local stop (C16).
+        ctx.note(
+            "Edition 4 also executes Authorized after the bay-occupancy start; presenting the "
+            "running transaction's own token is a local stop under C16, so that state is not "
+            "entered here and the AuthorizeRequest it would assert is not part of this case"
+        )
+        await common.ev_connected_pre_session(ctx)
+        await _energy_transfer_started_state(ctx)
 
 
 async def _energy_transfer_started_state(ctx: CaseContext) -> None:
