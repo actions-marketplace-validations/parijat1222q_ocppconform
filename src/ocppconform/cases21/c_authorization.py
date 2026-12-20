@@ -333,8 +333,19 @@ async def _seed_cache(ctx: CaseContext, token: str, status: str) -> int:
 )
 async def tc_c_08_cs(ctx: CaseContext) -> None:
     asked = await _seed_cache(ctx, CACHED_TOKEN, "Accepted")
-    ctx.check("the token is in the cache after the first authorization", CACHED_TOKEN in ctx.cp.auth.cache.entries,
-              f"cache {list(ctx.cp.auth.cache.entries)}")
+    if getattr(ctx.cp, "external", False):
+        # The contents of the cache are not visible to a CSMS, and this check only restates the
+        # setup: the station was answered Accepted for this token, which is what puts it there.
+        # Its consequence is the next check - the second presentation does not ask again - so the
+        # check is dropped rather than replaced with a weaker one, and the note says which.
+        ctx.note(
+            "the token is in the cache after the first authorization: the cache contents are not "
+            "visible to a CSMS; what it can see is that it answered Accepted for this token, and "
+            "the next check is the consequence of the entry being there"
+        )
+    else:
+        ctx.check("the token is in the cache after the first authorization", CACHED_TOKEN in ctx.cp.auth.cache.entries,
+                  f"cache {list(ctx.cp.auth.cache.entries)}")
     await ctx.cp.present_token(CACHED_TOKEN)
     await ctx.settle(0.3)
     ctx.check(

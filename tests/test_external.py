@@ -1368,3 +1368,54 @@ class ExternalSkipAfterFailedCheckTest(unittest.TestCase):
         result = run_external_against_reference_station([replace(base, run=run)], port=9489)
         got = result.cases[0]
         self.assertEqual("skip", got.status, got.error)
+
+
+class TransactionEventsNotReportedTest(unittest.TestCase):
+    """The fault that makes a frames-derived transaction read able to be wrong.
+
+    A read built from TransactionEvent frames agrees with the frames by construction, so the
+    only thing that proves it can be wrong is a station whose frames are missing: it charges
+    and says nothing. The case that asserts a transaction started has to fail there, and pass
+    against the same station with the fault off.
+    """
+
+    def _run(self, port: int, faults: tuple[str, ...]):
+        from ocppconform import actions
+        from ocppconform.cases21 import all_cases21
+        from ocppconform.faults import Faults
+
+        cases = [case for case in all_cases21() if case.id == "TC_C_08_CS"]
+        self.assertEqual(1, len(cases), "TC_C_08_CS is not in the 2.1 registry")
+
+        async def main():
+            runner = SuiteRunner(case_timeout=30)
+            url = f"ws://127.0.0.1:{port}/CP001"
+            cp = ReferenceChargePoint(
+                ChargePointConfig(identity="CP001"),
+                faults=Faults(names=frozenset(faults)) if faults else None,
+            )
+            server = actions.ActionServer(cp, asyncio.get_running_loop())
+            server.start()
+
+            async def station() -> None:
+                await asyncio.sleep(0.5)
+                await cp.connect(url)
+                await cp.boot()
+
+            task = asyncio.create_task(station())
+            try:
+                return await runner.run_external(cases, url, connect_timeout=20, actions_url=server.url)
+            finally:
+                task.cancel()
+                await cp.close()
+                server.stop()
+
+        return asyncio.run(main())
+
+    def test_a_case_asserting_a_transaction_started_fails_against_a_silent_station(self) -> None:
+        clean = self._run(9490, ())
+        self.assertEqual("pass", clean.cases[0].status, clean.cases[0].error)
+        silent = self._run(9491, ("transaction_events_not_reported",))
+        self.assertEqual("fail", silent.cases[0].status, silent.cases[0].error)
+        failed = [check.name for check in silent.cases[0].checks if not check.ok]
+        self.assertIn("energy transfer is started", failed, failed)

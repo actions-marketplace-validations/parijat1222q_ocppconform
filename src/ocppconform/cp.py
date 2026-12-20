@@ -1649,6 +1649,13 @@ class ReferenceChargePoint:
         meter_values: list[dict] | None = None,
         cost_details: dict | None = None,
     ) -> dict:
+        if self.faults.on("transaction_events_not_reported"):
+            # The station charges and never says so: every TransactionEvent it would have sent
+            # is dropped, so the CSMS has no record of the transaction at all. This is the
+            # negative control for anything that derives a transaction from the frames - a
+            # read built that way must answer "nothing running" here, and a case asserting a
+            # running transaction has to fail rather than pass on an empty mapping.
+            return {}
         transaction.seq_no += 1
         if charging_state:
             transaction.charging_state = charging_state
