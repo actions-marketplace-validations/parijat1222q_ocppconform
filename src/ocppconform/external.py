@@ -965,6 +965,10 @@ class ExternalChargePoint:
         for key, value in wanted.items():
             if accepted.get(key):
                 self._changed_variables.append((key, before.get(key)))
+                # The station took the value, so the model the cases read has to carry it: a
+                # case that sets AlignedDataCtrlr.Interval and then checks the timestamps
+                # against it was reading the value the suite declared, not the one it set.
+                self.device_model.set_value(key[0], key[1], value)
             else:
                 component, variable = key[0], key[1]
                 refusals.append(f"{component}.{variable} = {value!r} ({statuses.get(key, 'no status')})")
