@@ -770,10 +770,17 @@ class SuiteRunner:
         ]
         failures: list[str] = []
         for name, step in steps:
+            before = len(getattr(cp, "errors", []) or [])
             try:
                 await step()
             except Exception as exc:  # noqa: BLE001 - recorded, never raised out of the restore
                 failures.append(f"could not restore {name}: {type(exc).__name__}: {exc}")
+                continue
+            # A step that does not raise can still have failed: ClearCache answered Rejected
+            # is a refusal, not a success, and it was called a success because the answer was
+            # never read. Whatever a step noted while it ran is a failure of the restore.
+            for noted in (getattr(cp, "errors", []) or [])[before:]:
+                failures.append(f"restore step {name}: {noted}")
         return failures
 
     async def _await_station_return(self, csms: MockCSMS, cp, wait_s: float = 90.0) -> bool:

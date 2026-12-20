@@ -116,6 +116,8 @@ class RestoreFailureTest(unittest.TestCase):
         from ocppconform import runner
 
         class Station:
+            errors: list = []
+
             def __getattr__(self, name):
                 async def step() -> None:
                     if name == "restore_reservations":
@@ -132,6 +134,8 @@ class RestoreFailureTest(unittest.TestCase):
         from ocppconform import runner
 
         class Station:
+            errors: list = []
+
             def __getattr__(self, name):
                 async def step() -> None:
                     return None
@@ -155,6 +159,8 @@ class RestoreIsReportedTest(unittest.TestCase):
         from ocppconform import cli, runner
 
         class Station:
+            errors: list = []
+
             def __getattr__(self, name):
                 async def step() -> None:
                     if name == "restore_connectors":
@@ -179,6 +185,8 @@ class RestoreIsReportedTest(unittest.TestCase):
         from ocppconform import cli, runner
 
         class Station:
+            errors: list = []
+
             def __getattr__(self, name):
                 async def step() -> None:
                     return None
@@ -215,3 +223,30 @@ class RestoreIsReportedTest(unittest.TestCase):
 
         case = types.SimpleNamespace(boot_connector_status="Available")
         asyncio.run(runner._set_declared_connector_status(Station(), case))
+
+
+class RestoreStatusTest(unittest.TestCase):
+    """A restore step that answers a refusal has not succeeded, even though nothing raised."""
+
+    def test_a_step_that_notes_a_problem_fails_the_restore(self):
+        from ocppconform import runner
+
+        class Station:
+            def __init__(self) -> None:
+                self.errors: list[str] = []
+
+            def __getattr__(self, name):
+                async def step() -> None:
+                    if name == "restore_configuration":
+                        # What ClearCache answering Rejected records today.
+                        self.errors.append(
+                            "authorization cache restore: the station answered Rejected to "
+                            "ClearCache with AuthCacheCtrlr.Enabled=true"
+                        )
+                return step
+
+        suite = runner.SuiteRunner.__new__(runner.SuiteRunner)
+        failures = asyncio.run(suite._restore_station(Station()))
+        self.assertEqual(len(failures), 1)
+        self.assertIn("device model", failures[0])
+        self.assertIn("Rejected", failures[0])

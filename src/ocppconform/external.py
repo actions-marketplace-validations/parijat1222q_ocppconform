@@ -1572,15 +1572,23 @@ class ExternalChargePoint:
         # Not behind --clear-auth-cache: that flag says what a case may assume about the cache
         # at the start. A station that answers Rejected has caching switched off, which is a
         # clean cache too.
+        # Whether a Rejected answer is innocent depends on whether the cache is on: a station
+        # with caching switched off has nothing to clear, but one that is caching and refuses
+        # to clear is holding an entry the next case will inherit. Read the switch, because
+        # the answer alone cannot tell those two apart - that assumption is what let TC_E_43_CS
+        # leave an authorization behind while the restore called the clear a success.
+        cache_enabled = await self._read_variable("AuthCacheCtrlr", "Enabled")
         try:
             status = await self._clear_cache()
         except Exception as exc:  # noqa: BLE001 - a restore that fails is reported, not raised
             self.errors.append(f"authorization cache restore: ClearCache failed: {exc}")
         else:
-            if status not in ("Accepted", "Rejected"):
+            refused_with_cache_on = status == "Rejected" and (cache_enabled or "").lower() in ("true", "1")
+            if status not in ("Accepted", "Rejected") or refused_with_cache_on:
                 self.errors.append(
-                    f"authorization cache restore: the station answered {status} to ClearCache, "
-                    "so whatever the last case left in its cache is still there"
+                    f"authorization cache restore: the station answered {status} to ClearCache "
+                    f"with AuthCacheCtrlr.Enabled={cache_enabled}, so whatever the last case left "
+                    "in its cache is still there"
                 )
         while self._changed_variables:
             key, before = self._changed_variables.pop()
