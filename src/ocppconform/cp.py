@@ -892,6 +892,13 @@ class ReferenceChargePoint:
         targets = [t for t in targets if t]
         if not targets:
             raise RuntimeError("no CSMS URL configured")
+        # Dialling is the station starting again, not the station still going away: close() marks
+        # it as closing so its loops stop, and that mark has to go when a socket is opened again.
+        # Left set, every background task that checks it stops at once - a boot answered Rejected
+        # scheduled a retry that returned without sending, and the station sat registered nowhere
+        # for the rest of the run. The rig's power cycle is close() then connect(), so this is the
+        # path a power-cycled station takes.
+        self._closing = False
         last_error: Exception | None = None
         for target in targets:
             try:
