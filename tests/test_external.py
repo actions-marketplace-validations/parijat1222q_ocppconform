@@ -758,3 +758,63 @@ class WssDialPathTest(unittest.TestCase):
                 runner.run_external([], "ws://127.0.0.1:9000/CP001", connect_timeout=0.01)
             )
         self.assertIsNone(recorded.get("tls_options"), "a ws:// URL asked for TLS")
+
+
+class AuthStatusTest(unittest.TestCase):
+    """The external driver reports the CSMS's answer to the station's last AuthorizeRequest.
+
+    common.energy_transfer_started reads ctx.cp.auth_status unconditionally, and the external
+    driver had no such attribute, so the shared helper raised StationInternal and every case
+    that goes through it skipped. It is read from the frames the connection carried, and it
+    answers None rather than a guess when the frames do not settle it.
+    """
+
+    def _driver(self, csms):
+        from ocppconform import external
+        from ocppconform.cp import ChargePointConfig
+
+        return external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+
+    def test_the_answer_to_the_last_authorize_request_is_reported(self):
+        csms = FakeCSMS()
+        csms.session.add("Authorize", {"idToken": {"idToken": "04A1B2C3", "type": "ISO14443"}}, "auth-1")
+        csms.trace.frames.append(
+            types.SimpleNamespace(
+                kind="CALLRESULT", unique_id="auth-1", payload={"idTokenInfo": {"status": "Accepted"}}
+            )
+        )
+        self.assertEqual(self._driver(csms).auth_status, "Accepted")
+
+    def test_no_authorize_request_means_no_status(self):
+        self.assertIsNone(self._driver(FakeCSMS()).auth_status)
+
+    def test_an_unanswered_request_means_no_status(self):
+        csms = FakeCSMS()
+        csms.session.add("Authorize", {"idToken": {"idToken": "04A1B2C3", "type": "ISO14443"}}, "auth-1")
+        self.assertIsNone(self._driver(csms).auth_status)
+
+    def test_a_refused_request_means_no_status_rather_than_a_status(self):
+        csms = FakeCSMS()
+        csms.session.add("Authorize", {"idToken": {"idToken": "04A1B2C3", "type": "ISO14443"}}, "auth-1")
+        csms.trace.frames.append(
+            types.SimpleNamespace(kind="CALLERROR", unique_id="auth-1", payload={"errorCode": "InternalError"})
+        )
+        self.assertIsNone(self._driver(csms).auth_status)
+
+
+class StartEnergyTransferEndpointTest(unittest.TestCase):
+    """The rig action API carries start-energy-transfer, which the shared helper calls."""
+
+    def test_the_client_calls_the_connector_endpoint(self):
+        from ocppconform.actions import ActionClient
+
+        calls: list[tuple] = []
+        client = ActionClient("http://rig.example")
+
+        def fake_call(method, path, payload=None):
+            calls.append((method, path, payload))
+            return {}
+
+        client._call = fake_call  # type: ignore[assignment]
+        client.start_energy_transfer(2, 1)
+        self.assertEqual(calls, [("POST", "/connectors/2/1/start-energy-transfer", None)])

@@ -466,6 +466,38 @@ class ExternalChargePoint:
                 return None
             await asyncio.sleep(0.1)
 
+    async def start_energy_transfer(
+        self, evse_id: int | None = None, connector_id: int | None = None
+    ) -> None:
+        """The EV starts transferring energy on that connector."""
+        rig = self._rig("starting energy transfer on the charge point")
+        rig.start_energy_transfer(evse_id or 1, connector_id or 1)
+
+    @property
+    def auth_status(self) -> str | None:
+        """The status this CSMS answered the station's last AuthorizeRequest with.
+
+        Read from the frames the connection carried: the station's most recent AuthorizeRequest
+        and the CALLRESULT or CALLERROR that answered it. None when the connection has carried no
+        AuthorizeRequest, or when the last one is still unanswered, or when the answer is a
+        CALLERROR - a value invented here would be believed by every case that goes through
+        common.energy_transfer_started, and those are most of the transaction block.
+        """
+        requests = self.connection_calls("Authorize")
+        if not requests:
+            return None
+        last = requests[-1]
+        for frame in self.csms.trace.frames:
+            if frame.unique_id != last.unique_id:
+                continue
+            if frame.kind == "CALLERROR":
+                return None
+            if frame.kind == "CALLRESULT":
+                info = (frame.payload or {}).get("idTokenInfo") or {}
+                status = info.get("status")
+                return status if isinstance(status, str) else None
+        return None
+
     async def stop_local(
         self,
         token: str | None = None,

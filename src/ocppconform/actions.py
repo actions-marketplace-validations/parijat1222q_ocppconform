@@ -89,6 +89,9 @@ class ActionClient:
     def present_token(self, token: str) -> dict:
         return self._call("POST", "/tokens", {"token": token})
 
+    def start_energy_transfer(self, evse_id: int, connector_id: int) -> dict:
+        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/start-energy-transfer")
+
     def suspend_charging(self, evse_id: int, connector_id: int) -> dict:
         return self._call("POST", f"/connectors/{evse_id}/{connector_id}/suspend")
 
@@ -179,6 +182,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             if action == "plug-out":
                 self._run(lambda: station.unplug(evse_id, connector_id))
+                return
+            if action == "start-energy-transfer":
+                self._run(lambda: station.start_energy_transfer(evse_id, connector_id))
                 return
             if action == "suspend":
                 self._run(lambda: station.suspend_evse(evse_id, connector_id))
