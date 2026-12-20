@@ -825,3 +825,24 @@ class StartEnergyTransferEndpointTest(unittest.TestCase):
         client._call = fake_call  # type: ignore[assignment]
         client.start_energy_transfer(2, 1)
         self.assertEqual(calls, [("POST", "/connectors/2/1/start-energy-transfer", None)])
+
+
+class EmptyGetVariablesTest(unittest.TestCase):
+    """Nothing to restore means no GetVariablesRequest, not an illegal empty one."""
+
+    def test_no_variables_to_read_sends_no_request(self):
+        from ocppconform import external
+        from ocppconform.cp import ChargePointConfig
+
+        csms = FakeCSMS()
+        sent: list = []
+        original = csms.call
+
+        async def recording_call(action, payload=None, timeout=None):
+            sent.append((action, payload))
+            return await original(action, payload, timeout)
+
+        csms.call = recording_call  # type: ignore[assignment]
+        cp = external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+        self.assertEqual(asyncio.run(cp._read_variables([])), {})
+        self.assertEqual(sent, [], "an empty getVariableData is not a legal GetVariablesRequest")

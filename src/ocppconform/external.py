@@ -653,6 +653,11 @@ class ExternalChargePoint:
             {"component": {"name": key[0]}, "variable": self._variable_of(key)}
             for key in keys
         ]
+        if not data:
+            # A GetVariablesRequest with an empty getVariableData is not a legal message, and the
+            # schema sweep says so. Nothing to read means nothing to send: three cases errored on
+            # this against a station that had left no variables to put back.
+            return {}
         try:
             answer = await self.csms.call("GetVariables", {"getVariableData": data}, timeout=5)
         except rpc.CallErrorResponse as exc:
