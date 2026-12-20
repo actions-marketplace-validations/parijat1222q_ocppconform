@@ -94,6 +94,23 @@ SETTINGS: tuple[Setting, ...] = (
         "\\n escapes in that file. A rig must set this to a certificate its station trusts, "
         "or the station is right to answer InvalidCertificate.",
     ),
+    Setting(
+        "station",
+        "log_location",
+        "ftp://logs.example/CP001",
+        "remoteLocation TC_F_16_CS names in its GetLog. The default is a host that does not "
+        "exist: our own station reports UploadFailure after the Uploading it has already sent. "
+        "A rig must set this to a URL its station can upload to.",
+    ),
+    Setting(
+        "station",
+        "log_upload_seconds",
+        0.6,
+        "How long the station takes to upload a log, in seconds. TC_F_16_CS has to catch the "
+        "upload while it is running, so a station that uploads instantly cannot be tested by a "
+        "trigger; a rig whose station uploads in milliseconds sets its own value here.",
+        "float",
+    ),
     Setting("station", "connectors", [[1, 1], [1, 2]], "EVSE/connector pairs the station offers.", "pairs"),
     Setting(
         "station",
@@ -334,6 +351,8 @@ class Config:
             serial_number=s["serial_number"],
             firmware_version=s["firmware_version"],
             firmware_location=s["firmware_location"],
+            log_location=s["log_location"],
+            log_upload_seconds=float(s["log_upload_seconds"]),
             firmware_signing_certificate=s["firmware_signing_certificate"],
             connectors=s["connectors"],
             connector_types=tuple(s["connector_types"]),

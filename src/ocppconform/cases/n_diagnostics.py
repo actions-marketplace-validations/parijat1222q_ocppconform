@@ -85,7 +85,7 @@ async def tc_n_25_cs(ctx: CaseContext) -> None:
     response = await _get_log(ctx, "DiagnosticsLog", 7)
     ctx.check_equal("GetLogResponse status is Accepted with a filename", response.get("status"), "Accepted")
     ctx.check("GetLogResponse status is Accepted with a filename", bool(response.get("filename")), f"response={response}")
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     statuses = _log_statuses(ctx)
     ctx.check(
         "LogStatusNotification reports Uploading then Uploaded for that requestId",
@@ -106,7 +106,7 @@ async def tc_n_26_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     _force(ctx, "log_upload_failed")
     await _get_log(ctx, "DiagnosticsLog", 8)
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     statuses = [s for s, _ in _log_statuses(ctx)]
     ctx.check("LogStatusNotification reports Uploading", "Uploading" in statuses, f"statuses={statuses}")
     ctx.check_in(
@@ -139,7 +139,7 @@ async def tc_n_35_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     response = await _get_log(ctx, "SecurityLog", 9)
     ctx.check_equal("GetLogResponse status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     statuses = _log_statuses(ctx)
     ctx.check(
         "LogStatusNotification reports Uploading then Uploaded for that requestId",
@@ -162,7 +162,7 @@ async def tc_n_36_cs(ctx: CaseContext) -> None:
     await _get_log(ctx, "DiagnosticsLog", 11)
     second = await _get_log(ctx, "DiagnosticsLog", 12)
     ctx.check_equal("the second GetLogResponse status is AcceptedCanceled", second.get("status"), "AcceptedCanceled")
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     statuses = _log_statuses(ctx)
     ctx.check(
         "LogStatusNotification reports AcceptedCanceled for the first requestId",
@@ -204,7 +204,7 @@ async def tc_n_27_cs(ctx: CaseContext) -> None:
         {"requestId": 1, "report": True, "clear": False, "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}},
     )
     ctx.check_equal("CustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     notes = _customer(ctx)
     ctx.check(
         "NotifyCustomerInformationRequest carries data",
@@ -228,7 +228,7 @@ async def tc_n_28_cs(ctx: CaseContext) -> None:
         {"requestId": 2, "report": True, "clear": False, "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}},
     )
     ctx.check_equal("CustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     notes = _customer(ctx)
     ctx.check(
         "NotifyCustomerInformationRequest has tbc not true",
@@ -258,7 +258,7 @@ async def tc_n_30_cs(ctx: CaseContext) -> None:
     await _started_history(ctx)
     response = await _clear(ctx, report=True, request_id=3, token=ctx.cp.cfg.valid_id_token)
     ctx.check_equal("CustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     notes = _customer(ctx)
     ctx.check("NotifyCustomerInformationRequest carries the data that was cleared", bool(notes) and bool(notes[-1].get("data")),
               f"notifications={notes}")
@@ -284,7 +284,7 @@ async def tc_n_31_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     response = await _clear(ctx, report=True, request_id=4, token=ctx.cp.cfg.valid_id_token)
     ctx.check_equal("CustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     notes = _customer(ctx)
     ctx.check("a NotifyCustomerInformationRequest is sent with no data", bool(notes) and not notes[-1].get("data"),
               f"notifications={notes}")
@@ -304,7 +304,7 @@ async def tc_n_32_cs(ctx: CaseContext) -> None:
     before = len(_customer(ctx))
     response = await _clear(ctx, report=False, request_id=5, token=ctx.cp.cfg.valid_id_token)
     ctx.check_equal("CustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     ctx.check("no NotifyCustomerInformationRequest is sent", len(_customer(ctx)) == before,
               f"notifications={_customer(ctx)[before:]}")
 
@@ -326,14 +326,14 @@ async def tc_n_62_cs(ctx: CaseContext) -> None:
         {"requestId": 6, "report": True, "clear": True, "customerIdentifier": ctx.cp.cfg.valid_id_token},
     )
     ctx.check_equal("CustomerInformationResponse status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     notes = _customer(ctx)
     ctx.check("the report carries data", bool(notes) and bool(notes[-1].get("data")), f"notifications={notes}")
     after = await ctx.send(
         "CustomerInformation",
         {"requestId": 7, "report": True, "clear": False, "idToken": {"idToken": ctx.cp.cfg.valid_id_token, "type": "ISO14443"}},
     )
-    await ctx.settle(0.5)
+    await ctx.settle(1.0)
     ctx.check_equal("a later CustomerInformation request reports no data", after.get("status"), "Accepted")
     latest = _customer(ctx)[-1]
     ctx.check("a later CustomerInformation request reports no data", not latest.get("data"), f"notification={latest}")

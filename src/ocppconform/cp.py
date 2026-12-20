@@ -248,6 +248,14 @@ class ChargePointConfig:
     customer_information_supported: bool = True
     #: Whether the station holds a log it can upload when the CSMS asks for one (N01).
     log_upload_available: bool = True
+    #: The log destination TC_F_16_CS names in its GetLog. The default is a host that does not
+    #: exist, so our own station reports UploadFailure after the Uploading it already sent, and a
+    #: rig supplies a URL its station can reach. No constant is acceptable to a real station.
+    log_location: str = "ftp://logs.example/CP001"
+    #: How long this station takes to upload a log, in seconds. A station that uploads instantly
+    #: cannot be caught mid-upload by a trigger, so this is the station's own property and a rig
+    #: sets its own; TC_F_16_CS waits a fraction of it rather than assuming a speed.
+    log_upload_seconds: float = 0.6
     #: The transfer mode a V2X station asks for, and the mode it asks for when the CSMS named no
     #: allowed modes at all (Q02).
     v2x_requested_mode: str = "DC_BPT"
@@ -7873,7 +7881,10 @@ class ReferenceChargePoint:
         self.log_status = "Uploading"
         if not (self.faults.on("log_upload_never_reports") or self.faults.on("security_log_upload_never_reports")):
             await self._send("LogStatusNotification", {"status": "Uploading", "requestId": request_id})
-        await asyncio.sleep(0.6 if self.faults.on("log_upload_slow") else 0.05)
+        upload_seconds = self.cfg.log_upload_seconds
+        if self.faults.on("log_upload_slow"):
+            upload_seconds = max(upload_seconds, 0.6)
+        await asyncio.sleep(upload_seconds)
         location = getattr(self, "_log_location", "")
         if not self._log_location_is_usable(location) and not self.faults.on("log_upload_failure_hidden"):
             # A location the station cannot upload to is reported as a failed upload.

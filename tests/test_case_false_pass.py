@@ -1020,3 +1020,26 @@ class LostStationVerdictTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LogUploadIsTheStationsOwnTest(unittest.TestCase):
+    """TC_F_16_CS names the station's log location and waits on the station's own upload time.
+
+    The case used to replace ctx.cp.faults, which does nothing on a station the suite did not
+    create, and to name ftp://logs.example/CP001, which no station can reach. Both are the
+    station's own properties now: station.log_location and station.log_upload_seconds, which a
+    rig sets in its configuration.
+    """
+
+    def test_the_log_location_and_upload_time_come_from_the_configuration(self) -> None:
+        from ocppconform.config import load
+
+        cfg = load(
+            overrides={
+                "station.log_location": "ftp://rig.example/cp.log",
+                "station.log_upload_seconds": 1.25,
+            }
+        )
+        station = cfg.cp_config()
+        self.assertEqual("ftp://rig.example/cp.log", station.log_location)
+        self.assertEqual(1.25, station.log_upload_seconds)

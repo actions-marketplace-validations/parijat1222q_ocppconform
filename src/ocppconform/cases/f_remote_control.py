@@ -441,20 +441,21 @@ async def tc_f_15_cs(ctx: CaseContext) -> None:
 )
 async def tc_f_16_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    from ..faults import Faults
-
-    # A real upload takes time; the trigger has to catch it in progress.
-    ctx.cp.faults = Faults(names=frozenset(set(ctx.cp.faults.names) | {"log_upload_slow"}))
+    # The location is the station's configured one, because no constant is reachable by a real
+    # station, and the case does not reach into the station's faults: an external station has
+    # none to set, so that would silently do nothing. How long an upload takes is the station's
+    # own property (station.log_upload_seconds), and the trigger is timed as a fraction of it so
+    # the upload is still running when the trigger lands.
     log = await ctx.send(
         "GetLog",
         {
             "logType": "DiagnosticsLog",
             "requestId": 1,
-            "log": {"remoteLocation": "ftp://logs.example/CP001"},
+            "log": {"remoteLocation": ctx.cp.cfg.log_location},
         },
     )
     ctx.check_equal("GetLogResponse status is Accepted", log.get("status"), "Accepted")
-    await ctx.settle(0.2)
+    await ctx.settle(min(ctx.cp.cfg.log_upload_seconds / 4, 0.2))
     before = len(ctx.cp_calls("LogStatusNotification"))
     response = await _trigger(ctx, "LogStatusNotification")
     ctx.check_equal("TriggerMessageResponse status is Accepted", response.get("status"), "Accepted")
