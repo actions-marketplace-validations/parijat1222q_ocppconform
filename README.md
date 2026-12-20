@@ -383,6 +383,20 @@ reason, 1 failed on a value the station had kept from an earlier case, and 3 fai
 the connector precondition above. Nothing errored. That is one measurement on one day,
 not a standing promise about your station.
 
+### The network configuration slot the suite reserves
+
+Some cases install a network profile with SetNetworkProfile, to test how a station handles a
+new connection, a fallback and a security-profile change. Neither edition has a message that
+reads a profile back, so what a slot held before a case wrote it cannot be read and cannot be
+restored. The suite therefore writes only slot **20**, and never slot 2, which is the
+alternate or backup CSMS profile on many real charge points.
+
+Leave slot 20 empty on a station you point this suite at. A case that used the slot ends by
+pointing it at the CSMS the station is connected to, so a station that fails over to it still
+finds a CSMS that answers; that is not a restore, because the prior contents are unknowable,
+and the case says so. A station with fewer than 20 profile slots rejects the write, and the
+case reports the refusal rather than assuming the slot is its own.
+
 There is also a standalone reference charge point, useful when you want to test a CSMS
 or watch what a station does:
 

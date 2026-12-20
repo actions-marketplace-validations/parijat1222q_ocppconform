@@ -12,6 +12,7 @@ from dataclasses import replace
 from .. import tls, x509
 from ..case import CaseContext, case
 from ..faults import FaultSpec
+from ..netprofile import RESERVED_SLOT, leave_slot_usable
 from . import _common as common
 
 BLOCK = "M"
@@ -517,13 +518,13 @@ async def _install_and_migrate(ctx: CaseContext, *, new_root_works: bool) -> dic
     await ctx.send(
         "SetNetworkProfile",
         {
-            "configurationSlot": 2,
+            "configurationSlot": RESERVED_SLOT,
             "connectionData": {"ocppVersion": "OCPP20", "ocppTransport": "JSON",
                                "ocppCsmsUrl": f"{second.url}/{identity}",
                                "messageTimeout": 30, "securityProfile": 2, "ocppInterface": interface},
         },
     )
-    priority = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", "2,1")])
+    priority = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{RESERVED_SLOT},1")])
     answer = priority[0].get("attributeStatus") if priority else None
     ctx.check_in("the new network priority is accepted", answer, ("Accepted", "RebootRequired"))
     if answer == "RebootRequired":
@@ -536,6 +537,9 @@ async def _install_and_migrate(ctx: CaseContext, *, new_root_works: bool) -> dic
     except Exception:  # noqa: BLE001 - the case reports the absence as a check
         reconnected = False
     await ctx.settle(0.6)
+    # The slot this run wrote cannot be read back, so it cannot be restored; leave it
+    # pointing at the CSMS the station is connected to rather than at a listener that is gone.
+    await leave_slot_usable(ctx)
     return {
         "reconnected": reconnected,
         "connections_before": before,

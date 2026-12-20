@@ -15,6 +15,7 @@ from .. import certissue, tls, x509
 from ..case import CaseContext, case
 from ..cp import ChargePointConfig
 from ..faults import FaultSpec
+from ..netprofile import RESERVED_SLOT, leave_slot_usable
 from ..tls import ClientOptions, ServerOptions
 from . import _common as common
 
@@ -943,20 +944,23 @@ def _station_identity(ctx: CaseContext) -> str:
 
 
 async def _network_slots(ctx: CaseContext) -> tuple[int, int]:
-    """The network configuration slot in use, and one that is not.
+    """The network configuration slot in use, and the one this suite may write.
 
-    A new profile goes on a slot the station is not using, and the priority names both: a
-    case that writes slot 2 and a priority of "2,1" is asking the station to reconfigure
-    the slot it is running on whenever the station's active slot is 2. The active slot is
-    read from the station, with the device model's default of 1 as the fallback for a
-    station that will not say.
+    A case that installs a profile writes the slot this suite reserves (see
+    :mod:`ocppconform.netprofile`), never slot 2: there is no message that reads a profile
+    back, so anything written to a station's own spare slot is permanent, and slot 2 is the
+    alternate or backup CSMS profile on many real charge points. The priority still names
+    the active slot as well, because a case that changes the priority is asking the station
+    to reconfigure what it is running on. The active slot is read from the station, with the
+    device model's default of 1 as the fallback for a station that will not say.
     """
     reported = await common.get_variable(ctx, "OCPPCommCtrlr", "ActiveNetworkProfile")
     try:
         active = int((reported or {}).get("attributeValue") or 1)
     except (TypeError, ValueError):
         active = 1
-    return active, (2 if active == 1 else 1)
+    reserved = RESERVED_SLOT if active != RESERVED_SLOT else RESERVED_SLOT - 1
+    return active, reserved
 
 
 @case(
@@ -1066,6 +1070,9 @@ async def tc_a_19_cs(ctx: CaseContext) -> None:
             again is not None and again.tls is not None,
             f"session TLS={getattr(getattr(again, 'tls', None), 'version', None)}",
         )
+    # The slot this case wrote cannot be read back, so it cannot be restored; leave it
+    # pointing at the CSMS the station is connected to rather than at a listener that is gone.
+    await leave_slot_usable(ctx)
 
 
 @case(
@@ -1159,6 +1166,9 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
         ctx.csms.connection_count,
         before,
     )
+    # The slot this case wrote cannot be read back, so it cannot be restored; leave it
+    # pointing at the CSMS the station is connected to rather than at a listener that is gone.
+    await leave_slot_usable(ctx)
 
 
 @case(
@@ -1213,6 +1223,9 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
     )
     await ctx.settle(0.4)
     ctx.check_equal("the charge point keeps its current connection", ctx.csms.connection_count, before)
+    # The slot this case wrote cannot be read back, so it cannot be restored; leave it
+    # pointing at the CSMS the station is connected to rather than at a listener that is gone.
+    await leave_slot_usable(ctx)
 
 
 @case(
@@ -1264,3 +1277,6 @@ async def tc_a_22_cs(ctx: CaseContext) -> None:
     ctx.check_equal("SetVariablesResponse.attributeStatus is Rejected for a lower security profile", status, "Rejected")
     await ctx.settle(0.4)
     ctx.check_equal("the charge point keeps its current connection", ctx.csms.connection_count, before)
+    # The slot this case wrote cannot be read back, so it cannot be restored; leave it
+    # pointing at the CSMS the station is connected to rather than at a listener that is gone.
+    await leave_slot_usable(ctx)
