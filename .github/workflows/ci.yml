@@ -118,17 +118,23 @@ jobs:
           python-version: "3.10"
       - name: Install the package
         run: python -m pip install .
-      - name: Whole-suite sweep (every 2.1 case clean, then with its fault)
-        env:
-          OCPPCONFORM_SLOW: "1"
-        run: python -m unittest tests.test_21.Cases21Test.test_every_case_passes_and_its_fault_fails_the_check_it_names -v
+      # These seven run first, in their own step, because the sweep below fails the job when a
+      # fault declaration does not hold somewhere else in the suite - and then every step after
+      # it is skipped. That is how the block I cases went unmeasured across two dispatch runs.
       - name: The seven slow 2.1 cases, one at a time
         run: |
           for case in TC_C_121_CS TC_C_122_CS TC_I_116_CS TC_I_118_CS TC_I_119_CS TC_I_120_CS TC_I_121_CS; do
             echo "== $case"
             ocppconform run --protocol 2.1 --case "$case" --case-timeout 900 --out "reports/slow/$case" --quiet
           done
+      - name: Whole-suite sweep (every 2.1 case clean, then with its fault)
+        env:
+          OCPPCONFORM_SLOW: "1"
+        run: python -m unittest tests.test_21.Cases21Test.test_every_case_passes_and_its_fault_fails_the_check_it_names -v
       - name: The 2.1 fault matrix, by block
+        # Runs even when the sweep above failed: the matrix is the measurement that says which
+        # cases still catch their fault, and a broken declaration elsewhere is no reason to skip it.
+        if: always()
         run: |
           # --scope expected runs only the case each fault must fail. Without it the
           # matrix runs the whole suite once per fault, which is days, not minutes.
