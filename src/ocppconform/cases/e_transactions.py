@@ -104,6 +104,11 @@ async def tc_e_01_cs(ctx: CaseContext) -> None:
     # TriggerReasonEnumType has no PowerPathClosed in either document, and OCPP
     # 2.1 Part 2 use case C20 says so explicitly for TxStartPoint = "PowerPathClosed".
     ctx.check_equal("its triggerReason is CablePluggedIn", (started or {}).get("triggerReason"), "CablePluggedIn")
+    if ctx.part6_edition >= 4:
+        # Edition 4's step 2 executes Reusable State EnergyTransferStarted, so the case
+        # validates the start of energy transfer and not only the Started event. The other four
+        # start-option cases follow the same shape.
+        await _energy_transfer_started_state(ctx)
 
 
 @_e(
@@ -253,6 +258,24 @@ async def tc_e_12_cs(ctx: CaseContext) -> None:
     started = _started(ctx)
     ctx.check("a TransactionEventRequest with eventType Started is sent", started is not None, f"events={[e.get('eventType') for e in _tx(ctx)]}")
     ctx.check_equal("its triggerReason is EVDetected", (started or {}).get("triggerReason"), "EVDetected")
+
+
+async def _energy_transfer_started_state(ctx: CaseContext) -> None:
+    """Reusable state EnergyTransferStarted for a transaction that is already running.
+
+    ``common.energy_transfer_started`` enters the Authorized state first when the station is not
+    authorized, and presenting a running transaction's own token is a local stop (C16). These
+    cases start their transaction before the state, so this runs only the state's own trigger
+    and the validation it carries.
+    """
+    before = len(_tx(ctx))
+    await ctx.cp.start_energy_transfer()
+    events = _tx(ctx)[before:]
+    ctx.check(
+        "EnergyTransferStarted: the transaction reports chargingState Charging",
+        any((event.get("transactionInfo") or {}).get("chargingState") == "Charging" for event in events),
+        f"chargingStates={[(event.get('transactionInfo') or {}).get('chargingState') for event in events]}",
+    )
 
 
 def _ended(ctx: CaseContext, since: int = 0) -> dict | None:

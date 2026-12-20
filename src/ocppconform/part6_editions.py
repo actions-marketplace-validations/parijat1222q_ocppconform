@@ -59,7 +59,6 @@ NOT_YET_ENCODED = frozenset(
         # validations ("N/a") and moves everything into the reusable states. TC_G_14_CS is the
         # same assertion as TC_G_11_CS, which already has a branch. TC_E_14_CS has the shape of
         # TC_E_37_CS, whose branch widens stoppedReason to a second accepted value.
-        "TC_E_01_CS",
         "TC_E_09_CS",
         "TC_E_10_CS",
         "TC_E_12_CS",
