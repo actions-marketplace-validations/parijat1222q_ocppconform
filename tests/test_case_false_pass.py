@@ -813,5 +813,37 @@ class PortHoldTest(unittest.TestCase):
         self.assertEqual(port, reopened_port)
 
 
+class DiesAfterTheBootStation(ReferenceChargePoint):
+    """Connects, boots, and then drops the socket and never comes back.
+
+    A station that dies mid-run has not been tested: whatever the case managed to check
+    before it vanished is a lower bound. A run that reports PASS over it is reporting on a
+    station that was not there.
+    """
+
+    async def boot(self, reason: str = "PowerUp"):
+        response = await super().boot(reason)
+        # The socket is gone and the station will not dial again: this is what a station
+        # that died looks like from the CSMS side.
+        self._closing = True
+        self._online.clear()
+        if self.peer is not None:
+            await self.peer.close()
+        return response
+
+
+class DeadStationTest(unittest.TestCase):
+    def test_a_station_that_dies_is_not_a_pass(self) -> None:
+        result = run_with(["TC_B_01_CS"], DiesAfterTheBootStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "the station dropped its connection during the case, so the case cannot be a pass "
+            f"(checks={len(case.checks)}, error={case.error!r})",
+        )
+        self.assertIn("stopped responding", case.error or "")
+
+
 if __name__ == "__main__":
     unittest.main()

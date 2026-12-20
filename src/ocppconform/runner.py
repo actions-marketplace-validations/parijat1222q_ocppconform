@@ -327,6 +327,24 @@ def _station_gone(csms: MockCSMS) -> bool:
     return bool(closed is not None and closed.is_set())
 
 
+async def _station_still_there(cp, csms, *, timeout: float = 2.0) -> bool:
+    """Whether the station is on the wire, with a moment for one that is reconnecting.
+
+    A case that ends with the station gone has not finished testing it: the checks it made
+    before the station vanished are a lower bound, not a pass, and a run that reports PASS
+    over a station that died is reporting on nothing. The grace period is for a station in
+    the middle of a reconnect when the case ends, which the offline cases do on purpose.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        if getattr(cp, "online", False):
+            return True
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(0.05)
+
+
 class SuiteRunner:
     #: The message schemas this runner validates against. A 2.1 run overrides it.
     schema_directory = None
@@ -743,6 +761,10 @@ class SuiteRunner:
                 traceback.print_exc()
         duration = time.perf_counter() - started
         frames = csms.trace.since(frames_start)
+        if status == "pass" and not await _station_still_there(cp, csms):
+            status = "fail"
+            error = ("the station stopped responding: it was not connected when the case ended, so "
+                     "the checks this case made are a lower bound and not a pass")
         if status == "pass" and suite_errors:
             # A defect in this tool's own CSMS, not a finding about the station.
             status = "error"
@@ -875,6 +897,10 @@ class SuiteRunner:
             duration = time.perf_counter() - started
             frames = csms.trace.since(frames_start)
             if cp is not None:
+                if status == "pass" and not await _station_still_there(cp, csms):
+                    status = "fail"
+                    error = ("the station stopped responding: it was not connected when the case "
+                             "ended, so the checks this case made are a lower bound and not a pass")
                 await cp.close()
             await csms.stop()
 

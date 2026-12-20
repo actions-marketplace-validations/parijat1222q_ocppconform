@@ -392,6 +392,11 @@ class ExternalChargePoint:
         self, token: str, evse_id: int | None = None, connector_id: int | None = None
     ) -> str | None:
         rig = self._rig("presenting an idToken at the charge point")
+        # Only what this presentation caused counts. The connection record reaches back
+        # before the case, so a stale AuthorizeRequest for the same token - the setup's own
+        # authorization, for instance - would answer for a station that never asked the
+        # CSMS this time, which is a pass the case has not earned.
+        seen_before = {call.unique_id for call in self.connection_calls("Authorize")}
         answer = rig.present_token(token)
         status = answer.get("status") if isinstance(answer, dict) else None
         if status:
@@ -400,14 +405,23 @@ class ExternalChargePoint:
         # The CSMS knows its own answer, so read that: the station's AuthorizeRequest for
         # this token and the response this CSMS gave it. That is the CSMS's own record,
         # not a guess about what the station decided.
-        return await self._authorize_status(token, timeout=3.0)
+        return await self._authorize_status(token, timeout=3.0, seen_before=seen_before)
 
-    async def _authorize_status(self, token: str, timeout: float = 3.0) -> str | None:
-        """The status this CSMS answered the station's AuthorizeRequest for ``token``."""
+    async def _authorize_status(
+        self, token: str, timeout: float = 3.0, *, seen_before: frozenset[str] | set[str] = frozenset()
+    ) -> str | None:
+        """The status this CSMS answered the station's AuthorizeRequest for ``token``.
+
+        ``seen_before`` is the set of AuthorizeRequest ids the connection already carried
+        when the token was presented: one of those was caused by something else, and its
+        answer says nothing about this call.
+        """
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
             unique_ids: list[str] = []
             for frame in self.connection_calls("Authorize"):
+                if frame.unique_id in seen_before:
+                    continue
                 # OCPP 2.0.1 spells the idToken's value "idToken" inside the idToken object.
                 id_token = (frame.payload or {}).get("idToken") or {}
                 value = id_token.get("idToken") or id_token.get("value")
