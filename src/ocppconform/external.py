@@ -1109,6 +1109,10 @@ class ExternalChargePoint:
             # has to say what the restore saw and what it did, or the skip text is the only
             # account of it and it blames an earlier case without evidence.
             self.events.append(f"connector restore: statuses read {sorted(states.items())}")
+            self.events.append(
+                "connector restore: the station holds "
+                f"{sorted((await self._read_connector_availability()).items())} before the restore"
+            )
             if not out_of_service:
                 return
             for evse_id, connector_id in out_of_service:
@@ -1126,6 +1130,10 @@ class ExternalChargePoint:
                 "connector restore: after ChangeAvailability Operative on "
                 f"{out_of_service} the station reported {sorted(after.items())}"
             )
+            held = await self._read_connector_availability()
+            self.events.append(
+                f"connector restore: the station holds {sorted(held.items())} after the Operative"
+            )
             still = {
                 key: state
                 for key, state in self._connector_states().items()
@@ -1138,6 +1146,34 @@ class ExternalChargePoint:
                 )
         except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
             self.errors.append(f"connector restore: {type(exc).__name__}: {exc}")
+
+    async def _read_connector_availability(self) -> dict[tuple[int, int], str | None]:
+        """Connector.AvailabilityState per connector, as the station's device model reports it.
+
+        The status notifications say what the station sent; this says what it holds. The two
+        disagreeing is a station that keeps two stores, and the boot reading the one the
+        restore did not write is the difference a run of skips turns on.
+        """
+        data = [
+            {
+                "component": {"name": "Connector", "evse": {"id": evse_id, "connectorId": connector_id}},
+                "variable": {"name": "AvailabilityState"},
+            }
+            for evse_id, connector_id in self.cfg.connectors
+        ]
+        if not data:
+            return {}
+        try:
+            answer = await self.csms.call("GetVariables", {"getVariableData": data}, timeout=5)
+        except Exception:  # noqa: BLE001 - a station that will not answer says nothing
+            return {}
+        out: dict[tuple[int, int], str | None] = {}
+        for result in (answer or {}).get("getVariableResult") or []:
+            component = result.get("component") or {}
+            evse = component.get("evse") or {}
+            key = (int(evse.get("id", 0)), int(evse.get("connectorId", 0)))
+            out[key] = result.get("attributeValue")
+        return out
 
     def connector_states(self) -> dict[tuple[int, int], str]:
         """The last status each connector reported on this connection.
