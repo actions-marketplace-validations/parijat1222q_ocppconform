@@ -293,6 +293,7 @@ def counts(rows: list[dict]) -> dict[str, int]:
 
 def document(rows: list[dict]) -> str:
     tally = counts(rows)
+    transaction = sum(1 for row in rows if "transaction" in row["reads"])
     head = sorted(tally.items(), key=lambda item: (item[0] == "error", item[0]))
     summary = "\n".join(
         f"| {key}. {GROUP_TITLES.get(key, 'unclassified')} | {value} |" for key, value in head
@@ -322,6 +323,15 @@ body across both editions.
 A case that cannot run against a real station is a limitation, not a defect. The cases below
 are not asserting the wrong thing; they are asserting something a CSMS cannot see or do. The
 fix for each is the substitute named in its row, never a weaker assertion.
+
+The rig group grows as the wire substitutes land, and that is not a regression: a case that
+moves from wire-and-rig to rig-only has had one of its two obstacles removed and is closer to
+running, not further. Read the groups as what still stands between a case and a real station,
+not as a score.
+
+The largest remaining item needs no vendor cooperation. `transaction` is read by {transaction} cases and
+is answerable from the `TransactionEvent` frames the run already records - the same shape as
+`auth_status`, a wire substitute for something the CSMS already sees, not a rig dependency.
 
 ## The rule
 
