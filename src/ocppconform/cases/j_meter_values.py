@@ -249,6 +249,7 @@ async def tc_j_02_cs(ctx: CaseContext) -> None:
     if clocked_payload is None:
         clocked_payload = next((e for e in clocked if _first_context(e) == "Sample.Clock"), {})
     _check_measurands(ctx, "J02", clocked_payload, "AlignedDataCtrlr", "Measurands")
+    _check_tick_timestamps(ctx, "J02", values + clocked, "AlignedDataCtrlr", "Interval")
     if ctx.part6_edition >= 4:
         # Edition 4 deletes this case's NotifyEvent FiscalMetering validation, adds
         # "RegisterValuesWithoutPhases is false (If implemented)" to its configuration state,
@@ -372,6 +373,7 @@ async def tc_j_06_cs(ctx: CaseContext) -> None:
         (p for p in _samples(ctx, "MeterValues")[before:] if _first_context(p) == "Sample.Clock"), {}
     )
     _check_measurands(ctx, "J06", clocked, "AlignedDataCtrlr", "Measurands")
+    _check_tick_timestamps(ctx, "J06", _samples(ctx, "MeterValues")[before:], "AlignedDataCtrlr", "Interval")
     if ctx.part6_edition >= 4:
         # Edition 4 deleted the NotifyEvent FiscalMetering validation and the NotifyEvent
         # post-scenario check from this case, and added the sampledValue location rule.
@@ -472,6 +474,7 @@ async def tc_j_09_cs(ctx: CaseContext) -> None:
               f"triggerReasons={[e.get('triggerReason') for e in _tx(ctx)]}")
     ctx.check_equal("its sampled values have context Sample.Periodic", (_contexts(periodic[-1]) if periodic else [None])[0], "Sample.Periodic")
     _check_measurands(ctx, "J09", periodic[-1] if periodic else {}, "SampledDataCtrlr", "TxUpdatedMeasurands")
+    _check_tick_timestamps(ctx, "J09", periodic, "SampledDataCtrlr", "TxUpdatedInterval")
     if ctx.part6_edition >= 4:
         # Edition 4's added post-scenario rule for this case.
         _check_no_ev_location(ctx, "J09")

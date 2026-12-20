@@ -197,3 +197,20 @@ class TickTimestampTest(unittest.TestCase):
             "two messages for one interval are stamped apart, which the document forbids; before "
             f"the check existed the case passed it: {[(x.name, x.detail[:160]) for x in case.checks if x.ok]}",
         )
+
+    def test_j02_and_j06_and_j09_assert_the_tick_timestamps(self) -> None:
+        import asyncio
+
+        from ocppconform.cases import find
+        from ocppconform.runner import SuiteRunner
+
+        for case_id, name in (
+            ("TC_J_02_CS", "J02: the messages of one interval share a timestamp and the intervals are AlignedDataCtrlr.Interval"),
+            ("TC_J_06_CS", "J06: the messages of one interval share a timestamp and the intervals are AlignedDataCtrlr.Interval"),
+            ("TC_J_09_CS", "J09: the messages of one interval share a timestamp and the intervals are SampledDataCtrlr.TxUpdatedInterval"),
+        ):
+            with self.subTest(case=case_id):
+                case = next(case for case in find([case_id]))
+                result = asyncio.run(SuiteRunner(case_timeout=60, part6_edition=3).run_case(case))
+                self.assertIn(name, [check.name for check in result.checks])
+                self.assertEqual("pass", result.status, [c.name for c in result.failed_checks])

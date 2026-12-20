@@ -371,8 +371,9 @@ clock-aligned tick and uses it for every message in that tick; before, it stampe
 message separately, which at the station's second-precision stamps usually landed on the same value
 by luck rather than by design - a reader who looks at the old code will see two `utc_now()` calls
 and assume they were harmless, and they were only harmless because the station's stamps are whole
-seconds. A station with finer stamps would have failed the rule without anything noticing. TC_J_01_CS asserts both halves, with the tolerance stated in the case
-(0.35s around the configured interval) rather than left to a settle.
+seconds. A station with finer stamps would have failed the rule without anything noticing. TC_J_01_CS, TC_J_02_CS and TC_J_06_CS assert both halves for the clock-aligned values, and
+TC_J_09_CS asserts them for the periodic values on the transaction, with the tolerance stated in
+the case (0.35s around the configured interval) rather than left to a settle.
 
 The sentence is boilerplate reused across cases, and the interval that applies is the one each case
 configures: `AlignedDataCtrlr.Interval` for the clock-aligned cases, `SampledDataTxUpdatedInterval`
