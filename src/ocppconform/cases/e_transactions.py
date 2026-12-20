@@ -12,6 +12,7 @@ import time
 from dataclasses import replace
 
 from ..case import CaseContext, case
+from ..external import ActionUnavailable
 from ..faults import FaultSpec
 from . import _common as common
 
@@ -1441,6 +1442,19 @@ async def _retry_run(ctx: CaseContext, *, mode: str, attempts: int, succeed_on: 
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_41_cs(ctx: CaseContext) -> None:
+    if getattr(ctx.cp, "external", False):
+        # The case works by never answering a TransactionEvent, and the station then spends
+        # its own call timeout on every attempt. In simulated mode the case shortens that
+        # timeout on the station it owns; a CSMS cannot change a real station's timeout, and
+        # the rig action that starts energy transfer waits behind the blocked call, so the
+        # case runs out of budget before it can count anything. A station configured with a
+        # short MessageTimeout would let it run - that is the station's choice, not something
+        # this suite can ask for - so this is a limit of what a CSMS controls.
+        raise ActionUnavailable(
+            "the case depends on shortening the station's own call timeout so an unanswered "
+            "TransactionEvent does not consume the budget, and a CSMS cannot change a real "
+            "station's timeout"
+        )
     # The station's call timeout is bound when it connects, so shorten it
     # before boot: an unanswered call must not eat the whole case budget.
     ctx.cp.cfg.call_timeout = 1.0

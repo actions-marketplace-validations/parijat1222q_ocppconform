@@ -15,7 +15,7 @@ from dataclasses import replace
 
 from ..authstore import AuthEntry
 from ..cases import _common as common
-from ..case import CaseContext
+from ..case import CaseAborted, CaseContext
 from ..faults import FaultSpec
 from . import case21
 from ._schema_checks import check_station_payloads
@@ -203,8 +203,106 @@ def _cache_config(config):
     return replace(config, variables=variables)
 
 
+async def _prime_cache(ctx: CaseContext, token: str, status: str) -> None:
+    """Put a token in a station's cache the way a CSMS can: answer it once.
+
+    A CSMS cannot write a station's cache. What it can do is what fills that cache in normal
+    operation - the station asks Authorize, the CSMS answers with an idTokenInfo, and the
+    station keeps that answer while AuthCacheCtrlr.Enabled is true. So the entry is primed by
+    presenting the token once and ending the session that started.
+
+    The expectation is the idTokenInfo the CSMS answered with, which is the CSMS's own record;
+    the observation is whether a later presentation asks again. Nothing here reads the cache.
+
+    This is the 2.0.1 priming (cases/c_authorization.py::_prime_cache) carried over for the 2.1
+    cases, and each of the three steps marked below is here because a case failed without it.
+    """
+    cache_variables = (("AuthCacheCtrlr", "Enabled"), ("AuthCtrlr", "LocalPreAuthorize"))
+    # 1. Read the two cache variables before changing them, so they can be put back: the
+    #    priming needs LocalPreAuthorize true to fill the cache, and a case that is about it
+    #    being false would otherwise be testing a station the priming reconfigured.
+    previous_values = {}
+    for component, variable in cache_variables:
+        result = await common.get_variable(ctx, component, variable)
+        if result.get("attributeStatus") == "Accepted" and result.get("attributeValue") is not None:
+            previous_values[(component, variable)] = result["attributeValue"]
+    results = await common.set_variables(
+        ctx, [("AuthCacheCtrlr", "Enabled", "true"), ("AuthCtrlr", "LocalPreAuthorize", "true")]
+    )
+    refused = [
+        result
+        for result in results
+        if (result or {}).get("attributeStatus") not in ("Accepted", "RebootRequired")
+    ]
+    if refused:
+        ctx.fail(
+            "IdTokenCached: the station takes the cache configuration this case needs",
+            f"the station refused {refused}",
+        )
+        raise CaseAborted("the station refused the cache configuration")
+    info: dict = {"status": status}
+    # 2. Both answers carry the same idTokenInfo: the station caches from the TransactionEvent
+    #    response as well as the Authorize one, so an answer with no idTokenInfo in it would
+    #    leave the entry decided by whichever arrived last.
+    session = ctx.csms._session()
+    previous_authorize = session.defaults.get("Authorize")
+    previous_transaction = session.defaults.get("TransactionEvent")
+    ctx.csms.set_default("Authorize", {"idTokenInfo": info})
+    ctx.csms.set_default("TransactionEvent", {"idTokenInfo": info})
+    transactions = len(ctx.cp_calls("TransactionEvent"))
+    await ctx.cp.present_token(token)
+    await ctx.settle(0.3)
+    if len(ctx.cp_calls("TransactionEvent")) > transactions:
+        # The priming started a session: end it, and leave the connector where the case found
+        # it. Only when it did start one - an unplug that arrives after the case has started
+        # its own transaction ends the case's.
+        await ctx.cp.unplug()
+        await ctx.wait_until(
+            lambda: (ctx.cp.connector_states().get((ctx.cp.cfg.evse_id, ctx.cp.cfg.connector_id)) or "")
+            != "Occupied",
+            timeout=5.0,
+        )
+    await ctx.settle(0.8)
+    # 3. The Authorize answer is taken back, and the TransactionEvent one is kept for this token
+    #    only. A restore that landed while the station was still acting on the answer left it
+    #    with the wrong entry, and the suite's fallback answer to a TransactionEvent carries no
+    #    idTokenInfo worth caching - so a later presentation of a primed token would be answered
+    #    by it and the entry replaced. A case that changes this token's status sets its own
+    #    answer, which replaces this one.
+    if previous_authorize is None:
+        session.defaults.pop("Authorize", None)
+        ctx.csms.global_defaults.pop("Authorize", None)
+    else:
+        ctx.csms.set_default("Authorize", previous_authorize)
+
+    async def primed_transaction_answer(call):
+        presented = (call.payload or {}).get("idToken") or {}
+        if presented.get("idToken") == token:
+            return {"idTokenInfo": info}
+        if previous_transaction is not None:
+            if callable(previous_transaction):
+                return await previous_transaction(call)
+            return previous_transaction
+        return session._policy(call)
+
+    ctx.csms.set_default("TransactionEvent", primed_transaction_answer)
+    if previous_values:
+        await common.set_variables(
+            ctx,
+            [
+                (component, variable, previous_values[(component, variable)])
+                for component, variable in cache_variables
+                if (component, variable) in previous_values
+            ],
+        )
+    await ctx.settle(0.2)
+
+
 async def _seed_cache(ctx: CaseContext, token: str, status: str) -> int:
     """Authorize once so the station stores the answer, and return how many asks it made."""
+    if getattr(ctx.cp, "external", False):
+        await _prime_cache(ctx, token, status)
+        return len(ctx.cp_calls("Authorize"))
     await _cable_in(ctx)
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": status}})
     await ctx.cp.present_token(token)
@@ -235,8 +333,19 @@ async def _seed_cache(ctx: CaseContext, token: str, status: str) -> int:
 )
 async def tc_c_08_cs(ctx: CaseContext) -> None:
     asked = await _seed_cache(ctx, CACHED_TOKEN, "Accepted")
-    ctx.check("the token is in the cache after the first authorization", CACHED_TOKEN in ctx.cp.auth.cache.entries,
-              f"cache {list(ctx.cp.auth.cache.entries)}")
+    if getattr(ctx.cp, "external", False):
+        # The contents of the cache are not visible to a CSMS, and this check only restates the
+        # setup: the station was answered Accepted for this token, which is what puts it there.
+        # Its consequence is the next check - the second presentation does not ask again - so the
+        # check is dropped rather than replaced with a weaker one, and the note says which.
+        ctx.note(
+            "the token is in the cache after the first authorization: the cache contents are not "
+            "visible to a CSMS; what it can see is that it answered Accepted for this token, and "
+            "the next check is the consequence of the entry being there"
+        )
+    else:
+        ctx.check("the token is in the cache after the first authorization", CACHED_TOKEN in ctx.cp.auth.cache.entries,
+                  f"cache {list(ctx.cp.auth.cache.entries)}")
     await ctx.cp.present_token(CACHED_TOKEN)
     await ctx.settle(0.3)
     ctx.check(
@@ -303,8 +412,16 @@ def _offline_config(stop_on_invalid: bool, max_energy: int):
     return configure
 
 
-def _seed_cache_memory(ctx: CaseContext, token: str, status: str) -> None:
-    """Memory state IdTokenCached: the token is already in the station's cache."""
+async def _seed_cache_memory(ctx: CaseContext, token: str, status: str) -> None:
+    """Memory state IdTokenCached: the token is in the station's cache.
+
+    Against the suite's own station that is a write to its cache. A CSMS cannot write a
+    station's cache, so against a station over the wire it is primed by answering the token
+    once - the same thing that fills a real cache.
+    """
+    if getattr(ctx.cp, "external", False):
+        await _prime_cache(ctx, token, status)
+        return
     ctx.cp.auth.cache.enabled = True
     ctx.cp.auth.cache.store(AuthEntry(id_token=token, status=status))
 
@@ -312,7 +429,7 @@ def _seed_cache_memory(ctx: CaseContext, token: str, status: str) -> None:
 async def _offline_invalid_case(ctx: CaseContext, *, stop_on_invalid: bool, label: str) -> None:
     """The charge runs offline, and on reconnect the CSMS calls its token invalid."""
     await common.booted(ctx)
-    _seed_cache_memory(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await _seed_cache_memory(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     listener = ctx.csms.listeners[0]
     before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)
@@ -379,7 +496,7 @@ async def _offline_invalid_case(ctx: CaseContext, *, stop_on_invalid: bool, labe
 )
 async def tc_c_13_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache_memory(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await _seed_cache_memory(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     await ctx.settle(0.3)
     events = ctx.payloads("TransactionEvent")
@@ -502,7 +619,7 @@ async def tc_c_18_cs(ctx: CaseContext) -> None:
 async def _cached_refusal(ctx: CaseContext, label: str, cached_status: str, csms_status: str) -> None:
     """The cache holds a refusal; the station must still ask the CSMS, which refuses too."""
     await common.booted(ctx)
-    _seed_cache_memory(ctx, ctx.cp.cfg.valid_id_token, cached_status)
+    await _seed_cache_memory(ctx, ctx.cp.cfg.valid_id_token, cached_status)
     await ctx.cp.enter_parking_bay()
     await ctx.cp.plug_in()
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": csms_status}})

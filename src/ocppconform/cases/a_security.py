@@ -13,6 +13,7 @@ from dataclasses import replace
 
 from .. import certissue, tls, x509
 from ..case import CaseContext, case
+from ..external import ActionUnavailable
 from ..cp import ChargePointConfig
 from ..faults import FaultSpec
 from ..netprofile import RESERVED_SLOT, leave_slot_usable
@@ -170,6 +171,14 @@ async def tc_a_04_cs(ctx: CaseContext) -> None:
     # the tool validations of that step list the NotifyEvent for AvailabilityState.
     await common.booted(ctx, require_availability_event=True)
     info = _session_tls(ctx)
+    if info is None and getattr(ctx.cp, "external", False):
+        # The run dialled this station at ws://, so there is no TLS session for the case to be
+        # inside. That is the run's own configuration and not something the station chose: a
+        # station that dials wss:// reaches this check with a session and is judged on it.
+        raise ActionUnavailable(
+            "the station dialled ws:// in this run, so there is no TLS session to be inside; "
+            "the case needs a station that dials wss:// with a certificate this run trusts"
+        )
     ctx.check("the WebSocket upgrade happens inside a TLS session", info is not None, "the session is plain ws://")
     if info is None:
         return
@@ -1280,6 +1289,16 @@ async def tc_a_21_cs(ctx: CaseContext) -> None:
 )
 async def tc_a_22_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    profile = getattr(ctx.cp.cfg, "security_profile", 1)
+    if profile < 2:
+        # The case's own precondition is a station on security profile 2 with a second slot
+        # configured for profile 1. On profile 1 a profile-1 network profile is not a
+        # downgrade at all, so the station accepting it is correct and the case would fail a
+        # station that did nothing wrong.
+        raise ActionUnavailable(
+            f"the case needs a station on security profile 2 to downgrade from, and this one "
+            f"is on profile {profile}; a profile 1 connection is not a downgrade"
+        )
     plain = await ctx.csms.add_listener()
     identity = _station_identity(ctx)
     active_slot, new_slot = await _network_slots(ctx)

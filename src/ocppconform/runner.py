@@ -19,7 +19,7 @@ from .csms import CsmsConfig, MockCSMS
 from .external import ActionUnavailable, ExternalChargePoint
 from .faults import Faults
 from .payload_checks import check_payloads
-from .schema import SchemaStore
+from .schema import SCHEMA21_DIR, SchemaStore
 from .trace import FrameRecord
 
 def _coverage(edition: int = 3) -> dict:
@@ -499,7 +499,16 @@ class SuiteRunner:
             from .coverage import document as part6_document
 
             self.part6_document = part6_document(self.part6_edition)
-        self.schemas = SchemaStore(self.schema_directory)
+        # An Edition 4 run is a 2.1 run, and 2.1 has messages and fields the 2.0.1 set does not
+        # carry (SetDefaultTariff, operationMode on a charging schedule period). Validating one
+        # against the other either refuses a message the spec allows or, worse, accepts a message
+        # it does not - which is a run measured against the wrong rules. The 2.1 runner names its
+        # own directory; the shared runner reaches Edition 4 through part6_edition, so it has to
+        # say so here or the external 2.1 path keeps the 2.0.1 set.
+        directory = self.schema_directory
+        if directory is None and self.part6_edition >= 4:
+            directory = SCHEMA21_DIR
+        self.schemas = SchemaStore(directory)
 
     async def run(self, cases: list[Case]) -> SuiteResult:
         started_at = _now()
@@ -935,6 +944,17 @@ class SuiteRunner:
             error = "the suite's own CSMS sent a message the schema does not allow: " + "; ".join(suite_errors[:3])
         if status == "pass" and any(not check.ok for check in checks):
             status = "fail"
+        if status == "skip" and any(not check.ok for check in checks):
+            # A skip says this case could not be run here; a failed check says it ran far enough
+            # to find something wrong. Reporting the skip alone hides the finding - a station
+            # would show green on a case whose assertions were red - and the reason for the skip
+            # still belongs in the message, because it is why the rest was not checked.
+            failed = [check.name for check in checks if not check.ok]
+            status = "fail"
+            error = (
+                f"{len(failed)} check(s) failed before the case skipped for its own reason "
+                f"({error}): {', '.join(failed[:3])}"
+            )
         if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:
             status = "error"
             error = "case recorded no checks"
@@ -1093,6 +1113,17 @@ class SuiteRunner:
             error = "the suite's own CSMS sent a message the schema does not allow: " + "; ".join(suite_errors[:3])
         if status == "pass" and any(not check.ok for check in checks):
             status = "fail"
+        if status == "skip" and any(not check.ok for check in checks):
+            # A skip says this case could not be run here; a failed check says it ran far enough
+            # to find something wrong. Reporting the skip alone hides the finding - a station
+            # would show green on a case whose assertions were red - and the reason for the skip
+            # still belongs in the message, because it is why the rest was not checked.
+            failed = [check.name for check in checks if not check.ok]
+            status = "fail"
+            error = (
+                f"{len(failed)} check(s) failed before the case skipped for its own reason "
+                f"({error}): {', '.join(failed[:3])}"
+            )
         if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:
             status = "error"
             error = "case recorded no checks"

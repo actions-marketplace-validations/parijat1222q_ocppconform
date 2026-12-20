@@ -1649,6 +1649,13 @@ class ReferenceChargePoint:
         meter_values: list[dict] | None = None,
         cost_details: dict | None = None,
     ) -> dict:
+        if self.faults.on("transaction_events_not_reported"):
+            # The station charges and never says so: every TransactionEvent it would have sent
+            # is dropped, so the CSMS has no record of the transaction at all. This is the
+            # negative control for anything that derives a transaction from the frames - a
+            # read built that way must answer "nothing running" here, and a case asserting a
+            # running transaction has to fail rather than pass on an empty mapping.
+            return {}
         transaction.seq_no += 1
         if charging_state:
             transaction.charging_state = charging_state
@@ -6094,8 +6101,9 @@ class ReferenceChargePoint:
         if not self.device_model.get_bool("SmartChargingCtrlr", "Enabled"):
             return "NotSupported"
         if profile.get("customData") and self.faults.on("custom_data_in_profile_rejected"):
-            # Vendor data in a profile is not the station's business; a station that chokes on it says so.
-            return "Rejected"
+            # Vendor data in a profile is not the station's business; a station that chokes on it
+            # says so, and says why: a bare Rejected throws away the only diagnostic the CSMS gets.
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidValue"}}
         purpose = profile.get("chargingProfilePurpose")
         schedule = profile.get("chargingSchedule") or {}
         if isinstance(schedule, list):
@@ -6119,12 +6127,12 @@ class ReferenceChargePoint:
         if unit and unit not in self._supported_rate_units() and not self.faults.on(
             "unsupported_rate_unit_accepted"
         ):
-            return "Rejected"
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "UnsupportedParam"}}
         if evse_id is None or evse_id < 0:
-            return "Rejected"
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "InvalidValue"}}
         evse_count = max((key[0] for key in self.evs), default=0)
         if evse_id > evse_count and not self.faults.on("unknown_evse_profile_accepted"):
-            return "Rejected"
+            return {"status": "Rejected", "statusInfo": {"reasonCode": "UnknownEVSE"}}
         if purpose == "TxProfile":
             if evse_id == 0 and not self.faults.on("tx_profile_all_evse_accepted"):
                 # A TxProfile belongs to one EVSE; all EVSE at once cannot be honoured.
@@ -6657,7 +6665,13 @@ class ReferenceChargePoint:
             # A station without smart charging answers the call itself, not a status (K15).
             raise rpc.CallErrorResponse("NotSupported", "Smart charging is not supported by this station")
         if error:
-            return error if isinstance(error, dict) else {"status": error}
+            # A rule that answers with a bare status loses its reason on the way out, and the
+            # CSMS is left with "Rejected" and nothing to act on. Every rule in
+            # _charging_profile_error names a reasonCode now; this keeps the shape for any
+            # that does not, and says so rather than dropping the only diagnostic there is.
+            if isinstance(error, dict):
+                return error
+            return {"status": error, "statusInfo": {"reasonCode": error}}
         if not self.faults.on("local_frequency_profile_accepted"):
             frequency_error = self._local_frequency_error(profile)
             if frequency_error is not None:
