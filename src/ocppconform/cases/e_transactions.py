@@ -162,6 +162,17 @@ async def tc_e_09_cs(ctx: CaseContext) -> None:
     ctx.check("a TransactionEventRequest with eventType Started is sent", started is not None, f"events={[e.get('eventType') for e in _tx(ctx)]}")
     ctx.check_equal("its triggerReason is CablePluggedIn", (started or {}).get("triggerReason"), "CablePluggedIn")
     ctx.check_equal("transactionInfo.chargingState is EVConnected", _info(started).get("chargingState"), "EVConnected")
+    if ctx.part6_edition >= 4:
+        # Edition 4 empties this case's inline tool validations ("N/a") and moves them into the
+        # states its scenario now executes. The Authorized state cannot be entered here: the
+        # transaction started at the cable, so presenting its own token again is a local stop
+        # (C16), and the station ends the session instead of authorizing it.
+        ctx.note(
+            "Edition 4 also executes Authorized after the plug-in start; presenting the running "
+            "transaction's own token is a local stop under C16, so that state is not entered here "
+            "and the AuthorizeRequest it would assert is not part of this case"
+        )
+        await _energy_transfer_started_state(ctx)
 
 
 @_e(
