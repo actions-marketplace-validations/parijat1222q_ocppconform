@@ -9,6 +9,7 @@ and nothing else.
 
 from __future__ import annotations
 
+import asyncio
 import types
 import unittest
 
@@ -101,3 +102,116 @@ class ChargingProfileRestoreTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RestoreFailureTest(unittest.TestCase):
+    """A restore that raises is reported on the run, not collected into a list nobody reads.
+
+    The declared connector status was dead for a whole round because the restore raised on
+    every external case and the exception went into a per-case list. These tests pin the two
+    halves of the fix: the failures come back named, and the run carries them.
+    """
+
+    def test_every_failing_step_is_named(self):
+        from ocppconform import runner
+
+        class Station:
+            def __getattr__(self, name):
+                async def step() -> None:
+                    if name == "restore_reservations":
+                        raise TypeError("' > ' not supported between instances of 'tuple' and 'int'")
+                return step
+
+        suite = runner.SuiteRunner.__new__(runner.SuiteRunner)
+        failures = asyncio.run(suite._restore_station(Station()))
+        self.assertEqual(len(failures), 1)
+        self.assertIn("reservations", failures[0])
+        self.assertIn("TypeError", failures[0])
+
+    def test_a_clean_restore_says_nothing(self):
+        from ocppconform import runner
+
+        class Station:
+            def __getattr__(self, name):
+                async def step() -> None:
+                    return None
+                return step
+
+        suite = runner.SuiteRunner.__new__(runner.SuiteRunner)
+        self.assertEqual(asyncio.run(suite._restore_station(Station())), [])
+
+
+class RestoreIsReportedTest(unittest.TestCase):
+    """A broken restore cannot look like a working run.
+
+    Injected failures, so these do not depend on a station: one restore step raises, and
+    the run has to say so by name and exit 4. A clean run says nothing and exits 0.
+    """
+
+    def test_a_failing_restore_is_named_and_exits_four(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from ocppconform import cli, runner
+
+        class Station:
+            def __getattr__(self, name):
+                async def step() -> None:
+                    if name == "restore_connectors":
+                        raise RuntimeError("the station would not take ChangeAvailability")
+                return step
+
+        suite = runner.SuiteRunner.__new__(runner.SuiteRunner)
+        result = types.SimpleNamespace(cases=[], restore_failures=[])
+        result.restore_failures = asyncio.run(suite._restore_station(Station()))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli._report_restore_failures(result)
+        self.assertEqual(code, 4)
+        printed = out.getvalue()
+        self.assertIn("connectors", printed)
+        self.assertIn("ChangeAvailability", printed)
+
+    def test_a_clean_restore_says_nothing_and_exits_zero(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from ocppconform import cli, runner
+
+        class Station:
+            def __getattr__(self, name):
+                async def step() -> None:
+                    return None
+                return step
+
+        suite = runner.SuiteRunner.__new__(runner.SuiteRunner)
+        result = types.SimpleNamespace(cases=[], restore_failures=[])
+        result.restore_failures = asyncio.run(suite._restore_station(Station()))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli._report_restore_failures(result)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_a_setup_that_raises_fails_the_case_it_was_setting_up(self):
+        from ocppconform import runner
+
+        class Station:
+            async def set_connector_status(self, status: str) -> bool:
+                raise TypeError("' > ' not supported between instances of 'tuple' and 'int'")
+
+        case = types.SimpleNamespace(boot_connector_status="Available")
+        with self.assertRaises(runner._SetupFailed) as caught:
+            asyncio.run(runner._set_declared_connector_status(Station(), case))
+        self.assertIn("Available", str(caught.exception))
+        self.assertIn("TypeError", str(caught.exception))
+
+    def test_a_setup_that_works_does_not_raise(self):
+        from ocppconform import runner
+
+        class Station:
+            async def set_connector_status(self, status: str) -> bool:
+                return True
+
+        case = types.SimpleNamespace(boot_connector_status="Available")
+        asyncio.run(runner._set_declared_connector_status(Station(), case))

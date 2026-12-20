@@ -145,6 +145,9 @@ class SuiteResult:
     #: Set when the station went away and did not come back: the rest of the run cannot be
     #: read as evidence about it, so it is reported as incomplete rather than green.
     station_lost: bool = False
+    #: Restore steps that raised during the run. A run with any of these measured cases
+    #: against a starting state it did not put back, so it is reported and fails loudly.
+    restore_failures: list[str] = field(default_factory=list)
     #: The seed the case order was shuffled with, when the run was randomised. Recorded so a
     #: randomised run can be repeated exactly, and so a reader can see the order was not the
     #: registry's.
@@ -421,6 +424,23 @@ async def _station_still_there(cp, csms, *, timeout: float = 2.0) -> bool:
         await asyncio.sleep(0.05)
 
 
+async def _set_declared_connector_status(cp, case) -> None:
+    """Set the connector status a case declares, or fail the case that declared it.
+
+    A case whose declared precondition could not be set up cannot mean anything: running it
+    against a state it did not ask for is how a case passes or fails for a reason that is
+    not its own. The exception is wrapped in ``_SetupFailed`` rather than collected, so the
+    case is reported as a setup failure instead of quietly running anyway.
+    """
+    try:
+        await cp.set_connector_status(case.boot_connector_status)
+    except Exception as exc:  # noqa: BLE001 - wrapped, so the case fails on purpose
+        raise _SetupFailed(
+            f"the connector status this case declares ({case.boot_connector_status}) "
+            f"could not be set: {type(exc).__name__}: {exc}"
+        ) from exc
+
+
 class SuiteRunner:
     #: The message schemas this runner validates against. A 2.1 run overrides it.
     schema_directory = None
@@ -464,6 +484,7 @@ class SuiteRunner:
         #: be read as evidence about it, so the remaining cases are errors, not skips, and
         #: the run reports it rather than looking green.
         self.station_lost = False
+        self.restore_failures: list[str] = []
         #: True when the timeout came from an explicit choice rather than the default: a cap
         #: the operator asked for is a cap, even for a case that declares a longer one.
         self.case_timeout_explicit = case_timeout_explicit
@@ -719,11 +740,41 @@ class SuiteRunner:
             case_timeout_s=self.case_timeout,
             mode="external",
             station_lost=self.station_lost,
+            restore_failures=list(self.restore_failures),
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
             part6_edition=self.part6_edition if self.ocpp_version == OCPP_VERSION else None,
         )
+
+    async def _restore_station(self, cp) -> list[str]:
+        """Put the station back between cases, and say what would not go back.
+
+        Every step is best effort, because a station that refuses a restore is a finding
+        about the station rather than a failed case. What is not allowed is forgetting that
+        it happened: the failures come back to the caller, which records them on the run so
+        it can report them and exit non-zero. A restore that raised on every case and was
+        collected into a per-case list nobody reads is how the declared connector status was
+        dead for a whole round while the report looked like a normal run.
+        """
+        steps = [
+            ("device model", cp.restore_configuration),
+            ("display messages", cp.restore_display_messages),
+            ("variable monitors", cp.restore_variable_monitors),
+            ("reservations", cp.restore_reservations),
+            ("certificates", cp.restore_certificates),
+            ("local authorization list", cp.restore_local_list),
+            ("charging profiles", cp.restore_charging_profiles),
+            ("transactions", cp.restore_transactions),
+            ("connectors", cp.restore_connectors),
+        ]
+        failures: list[str] = []
+        for name, step in steps:
+            try:
+                await step()
+            except Exception as exc:  # noqa: BLE001 - recorded, never raised out of the restore
+                failures.append(f"could not restore {name}: {type(exc).__name__}: {exc}")
+        return failures
 
     async def _await_station_return(self, csms: MockCSMS, cp, wait_s: float = 90.0) -> bool:
         """Wait for a station that went away to reconnect and register again."""
@@ -777,10 +828,7 @@ class SuiteRunner:
                 await cp.apply_case_configuration(wanted)
                 # The connector status the case declared it needs, set before it runs rather
                 # than inherited from whatever the previous case left behind.
-                try:
-                    await cp.set_connector_status(case.boot_connector_status)
-                except Exception as exc:  # noqa: BLE001
-                    cp.errors.append(f"could not set the connector status to {case.boot_connector_status}: {exc}")
+                await _set_declared_connector_status(cp, case)
             if getattr(cp, "clear_auth_cache", False) and _needs_csms_authorization(case, self.cp_config):
                 # A station that answers from its own cache never asks the CSMS, and the
                 # case is written for the CSMS's answer. Only when the run asked for it.
@@ -831,48 +879,12 @@ class SuiteRunner:
                                 pass
                     # One connection carries the run: the device-model values this case
                     # set, and the connector state it left, would otherwise be the next
-                    # case's starting state.
-                    # A station that will not put its state back is a finding about the
-                    # station, not a failed case: the case's own checks already ran.
-                    try:
-                        await cp.restore_configuration()
-                    except Exception as exc:
-                        cp.errors.append(f"could not restore device model: {exc}")
-                    # A transaction an earlier case left open keeps the connector busy, and
-                    # a busy connector answers ChangeAvailability with Scheduled, so the
-                    # connector restore below could not put anything back. End it first.
-                    try:
-                        await cp.restore_display_messages()
-                    except Exception as exc:
-                        cp.errors.append(f"could not clear the display messages a case set: {exc}")
-                    try:
-                        await cp.restore_variable_monitors()
-                    except Exception as exc:
-                        cp.errors.append(f"could not clear the variable monitors a case set: {exc}")
-                    try:
-                        await cp.restore_reservations()
-                    except Exception as exc:
-                        cp.errors.append(f"could not cancel the reservations a case made: {exc}")
-                    try:
-                        await cp.restore_certificates()
-                    except Exception as exc:
-                        cp.errors.append(f"could not remove the certificates a case installed: {exc}")
-                    try:
-                        await cp.restore_local_list()
-                    except Exception as exc:
-                        cp.errors.append(f"could not restore the local authorization list: {exc}")
-                    try:
-                        await cp.restore_charging_profiles()
-                    except Exception as exc:
-                        cp.errors.append(f"could not clear the charging profiles a case left: {exc}")
-                    try:
-                        await cp.restore_transactions()
-                    except Exception as exc:
-                        cp.errors.append(f"could not end a transaction an earlier case left open: {exc}")
-                    try:
-                        await cp.restore_connectors()
-                    except Exception as exc:
-                        cp.errors.append(f"could not restore connectors: {exc}")
+                    # case's starting state. A restore step that raises is not collected
+                    # quietly: the run reports it and exits non-zero, because a run whose
+                    # restore is broken has been measuring the wrong starting state all along.
+                    failures = await self._restore_station(cp)
+                    self.restore_failures.extend(failures)
+                    cp.errors.extend(failures)
                     # Cleared here, with the rest of the station's state, rather than at the
                     # start of the next case: a refusal belongs to the case that provoked it.
                     try:
@@ -1003,10 +1015,7 @@ class SuiteRunner:
                 await cp.apply_case_configuration(wanted)
                 # The connector status the case declared it needs, set before it runs rather
                 # than inherited from whatever the previous case left behind.
-                try:
-                    await cp.set_connector_status(case.boot_connector_status)
-                except Exception as exc:  # noqa: BLE001
-                    cp.errors.append(f"could not set the connector status to {case.boot_connector_status}: {exc}")
+                await _set_declared_connector_status(cp, case)
             ctx = CaseContext(
                 case, csms, cp, self.schemas, frames_start, csms.trace,
                 part6_edition=self.part6_edition,

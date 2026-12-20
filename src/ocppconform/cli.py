@@ -125,6 +125,27 @@ def _apply_pics(cases, path: str | None, policy: str, protocol: str = "2.0.1"):
     return selection.selected, not_run, described
 
 
+def _report_restore_failures(result) -> int:
+    """Say which restore steps failed, and return the exit code that goes with it.
+
+    A restore that raised means the cases after it started from a state the suite did not
+    put back. That is not a station finding and not a normal run: it is the tool failing to
+    measure, so it is said out loud and the run exits 4. A clean run prints nothing and
+    returns 0, which is what the test beside this one pins.
+    """
+    failures = list(getattr(result, "restore_failures", None) or [])
+    if not failures:
+        return 0
+    print("")
+    print(f"restore: {len(failures)} restore step(s) failed during this run, so the "
+          "cases after them were measured from a state the suite did not put back:")
+    for line in failures[:10]:
+        print(f"  {line}")
+    if len(failures) > 10:
+        print(f"  ... and {len(failures) - 10} more")
+    return 4
+
+
 def _coverage_gap(result) -> list[str]:
     """Charge-point cases of the document this run used that the suite does not implement."""
     coverage = result.coverage or {}
@@ -573,6 +594,9 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         exit_code = 0 if mandatory_red == 0 else 1
     else:
         exit_code = 0 if red == 0 else 1
+    restore_exit = _report_restore_failures(result)
+    if restore_exit:
+        exit_code = exit_code or restore_exit
     gap = _coverage_gap(result) if args.require_coverage else []
     if gap:
         print(f"coverage: {len(gap)} charge-point case(s) of the document are not implemented: "
