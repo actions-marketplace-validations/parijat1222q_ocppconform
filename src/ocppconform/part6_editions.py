@@ -50,7 +50,6 @@ NOT_YET_ENCODED = frozenset(
         # A - Security, B - Provisioning, C - Authorization: the A-D survey found an Edition 4
         # assertion these five do not make.
         "TC_A_05_CS",
-        "TC_B_53_CS",
         "TC_C_04_CS",
         "TC_C_17_CS",
         "TC_C_34_CS",

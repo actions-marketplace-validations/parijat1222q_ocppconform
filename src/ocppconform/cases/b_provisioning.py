@@ -1066,6 +1066,35 @@ async def tc_b_53_cs(ctx: CaseContext) -> None:
         bool(with_unit),
         "no reported variable carried unit 's'",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 replaces the mandatory table with a rule set that every reported
+        # component/variable has to satisfy: a list-typed variable names a non-empty valuesList
+        # and its value is inside it, a WriteOnly variable omits its value, and every other
+        # variable carries one, except EVSE.Power.
+        problems: list[str] = []
+        for entry in result["entries"]:
+            component = (entry.get("component") or {}).get("name")
+            variable = (entry.get("variable") or {}).get("name")
+            name = f"{component}.{variable}"
+            characteristics = entry.get("variableCharacteristics") or {}
+            data_type = characteristics.get("dataType")
+            values = characteristics.get("valuesList") or []
+            if data_type in ("OptionList", "SequenceList", "MemberList") and not values:
+                problems.append(f"{name}: {data_type} without a valuesList")
+            for attribute in entry.get("variableAttribute") or [{}]:
+                value = attribute.get("value")
+                if attribute.get("mutability") == "WriteOnly":
+                    if value is not None:
+                        problems.append(f"{name}: WriteOnly carries a value")
+                elif name != "EVSE.Power" and value is None:
+                    problems.append(f"{name}: value omitted")
+                if values and value is not None and value not in values:
+                    problems.append(f"{name}: value {value!r} is not in valuesList")
+        ctx.check(
+            "B53: every reported component/variable follows Edition 4's rule set",
+            not problems,
+            f"problems={problems[:8]}{'...' if len(problems) > 8 else ''}",
+        )
 
 
 # ---------------------------------------------------------------------------

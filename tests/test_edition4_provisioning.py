@@ -73,3 +73,8 @@ class Edition4ProvisioningTest(unittest.TestCase):
             "B57: the next reconnection waits at least twice the step-2 time",
             "B57: NetworkProfileConnectionAttempts is 3",
         )
+
+    def test_b53_edition4_applies_the_variable_rule_set(self) -> None:
+        self.assert_passes(
+            "TC_B_53_CS", 4, "B53: every reported component/variable follows Edition 4's rule set"
+        )
