@@ -1103,6 +1103,7 @@ async def _offline_invalid_case(
     cached: bool = True,
     reconnect_state: bool = False,
     suspend_expected: bool = True,
+    no_suspend_required: bool = False,
 ) -> None:
     """Transaction runs offline, then the CSMS calls the token invalid on reconnect.
 
@@ -1167,10 +1168,9 @@ async def _offline_invalid_case(
             return False
         if stop_on_invalid:
             return any(event.get("triggerReason") == "Deauthorized" for event in events)
-        return any(
-            (event.get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
-            for event in events
-        )
+        # Waiting, not asserting: whatever the station sends after it emptied its queue is its
+        # answer to the Invalid response. Which answers a case allows is the checks' business.
+        return any(event.get("offline") is not True for event in events)
 
     events = await common.wait_for_events(ctx, done, silence.remaining())
     offline_events = [event for event in events if event.get("offline") is True]
@@ -1184,15 +1184,18 @@ async def _offline_invalid_case(
         any(event.get("eventType") == "Started" for event in offline_events),
         f"offline events={[event.get('eventType') for event in offline_events]}",
     )
+    # The event the station sent when it answered the CSMS's Invalid: everything before it was
+    # queued before the invalidation, everything from it on is what the station did about it.
     reaction = next(
         (
             index
             for index, event in enumerate(events)
-            if (event.get("triggerReason") == "Deauthorized" and event.get("eventType") == "Ended")
-            or (
-                not stop_on_invalid
-                and (event.get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
+            if (
+                stop_on_invalid
+                and event.get("triggerReason") == "Deauthorized"
+                and event.get("eventType") == "Ended"
             )
+            or (not stop_on_invalid and event.get("offline") is not True)
         ),
         None,
     )
@@ -1210,6 +1213,28 @@ async def _offline_invalid_case(
             bool(deauthorized),
             f"events={[(e.get('eventType'), e.get('triggerReason')) for e in events]} cp_events={ctx.cp.events[-6:]} "
             f"outbox={len(ctx.cp.outbox)} online={ctx.cp.online} errors={ctx.cp.errors[-3:]}",
+        )
+    elif no_suspend_required:
+        # TC_C_15_CS's step 2 forbids this state in the flushed batch and requires a
+        # ChargingStateChanged report marked offline; it does not require the station to
+        # suspend, so this case asserts what the batch holds and leaves the answer to the
+        # Invalid response to the cases whose tables name one.
+        batch = offline_events
+        ctx.check(
+            f"{label}: the queued batch reports ChargingStateChanged and neither Deauthorized nor SuspendedEVSE",
+            bool(batch)
+            and any(event.get("triggerReason") == "ChargingStateChanged" for event in batch)
+            and not any(event.get("triggerReason") == "Deauthorized" for event in batch)
+            and not any(
+                (event.get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
+                for event in batch
+            ),
+            f"batch={[(e.get('triggerReason'), (e.get('transactionInfo') or {}).get('chargingState')) for e in batch]}",
+        )
+        ctx.check(
+            f"{label}: the transaction is still running",
+            ctx.cp.transaction is not None,
+            f"transactions={list(ctx.cp.transactions)}",
         )
     elif suspend_expected:
         suspended = [
@@ -1248,29 +1273,35 @@ async def _offline_invalid_case(
         # One more reporting interval after the reaction, so the register the station
         # delivered up to is on the wire and not only the one it read at the invalidation.
         await ctx.settle(1.4)
-        _check_energy_cap(ctx, _tx(ctx), reaction if reaction is not None else 0, max_energy, label)
+        _check_energy_cap(
+            ctx, _tx(ctx), reaction if reaction is not None else len(_tx(ctx)), max_energy, label
+        )
 
 
 @_auth_case(
     "TC_C_15_CS", "Table 67", "Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0",
-    "With StopTxOnInvalidId false the transaction is suspended, not ended, and at most "
+    "With StopTxOnInvalidId false and MaxEnergyOnInvalidId set, the invalid id does not end the "
+    "transaction, the flushed batch is marked offline and carries no SuspendedEVSE, and at most "
     "MaxEnergyOnInvalidId is delivered after the invalidation.", "C11.FR.02",
-    ("the queued events are marked offline", "the transaction is suspended instead of ended",
+    ("the queued events are marked offline",
+     "the queued batch reports ChargingStateChanged and neither Deauthorized nor SuspendedEVSE",
+     "the transaction is still running",
      "the energy delivered after the invalid id is at most MaxEnergyOnInvalidId"),
     FaultSpec(
-        name="no_suspend_after_offline_invalid",
-        description="Ends the transaction instead of suspending it when StopTxOnInvalidId is false.",
+        name="offline_batch_not_marked_offline",
+        description="Flushes the transaction events it queued offline without marking them offline.",
         expected_case="TC_C_15_CS",
-        expected_check="the transaction is suspended instead of ended",
+        expected_check="the queued events are marked offline",
+        station_switch="tx_no_offline_flag",
     ),
     configure=_offline_config(False, 500),
     preconditions="IdTokenCached, EVConnectedPreSession",
 )
 async def tc_c_15_cs(ctx: CaseContext) -> None:
     if ctx.part6_edition >= 4:
-        # Edition 4's step-3 tool validation forbids the SuspendedEVSE state Edition 3's step 2
-        # requires, so the station is asked for the Edition 4 behaviour, and its configuration
-        # state moves MaxEnergyOnInvalidId from 500 to 10.000 kWh.
+        # Edition 4's step-3 validation forbids the same two things Edition 3's step 2 does, so
+        # the station is asked for the Edition 4 behaviour; Edition 4 also moves
+        # MaxEnergyOnInvalidId from 500 to 10.000 kWh.
         ctx.cp.cfg = replace(ctx.cp.cfg, suspend_on_invalid_id=False)
         ctx.note(
             "Edition 4 raises MaxEnergyOnInvalidId from 500 to 10.000, and a transaction that keeps "
@@ -1280,7 +1311,9 @@ async def tc_c_15_cs(ctx: CaseContext) -> None:
             ctx, stop_on_invalid=False, label="C15", max_energy=None, suspend_expected=False
         )
         return
-    await _offline_invalid_case(ctx, stop_on_invalid=False, label="C15", max_energy=500)
+    await _offline_invalid_case(
+        ctx, stop_on_invalid=False, label="C15", max_energy=500, no_suspend_required=True
+    )
 
 
 @_auth_case(

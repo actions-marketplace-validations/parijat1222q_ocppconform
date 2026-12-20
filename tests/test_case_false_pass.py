@@ -1098,6 +1098,41 @@ class ExternalStationDiesTest(unittest.TestCase):
         )
 
 
+class KeepsChargingAfterInvalidStation(ReferenceChargePoint):
+    """Keeps the transaction running after the CSMS calls its cached token invalid.
+
+    TC_C_15_CS's table (Table 67) does not ask the station to suspend: its step 2 forbids the
+    SuspendedEVSE state in the flushed batch, and its post-scenario validation is only that at
+    most MaxEnergyOnInvalidId is delivered. The case required the suspend instead, so it failed
+    a station that did what its own table says - a false failure, the mirror of the false passes
+    this file is named for.
+    """
+
+    async def _suspend_after_invalid(self, key) -> None:
+        return
+
+
+class C15TableTest(unittest.TestCase):
+    def test_c15_passes_a_station_that_keeps_charging_after_the_invalid_id(self) -> None:
+        result = run_with(["TC_C_15_CS"], KeepsChargingAfterInvalidStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "pass",
+            case.status,
+            "TC_C_15_CS's table forbids SuspendedEVSE in the flushed batch and never asks for a "
+            f"suspend: {[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+
+    def test_c15_fails_a_station_that_flushes_its_queue_unmarked(self) -> None:
+        result = run_with(["TC_C_15_CS"], faults=("offline_batch_not_marked_offline",))
+        case = result.cases[0]
+        self.assertEqual("fail", case.status)
+        self.assertIn(
+            "C15: the queued events are marked offline",
+            [check.name for check in case.checks if not check.ok],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 

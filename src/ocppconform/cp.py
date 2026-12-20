@@ -1058,7 +1058,8 @@ class ReferenceChargePoint:
                 # not where it was built. The two are not the same moment: the socket can
                 # be dead while the station has not noticed yet, and an event built in
                 # that window is queued with the flag missing.
-                item.payload["offline"] = True
+                if not self.faults.on("tx_no_offline_flag"):
+                    item.payload["offline"] = True
             try:
                 response = await self._call(item.action, item.payload, queue_when_offline=False)
                 if item.action == "TransactionEvent":

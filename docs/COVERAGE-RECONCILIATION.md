@@ -156,36 +156,47 @@ A station that leaves `attributeType` out is therefore failed by these two cases
 failure is a difference between the two documents, not by itself evidence that the station
 does not conform.
 
-## Where Edition 3 and Edition 4 of Part 6 disagree
+## Where a test case contradicts its own table
 
-**`TC_C_15_CS`** asks one station for two different behaviours, and they cannot both hold.
+**`TC_C_15_CS`** asserted a suspend its own table forbids, so it failed a station that followed
+the table. Both editions agree here; this is not an edition disagreement.
 
-Edition 3 (step 2 Tool validations) requires the station to report the transaction's new state
-when the CSMS calls a running transaction's cached token invalid with `StopTxOnInvalidId` false:
+Table 67 (Edition 3, 2023-06-30), step 2, on the messages the station flushes when it
+reconnects:
 
+> A message with:
 > - triggerReason ChargingStateChanged
 > - offline True
-
-and the case's own check is that a `TransactionEventRequest` carries
-`transactionInfo.chargingState = SuspendedEVSE`.
-
-Edition 4 (step 3 Tool validations) forbids exactly that, and the Deauthorized trigger besides:
-
+>
 > No message with:
 > - triggerReason Deauthorized or
-> - triggerReason ChargingStateChanged and
 > - transactionInfo.chargingState SuspendedEVSE
 
-So Edition 3 requires a report Edition 4 forbids, for the same configuration and the same
-manual action. Its scenario also drops the Deauthorized step that Edition 3's step 5 has, which
-is consistent with the transaction simply continuing to charge under the Edition 4 cap.
+Edition 4's step 3 validation forbids the same two things. The case asserted
+`transactionInfo.chargingState = SuspendedEVSE`, so a station that suspended passed and a
+station that kept the transaction running, as Table 67 describes, failed.
+`tests/test_case_false_pass.py::C15TableTest` runs that second station: it fails against the
+old case and passes against the fixed one.
 
-The suite runs against a station it configures, and one station cannot do both, so the edition
-being validated is a station setting: `suspend_on_invalid_id` on the charge-point configuration,
-default `True` (Edition 3's behaviour, so nothing that ran before this change moves), with
-`TC_C_15_CS` setting it to `False` on its Edition 4 branch. Edition 4 also raises
-`MaxEnergyOnInvalidId` from 500 to 10.000, which the case sets; the cap is not asserted under
-Edition 4, because a transaction that keeps running is not capped inside the case's window.
+The fix removes the suspend assertion and asserts what the table does require: the flushed
+batch is marked offline and carries a `ChargingStateChanged` report, no message in it carries
+`Deauthorized` or `SuspendedEVSE`, the transaction is still running, and the energy delivered
+after the invalidation is within `MaxEnergyOnInvalidId` (500 Wh). The case's fault changed with
+it: a station that keeps charging is no longer a fault here, because the table does not ask it
+to stop, so the fault is now a station that flushes its queue without marking the messages
+offline.
 
-This is the second true contradiction between the two editions, after `TC_F_04_CS`, and worth
-reporting to the Open Charge Alliance as an erratum candidate alongside it and `TC_C_33_CS`.
+Two things in these tables the suite does not assert, recorded rather than encoded:
+
+- Table 67's step 5 has the station send a `TransactionEventRequest` with triggerReason
+  `Deauthorized` after the Invalid response, while its post-scenario validation has energy
+  transfer continuing up to `MaxEnergyOnInvalidId`. A station that ends the transaction is not
+  still delivering capped energy, so the two cannot both hold literally. The suite asserts the
+  post-scenario validation, which is measurable, and not the trigger.
+- Table 69 (`TC_C_17_CS`, the same `StopTxOnInvalidId` false with `MaxEnergyOnInvalidId` 0)
+  asks for triggerReason `SuspendedEVSE`, which is not a `TriggerReasonEnumType` value in
+  OCPP 2.0.1, and its step-2 validation asks for a message whose
+  `transactionInfo.chargingState` is `SuspendedEVSE`, which Table 67 forbids for the same
+  configuration. The only difference between the two cases is `MaxEnergyOnInvalidId`, which is
+  not a reason for the suspend state to change. Worth raising with the Open Charge Alliance
+  alongside `TC_F_04_CS`.
