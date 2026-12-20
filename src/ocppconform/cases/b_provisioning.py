@@ -102,6 +102,16 @@ def _status_after(ctx: CaseContext, action: str) -> list[dict]:
     ),
 )
 async def tc_b_01_cs(ctx: CaseContext) -> None:
+    if getattr(ctx.cp, "external", False):
+        # The case is about the first message a station sends when it powers up. A station
+        # reached over the wire has already booted: the connection the run is using exists
+        # because it registered, and a CSMS has no message that makes a station power-cycle
+        # and start again. The rig can drop the socket, which is not the same thing and would
+        # test the reconnection path instead.
+        raise ActionUnavailable(
+            "the station was already running when the run connected, so its power-up boot is "
+            "not on this connection; a CSMS cannot make a station power-cycle"
+        )
     await ctx.cp.boot("PowerUp")
     calls = ctx.cp_calls()
     first = calls[0].action if calls else None
@@ -2224,15 +2234,34 @@ async def tc_b_57_cs(ctx: CaseContext) -> None:
     )
     # Now the CSMS disappears: the next attempt is refused and the wait grows.
     before = ctx.csms.connection_count
+    refused_before = len(ctx.csms.refused_attempts)
     await ctx.csms.go_away(listener)
     second_drop = asyncio.get_running_loop().time()
-    await asyncio.sleep(1.6)
+    # Wait for the station's next attempt and measure the gap to it, rather than sleeping a
+    # fixed time and calling whatever happened a measurement. A fixed sleep was wrong twice
+    # over: it measured the sleep rather than the station, and because an earlier case can
+    # leave the station with a different backoff, it also measured the case before this one.
+    # The attempt is visible because a listener that is down keeps its socket bound and drops
+    # what arrives, so the refusal is recorded with its time.
+    # RetryBackOffRepeatTimes is 2: the station is required to use the minimum wait twice
+    # before it grows, so the attempt that must show growth is the third one, not the first.
+    # Comparing the first refusal against the minimum is what made this check look like a
+    # backoff test while measuring the case's own sleep.
+    wanted = 3
+    try:
+        await ctx.wait_until(
+            lambda: len(ctx.csms.refused_attempts) - refused_before >= wanted,
+            timeout=float(first_gap * 4.0 + 10.0),
+        )
+    except asyncio.TimeoutError:
+        pass
+    refused = ctx.csms.refused_attempts[refused_before:]
+    second_gap = (refused[-1] - refused[-2]) if len(refused) >= 2 else float("inf")
     await ctx.csms.come_back(listener)
     try:
         await ctx.csms.wait_for_cp(timeout=10.0, after=before)
     except Exception:  # noqa: BLE001
         pass
-    second_gap = asyncio.get_running_loop().time() - second_drop
     session = ctx.csms.session
     if ctx.part6_edition >= 4:
         # Edition 4's step 7 asks for at least 2 times the step-2 reconnection time where

@@ -442,6 +442,9 @@ class MockCSMS:
         #: Requests whose CALLERROR this suite injected on purpose: answering one is the
         #: fault working, not a refusal of a message the CSMS had to answer.
         self.injected_refusals: set[str] = set()
+        #: When each refused connection attempt arrived, on the loop clock. A station backing
+        #: off leaves these at growing intervals, and that is what a case can measure.
+        self.refused_attempts: list[float] = []
         #: Upgrades refused for missing or wrong HTTP Basic credentials (profile 1).
         self.auth_failures: list[dict] = []
         #: CALLRESULT/CALLERROR frames that answered no request: unsolicited, duplicate
@@ -566,6 +569,11 @@ class MockCSMS:
         if listener is not None and listener.down:
             # The listener is down: the station gets a closed connection, not a handshake,
             # exactly as it would from a server that is not running.
+            #
+            # The attempt is recorded, because a refused attempt is the only evidence a CSMS
+            # can have about a station's backoff: with the socket closed there is nothing to
+            # see at all, and a case that measures the wait has to measure it against these.
+            self.refused_attempts.append(asyncio.get_running_loop().time())
             writer.close()
             return
         try:
