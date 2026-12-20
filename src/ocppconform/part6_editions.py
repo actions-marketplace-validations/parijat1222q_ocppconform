@@ -69,7 +69,6 @@ NOT_YET_ENCODED = frozenset(
         # needs a relaxation, because Edition 4 no longer asks for InstallRebooting.
         "TC_J_03_CS",
         "TC_J_08_CS",
-        "TC_J_10_CS",
         "TC_J_11_CS",
         "TC_L_13_CS",
         "TC_N_26_CS",

@@ -331,6 +331,10 @@ async def tc_j_10_cs(ctx: CaseContext) -> None:
     event = await _sampled_ended(ctx)
     ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
     ctx.check("one sampled value has context Transaction.End", "Transaction.End" in _contexts(event), f"contexts={_contexts(event)}")
+    if ctx.part6_edition >= 4:
+        # Edition 4's added post-scenario rule for this case; the configuration line it adds is
+        # setup this case already applies.
+        _check_no_ev_location(ctx, "J10")
 
 
 @_j(
