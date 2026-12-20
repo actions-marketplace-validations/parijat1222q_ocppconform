@@ -1417,13 +1417,15 @@ async def _retry_run(ctx: CaseContext, *, mode: str, attempts: int, succeed_on: 
 
 @_e(
     "TC_E_41_CS", "Table 128", "Retry sending transaction message when failed - Max retry count reached",
-    "An unanswered TransactionEvent is retried MessageAttemptsTransactionEvent times, then dropped.",
+    "An unanswered TransactionEvent is retried MessageAttemptsTransactionEvent times, then dropped."
+    " The retry interval is configured too, so the pacing the count is measured against is the case's own rather than whatever the station arrived with.",
     "E08.FR.01",
     ("the station sends the message 3 time(s)",),
     _fault("TC_E_41_CS", "no_transaction_retry", "Sends a TransactionEvent only once.",
            "the station sends the message 3 time(s)"),
     configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
-                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3"}),
+                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3",
+                      "OCPPCommCtrlr.MessageAttemptInterval#TransactionEvent": "1"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_41_cs(ctx: CaseContext) -> None:
@@ -1446,13 +1448,15 @@ async def tc_e_41_cs(ctx: CaseContext) -> None:
 
 @_e(
     "TC_E_50_CS", "Table 129", "Retry sending transaction message when failed - Max retry count reached - CallError",
-    "A TransactionEvent answered with a CallError is retried, then dropped.",
+    "A TransactionEvent answered with a CallError is retried, then dropped."
+    " The retry interval is configured too, so the pacing the count is measured against is the case's own rather than whatever the station arrived with.",
     "E08.FR.01",
     ("the station sends the message 3 time(s)",),
     _fault("TC_E_50_CS", "no_transaction_retry_on_call_error", "Gives up on a CallError without retrying.",
            "the station sends the message 3 time(s)"),
     configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
-                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3"}),
+                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3",
+                      "OCPPCommCtrlr.MessageAttemptInterval#TransactionEvent": "1"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_50_cs(ctx: CaseContext) -> None:
@@ -1477,13 +1481,15 @@ async def tc_e_50_cs(ctx: CaseContext) -> None:
 
 @_e(
     "TC_E_42_CS", "Table 130", "Retry sending transaction message when failed - Success before the max retry count",
-    "A TransactionEvent answered on the second attempt is not retried further.",
+    "A TransactionEvent answered on the second attempt is not retried further."
+    " The retry interval is configured too, so the pacing the count is measured against is the case's own rather than whatever the station arrived with.",
     "E08.FR.01",
     ("the station stops after 2 transmission(s)",),
     _fault("TC_E_42_CS", "retry_ignores_success", "Keeps retrying a TransactionEvent that was already answered.",
            "the station stops after 2 transmission(s)"),
     configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
-                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3"}),
+                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3",
+                      "OCPPCommCtrlr.MessageAttemptInterval#TransactionEvent": "1"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_42_cs(ctx: CaseContext) -> None:
@@ -1506,11 +1512,15 @@ async def tc_e_42_cs(ctx: CaseContext) -> None:
 
 @_e(
     "TC_E_51_CS", "Table 131", "Retry sending transaction message when failed - Success before the max retry count - CallError",
-    "A TransactionEvent answered with a CallError once, then accepted, is not retried further.",
+    "A TransactionEvent answered with a CallError once, then accepted, is not retried further."
+    " The retry interval is configured too, so the pacing the count is measured against is the case's own rather than whatever the station arrived with.",
     "E08.FR.01",
     ("the station stops after 2 transmission(s)",),
     _fault("TC_E_51_CS", "call_error_retry_ignores_success", "Keeps retrying after the message was accepted.",
            "the station stops after 2 transmission(s)"),
+    configure=_cfg(**{"OCPPCommCtrlr.RetryBackOffWaitMinimum": "1", "OCPPCommCtrlr.RetryBackOffRandomRange": "0",
+                      "OCPPCommCtrlr.MessageAttempts#TransactionEvent": "3",
+                      "OCPPCommCtrlr.MessageAttemptInterval#TransactionEvent": "1"}),
     preconditions="State is Authorized, EVConnectedPreSession",
 )
 async def tc_e_51_cs(ctx: CaseContext) -> None:

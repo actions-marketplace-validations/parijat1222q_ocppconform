@@ -161,6 +161,27 @@ context explicitly and a station that relies on the default are judged by the sa
 does not excuse a context the case requires to be something else: an omitted `Transaction.Begin`
 context is still `Sample.Periodic`, and `TC_J_07_CS` still fails it.
 
+**`TC_E_41_CS`, `TC_E_42_CS`, `TC_E_50_CS` and `TC_E_51_CS`** (Tables 128 to 131) are the four
+retry cases Errata 2026-11 section 6.2.13 (page 222) rewrote into one scenario. The errata replaced
+the message under test - because TxStartPoint combinations differ between stations, the retry is
+exercised on the TransactionEventRequest sent after the EV suspends energy transfer - and gave all
+four the reusable states Authorized, EVConnectedPreSession and EnergyTransferStarted, with step 3's
+tool validations `triggerReason ChargingStateChanged` and `chargingState SuspendedEVSE`. The count
+is `OCPPCommCtrlr.MessageAttemptsTransactionEvent` transmissions, and step 5 times them against
+`OCPPCommCtrlr.MessageTimeout.Default` and the interval multiplied by the number of preceding
+transmissions.
+
+The cases assert the count and the two tool validations, and they assert the stop that step 5's
+second half asks for - "The Test System waits an additional MessageAttemptsTransactionEvent
+iteration where the interval is multiplied again, to validate if the Charging Station stops
+resending" - through their quiet-window settle rather than a second timing window: a station that
+sends one more copy of the suspend event after its retries fails the count check with that window
+in place, which was confirmed by running the case against a station that does exactly that. The
+multiplied interval is therefore not asserted on its own; a separate window would prove the same
+thing a second time. What the four cases do configure is
+`OCPPCommCtrlr.MessageAttemptInterval#TransactionEvent`, so the pacing the count is measured
+against is the case's own rather than whatever interval the station happened to arrive with.
+
 ## Where Part 2 and Part 6 disagree
 
 **`TC_B_06_CS` and `TC_B_09_CS`** (Tables 20 and 26) assert `attributeType = Actual` in the

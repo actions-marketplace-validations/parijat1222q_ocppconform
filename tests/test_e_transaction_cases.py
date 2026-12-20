@@ -146,6 +146,29 @@ class MessageAttemptsInstanceTest(unittest.TestCase):
         )
 
 
+class RetryIntervalConfiguredTest(unittest.TestCase):
+    """The four retry cases configure the interval they count against.
+
+    The count is a number of transmissions, and what decides when the next one would arrive is
+    MessageAttemptInterval. Left at the station's default, the same case paces differently on
+    every station, which is how a case comes to depend on how the station happened to be set up.
+    """
+
+    def test_the_retry_cases_configure_the_transaction_event_interval(self) -> None:
+        from ocppconform.cp import ChargePointConfig
+
+        for case_id in ("TC_E_41_CS", "TC_E_42_CS", "TC_E_50_CS", "TC_E_51_CS"):
+            with self.subTest(case=case_id):
+                case = next(case for case in find([case_id]))
+                self.assertIsNotNone(case.configure, f"{case_id} configures nothing")
+                configured = case.configure(ChargePointConfig())
+                self.assertEqual(
+                    "1",
+                    configured.variable_instances.get(("OCPPCommCtrlr", "MessageAttemptInterval", "TransactionEvent")),
+                    f"{case_id} leaves the retry interval to the station's default",
+                )
+
+
 class OfflineFlushWindowTest(unittest.TestCase):
     """TC_E_40_CS judges the flushed batch, not "at least one offline event".
 
