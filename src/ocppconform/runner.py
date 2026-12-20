@@ -344,10 +344,15 @@ async def _station_still_there(cp, csms, *, timeout: float = 2.0) -> bool:
     over a station that died is reporting on nothing. The grace period is for a station in
     the middle of a reconnect when the case ends, which the offline cases do on purpose.
     """
+    # A station the suite did not create - an external one - is a driver on top of the CSMS
+    # session, and it does not carry the reference station's online flag. There the run-level
+    # check is the one that has the evidence, so this one does not judge what it cannot see.
+    if not hasattr(cp, "online"):
+        return True
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     while True:
-        if getattr(cp, "online", False):
+        if cp.online:
             return True
         if loop.time() >= deadline:
             return False
@@ -403,6 +408,9 @@ class SuiteRunner:
         #: runner names its own document and keeps the default; the class attribute is
         #: the Edition 3 string, so an unparameterised 2.0.1 runner still says 3.
         self.part6_edition = int(part6_edition)
+        #: Set when the station went away and did not come back: the rest of the run cannot
+        #: be read as evidence about it, so the remaining cases are errors, not skips.
+        self.station_lost = False
         if self.ocpp_version == OCPP_VERSION:
             from .coverage import document as part6_document
 

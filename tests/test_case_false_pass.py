@@ -976,5 +976,47 @@ class SharedStationTest(unittest.TestCase):
         )
 
 
+class LostStationVerdictTest(unittest.TestCase):
+    """A run that lost its station is not a pass, and the counts have to say so.
+
+    This holds the verdict, not the loop that produces it: the loop lives in the external
+    run path, and the cases there are the ones a station that dials in would run. What is
+    pinned here is the rule the loop now follows - the cases the station was not there for
+    are errors, and errors are a red run - against the rule it followed before, where they
+    were skips and the run said PASS over them.
+    """
+
+    def _run(self, statuses: list[str]):
+        from ocppconform.case import Case
+        from ocppconform.runner import CaseResult, SuiteResult
+
+        cases = [
+            CaseResult(
+                case=Case(id=f"TC_T_{index:02d}_CS", title="", part6="", purpose="", run=None),
+                status=status,
+                duration_s=0.0,
+            )
+            for index, status in enumerate(statuses)
+        ]
+        return SuiteResult(
+            cases=cases,
+            started_at="",
+            finished_at="",
+            duration_s=0.0,
+            target="test",
+            faults=[],
+            case_timeout_s=20.0,
+        )
+
+    def test_the_old_shape_was_green_over_cases_that_never_ran(self) -> None:
+        self.assertEqual("pass", self._run(["pass", "pass", "skip", "skip"]).verdict)
+
+    def test_the_run_that_lost_its_station_is_red(self) -> None:
+        run = self._run(["pass", "pass", "error", "error"])
+        self.assertEqual("fail", run.verdict)
+        self.assertEqual(2, run.summary["errors"])
+        self.assertEqual(0, run.summary["skipped"])
+
+
 if __name__ == "__main__":
     unittest.main()
