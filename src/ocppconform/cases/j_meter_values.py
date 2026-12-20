@@ -173,6 +173,35 @@ async def tc_j_03_cs(ctx: CaseContext) -> None:
     event = ended[-1] if ended else {}
     ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
     ctx.check_equal("its sampled values have context Sample.Clock", (_contexts(event) or [None])[0], "Sample.Clock")
+    if ctx.part6_edition >= 4:
+        # Edition 4 widens the context rule from sampledValue[0] to every sampledValue and adds
+        # the timestamp window: the first meterValue is at or after the transaction start and the
+        # last is at or before its end.
+        values = [value for meter in event.get("meterValue") or [] for value in meter.get("sampledValue") or []]
+        ctx.check(
+            "J03: every sampled value has context Sample.Clock",
+            bool(values) and all(value.get("context") == "Sample.Clock" for value in values),
+            f"contexts={[value.get('context') for value in values]}",
+        )
+        started = [e for e in _tx(ctx) if e.get("eventType") == "Started"]
+        start_ts = common.parse_timestamp((started[-1] if started else {}).get("timestamp"))
+        end_ts = common.parse_timestamp(event.get("timestamp"))
+        stamps = [
+            stamp
+            for stamp in (common.parse_timestamp(meter.get("timestamp")) for meter in event.get("meterValue") or [])
+            if stamp is not None
+        ]
+        ctx.check(
+            "J03: the first meterValue timestamp is at or after the transaction start",
+            bool(stamps) and start_ts is not None and stamps[0] >= start_ts,
+            f"first={stamps[0] if stamps else None} start={start_ts}",
+        )
+        ctx.check(
+            "J03: the last meterValue timestamp is at or before the transaction end",
+            bool(stamps) and end_ts is not None and stamps[-1] <= end_ts,
+            f"last={stamps[-1] if stamps else None} end={end_ts}",
+        )
+        _check_no_ev_location(ctx, "J03")
 
 
 @_j(
