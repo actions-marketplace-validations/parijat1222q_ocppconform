@@ -67,9 +67,7 @@ NOT_YET_ENCODED = frozenset(
         # these carry an Edition 4 assertion that is not written here. TC_J_03_CS and
         # TC_J_08_CS carry more than the location rule their siblings have; TC_L_13_CS also
         # needs a relaxation, because Edition 4 no longer asks for InstallRebooting.
-        "TC_J_11_CS",
         "TC_L_13_CS",
-        "TC_N_26_CS",
         # C - Authorization
         # E - Transactions (TC_E_22_CS is above: its assertion is written)
         # F - Remote control

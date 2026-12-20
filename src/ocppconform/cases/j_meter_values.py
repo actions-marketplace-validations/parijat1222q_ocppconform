@@ -392,6 +392,9 @@ async def tc_j_10_cs(ctx: CaseContext) -> None:
 async def tc_j_11_cs(ctx: CaseContext) -> None:
     event = await _sampled_ended(ctx)
     ctx.check("the Ended event carries meterValue", bool(event.get("meterValue")), f"Ended={event}")
+    if ctx.part6_edition >= 4:
+        # Edition 4's added post-scenario rule for this case; every other bullet is unchanged.
+        _check_no_ev_location(ctx, "J11")
     signed = [
         value
         for meter in event.get("meterValue") or []
