@@ -924,14 +924,21 @@ async def _cmd_csms(args: argparse.Namespace) -> int:
 
 # ------------------------------------------------------ reference CP client
 async def _cmd_cp(args: argparse.Namespace) -> int:
-    cp = ReferenceChargePoint(
-        ChargePointConfig(
-            identity=args.identity,
-            auto_heartbeat=args.auto_heartbeat,
-            heartbeat_interval=args.interval,
-            boot_connector_status=args.boot_connector_status,
-        )
+    settings = dict(
+        identity=args.identity,
+        auto_heartbeat=args.auto_heartbeat,
+        heartbeat_interval=args.interval,
+        boot_connector_status=args.boot_connector_status,
     )
+    if args.protocol == "2.1":
+        # The 2.1 station is the same station on the 2.1 subprotocol and message set; dialling
+        # a 2.1 CSMS with the 2.0.1 subprotocol is refused at the handshake, which is the
+        # correct answer to a mismatch and looked like a broken station until this flag existed.
+        from .cp21 import ChargePoint21Config, ReferenceChargePoint21
+
+        cp = ReferenceChargePoint21(ChargePoint21Config(**settings))
+    else:
+        cp = ReferenceChargePoint(ChargePointConfig(**settings))
     deadline = time.monotonic() + args.retry
     while True:
         try:
@@ -1177,6 +1184,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     cp = sub.add_parser("cp", help="run the reference charge point against an external CSMS")
     cp.add_argument("--url", required=True)
+    cp.add_argument(
+        "--protocol",
+        default="2.0.1",
+        choices=["2.0.1", "2.1"],
+        help="the OCPP-J subprotocol the station dials with (default 2.0.1)",
+    )
     cp.add_argument("--identity", default="CP001")
     cp.add_argument(
         "--rig-port",

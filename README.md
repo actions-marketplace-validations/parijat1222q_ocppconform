@@ -371,6 +371,15 @@ and in another, within those 30 seconds:
 ocppconform cp --url ws://127.0.0.1:9000/CP001 --identity CP001 --auto-heartbeat --hold 20
 ```
 
+For a 2.1 CSMS, give the station the protocol it has to dial with. The subprotocol is part of
+the WebSocket handshake: a station offering `ocpp2.0.1` to a CSMS that speaks only `ocpp2.1`
+is refused, which is the right answer to a mismatch, so the station has to be told:
+
+```bash
+ocppconform run --protocol 2.1 --external ws://0.0.0.0:9000/CP001 --wait 30 --case TC_K_135_CS
+ocppconform cp --protocol 2.1 --url ws://127.0.0.1:9000/CP001 --identity CP001 --auto-heartbeat --hold 20
+```
+
 The station connects, boots, and the case runs over that one connection in a moment:
 nothing to set up by hand on the station, and the same case the suite runs in
 simulated mode. A station that dialled in before the case started is normal here: the
