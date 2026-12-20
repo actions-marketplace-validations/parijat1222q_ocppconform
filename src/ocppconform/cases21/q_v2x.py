@@ -750,11 +750,11 @@ def _local_frequency_profile(
         "The case sends each profile the document describes and reads the status and reason code back, "
         "which is what its tool validations name."
     ),
+    configure=lambda config: replace(config, v2x_session=True, variables={("SmartChargingCtrlr", "RateUnit"): "A,W"}),
 )
 async def tc_q_119_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
     # The profiles in this case are in watts, which the station has to declare it takes.
-    ctx.cp.device_model.set_value("SmartChargingCtrlr", "RateUnit", "A,W")
     await common.energy_transfer_started(ctx)
     transaction_id = ctx.cp.transaction.transaction_id
     evse_id = ctx.cp.cfg.evse_id
@@ -830,10 +830,10 @@ async def tc_q_119_cs_21(ctx: CaseContext) -> None:
         "The three signal attempts are the three situations the document walks through: no local "
         "frequency profile at all, one without a signal curve, and one with it."
     ),
+    configure=lambda config: replace(config, v2x_session=True, variables={("SmartChargingCtrlr", "RateUnit"): "A,W"}),
 )
 async def tc_q_120_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    ctx.cp.device_model.set_value("SmartChargingCtrlr", "RateUnit", "A,W")
     await common.energy_transfer_started(ctx)
     transaction_id = ctx.cp.transaction.transaction_id
     evse_id = ctx.cp.cfg.evse_id
@@ -917,10 +917,10 @@ async def tc_q_120_cs_21(ctx: CaseContext) -> None:
         "Each threshold is emptied on its own, the way the document walks through them, and the profile "
         "is sent after every change."
     ),
+    configure=lambda config: replace(config, v2x_session=True, variables={("SmartChargingCtrlr", "RateUnit"): "A,W"}),
 )
 async def tc_q_122_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    ctx.cp.device_model.set_value("SmartChargingCtrlr", "RateUnit", "A,W")
     # This station does support local load balancing; the case is about its thresholds.
     ctx.cp.cfg.v2x_operation_modes = (*ctx.cp.cfg.v2x_operation_modes, "LocalLoadBalancing")
     await common.energy_transfer_started(ctx)
