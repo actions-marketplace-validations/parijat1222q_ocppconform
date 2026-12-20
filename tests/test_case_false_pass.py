@@ -845,5 +845,32 @@ class DeadStationTest(unittest.TestCase):
         self.assertIn("stopped responding", case.error or "")
 
 
+class LosesTheStartedEventStation(ReferenceChargePoint):
+    """Runs the transaction offline and queues everything except the Started event.
+
+    The case knows what the outage was: the cable went in, the token was presented and the
+    transfer started while the connection was down. A station that queues one unrelated frame
+    and drops the Started event has not shown that it queued the transaction.
+    """
+
+    async def _tx_event(self, transaction, event_type, trigger_reason, **kwargs):
+        if event_type == "Started" and not self.online:
+            return {}
+        return await super()._tx_event(transaction, event_type, trigger_reason, **kwargs)
+
+
+class OfflineQueueContentTest(unittest.TestCase):
+    def test_c16_fails_a_station_that_queues_anything_but_the_transaction(self) -> None:
+        result = run_with(["TC_C_16_CS"], LosesTheStartedEventStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "the offline transaction's Started event is the evidence the queue holds it; a case "
+            "that accepts any marked frame has not distinguished a queue from a stray one: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

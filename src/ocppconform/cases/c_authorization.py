@@ -1177,6 +1177,15 @@ async def _offline_invalid_case(
     events = await common.wait_for_events(ctx, done, common.OFFLINE_FLUSH_DEADLINE)
     offline_events = [event for event in events if event.get("offline") is True]
     ctx.check(f"{label}: the queued events are marked offline", bool(offline_events), f"events={[(e.get('triggerReason'), e.get('offline')) for e in events]}")
+    # The case knows what the outage was: the cable went in, the token was presented and the
+    # transfer started while the connection was down, so the queue has to hold the events
+    # those actions produce. Asking only whether *something* was marked offline cannot tell a
+    # station that queued the transaction from one that queued a single unrelated frame.
+    ctx.check(
+        f"{label}: the Started event the offline transaction produced is among the queued ones",
+        any(event.get("eventType") == "Started" for event in offline_events),
+        f"offline events={[event.get('eventType') for event in offline_events]}",
+    )
     reaction = next(
         (
             index
