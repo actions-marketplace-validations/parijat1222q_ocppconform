@@ -924,9 +924,36 @@ async def tc_a_23_cs(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 # Security profile upgrade (A19 to A22)
 # ---------------------------------------------------------------------------
-def _install_root(ctx: CaseContext) -> None:
-    ctx.cp.installed.setdefault("CSMSRootCertificate", []).append(
-        x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+async def _install_root(ctx: CaseContext) -> None:
+    """Put the CSMS root this suite's listeners are configured with into the station.
+
+    Against the reference station that is a write to its own store. Against a station that
+    dialled in it is InstallCertificate, the only way a CSMS can put a root anywhere - and the
+    case needs the station to trust root-ca-1.pem before it can ask it to move to a TLS profile
+    whose listener presents a chain from it.
+
+    A station that refuses the install is not failed here: it may already hold that root. What
+    is checked is whether it has it afterwards, asked over the wire, and a station that neither
+    took it nor holds it skips with that reason rather than going on to fail the TLS reconnect
+    for a cause the case could not set up.
+    """
+    root = x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+    if not getattr(ctx.cp, "external", False):
+        ctx.cp.installed.setdefault("CSMSRootCertificate", []).append(root)
+        return
+    pem = (tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8")
+    response = await ctx.send(
+        "InstallCertificate", {"certificateType": "CSMSRootCertificate", "certificate": pem}
+    )
+    if response.get("status") == "Accepted":
+        return
+    listed = await common.installed_certificate_serials(ctx, "CSMSRootCertificate")
+    if str(root.serial).upper() in listed:
+        return
+    ctx.skip(
+        f"the station answered {response.get('status')} to InstallCertificate of the CSMS root this "
+        "case needs, and does not list it among its CSMS roots: the profile upgrade cannot be set "
+        "up against this station"
     )
 
 
@@ -988,7 +1015,7 @@ async def _network_slots(ctx: CaseContext) -> tuple[int, int]:
 )
 async def tc_a_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _install_root(ctx)
+    await _install_root(ctx)
     tls_listener = await ctx.csms.add_listener(tls_options=ServerOptions())
     identity = _station_identity(ctx)
     active_slot, new_slot = await _network_slots(ctx)
@@ -1194,7 +1221,7 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
 )
 async def tc_a_21_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _install_root(ctx)
+    await _install_root(ctx)
     tls_listener = await ctx.csms.add_listener(
         tls_options=ServerOptions(require_client_cert=True, client_ca="root-ca-1.pem")
     )
