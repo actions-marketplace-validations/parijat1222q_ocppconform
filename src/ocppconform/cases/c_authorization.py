@@ -70,6 +70,14 @@ async def _prime_cache(
     A station that refuses the configuration the case needs is failed, not skipped: the case
     would otherwise be testing a station that is not in the state it is about.
     """
+    cache_variables = (("AuthCacheCtrlr", "Enabled"), ("AuthCtrlr", "LocalPreAuthorize"))
+    # Read what the case's own configuration put there, so it can be put back: C_36 is about
+    # LocalPreAuthorize being false, and the priming needs it true to fill the cache at all.
+    previous_values = {}
+    for component, variable in cache_variables:
+        result = await common.get_variable(ctx, component, variable)
+        if result.get("attributeStatus") == "Accepted" and result.get("attributeValue") is not None:
+            previous_values[(component, variable)] = result["attributeValue"]
     results = await common.set_variables(
         ctx, [("AuthCacheCtrlr", "Enabled", "true"), ("AuthCtrlr", "LocalPreAuthorize", "true")]
     )
@@ -89,13 +97,17 @@ async def _prime_cache(
         info["groupIdToken"] = {"idToken": group_id, "type": ctx.cp.cfg.id_token_type}
     if expiry:
         info["cacheExpiryDateTime"] = expiry
-    # Both answers carry the same idTokenInfo, and both stay in place for the case: the station
-    # caches from the TransactionEventResponse as well as the Authorize one, and a CSMS that
-    # answered the second differently would be changing its mind mid-transaction. Taking the
-    # answers back afterwards was a race - the restore landed before the station had used them.
+    # Both answers carry the same idTokenInfo: the station caches from the TransactionEvent
+    # response as well as the Authorize one, and an answer without the expiry would overwrite
+    # the entry with one that never expires. They are taken back once the priming's own
+    # transaction has been answered, because a case that changes the token's status - C_12 seeds
+    # it Invalid and then expects Accepted - would otherwise have its own transaction answered
+    # with the priming's status, which the station acts on by ending it as Deauthorized.
+    session = ctx.csms._session()
+    previous_authorize = session.defaults.get("Authorize")
+    previous_transaction = session.defaults.get("TransactionEvent")
     ctx.csms.set_default("Authorize", {"idTokenInfo": info})
     ctx.csms.set_default("TransactionEvent", {"idTokenInfo": info})
-    ctx.cp.primed_cache = True
     before = len(_authorize_calls(ctx))
     transactions = len(ctx.cp_calls("TransactionEvent"))
     await ctx.cp.present_token(token)
@@ -112,6 +124,47 @@ async def _prime_cache(
             lambda: (ctx.cp.connector_states().get((ctx.cp.cfg.evse_id, ctx.cp.cfg.connector_id)) or "")
             != "Occupied",
             timeout=5.0,
+        )
+    # The Authorize answer is taken back only once every frame the priming caused has been
+    # answered: a restore that lands while the station is still acting on the answer leaves it
+    # with the wrong entry.
+    await ctx.settle(0.8)
+    if previous_authorize is None:
+        session.defaults.pop("Authorize", None)
+        ctx.csms.global_defaults.pop("Authorize", None)
+    else:
+        ctx.csms.set_default("Authorize", previous_authorize)
+
+    # The TransactionEvent answer stays, for this token only. The station presents the token it
+    # has cached when the cable goes in, and the suite's fallback answer to a TransactionEvent
+    # carries no expiry - so a token the case primed with an expiry in the past came back with
+    # none, and the next presentation was served from the cache (measured on C_11: the entry
+    # went from 2020-01-01 to no expiry). Any other token gets what the CSMS would have answered
+    # without the priming. A case that changes this token's status sets its own answer, which
+    # replaces this one.
+    async def primed_transaction_answer(call):
+        presented = (call.payload or {}).get("idToken") or {}
+        if presented.get("idToken") == token:
+            return {"idTokenInfo": info}
+        if previous_transaction is not None:
+            if callable(previous_transaction):
+                return await previous_transaction(call)
+            return previous_transaction
+        return session._policy(call)
+
+    ctx.csms.set_default("TransactionEvent", primed_transaction_answer)
+
+    # The cache settings are the case's, not the priming's: put back what was read before the
+    # priming changed them. A station that would not say what it had keeps the priming's value,
+    # which is what the case needs to be in the state it is about.
+    if previous_values:
+        await common.set_variables(
+            ctx,
+            [
+                (component, variable, previous_values[(component, variable)])
+                for component, variable in cache_variables
+                if (component, variable) in previous_values
+            ],
         )
     await ctx.settle(0.2)
     ctx.cp.primed_at_index = max((frame.index for frame in ctx.cp_calls("Authorize")), default=-1)
@@ -434,6 +487,9 @@ async def tc_c_12_cs(ctx: CaseContext) -> None:
     await _seed_cache(ctx, INVALID, "Invalid")
     await common.ev_connected_pre_session(ctx)
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
+    # The CSMS has changed its mind about this token, so both answers say so: one that accepted
+    # the Authorize and then refused the transaction would be refusing its own answer.
+    ctx.csms.set_default("TransactionEvent", {"idTokenInfo": {"status": "Accepted"}})
     events_before = len(ctx.cp_calls("TransactionEvent"))
     # The cache holds an invalid entry and the CSMS accepts the token: the presentation must ask
     # and be accepted, which is the state's check, so the inline status assertion is gone.
@@ -701,9 +757,13 @@ async def tc_c_36_cs(ctx: CaseContext) -> None:
 async def tc_c_37_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    # The cable goes in before the cache is cleared. A station starts its transaction with the
+    # token it holds and the CSMS's answer to that TransactionEvent is one it caches again, so a
+    # ClearCache sent before the plug would be undone by the plug and the case would be measuring
+    # that instead of the clear.
+    await common.ev_connected_pre_session(ctx)
     response = await ctx.send("ClearCache", {})
     ctx.check_equal("ClearCacheResponse status is Accepted", response.get("status"), "Accepted")
-    await common.ev_connected_pre_session(ctx)
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     ctx.check(
         "the next presentation sends an AuthorizeRequest",

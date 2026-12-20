@@ -128,10 +128,6 @@ class ExternalChargePoint:
         #: station is left as the case found it.
         #: (component, variable[, instance]) -> the value it held before this case.
         self._changed_variables: list[tuple[tuple, str | None]] = []
-        #: Whether this case put an entry in the station's authorization cache. A case that
-        #: primes the cache has to have it cleared between cases, or the next one starts with a
-        #: token in it that it did not put there - the same leak the EV state had.
-        self.primed_cache = False
         #: The CSMS answers a case scripted, and a scripted answer is global: it outlives the
         #: case that set it unless the restore takes it back. Snapshotted here so the restore
         #: puts back what the case found rather than what the case left.
@@ -1565,21 +1561,27 @@ class ExternalChargePoint:
     async def restore_configuration(self) -> None:
         """Put back every value this case changed on the station."""
         self.restore_defaults()
-        if self.primed_cache:
-            # A cache entry is state this case put there, and ClearCache is the only message
-            # that takes one out. Not behind --clear-auth-cache: that flag says what a case may
-            # assume about the cache at the start, and this is what the case left behind.
-            self.primed_cache = False
-            try:
-                status = await self._clear_cache()
-            except Exception as exc:  # noqa: BLE001 - a restore that fails is reported, not raised
-                self.errors.append(f"authorization cache restore: ClearCache failed: {exc}")
-            else:
-                if status != "Accepted":
-                    self.errors.append(
-                        f"authorization cache restore: the station answered {status} to ClearCache, "
-                        "so the entry this case primed is still in its cache"
-                    )
+        # ClearCache on every case, not only the one that primed the cache. An entry in the
+        # station's authorization cache is state, and it is not always this suite's priming that
+        # put it there: TC_E_43_CS leaves the station with an authorization that TC_F_01_CS then
+        # starts a transaction on before the cable is plugged, which is how a case that never
+        # touched the cache inherited one. Same rule as the connector status - anything global a
+        # case can cause to change belongs here, because the next thing that changes it may not
+        # be the thing the guard was written for.
+        #
+        # Not behind --clear-auth-cache: that flag says what a case may assume about the cache
+        # at the start. A station that answers Rejected has caching switched off, which is a
+        # clean cache too.
+        try:
+            status = await self._clear_cache()
+        except Exception as exc:  # noqa: BLE001 - a restore that fails is reported, not raised
+            self.errors.append(f"authorization cache restore: ClearCache failed: {exc}")
+        else:
+            if status not in ("Accepted", "Rejected"):
+                self.errors.append(
+                    f"authorization cache restore: the station answered {status} to ClearCache, "
+                    "so whatever the last case left in its cache is still there"
+                )
         while self._changed_variables:
             key, before = self._changed_variables.pop()
             component, variable = key[0], key[1]

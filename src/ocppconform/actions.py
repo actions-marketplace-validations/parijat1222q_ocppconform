@@ -154,6 +154,13 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             future = asyncio.run_coroutine_threadsafe(coro_factory(), loop)
             result = future.result(timeout=30)
+            # A station method that answers with a bare string is reporting the decision it
+            # made - present_token returns the status that settled the token - so the rig
+            # names it instead of dropping it. A case that reads a local refusal, which is one
+            # the CSMS never sees because no AuthorizeRequest was sent, has nothing else to go
+            # on.
+            if isinstance(result, str):
+                result = {"status": result}
             self._reply(200, {"done": True, **(result if isinstance(result, dict) else {})})
         except NotImplementedError as exc:
             self._reply(501, {"error": str(exc) or "this rig cannot do that action"})
