@@ -563,6 +563,9 @@ class SuiteRunner:
 
             rig = ActionClient(actions_url)
         cp = ExternalChargePoint(replace(self.cp_config, identity=identity), csms, actions=rig)
+        # The station's own event log, for the checks that read what it recorded: a CSMS cannot
+        # see it, and the rig is the only way to ask for it.
+        await cp.start_event_mirror()
         # Off unless the run asked: clearing a station's authorization changes the station.
         cp.clear_auth_cache = clear_auth_cache
         # The socket opens before the station has booted. Give the station its boot

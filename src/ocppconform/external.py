@@ -91,6 +91,10 @@ class ExternalChargePoint:
         #: reference station has the same list; a case against somebody else's station still
         #: needs an account of the restores, and this is it.
         self.events: list[str] = []
+        #: How far into the rig's own event log this run has mirrored.
+        self._events_mirrored = 0
+        self._closing = False
+        self._event_mirror: asyncio.Task | None = None
         #: The certificate serials the station held before the run installed anything. The
         #: restore deletes only what is not here, so a factory root is never the suite's to
         #: delete. None means the station would not say, and then nothing is deleted.
@@ -177,8 +181,16 @@ class ExternalChargePoint:
     async def connect(self, url: str | None = None) -> None:
         return None
 
+    async def start_event_mirror(self) -> None:
+        """Begin copying the station's own event log, for the checks that read it."""
+        if self.actions is not None and self._event_mirror is None:
+            self._event_mirror = asyncio.create_task(self._mirror_station_events())
+
     async def close(self) -> None:
         # A case that changed the station's settings puts them back, whatever happened.
+        if self._event_mirror is not None:
+            self._event_mirror.cancel()
+            self._event_mirror = None
         await self.restore_configuration()
 
     def connection_calls(self, action: str | None = None) -> list[FrameRecord]:
@@ -951,6 +963,24 @@ class ExternalChargePoint:
         except Exception as exc:  # noqa: BLE001
             return type(exc).__name__
         return str((answer or {}).get("status") or "no status")
+
+    async def _mirror_station_events(self) -> None:
+        """Copy the station's own event log into this run, so a check can read it.
+
+        A case that asserts on what the station recorded - "the station tried the new profile
+        twice", "it fell back" - reads ``ctx.cp.events``. Against a real station those events
+        live on the station, and the rig is the only way to ask for them.
+        """
+        while not self._closing:
+            if self.actions is not None:
+                try:
+                    station_events = await self.actions.events()
+                except Exception:  # noqa: BLE001 - a rig that cannot answer is not a case failure
+                    station_events = []
+                if len(station_events) > self._events_mirrored:
+                    self.events.extend(station_events[self._events_mirrored:])
+                    self._events_mirrored = len(station_events)
+            await asyncio.sleep(0.1)
 
     async def apply_case_configuration(self, wanted: dict[tuple, str]) -> None:
         """Set the device-model values a case declares, on a station that is not the suite's.

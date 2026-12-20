@@ -87,6 +87,11 @@ class ActionClient:
     async def state(self) -> dict:
         return await self._call("GET", "/state")
 
+    async def events(self) -> list[str]:
+        """The station's own event log, as the rig can report it."""
+        answer = await self._call("GET", "/events")
+        return list((answer or {}).get("events") or [])
+
     async def cold_boot(self) -> dict:
         return await self._call("POST", "/cold-boot")
 
@@ -162,6 +167,13 @@ class _Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length).decode() or "{}")
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's name
+        if self.path == "/events":
+            # What the station itself recorded, for the checks that read the station's own
+            # account of what it did. A CSMS cannot see those events, so a run against a real
+            # station has to ask the rig for them.
+            station = type(self).station
+            self._reply(200, {"events": list(getattr(station, "events", []))})
+            return
         if self.path == "/state":
             station = type(self).station
             self._reply(
