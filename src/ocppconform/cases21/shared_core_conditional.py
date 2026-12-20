@@ -358,7 +358,7 @@ async def tc_c_34_cs_21(ctx: CaseContext) -> None:
         name='preauthorize_ignored_21',
         description='Consults the authorization cache even though LocalPreAuthorize is false.',
         expected_case='TC_C_36_CS',
-        expected_check='an AuthorizeRequest is sent for a cached token',
+        expected_check='Authorized: AuthorizeRequest carries the configured idToken',
         station_switch='preauthorize_ignored',
     ),
     configure=_TWINS['TC_C_36_CS'].configure,
@@ -2183,7 +2183,7 @@ async def tc_n_31_cs_21(ctx: CaseContext) -> None:
         name='clear_keeps_data_21',
         description='Answers Accepted but keeps the customer data.',
         expected_case='TC_N_62_CS',
-        expected_check='a later GetCustomerInformation reports no data',
+        expected_check='a later CustomerInformation request reports no data',
         station_switch='clear_keeps_data',
     ),
 )
@@ -3419,7 +3419,7 @@ async def run_n_19_cs_21(ctx: CaseContext) -> None:
         name='clear_monitoring_removes_hardwired_21',
         description='Removes a hard-wired monitor when the CSMS asks.',
         expected_case='TC_N_44_CS',
-        expected_check='N44: ClearMonitoring is rejected for it',
+        expected_check='N44: ClearVariableMonitoring is rejected for it',
         station_switch='clear_monitoring_removes_hardwired',
     ),
 )

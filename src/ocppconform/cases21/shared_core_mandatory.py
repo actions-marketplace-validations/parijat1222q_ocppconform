@@ -131,7 +131,7 @@ async def tc_e_51_cs_21(ctx: CaseContext) -> None:
         name='offline_events_not_queued_21',
         description='Drops the events produced while the connection was down.',
         expected_case='TC_E_40_CS',
-        expected_check='every flushed TransactionEventRequest is marked offline',
+        expected_check='every event in the flushed batch is marked offline',
         station_switch='offline_events_not_queued',
     ),
     configure=_TWINS['TC_E_40_CS'].configure,
