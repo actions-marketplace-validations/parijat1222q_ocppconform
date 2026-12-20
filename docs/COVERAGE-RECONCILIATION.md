@@ -260,19 +260,40 @@ it: a station that keeps charging is no longer a fault here, because the table d
 to stop, so the fault is now a station that flushes its queue without marking the messages
 offline.
 
-Two things in these tables the suite does not assert, recorded rather than encoded:
+## What Part 2 asks for here
+
+OCPP 2.0.1 Part 2 (Edition 2, 2022-12-15), use case C15, splits the two configurations and
+gives each its own requirement:
+
+- `C15.FR.06`: authorization status not Accepted, transaction ongoing, `StopTxOnInvalidId`
+  false, and `MaxEnergyOnInvalidId` not implemented or already exceeded: the station "SHALL stop
+  the energy delivery to the EV immediately and send TransactionEventRequest (eventType =
+  Updated) with triggerReason set to ChargingStateChanged and chargingState set to
+  SuspendedEVSE".
+- `C15.FR.07`: the same, with `MaxEnergyOnInvalidId` set and not exceeded: "Energy delivery to
+  the EV SHALL be allowed until the amount of energy specified in MaxEnergyOnInvalidId has been
+  reached."
+
+`TC_C_15_CS` configures `MaxEnergyOnInvalidId` 500 and never reaches it, so `C15.FR.07` governs
+it and no suspend is required. `TC_C_17_CS` configures 0, so `C15.FR.06` governs it and the
+SuspendedEVSE report is required. The two tables are consistent with Part 2 for that reason,
+and the difference between them is `MaxEnergyOnInvalidId`, which is exactly the condition Part
+2 branches on. The tables name `C12_FR_02` and `C12_FR_04` as the case's requirements (Part 2
+C12: send the TransactionEventRequest with the idToken, and start the energy offer); the case's
+own `requirements` field says `C11.FR.02`, which in Part 2 is ClearCache and has nothing to do
+with this case.
+
+Two things in the tables the suite does not assert, recorded rather than encoded:
 
 - Table 67's step 5 has the station send a `TransactionEventRequest` with triggerReason
-  `Deauthorized` after the Invalid response, while its post-scenario validation has energy
-  transfer continuing up to `MaxEnergyOnInvalidId`. A station that ends the transaction is not
-  still delivering capped energy, so the two cannot both hold literally. The suite asserts the
-  post-scenario validation, which is measurable, and not the trigger.
-- Table 69 (`TC_C_17_CS`, the same `StopTxOnInvalidId` false with `MaxEnergyOnInvalidId` 0)
-  asks for triggerReason `SuspendedEVSE`, which is not a `TriggerReasonEnumType` value in
-  OCPP 2.0.1, and its step-2 validation asks for a message whose
-  `transactionInfo.chargingState` is `SuspendedEVSE`, which Table 67 forbids for the same
-  configuration. The only difference between the two cases is `MaxEnergyOnInvalidId`, which is
-  not a reason for the suspend state to change. Worth raising with the Open Charge Alliance
+  `Deauthorized` after the Invalid response, while `C15.FR.07` and the table's own
+  post-scenario validation have energy transfer continuing up to `MaxEnergyOnInvalidId`. A
+  station that ends the transaction is not still delivering capped energy, so the two cannot
+  both hold literally. The suite asserts the post-scenario validation, which is measurable, and
+  not the trigger.
+- Table 69 asks for triggerReason `SuspendedEVSE`, where `C15.FR.06` says the trigger is
+  `ChargingStateChanged` and `SuspendedEVSE` is the chargingState; `SuspendedEVSE` is not a
+  `TriggerReasonEnumType` value in OCPP 2.0.1. Worth raising with the Open Charge Alliance
   alongside `TC_F_04_CS`.
 
 ## Errata 2026-11, case by case
