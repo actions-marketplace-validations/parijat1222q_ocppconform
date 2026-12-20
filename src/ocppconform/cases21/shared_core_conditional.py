@@ -3323,7 +3323,8 @@ async def run_n_16_cs_21(ctx: CaseContext) -> None:
     purpose=(
         'A severity above 9 is refused with ValueTooHigh. The 2.1 schema gives severity a '
         'minimum of 0, so the negative half of the 2.0.1 case is not asserted here: it is not '
-        'representable on the wire.'
+        'representable on the wire. The station\'s prior level is not readable, so the case '
+        'ends by setting the default rather than restoring it.'
     ),
     requirements='N05.FR.02',
     preconditions='the station implements device model monitoring',
@@ -3357,6 +3358,11 @@ async def run_n_17_cs_21(ctx: CaseContext) -> None:
         f"statusInfo={high.get('statusInfo')}",
     )
     check_station_payloads(ctx, "run_n_17_cs_21")
+    # SetMonitoringLevel has no message that reads the level back, so the level this case
+    # found cannot be restored. The default is the best available end state: it is what the
+    # station boots with, and leaving the level where a case put it would hide events a
+    # later case expects.
+    await ctx.send("SetMonitoringLevel", {"severity": 0})
 
 @case21(
     id='TC_N_18_CS',

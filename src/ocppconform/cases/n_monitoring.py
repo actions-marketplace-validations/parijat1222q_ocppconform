@@ -26,6 +26,25 @@ DOC = "OCPP 2.0.1 Part 6, Edition 4 (2025-12-03)"
 AVAILABILITY = "AvailabilityState"
 
 
+#: The monitoring level a station boots with, and the value the specification calls the
+#: default severity for a monitoring event. There is no message that reads the level a
+#: station had before a case set one, so a case cannot put the old level back; it ends by
+#: setting this one, which leaves the station in a known state instead of at whatever
+#: level the case happened to need.
+DEFAULT_MONITORING_LEVEL = 0
+
+
+async def _reset_monitoring_level(ctx: CaseContext) -> None:
+    """Leave the station at the default monitoring level.
+
+    SetMonitoringLevel has no counterpart that reads the level back, so the level a case
+    found cannot be restored. The default is the best available end state: it is what the
+    station boots with, and a case that leaves the level at 8 would otherwise hide every
+    event a later case expects.
+    """
+    await ctx.send("SetMonitoringLevel", {"severity": DEFAULT_MONITORING_LEVEL})
+
+
 def _n(case_id, title, purpose, requirements, assertions, fault, *, preconditions="", notes="", configure=None):
     return case(
         id=case_id,
@@ -376,7 +395,7 @@ async def run_n_06_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_16_CS",
     "Set Monitoring Level - Success",
-    "A monitoring level below a monitor's severity hides that monitor's event.",
+    "A monitoring level below a monitor's severity hides that monitor's event. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N05.FR.01, N05.FR.03",
     (
         "the monitor is active on the EVSE availability with severity 8",
@@ -421,16 +440,16 @@ async def run_n_16_cs(ctx: CaseContext) -> None:
         not evse_events,
         f"events={[(e.get('actualValue'), e.get('severity')) for e in evse_events]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
     "TC_N_17_CS",
     "Set Monitoring Level - Out of range",
-    "A severity above 9 is refused with ValueTooHigh and a negative one with ValueTooLow.",
+    "A severity above 9 is refused with ValueTooHigh. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N05.FR.02",
     (
         "severity 10 is rejected as too high",
-        "severity -1 is rejected as too low",
     ),
     FaultSpec(
         name="monitoring_level_out_of_range_accepted",
@@ -441,6 +460,13 @@ async def run_n_16_cs(ctx: CaseContext) -> None:
     preconditions="the station implements device model monitoring",
 )
 async def run_n_17_cs(ctx: CaseContext) -> None:
+    """Only the too-high half of N_17 runs here.
+
+    The specification's severity range is 0-9. The 2.1 schema states the minimum of 0;
+    this edition's schema leaves severity an unbounded integer, but a negative level is
+    outside the range the message defines all the same, so a case must not put one on the
+    wire: what a station does with it is undefined and proves nothing about conformance.
+    """
     await common.booted(ctx)
     high = await ctx.send("SetMonitoringLevel", {"severity": 10})
     ctx.check_equal("N17: severity 10 is rejected as too high", high.get("status"), "Rejected")
@@ -449,8 +475,7 @@ async def run_n_17_cs(ctx: CaseContext) -> None:
         (high.get("statusInfo") or {}).get("reasonCode") in (None, "ValueOutOfRange", "ValueTooHigh"),
         f"statusInfo={high.get('statusInfo')}",
     )
-    low = await ctx.send("SetMonitoringLevel", {"severity": -1})
-    ctx.check_equal("N17: severity -1 is rejected as too low", low.get("status"), "Rejected")
+    await _reset_monitoring_level(ctx)
 
 
 # ---------------------------------------------------------------------------
@@ -1098,7 +1123,7 @@ async def run_n_20_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_51_CS",
     "Set Variable Monitoring - Modifying a VariableMonitor and trigger",
-    "Changing a monitor's threshold to a value the variable already exceeds raises the event at once.",
+    "Changing a monitor's threshold to a value the variable already exceeds raises the event at once. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N07.FR.11",
     (
         "the monitor is installed with a value the variable does not exceed",
@@ -1139,12 +1164,13 @@ async def run_n_51_cs(ctx: CaseContext) -> None:
         any(event.get("variableMonitoringId") == monitor_id for event in alerts),
         f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in alerts]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
     "TC_N_52_CS",
     "Set Variable Monitoring - Removing a VariableMonitor",
-    "A monitor that raised an event can be cleared, and after that it raises nothing.",
+    "A monitor that raised an event can be cleared, and after that it raises nothing. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N07.FR.12",
     (
         "the monitor raises an Alerting event before it is cleared",
@@ -1187,6 +1213,7 @@ async def run_n_52_cs(ctx: CaseContext) -> None:
         not any(event.get("variableMonitoringId") == monitor_id for event in _alert_events(ctx, seen)),
         f"alerts={[(e.get('variableMonitoringId'), e.get('actualValue')) for e in _alert_events(ctx, seen)]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
@@ -1312,7 +1339,7 @@ async def run_n_22_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_24_CS",
     "Set Variable Monitoring - Periodic event",
-    "A Periodic monitor reports the value it watches every interval.",
+    "A Periodic monitor reports the value it watches every interval. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N04.FR.01, N04.FR.08, N08.FR.05, N08.FR.06",
     (
         "the periodic monitor is accepted",
@@ -1351,6 +1378,7 @@ async def run_n_24_cs(ctx: CaseContext) -> None:
         any(event.get("variableMonitoringId") == (installed[0] if installed else {}).get("id") for event in periodic),
         f"ids={[e.get('variableMonitoringId') for e in periodic]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 def _periodic_events(ctx: CaseContext, since: int = 0) -> list[dict]:
@@ -1365,7 +1393,7 @@ def _periodic_events(ctx: CaseContext, since: int = 0) -> list[dict]:
 @_n(
     "TC_N_45_CS",
     "Alert Event - Delta value exceeded",
-    "A delta monitor reports the change with trigger Delta, naming the monitor that saw it.",
+    "A delta monitor reports the change with trigger Delta, naming the monitor that saw it. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N07.FR.06, N07.FR.07, N07.FR.18, N07.FR.19",
     (
         "the delta monitor is accepted",
@@ -1406,12 +1434,13 @@ async def run_n_45_cs(ctx: CaseContext) -> None:
         bool(events),
         f"ids={[e.get('variableMonitoringId') for e in events]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
     "TC_N_56_CS",
     "Alert Event - Delta value NOT numeric exceeded",
-    "A delta monitor on a non-numeric variable reports any change of it.",
+    "A delta monitor on a non-numeric variable reports any change of it. The station's prior level is not readable, so the case ends by setting the default rather than restoring it.",
     "N07.FR.06, N07.FR.07, N07.FR.18, N07.FR.19",
     (
         "the monitor on the non-numeric variable is accepted",
@@ -1452,6 +1481,7 @@ async def run_n_56_cs(ctx: CaseContext) -> None:
         any(event.get("actualValue") == "Occupied" for event in events),
         f"events={[(e.get('trigger'), e.get('actualValue')) for e in events]}",
     )
+    await _reset_monitoring_level(ctx)
 
 
 @_n(
