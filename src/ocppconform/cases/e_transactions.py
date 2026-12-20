@@ -220,6 +220,11 @@ async def tc_e_13_cs(ctx: CaseContext) -> None:
     started = _started(ctx)
     ctx.check_equal("the Started event has triggerReason RemoteStart", (started or {}).get("triggerReason"), "RemoteStart")
     ctx.check("transactionInfo.remoteStartId is present", "remoteStartId" in _info(started), f"transactionInfo={_info(started)}")
+    if ctx.part6_edition >= 4:
+        # Edition 4's steps 2-3 execute EVConnectedPreSession and EnergyTransferStarted after the
+        # remote start, so EV connection and energy transfer are validated too.
+        await common.ev_connected_pre_session(ctx)
+        await _energy_transfer_started_state(ctx)
 
 
 @_e(
