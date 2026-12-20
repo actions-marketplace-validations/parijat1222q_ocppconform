@@ -25,6 +25,18 @@ def _statuses(ctx: CaseContext, since: int = 0) -> list[tuple]:
     return out
 
 
+def _last_status(ctx: CaseContext) -> tuple | None:
+    """The last status the station reported, or None when it has reported none.
+
+    A case that reads the last status and finds none has a station that reported nothing at
+    all, and that is a check that has to fail. Indexing the list raises IndexError instead,
+    and the runner reports an exception as an error: a station's fault arrives looking like
+    a problem with the harness and is triaged as one.
+    """
+    statuses = _statuses(ctx)
+    return statuses[-1] if statuses else None
+
+
 def _availability_events(ctx: CaseContext, since: int = 0) -> list[dict]:
     events = []
     for frame in ctx.cp_calls("NotifyEvent")[since:]:
@@ -80,9 +92,10 @@ async def _change(ctx: CaseContext, status: str, *, evse: dict | None = None) ->
 async def tc_g_01_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.ev_connected_pre_session(ctx)
+    last = _last_status(ctx)
     ctx.check(
         "StatusNotificationRequest reports Occupied",
-        _statuses(ctx)[-1][2] == "Occupied",
+        bool(last) and last[2] == "Occupied",
         f"statuses={_statuses(ctx)}",
     )
     ctx.check(
@@ -106,7 +119,8 @@ async def tc_g_02_cs(ctx: CaseContext) -> None:
     await common.ev_connected_pre_session(ctx)
     await ctx.cp.unplug()
     await ctx.settle(0.3)
-    ctx.check("StatusNotificationRequest reports Available", _statuses(ctx)[-1][2] == "Available", f"statuses={_statuses(ctx)}")
+    last = _last_status(ctx)
+    ctx.check("StatusNotificationRequest reports Available", bool(last) and last[2] == "Available", f"statuses={_statuses(ctx)}")
     ctx.check(
         "NotifyEventRequest reports AvailabilityState Available",
         any(event.get("actualValue") == "Available" for event in _availability_events(ctx)),
@@ -286,8 +300,8 @@ async def tc_g_10_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _inoperative(ctx, evse={"id": 1}, expect="Accepted", label="G10 setup")
     await _inoperative(ctx, evse={"id": 1}, expect="Accepted", label="G10")
-    last = _statuses(ctx)[-1]
-    ctx.check("the connectors stay Unavailable", last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
+    last = _last_status(ctx)
+    ctx.check("the connectors stay Unavailable", bool(last) and last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
 
 
 async def _scheduled_case(
@@ -401,8 +415,8 @@ async def tc_g_13_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _inoperative(ctx, evse=None, expect="Accepted", label="G13 setup")
     await _inoperative(ctx, evse=None, expect="Accepted", label="G13")
-    last = _statuses(ctx)[-1]
-    ctx.check("the connectors stay Unavailable", last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
+    last = _last_status(ctx)
+    ctx.check("the connectors stay Unavailable", bool(last) and last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
 
 
 @_g(
@@ -448,8 +462,8 @@ async def tc_g_16_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await _inoperative(ctx, evse={"id": 1, "connectorId": 1}, expect="Accepted", label="G16 setup")
     await _inoperative(ctx, evse={"id": 1, "connectorId": 1}, expect="Accepted", label="G16")
-    last = _statuses(ctx)[-1]
-    ctx.check("the connector stays Unavailable", last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
+    last = _last_status(ctx)
+    ctx.check("the connector stays Unavailable", bool(last) and last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
 
 
 @_g(
