@@ -935,6 +935,17 @@ class SuiteRunner:
             error = "the suite's own CSMS sent a message the schema does not allow: " + "; ".join(suite_errors[:3])
         if status == "pass" and any(not check.ok for check in checks):
             status = "fail"
+        if status == "skip" and any(not check.ok for check in checks):
+            # A skip says this case could not be run here; a failed check says it ran far enough
+            # to find something wrong. Reporting the skip alone hides the finding - a station
+            # would show green on a case whose assertions were red - and the reason for the skip
+            # still belongs in the message, because it is why the rest was not checked.
+            failed = [check.name for check in checks if not check.ok]
+            status = "fail"
+            error = (
+                f"{len(failed)} check(s) failed before the case skipped for its own reason "
+                f"({error}): {', '.join(failed[:3])}"
+            )
         if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:
             status = "error"
             error = "case recorded no checks"
@@ -1093,6 +1104,17 @@ class SuiteRunner:
             error = "the suite's own CSMS sent a message the schema does not allow: " + "; ".join(suite_errors[:3])
         if status == "pass" and any(not check.ok for check in checks):
             status = "fail"
+        if status == "skip" and any(not check.ok for check in checks):
+            # A skip says this case could not be run here; a failed check says it ran far enough
+            # to find something wrong. Reporting the skip alone hides the finding - a station
+            # would show green on a case whose assertions were red - and the reason for the skip
+            # still belongs in the message, because it is why the rest was not checked.
+            failed = [check.name for check in checks if not check.ok]
+            status = "fail"
+            error = (
+                f"{len(failed)} check(s) failed before the case skipped for its own reason "
+                f"({error}): {', '.join(failed[:3])}"
+            )
         if status == "pass" and not [c for c in checks if not c.name.startswith("note: ")]:
             status = "error"
             error = "case recorded no checks"

@@ -1335,3 +1335,36 @@ class InstalledCertificatesOnTheWireTest(unittest.TestCase):
         case_result = result.cases[0]
         self.assertEqual("skip", case_result.status, case_result.error)
         self.assertIn("no ChargingStationCertificate type", case_result.error or "")
+
+
+class ExternalSkipAfterFailedCheckTest(unittest.TestCase):
+    """A skip that arrives after a check has failed does not report the case as skipped.
+
+    A station would show green on a case whose assertions were already red: the skip says the
+    case could not be finished, and the failed check says it was finished far enough to find
+    something wrong. The failure is the finding; the skip reason is why there is no more.
+    """
+
+    def test_a_late_skip_reports_the_failed_check(self) -> None:
+        base = find(["TC_A_01_CS"])[0]
+
+        async def run(ctx) -> None:
+            ctx.check("the station does the thing under test", False, "deliberately red")
+            raise external.StationInternal("the case reads the station's own state")
+
+        result = run_external_against_reference_station([replace(base, run=run)], port=9488)
+        got = result.cases[0]
+        self.assertEqual("fail", got.status, got.error)
+        self.assertIn("skipped for its own reason", got.error or "")
+        self.assertIn("the station does the thing under test", got.error or "")
+
+    def test_a_clean_skip_stays_a_skip(self) -> None:
+        base = find(["TC_A_01_CS"])[0]
+
+        async def run(ctx) -> None:
+            ctx.check("the station does the thing under test", True, "green")
+            raise external.StationInternal("the case reads the station's own state")
+
+        result = run_external_against_reference_station([replace(base, run=run)], port=9489)
+        got = result.cases[0]
+        self.assertEqual("skip", got.status, got.error)
