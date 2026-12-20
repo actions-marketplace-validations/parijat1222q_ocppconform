@@ -47,6 +47,10 @@ class ExternalChargePoint:
         self.csms = csms
         self.registration_status: str | None = None
         self.errors: list[str] = []
+        #: What the driver did to the station on the run's behalf, for the report. The
+        #: reference station has the same list; a case against somebody else's station still
+        #: needs an account of the restores, and this is it.
+        self.events: list[str] = []
         #: The certificate serials the station held before the run installed anything. The
         #: restore deletes only what is not here, so a factory root is never the suite's to
         #: delete. None means the station would not say, and then nothing is deleted.
@@ -1101,6 +1105,10 @@ class ExternalChargePoint:
                 for evse_id, connector_id in wanted
                 if states.get((evse_id, connector_id)) not in (None, "Available")
             ]
+            # Recorded rather than printed: a run that skips 187 cases on a connector's status
+            # has to say what the restore saw and what it did, or the skip text is the only
+            # account of it and it blames an earlier case without evidence.
+            self.events.append(f"connector restore: statuses read {sorted(states.items())}")
             if not out_of_service:
                 return
             for evse_id, connector_id in out_of_service:
@@ -1113,6 +1121,11 @@ class ExternalChargePoint:
                     timeout=5,
                 )
             await asyncio.sleep(0.3)
+            after = self._connector_states()
+            self.events.append(
+                "connector restore: after ChangeAvailability Operative on "
+                f"{out_of_service} the station reported {sorted(after.items())}"
+            )
             still = {
                 key: state
                 for key, state in self._connector_states().items()
