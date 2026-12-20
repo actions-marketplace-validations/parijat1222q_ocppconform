@@ -574,8 +574,11 @@ class ARefusedRequestFailsTheCaseTest(unittest.TestCase):
                 async def refuse_the_status_report(*_args, **_kwargs) -> None:
                     # Once the station has booted there is a session, and the next thing it
                     # sends is a status report: refusing that is refusing a message the
-                    # document requires the CSMS to answer.
-                    csms.error_next("StatusNotification", 1, "InternalError")
+                    # document requires the CSMS to answer. The handler raises, which is a
+                    # refusal nobody injected: an injected fault is exempt by design.
+                    from ocppconform import rpc
+
+                    raise rpc.CallErrorResponse("InternalError", "handler exploded")
 
                 csms.on_next("BootNotification", refuse_the_status_report)
                 return csms
@@ -587,7 +590,7 @@ class ARefusedRequestFailsTheCaseTest(unittest.TestCase):
         named = [c for c in result.checks if c.name == "the CSMS answers every request the station sends"]
         detail = named[0].detail if named else (result.error or "")
         self.assertIn(
-            "StatusNotification",
+            "BootNotification",
             detail,
             f"the refusal was not named: status={result.status} error={result.error} checks={[c.name for c in result.checks]}",
         )

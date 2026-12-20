@@ -235,7 +235,12 @@ class Session:
             # time out, and a station that gives up on an error never retries.
             return None
         if self.forced_errors[call.action]:
-            raise self.forced_errors[call.action].popleft()
+            injected = self.forced_errors[call.action].popleft()
+            # A CALLERROR that answers a fault this suite injected is the fault working, not
+            # the CSMS refusing a message it had to answer. The injection machinery is what
+            # knows the difference, so it records the request and the judgement asks it.
+            self.csms.injected_refusals.add(call.unique_id)
+            raise injected
         response: ResponseSpec | None = None
         hook = None
         if self.csms.global_after_hooks.get(call.action):
@@ -434,6 +439,9 @@ class MockCSMS:
         #: Callbacks that run inside the handling of a call, before it is answered.
         self.global_after_hooks: dict[str, deque] = {}
         self.handshake_failures: list[str] = []
+        #: Requests whose CALLERROR this suite injected on purpose: answering one is the
+        #: fault working, not a refusal of a message the CSMS had to answer.
+        self.injected_refusals: set[str] = set()
         #: Upgrades refused for missing or wrong HTTP Basic credentials (profile 1).
         self.auth_failures: list[dict] = []
         #: CALLRESULT/CALLERROR frames that answered no request: unsolicited, duplicate

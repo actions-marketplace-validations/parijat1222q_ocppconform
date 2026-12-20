@@ -731,7 +731,12 @@ class SuiteRunner:
                 # whatever the case's own checks concluded. Until it was recorded, a refusal
                 # went back to the station's send and raised inside whatever task sent it, so
                 # thirteen required messages were refused while the suite stayed green.
+                injected = getattr(csms, "injected_refusals", set())
                 for refusal in getattr(cp, "refusals", []) or []:
+                    if refusal.get("unique_id") in injected:
+                        # Answers a fault this suite injected to exercise the station's
+                        # handling of a CALLERROR: the fault working, not a refusal.
+                        continue
                     detail = (
                         f"the CSMS refused {refusal.get('action')} with "
                         f"{refusal.get('code')}: {refusal.get('description')}"
@@ -965,7 +970,12 @@ class SuiteRunner:
             duration = time.perf_counter() - started
             frames = csms.trace.since(frames_start)
             if cp is not None:
+                injected = getattr(csms, "injected_refusals", set())
                 for refusal in getattr(cp, "refusals", []) or []:
+                    if refusal.get("unique_id") in injected:
+                        # Answers a fault this suite injected to exercise the station's
+                        # handling of a CALLERROR: the fault working, not a refusal.
+                        continue
                     detail = (
                         f"the CSMS refused {refusal.get('action')} with "
                         f"{refusal.get('code')}: {refusal.get('description')}"
