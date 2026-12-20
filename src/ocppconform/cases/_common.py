@@ -456,11 +456,37 @@ async def authorized(
     return status
 
 
+def ev_connected(ctx: CaseContext) -> bool:
+    """Whether a cable is in the connector this case drives.
+
+    The reference station knows the physical world; a CSMS does not. Against a station that
+    dialled in, the answer is what that station reported: a connector is Occupied while a
+    cable is in it and no transaction is running, and any other status means nothing is
+    plugged in (2.0.1 ConnectorStatusEnumType). The case's own window is read first, so a
+    status an earlier case caused cannot answer for this one, and the connection record is
+    the fallback, because a cable an earlier case plugged in is still plugged in.
+
+    A station that plugs a cable in and still reports the connector Available is caught by
+    the EVConnectedPreSession check that follows, which fails it rather than believing it.
+    """
+    if not getattr(ctx.cp, "external", False):
+        return bool(ctx.cp.ev.connected)
+    evse_id = getattr(ctx.cp.cfg, "evse_id", 1)
+    connector_id = getattr(ctx.cp.cfg, "connector_id", 1)
+    for frame in reversed(_calls(ctx, "StatusNotification")):
+        payload = frame.payload or {}
+        evse = payload.get("evse") or {}
+        if (evse.get("id"), evse.get("connectorId")) != (evse_id, connector_id):
+            continue
+        return payload.get("connectorStatus") == "Occupied"
+    return False
+
+
 async def energy_transfer_started(ctx: CaseContext) -> None:
     """Reusable state EnergyTransferStarted: cable in, authorized, charging."""
     if not _calls(ctx, "StatusNotification"):
         await booted(ctx)
-    if not ctx.cp.ev.connected:
+    if not ev_connected(ctx):
         await ev_connected_pre_session(ctx)
     if ctx.cp.auth_status != "Accepted":
         await authorized(ctx)

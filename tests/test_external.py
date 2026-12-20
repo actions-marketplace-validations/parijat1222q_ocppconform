@@ -495,6 +495,10 @@ class ExternalRunStationMemberTest(unittest.TestCase):
         self.assertEqual([item.case.id for item in result.cases], ids)
         for item in result.cases:
             self.assertEqual(item.status, "skip", f"{item.case.id}: {item.error}")
+            # Not the station's own EV state any more: whether a cable is in is read from the
+            # connector status the station reports. What is left is the rig this run has none
+            # of, a member only the reference station has, or a display a CSMS cannot see.
+            self.assertNotIn("EV state", item.error or "")
         self.assertEqual([item.case.id for item in result.cases if item.status == "error"], [])
 
 
@@ -1121,3 +1125,58 @@ class ExternalDisplayLanguageCaseTest(unittest.TestCase):
         item = result.cases[0]
         self.assertEqual(item.status, "fail", item.error)
         self.assertIn("O100: the station holds no such message", {check.name for check in item.failed_checks})
+
+
+class EvStateOnTheWireTest(unittest.TestCase):
+    """Whether a cable is in comes from the connector status, not from inside the station.
+
+    Fifty-three of the Edition 3 cases enter the EnergyTransferStarted state, which asks
+    whether the cable is in. A CSMS cannot read that from the station; it can read the
+    connector status the station reports for it, and that status can be wrong - which is
+    the point of reading it rather than assuming it. A station that plugs a cable in and
+    still reports Available is failed by the state that follows, not believed.
+    """
+
+    def _run(self, case_ids: list[str], port: int, faults: tuple[str, ...] = ()):
+        from ocppconform import actions
+        from ocppconform.faults import Faults
+
+        async def main():
+            runner = SuiteRunner(case_timeout=30)
+            url = f"ws://127.0.0.1:{port}/CP001"
+            cp = ReferenceChargePoint(
+                ChargePointConfig(identity="CP001"),
+                faults=Faults(names=frozenset(faults)) if faults else None,
+            )
+            server = actions.ActionServer(cp, asyncio.get_running_loop())
+            server.start()
+
+            async def station() -> None:
+                await asyncio.sleep(0.5)
+                await cp.connect(url)
+                await cp.boot()
+
+            task = asyncio.create_task(station())
+            try:
+                return await runner.run_external(
+                    find(case_ids), url, connect_timeout=20, actions_url=server.url
+                )
+            finally:
+                task.cancel()
+                await cp.close()
+                server.stop()
+
+        return asyncio.run(main())
+
+    def test_the_cable_is_read_from_the_connector_status_and_the_case_runs(self) -> None:
+        result = self._run(["TC_E_03_CS"], port=9478)
+        case = result.cases[0]
+        self.assertNotIn("EV state", case.error or "")
+        self.assertEqual("pass", case.status, case.error)
+
+    def test_a_station_that_reports_available_with_the_cable_in_fails(self) -> None:
+        result = self._run(["TC_E_03_CS"], port=9479, faults=("occupied_not_reported",))
+        case = result.cases[0]
+        self.assertEqual("fail", case.status, case.error)
+        failed = [check.name for check in case.checks if not check.ok]
+        self.assertTrue(any("Occupied" in name for name in failed), failed)
