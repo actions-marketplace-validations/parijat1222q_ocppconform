@@ -175,6 +175,26 @@ def main() -> None:
     write_key("csms-server-wrongname.key", k)
     write_cert("csms-server-wrongname.pem", c)
 
+    # Trusted root, but not valid yet: the validity window starts in the future.
+    k, c = make_leaf(
+        "localhost",
+        0x1005,
+        ca1_key,
+        ca1,
+        dns=["localhost"],
+        ips=["127.0.0.1"],
+        not_before=NOW + dt.timedelta(days=30),
+        not_after=NOW + dt.timedelta(days=400),
+    )
+    write_key("csms-server-future.key", k)
+    write_cert("csms-server-future.pem", c)
+
+    # Trusted root, but a wildcard CommonName: it matches the host only if the station
+    # accepts wildcards, which SecurityCtrlr.AllowCSMSTLSWildcards false forbids.
+    k, c = make_leaf("*.localhost", 0x1006, ca1_key, ca1, dns=["*.localhost"])
+    write_key("csms-server-wildcard.key", k)
+    write_cert("csms-server-wildcard.pem", c)
+
     # The charge point's own client certificate for security profile 3.
     k, c = make_leaf("CP001", 0x2001, ca1_key, ca1, client=True)
     write_key("cp-client.key", k)
