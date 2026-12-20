@@ -1367,6 +1367,21 @@ class ExternalChargePoint:
         wanted = list(self.cfg.connectors)
         if not wanted:
             return
+        # The EV state too: a case that plugged a cable in and never took it out leaves the
+        # next case looking at an Occupied connector it did not ask for, which turns a case
+        # that would have run into a skip. Unplug every connector and leave every bay, then
+        # let the case's own declaration set the status it needs.
+        if self.actions is not None:
+            for evse_id, connector_id in wanted:
+                try:
+                    await self.actions.unplug(evse_id, connector_id)
+                except Exception:  # noqa: BLE001 - a rig without a cable to pull says so
+                    pass
+            for evse_id, _connector_id in wanted:
+                try:
+                    await self.actions.leave_parking_bay(evse_id)
+                except Exception:  # noqa: BLE001
+                    pass
         try:
             for evse_id, connector_id in wanted:
                 await self.csms.call(
