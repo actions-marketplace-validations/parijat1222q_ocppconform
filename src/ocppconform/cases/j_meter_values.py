@@ -311,6 +311,17 @@ async def tc_j_08_cs(ctx: CaseContext) -> None:
         "Transaction.Begin" in _contexts(event),
         f"contexts={_contexts(event)}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 re-targets the validated message from "the TransactionEventRequest containing
+        # eventType Updated" to "the first TransactionEventRequest containing a value for evse",
+        # and adds the sampledValue location rule.
+        first_with_evse = next((e for e in _tx(ctx) if e.get("evse")), {})
+        ctx.check(
+            "J08: the first TransactionEventRequest carrying an evse value carries Transaction.Begin values",
+            "Transaction.Begin" in _contexts(first_with_evse),
+            f"eventTypes={[e.get('eventType') for e in _tx(ctx)]} contexts={_contexts(first_with_evse)}",
+        )
+        _check_no_ev_location(ctx, "J08")
 
 
 @_j(
