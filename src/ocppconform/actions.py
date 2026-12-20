@@ -116,6 +116,9 @@ class ActionClient:
     async def present_token(self, token: str) -> dict:
         return await self._call("POST", "/tokens", {"token": token})
 
+    async def reset_connector(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/reset")
+
     async def start_energy_transfer(self, evse_id: int, connector_id: int) -> dict:
         return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/start-energy-transfer")
 
@@ -208,6 +211,10 @@ class _Handler(BaseHTTPRequestHandler):
                 return await station.boot("PowerUp")
 
             self._run(cold_boot)
+            return
+        if len(parts) == 4 and parts[0] == "connectors" and parts[3] == "reset":
+            evse_id, connector_id = int(parts[1]), int(parts[2])
+            self._run(lambda: station.reset_connector(evse_id, connector_id))
             return
         if parts == ["tokens"]:
             token = str(self._body().get("token") or "")

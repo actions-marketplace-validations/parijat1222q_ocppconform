@@ -1872,6 +1872,40 @@ class ReferenceChargePoint:
         """A cleared tariff stops applying once the transaction that used it ends."""
         self.tariffs_in_use.pop(evse_id, None)
 
+    async def reset_connector(self, evse_id: int, connector_id: int) -> dict:
+        """Return one connector to a clean baseline, the way a test harness clears a station.
+
+        A conformance run shares one station across every case, so a case that ends early - a
+        check it failed, a station that ignored a stop, a fault it injected - leaves a
+        transaction, a reservation or a meter reading behind, and the next case meets a busy
+        connector and fails for a reason that is not its own. Other suites solve this with a
+        reset on the station they own rather than by reconstructing it from the CSMS's view of
+        the wire; this is the station side of that.
+
+        The stop goes out as RemoteStop/Remote because that is what it is: a stop the CSMS
+        asked for. A station that is told to stop and does not is a station finding, and the
+        caller sees it in the checks that follow rather than here.
+        """
+        key = (evse_id, connector_id)
+        if self.transactions.get(key) is not None:
+            await self._tx_stop(key, "RemoteStop", "Remote")
+        self.reservations = {
+            reservation_id: reservation
+            for reservation_id, reservation in self.reservations.items()
+            if reservation.evse_id != evse_id
+        }
+        self.reserved.pop(key, None)
+        self.reserved_at.clear()
+        self.last_reserved_at.pop(key, None)
+        self.cost_state.pop(key, None)
+        await self.status_notification(evse_id, connector_id, "Available", force_notify=True)
+        return {
+            "evse_id": evse_id,
+            "connector_id": connector_id,
+            "connectorStatus": "Available",
+            "transaction_ended": True,
+        }
+
     async def _tx_stop(
         self,
         key: tuple[int, int],

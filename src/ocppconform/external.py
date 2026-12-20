@@ -539,6 +539,19 @@ class ExternalChargePoint:
             "cannot see"
         )
 
+    async def reset_connectors(self) -> None:
+        """Put every connector back to a clean baseline through the rig, between cases.
+
+        A transaction or a reservation left by an earlier case is state the CSMS cannot see
+        and cannot clear from its own record: the station is the only side that knows. The rig
+        is the station's own control API, so the reset is asked for there - the same shape as
+        the connector status and the EV state, and the same rule: anything a case can leave
+        behind belongs in the restore, whether or not the case meant to leave it.
+        """
+        rig = self._rig("resetting a connector between cases")
+        for evse_id, connector_id in list(self.cfg.connectors or []):
+            await rig.reset_connector(int(evse_id), int(connector_id))
+
     async def plug_in(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("plugging a cable into the charge point")
         await rig.plug_in(evse_id or 1, connector_id or 1)

@@ -775,6 +775,7 @@ class SuiteRunner:
             ("local authorization list", cp.restore_local_list),
             ("charging profiles", cp.restore_charging_profiles),
             ("transactions", cp.restore_transactions),
+            ("connector reset", cp.reset_connectors),
             ("connectors", cp.restore_connectors),
         ]
         failures: list[str] = []
