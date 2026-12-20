@@ -14,6 +14,7 @@ from dataclasses import replace
 
 from ..case import CaseAborted, CaseContext
 from ..device_model import MANDATORY_VARIABLES, LIST_TYPES
+from ..external import ActionUnavailable
 from ..faults import FaultSpec
 from ..netprofile import RESERVED_SLOT, leave_slot_usable
 from ..tls import ServerOptions
@@ -107,7 +108,22 @@ from ._schema_checks import check_station_payloads
     ),
 )
 async def tc_b_01_cs(ctx: CaseContext) -> None:
-    await ctx.cp.boot("PowerUp")
+    if getattr(ctx.cp, "external", False):
+        # A station on the wire has already booted, so its power-up is not on the connection
+        # the run opened: the external driver answers a boot() from the boot this run already
+        # saw and sends nothing, which left this case with no BootNotificationRequest in its
+        # window and aborting on a station that had done nothing wrong. A rig can power-cycle
+        # the unit, which puts a fresh BootNotificationRequest with reason PowerUp first on the
+        # new connection. Without one nothing can make a station start again.
+        if getattr(ctx.cp, "actions", None) is None:
+            raise ActionUnavailable(
+                "the station was already running when the run connected, so its power-up boot is "
+                "not on this connection; a CSMS cannot make a station power-cycle, and this run "
+                "has no action API to power-cycle it"
+            )
+        await ctx.cp.cold_boot()
+    else:
+        await ctx.cp.boot("PowerUp")
     calls = ctx.cp_calls()
     first = calls[0].action if calls else None
     ctx.check("the first charge-point message is a BootNotificationRequest", first == "BootNotification", f"first was {first!r}")
