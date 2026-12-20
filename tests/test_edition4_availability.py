@@ -51,3 +51,10 @@ class Edition4AvailabilityTest(unittest.TestCase):
             4,
             "G19: the connectors report Unavailable again after the reboot",
         )
+
+    def test_g14_edition4_checks_the_report_at_each_ending_step(self) -> None:
+        self.assert_passes(
+            "TC_G_14_CS",
+            4,
+            "G14: the connector is reported Unavailable after the transaction is stopped",
+        )

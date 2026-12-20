@@ -290,13 +290,27 @@ async def tc_g_10_cs(ctx: CaseContext) -> None:
     ctx.check("the connectors stay Unavailable", last[2] == "Unavailable", f"statuses={_statuses(ctx)}")
 
 
-async def _scheduled_case(ctx: CaseContext, *, evse: dict | None, label: str) -> None:
+async def _scheduled_case(
+    ctx: CaseContext, *, evse: dict | None, label: str, per_step: bool = False
+) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("StatusNotification"))
     response = await _change(ctx, "Inoperative", evse=evse)
     ctx.check_equal(f"{label}: ChangeAvailabilityResponse status is Scheduled", response.get("status"), "Scheduled")
     await common.stop_authorized(ctx)
+    if per_step:
+        # Edition 4 validates the Unavailable report after each transaction-ending step (7, 10,
+        # 13, 16) rather than once at the end. The scheduled change is applied once the
+        # transaction is gone, so the report is due at the step that ends it, not at the EV's
+        # departure.
+        await ctx.settle(0.5)
+        after_stop = _statuses(ctx, before)
+        ctx.check(
+            f"{label}: the connector is reported Unavailable after the transaction is stopped",
+            any(status[2] == "Unavailable" for status in after_stop),
+            f"statuses={after_stop}",
+        )
     await common.ev_disconnected(ctx)
     await ctx.settle(1.2)
     reported = _statuses(ctx, before)
@@ -401,7 +415,9 @@ async def tc_g_13_cs(ctx: CaseContext) -> None:
     preconditions="State is EnergyTransferStarted",
 )
 async def tc_g_14_cs(ctx: CaseContext) -> None:
-    await _scheduled_case(ctx, evse=None, label="G14")
+    # Edition 4 validates the Unavailable report after each transaction-ending step, so this
+    # case checks it at the step that ends the transaction and again at the EV's departure.
+    await _scheduled_case(ctx, evse=None, label="G14", per_step=ctx.part6_edition >= 4)
 
 
 @_g(

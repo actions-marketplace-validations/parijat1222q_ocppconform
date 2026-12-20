@@ -56,7 +56,6 @@ NOT_YET_ENCODED = frozenset(
         # same assertion as TC_G_11_CS, which already has a branch. TC_E_14_CS has the shape of
         # TC_E_37_CS, whose branch widens stoppedReason to a second accepted value.
         "TC_E_31_CS",
-        "TC_G_14_CS",
         # J - Meter values, L - Firmware management, N - Diagnostics: the J-P survey found
         # these carry an Edition 4 assertion that is not written here. TC_J_03_CS and
         # TC_J_08_CS carry more than the location rule their siblings have; TC_L_13_CS also
