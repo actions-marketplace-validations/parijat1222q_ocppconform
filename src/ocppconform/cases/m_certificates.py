@@ -114,7 +114,7 @@ def _types(response: dict) -> set[str]:
 @_m(
     "TC_M_01_CS", "Table 205", "Install CA certificate - CSMSRootCertificate",
     "A CSMS root certificate is installed and then listed as a CSMS root.",
-    "M01.FR.01",
+    "M05.FR.01, M05.FR.02",
     ("InstallCertificateResponse status is Accepted", "GetInstalledCertificateIds lists it as CSMSRootCertificate"),
     _fault("TC_M_01_CS", "install_csms_root_not_stored", "Accepts a CSMS root but does not store it.",
            "GetInstalledCertificateIds lists it as CSMSRootCertificate"),
@@ -136,7 +136,7 @@ async def tc_m_01_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_02_CS", "Table 206", "Install CA certificate - ManufacturerRootCertificate",
     "A manufacturer root certificate is installed and listed as such.",
-    "M01.FR.01",
+    "M05.FR.01, M05.FR.02",
     ("InstallCertificateResponse status is Accepted", "GetInstalledCertificateIds lists it as ManufacturerRootCertificate"),
     _fault("TC_M_02_CS", "install_manufacturer_root_not_stored", "Accepts a manufacturer root but does not store it.",
            "GetInstalledCertificateIds lists it as ManufacturerRootCertificate"),
@@ -160,7 +160,7 @@ async def tc_m_02_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_07_CS", "Table 207", "Install CA certificate - Rejected - Certificate invalid",
     "A certificate that does not parse is refused and not stored.",
-    "M01.FR.02",
+    "M05.FR.01, M05.FR.07",
     ("InstallCertificateResponse status is Rejected", "GetInstalledCertificateIds does not list it"),
     _fault("TC_M_07_CS", "install_invalid_certificate_accepted", "Accepts a certificate that does not parse.",
            "InstallCertificateResponse status is Rejected"),
@@ -195,7 +195,7 @@ async def tc_m_07_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_09_CS", "Table 208", "Install CA certificate - AdditionalRootCertificateCheck - Rejected",
     "With AdditionalRootCertificateCheck a certificate that is not a valid CA is refused.",
-    "M01.FR.03",
+    "M05.FR.10, M05.FR.11",
     ("InstallCertificateResponse status is Rejected", "the existing CSMS root is still listed"),
     _fault("TC_M_09_CS", "additional_root_check_skipped", "Skips AdditionalRootCertificateCheck and accepts a non-CA certificate.",
            "InstallCertificateResponse status is Rejected"),
@@ -230,7 +230,7 @@ async def tc_m_09_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_12_CS", "Table 211", "Retrieve certificates from Charging Station - CSMSRootCertificate",
     "The station lists the CSMS root it was configured with.",
-    "M02.FR.01",
+    "M03.FR.01, M03.FR.03, M03.FR.04",
     ("GetInstalledCertificateIdsResponse status is Accepted", "the chain contains a CSMSRootCertificate entry"),
     _fault("TC_M_12_CS", "csms_root_not_listed", "Lists no CSMS root although one is configured.",
            "the chain contains a CSMSRootCertificate entry"),
@@ -246,7 +246,7 @@ async def tc_m_12_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_13_CS", "Table 212", "Retrieve certificates from Charging Station - ManufacturerRootCertificate",
     "An installed manufacturer root is listed on request.",
-    "M02.FR.01",
+    "M03.FR.01, M03.FR.03, M03.FR.04",
     ("GetInstalledCertificateIdsResponse status is Accepted", "the chain contains a ManufacturerRootCertificate entry"),
     _fault("TC_M_13_CS", "manufacturer_root_not_listed", "Lists no manufacturer root although one is installed.",
            "the chain contains a ManufacturerRootCertificate entry"),
@@ -264,7 +264,7 @@ async def tc_m_13_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_17_CS", "Table 213", "Retrieve certificates from Charging Station - CSMSRootCertificate & ManufacturerRootCertificate",
     "Both root types can be listed, one request per type.",
-    "M02.FR.01",
+    "M03.FR.01, M03.FR.03, M03.FR.04",
     ("the CSMS root request returns a CSMSRootCertificate", "the manufacturer request returns a ManufacturerRootCertificate"),
     _fault("TC_M_17_CS", "both_roots_not_listed", "Answers only one of the two certificate types.",
            "the manufacturer request returns a ManufacturerRootCertificate"),
@@ -285,7 +285,7 @@ async def tc_m_17_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_18_CS", "Table 214", "Retrieve certificates from Charging Station - All certificateTypes",
     "A request without a certificateType returns every stored certificate type.",
-    "M02.FR.01",
+    "M03.FR.01, M03.FR.03, M03.FR.04",
     ("the chain contains both a CSMSRootCertificate and a ManufacturerRootCertificate entry",),
     _fault("TC_M_18_CS", "all_types_incomplete", "Returns only one certificate type when all were asked for.",
            "the chain contains both a CSMSRootCertificate and a ManufacturerRootCertificate entry"),
@@ -336,7 +336,7 @@ async def tc_m_18_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_19_CS", "Table 215", "Retrieve certificates from Charging Station - No matching certificate found",
     "A certificate type with nothing installed is answered NotFound without a chain.",
-    "M02.FR.02",
+    "M03.FR.01, M03.FR.02",
     ("GetInstalledCertificateIdsResponse status is NotFound", "certificateHashDataChain is omitted"),
     _fault("TC_M_19_CS", "not_found_with_empty_chain", "Answers Accepted with an empty chain instead of NotFound.",
            "GetInstalledCertificateIdsResponse status is NotFound"),
@@ -380,7 +380,7 @@ async def tc_m_19_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_20_CS", "Table 216", "Delete a certificate from a Charging Station - Success",
     "An installed certificate can be deleted by its hash data.",
-    "M03.FR.01",
+    "M04.FR.01, M04.FR.02",
     ("DeleteCertificateResponse status is Accepted", "the certificate is no longer listed"),
     _fault("TC_M_20_CS", "delete_certificate_not_removed", "Answers Accepted but keeps the certificate.",
            "the certificate is no longer listed"),
@@ -415,7 +415,7 @@ async def tc_m_20_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_22_CS", "Table 217", "Delete a certificate from a Charging Station - No matching certificate found",
     "Deleting a certificate the station does not have is answered NotFound.",
-    "M03.FR.01",
+    "M04.FR.01, M04.FR.04",
     ("DeleteCertificateResponse status is NotFound",),
     _fault("TC_M_22_CS", "delete_unknown_certificate_accepted", "Accepts a delete for a certificate it does not have.",
            "DeleteCertificateResponse status is NotFound"),
@@ -439,7 +439,7 @@ async def tc_m_22_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_23_CS", "Table 218", "Delete a certificate from a Charging Station - Unable to delete the Charging Station Certificate",
     "A certificate the station needs to stay connected is not deleted.",
-    "M03.FR.02",
+    "M04.FR.01, M04.FR.06",
     ("DeleteCertificateResponse status is NotFound or Failed", "the CSMS root is still listed"),
     _fault("TC_M_23_CS", "station_certificate_deleted", "Deletes the certificate it uses to talk to the CSMS.",
            "the CSMS root is still listed"),
@@ -551,7 +551,7 @@ async def _install_and_migrate(ctx: CaseContext, *, new_root_works: bool) -> dic
 @_m(
     "TC_M_30_CS", "Table 209", "Install CA certificate - AdditionalRootCertificateCheck - Reconnect using new CSMS Root - Success",
     "After a reset the station reconnects with the new CSMS root and drops the old one.",
-    "M01.FR.04",
+    "M05.FR.13",
     ("the station is registered again after the migration", "the old CSMS root is no longer listed",
      "the new CSMS root is listed"),
     _fault("TC_M_30_CS", "old_root_kept_after_migration", "Keeps trusting the old CSMS root after a successful migration.",
@@ -589,7 +589,7 @@ async def tc_m_30_cs(ctx: CaseContext) -> None:
 @_m(
     "TC_M_31_CS", "Table 210", "Install CA certificate - AdditionalRootCertificateCheck - Reconnect using new CSMS Root - Fallback",
     "When the new root does not work the station falls back and keeps the old root installed.",
-    "M01.FR.04",
+    "M05.FR.14",
     ("the station falls back to the previous profile", "the old CSMS root is still listed"),
     _fault("TC_M_31_CS", "old_root_dropped_on_failed_migration", "Drops the old CSMS root although the new one never worked.",
            "the old CSMS root is still listed"),

@@ -84,7 +84,7 @@ async def _started_history(ctx: CaseContext) -> None:
 @_n(
     "TC_N_25_CS", "Table 219", "Retrieve Log Information - Diagnostics Log - Success",
     "A diagnostics log upload reports Uploading then Uploaded with the request id.",
-    "N01.FR.01",
+    "N01.FR.01, N01.FR.02, N01.FR.04, N01.FR.07, N01.FR.08, N01.FR.09, N01.FR.13",
     ("GetLogResponse status is Accepted with a filename", "LogStatusNotification reports Uploading then Uploaded for that requestId"),
     _fault("TC_N_25_CS", "log_upload_never_reports", "Accepts the log request but never reports the upload.",
            "LogStatusNotification reports Uploading then Uploaded for that requestId"),
@@ -106,7 +106,7 @@ async def tc_n_25_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_26_CS", "Table 220", "Retrieve Log Information - Diagnostics Log - Upload failed",
     "A failed upload is reported with one of the failure statuses.",
-    "N01.FR.02",
+    "N01.FR.01, N01.FR.02, N01.FR.04, N01.FR.07, N01.FR.08, N01.FR.10, N01.FR.13",
     ("LogStatusNotification reports Uploading", "then UploadFailure, BadMessage, NotSupportedOperation or PermissionDenied"),
     _fault("TC_N_26_CS", "log_upload_failure_hidden", "Reports Uploaded although the upload failed.",
            "then UploadFailure, BadMessage, NotSupportedOperation or PermissionDenied"),
@@ -139,7 +139,7 @@ async def tc_n_26_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_35_CS", "Table 227", "Retrieve Log Information - Security Log - Success",
     "A security log upload reports Uploading then Uploaded.",
-    "N01.FR.01",
+    "N01.FR.01, N01.FR.02, N01.FR.03, N01.FR.07, N01.FR.08, N01.FR.09, N01.FR.13",
     ("GetLogResponse status is Accepted", "LogStatusNotification reports Uploading then Uploaded for that requestId"),
     _fault("TC_N_35_CS", "security_log_upload_never_reports", "Never reports the security log upload.",
            "LogStatusNotification reports Uploading then Uploaded for that requestId"),
@@ -160,7 +160,7 @@ async def tc_n_35_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_36_CS", "Table 228", "Retrieve Log Information - Second Request",
     "A second log request while one is uploading cancels the first.",
-    "N01.FR.03",
+    "N01.FR.01, N01.FR.02, N01.FR.03, N01.FR.07, N01.FR.08, N01.FR.09, N01.FR.12, N01.FR.13",
     ("the second GetLogResponse status is AcceptedCanceled", "LogStatusNotification reports AcceptedCanceled for the first requestId"),
     _fault("TC_N_36_CS", "second_log_request_not_canceled", "Starts a second upload without cancelling the first.",
            "the second GetLogResponse status is AcceptedCanceled"),
@@ -200,7 +200,7 @@ async def tc_n_36_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_27_CS", "Table 221", "Get Customer Information - Accepted + data",
     "The station reports the customer data it holds for the idToken.",
-    "N02.FR.01",
+    "N09.FR.02, N09.FR.05",
     ("CustomerInformationResponse status is Accepted", "NotifyCustomerInformationRequest carries data"),
     _fault("TC_N_27_CS", "customer_information_empty", "Reports no data although the station has some.",
            "NotifyCustomerInformationRequest carries data"),
@@ -226,7 +226,7 @@ async def tc_n_27_cs(ctx: CaseContext) -> None:
     "TC_N_28_CS", "Table 222", "Get Customer Information - Accepted + no data",
     "With nothing stored the station still reports, with tbc not true and no data: Table 222's "
     "post-scenario validation is that a message is sent indicating no data was found.",
-    "N02.FR.01",
+    "N09.FR.02, N09.FR.06",
     ("CustomerInformationResponse status is Accepted",
      "NotifyCustomerInformationRequest has tbc not true",
      "NotifyCustomerInformationRequest carries no data"),
@@ -268,7 +268,7 @@ async def _clear(ctx: CaseContext, *, report: bool, request_id: int, token: str 
 @_n(
     "TC_N_30_CS", "Table 223", "Clear Customer Information - Clear and report + data",
     "Clearing with report sends the data that is being removed." + NOTE,
-    "N03.FR.01",
+    "N10.FR.01, N10.FR.03",
     ("CustomerInformationResponse status is Accepted", "NotifyCustomerInformationRequest carries the data that was cleared"),
     _fault("TC_N_30_CS", "clear_report_missing", "Clears the data without reporting what was removed.",
            "NotifyCustomerInformationRequest carries the data that was cleared"),
@@ -295,7 +295,7 @@ async def tc_n_30_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_31_CS", "Table 224", "Clear Customer Information - Clear and report + no data",
     "Clearing with report and nothing stored still sends a message saying there is no data." + NOTE,
-    "N03.FR.01",
+    "N10.FR.01, N10.FR.04",
     ("CustomerInformationResponse status is Accepted", "a NotifyCustomerInformationRequest is sent with no data"),
     _fault("TC_N_31_CS", "clear_no_data_notification_missing", "Sends nothing when there was no data to clear.",
            "a NotifyCustomerInformationRequest is sent with no data"),
@@ -313,7 +313,7 @@ async def tc_n_31_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_32_CS", "Table 225", "Clear Customer Information - Clear and no report",
     "Clearing without report sends no notification." + NOTE,
-    "N03.FR.01",
+    "N10.FR.01, N10.FR.06",
     ("CustomerInformationResponse status is Accepted", "no NotifyCustomerInformationRequest is sent"),
     _fault("TC_N_32_CS", "clear_without_report_notifies", "Reports data although report was false.",
            "no NotifyCustomerInformationRequest is sent"),
@@ -332,7 +332,7 @@ async def tc_n_32_cs(ctx: CaseContext) -> None:
 @_n(
     "TC_N_62_CS", "Table 226", "Clear Customer Information - Clear and report - customerIdentifier",
     "Clearing by customerIdentifier reports the data and leaves nothing to report afterwards." + NOTE,
-    "N03.FR.01",
+    "N10.FR.01, N10.FR.03",
     ("CustomerInformationResponse status is Accepted", "the report carries data",
      "a later CustomerInformation request reports no data"),
     _fault("TC_N_62_CS", "clear_keeps_data", "Answers Accepted but keeps the customer data.",

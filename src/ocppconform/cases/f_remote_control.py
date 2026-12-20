@@ -63,7 +63,7 @@ async def _trigger(ctx: CaseContext, requested: str, **extra) -> dict:
 @_f(
     "TC_F_01_CS", "Table 135", "Remote start transaction - Cable plugin first",
     "With the cable already in, a RequestStartTransaction starts and charges the session.",
-    "F01.FR.01",
+    "F01.FR.03, F01.FR.04, F01.FR.05, F01.FR.13, F01.FR.17, F01.FR.19, F02.FR.01",
     ("RequestStartTransactionResponse status is Accepted", "the Started event has triggerReason RemoteStart",
      "the transaction reaches chargingState Charging"),
     _fault("TC_F_01_CS", "remote_start_after_cable_ignored", "Refuses a remote start when the cable is already plugged.",
@@ -134,7 +134,7 @@ async def _remote_start_first(ctx: CaseContext, *, authorize_remote_start: bool,
 @_f(
     "TC_F_02_CS", "Table 136", "Remote start transaction - Remote start first - AuthorizeRemoteStart is true",
     "With AuthorizeRemoteStart the station authorizes the remote idToken at the CSMS.",
-    "F01.FR.01",
+    "F02.FR.01, F01.FR.01",
     ("RequestStartTransactionResponse status is Accepted", "an AuthorizeRequest is sent",
      "the Started event has triggerReason RemoteStart", "the session charges once the cable is in"),
     _fault("TC_F_02_CS", "remote_start_skips_authorize", "Starts the session without authorizing the remote idToken.",
@@ -149,7 +149,7 @@ async def tc_f_02_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_03_CS", "Table 137", "Remote start transaction - Remote start first - AuthorizeRemoteStart is false",
     "Without AuthorizeRemoteStart the remote start is trusted and the session charges.",
-    "F01.FR.01",
+    "F02.FR.01, F01.FR.02",
     ("RequestStartTransactionResponse status is Accepted", "the Started event has triggerReason RemoteStart",
      "no AuthorizeRequest is sent for the remote idToken", "the session charges once the cable is in"),
     _fault("TC_F_03_CS", "remote_start_without_authorize_rejected", "Refuses a remote start when AuthorizeRemoteStart is false.",
@@ -164,7 +164,7 @@ async def tc_f_03_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_04_CS", "Table 138", "Remote start transaction - Remote start first - Cable plugin timeout",
     "A remote start with no cable ends on the EV connection timeout, then a new remote start works.",
-    "F01.FR.02",
+    "F02.FR.01, E03.FR.01, E03.FR.05",
     ("the Ended event has triggerReason EVConnectTimeout", "a later remote start is still accepted"),
     _fault("TC_F_04_CS", "remote_start_no_timeout", "Leaves the remote-started session open after the cable timeout.",
            "triggerReason is EVConnectTimeout"),
@@ -207,7 +207,7 @@ async def tc_f_04_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_05_CS", "Table 139", "Remote unlock Connector - With ongoing transaction",
     "Unlocking during a transaction is refused with OngoingAuthorizedTransaction.",
-    "F02.FR.01",
+    "F05.FR.01, F05.FR.02",
     ("UnlockConnectorResponse status is OngoingAuthorizedTransaction",),
     _fault("TC_F_05_CS", "unlock_while_charging_allowed", "Unlocks the connector while a transaction is running.",
            "UnlockConnectorResponse status is OngoingAuthorizedTransaction"),
@@ -223,7 +223,7 @@ async def tc_f_05_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_06_CS", "Table 140", "Remote unlock Connector - Without ongoing transaction - Accepted",
     "Unlocking an idle connector with a cable reports Unlocked.",
-    "F02.FR.01",
+    "F05.FR.01, F05.FR.04",
     ("UnlockConnectorResponse status is Unlocked",),
     _fault("TC_F_06_CS", "unlock_idle_refused", "Refuses to unlock an idle connector.",
            "UnlockConnectorResponse status is Unlocked"),
@@ -240,7 +240,7 @@ async def tc_f_06_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_07_CS", "Table 141", "Remote unlock Connector - Without ongoing transaction - No cable connected",
     "Unlocking a connector with no cable reports Unlocked.",
-    "F02.FR.01",
+    "F05.FR.01, F05.FR.06",
     ("UnlockConnectorResponse status is Unlocked",),
     _fault("TC_F_07_CS", "unlock_without_cable_refused", "Refuses to unlock a connector with no cable.",
            "UnlockConnectorResponse status is Unlocked"),
@@ -255,7 +255,7 @@ async def tc_f_07_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_10_CS", "Table 144", "Remote unlock Connector - UnknownConnector",
     "Unlocking a connector that does not exist reports UnknownConnector.",
-    "F02.FR.01",
+    "F05.FR.03",
     ("UnlockConnectorResponse status is UnknownConnector",),
     _fault("TC_F_10_CS", "unlock_unknown_connector_accepted", "Accepts an unlock for a connector that does not exist.",
            "UnlockConnectorResponse status is UnknownConnector"),
@@ -269,7 +269,7 @@ async def tc_f_10_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_08_CS", "Table 142", "Remote stop transaction - Success",
     "A RequestStopTransaction ends the session with stoppedReason Remote.",
-    "F03.FR.01",
+    "F03.FR.02, F03.FR.03, F03.FR.07, F03.FR.09",
     ("RequestStopTransactionResponse status is Accepted", "the Ended event has triggerReason RemoteStop and stoppedReason Remote"),
     _fault("TC_F_08_CS", "remote_stop_keeps_running", "Leaves the session running after a remote stop.",
            "triggerReason is RemoteStop"),
@@ -289,7 +289,7 @@ async def tc_f_08_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_09_CS", "Table 143", "Remote stop transaction - Rejected",
     "A stop for an unknown transaction is rejected.",
-    "F03.FR.01",
+    "F03.FR.08",
     ("RequestStopTransactionResponse status is Rejected",),
     _fault("TC_F_09_CS", "unknown_remote_stop_accepted", "Accepts a remote stop for a transaction it does not know.",
            "RequestStopTransactionResponse status is Rejected"),
@@ -312,7 +312,7 @@ def _samples(ctx: CaseContext, action: str) -> list[dict]:
 @_f(
     "TC_F_11_CS", "Table 145", "Trigger message - MeterValues - Specific EVSE",
     "A TriggerMessage for MeterValues on one EVSE produces a MeterValuesRequest with context Trigger.",
-    "F04.FR.01",
+    "F06.FR.02, F06.FR.04, F06.FR.05, F06.FR.06, F06.FR.10",
     ("TriggerMessageResponse status is Accepted", "a MeterValuesRequest for that EVSE has context Trigger"),
     _fault("TC_F_11_CS", "trigger_meter_values_ignored", "Answers the trigger but sends no MeterValuesRequest.",
            "a MeterValuesRequest for that EVSE has context Trigger"),
@@ -337,7 +337,7 @@ async def tc_f_11_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_12_CS", "Table 146", "Trigger message - MeterValues - All EVSE",
     "A TriggerMessage for MeterValues without an EVSE covers every EVSE with context Trigger.",
-    "F04.FR.01",
+    "F06.FR.04, F06.FR.05, F06.FR.06, F06.FR.10, F06.FR.11",
     ("TriggerMessageResponse status is Accepted", "a MeterValuesRequest carries context Trigger"),
     _fault("TC_F_12_CS", "trigger_meter_values_all_ignored", "Answers the trigger for all EVSEs but sends nothing.",
            "a MeterValuesRequest carries context Trigger"),
@@ -386,7 +386,7 @@ async def _trigger_tx(ctx: CaseContext, *, evse: int | None, label: str) -> None
 @_f(
     "TC_F_13_CS", "Table 147", "Trigger message - TransactionEvent - Specific EVSE",
     "A TriggerMessage for TransactionEvent on one EVSE reports Charging with a Trigger meter value.",
-    "F04.FR.01",
+    "F06.FR.02, F06.FR.04, F06.FR.05, F06.FR.07, F06.FR.10",
     ("TriggerMessageResponse status is Accepted", "a TransactionEventRequest has triggerReason Trigger",
      "it reports chargingState Charging and a meter value with context Trigger"),
     _fault("TC_F_13_CS", "trigger_transaction_event_ignored", "Answers the trigger but sends no TransactionEventRequest.",
@@ -402,7 +402,7 @@ async def tc_f_13_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_14_CS", "Table 148", "Trigger message - TransactionEvent - All EVSE",
     "A TriggerMessage for TransactionEvent without an EVSE covers every transaction.",
-    "F04.FR.01",
+    "F06.FR.04, F06.FR.05, F06.FR.07, F06.FR.10, F06.FR.11",
     ("TriggerMessageResponse status is Accepted", "a TransactionEventRequest has triggerReason Trigger"),
     _fault("TC_F_14_CS", "trigger_transaction_event_all_ignored", "Answers the trigger for all EVSEs but sends nothing.",
            "a TransactionEventRequest has triggerReason Trigger"),
@@ -417,7 +417,7 @@ async def tc_f_14_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_15_CS", "Table 149", "Trigger message - LogStatusNotification - Idle",
     "A TriggerMessage for LogStatusNotification reports Idle when no upload is running.",
-    "F04.FR.01",
+    "F06.FR.04, F06.FR.05, F06.FR.10, F06.FR.15",
     ("TriggerMessageResponse status is Accepted", "LogStatusNotificationRequest status is Idle"),
     _fault("TC_F_15_CS", "trigger_log_status_ignored", "Answers the trigger but sends no LogStatusNotificationRequest.",
            "LogStatusNotificationRequest status is Idle"),
@@ -434,7 +434,7 @@ async def tc_f_15_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_16_CS", "Table 150", "Trigger message - LogStatusNotification - Uploading",
     "While a log upload is running the trigger repeats status Uploading.",
-    "F04.FR.01",
+    "F06.FR.04, F06.FR.05, F06.FR.10, F06.FR.14",
     ("GetLogResponse status is Accepted", "LogStatusNotificationRequest status is Uploading"),
     _fault("TC_F_16_CS", "trigger_log_status_uploading_ignored", "Reports Idle while an upload is running.",
            "LogStatusNotificationRequest status is Uploading"),
@@ -547,7 +547,7 @@ async def _firmware_trigger(ctx: CaseContext, *, with_update: bool, label: str) 
 @_f(
     "TC_F_17_CS", "Table 151", "Trigger message - FirmwareStatusNotification - Specific EVSE not relevant",
     "An EVSE in the trigger does not change the firmware status: it is still Idle.",
-    "F04.FR.01",
+    "F06.FR.03, F06.FR.04, F06.FR.05, F06.FR.10",
     ("TriggerMessageResponse status is Accepted", "FirmwareStatusNotificationRequest status is Idle"),
     _fault("TC_F_17_CS", "trigger_firmware_evse_ignored", "Answers the trigger but sends no FirmwareStatusNotificationRequest.",
            "FirmwareStatusNotificationRequest status is Idle"),
@@ -560,7 +560,7 @@ async def tc_f_17_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_18_CS", "Table 152", "Trigger message - FirmwareStatusNotification - Idle",
     "Without a firmware update the trigger reports Idle.",
-    "F04.FR.01",
+    "F06.FR.04, F06.FR.05, F06.FR.10, F06.FR.16, L01.FR.25",
     ("TriggerMessageResponse status is Accepted", "FirmwareStatusNotificationRequest status is Idle"),
     _fault("TC_F_18_CS", "trigger_firmware_idle_ignored", "Answers the trigger but sends no FirmwareStatusNotificationRequest.",
            "FirmwareStatusNotificationRequest status is Idle"),
@@ -573,7 +573,7 @@ async def tc_f_18_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_19_CS", "Table 153", "Trigger message - FirmwareStatusNotification - Downloading",
     "While a firmware download is running the trigger repeats status Downloading.",
-    "F04.FR.01",
+    "F06.FR.04, F06.FR.05, F06.FR.10, L01.FR.26",
     ("UpdateFirmware is answered Accepted, Rejected or InvalidCertificate",
      "a station that refuses the update reports why",
      "the station answers the trigger with a firmware status",
@@ -604,7 +604,7 @@ async def tc_f_19_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_20_CS", "Table 154", "Trigger message - Heartbeat",
     "A TriggerMessage for Heartbeat produces a HeartbeatRequest.",
-    "F04.FR.01",
+    "F06.FR.04, F06.FR.05, F06.FR.10",
     ("TriggerMessageResponse status is Accepted", "a HeartbeatRequest is sent"),
     _fault("TC_F_20_CS", "trigger_heartbeat_ignored", "Answers the trigger but sends no HeartbeatRequest.",
            "a HeartbeatRequest is sent"),
@@ -622,7 +622,7 @@ async def tc_f_20_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_23_CS", "Table 155", "Trigger message - StatusNotification - Specific EVSE - Available",
     "A StatusNotification trigger reports the connector's current Available state.",
-    "F04.FR.01",
+    "F06.FR.02, F06.FR.04, F06.FR.05, F06.FR.10",
     ("TriggerMessageResponse status is Accepted", "StatusNotificationRequest reports Available"),
     _fault("TC_F_23_CS", "trigger_status_notification_ignored", "Answers the trigger but sends no StatusNotificationRequest.",
            "StatusNotificationRequest reports Available"),
@@ -640,7 +640,7 @@ async def tc_f_23_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_24_CS", "Table 156", "Trigger message - StatusNotification - Specific EVSE - Occupied",
     "With a cable in, the StatusNotification trigger reports Occupied.",
-    "F04.FR.01",
+    "F06.FR.02, F06.FR.04, F06.FR.05, F06.FR.10",
     ("TriggerMessageResponse status is Accepted", "StatusNotificationRequest reports Occupied"),
     _fault("TC_F_24_CS", "trigger_status_notification_stale", "Reports Available although the connector is occupied.",
            "StatusNotificationRequest reports Occupied"),
@@ -659,7 +659,7 @@ async def tc_f_24_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_26_CS", "Table 157", "Trigger message - BootNotification - Rejected",
     "A BootNotification trigger is rejected while the station is registered.",
-    "F04.FR.01",
+    "F06.FR.04, F06.FR.05, F06.FR.17",
     ("TriggerMessageResponse status is Rejected",),
     _fault("TC_F_26_CS", "trigger_boot_accepted", "Accepts a BootNotification trigger.",
            "TriggerMessageResponse status is Rejected"),
@@ -673,7 +673,7 @@ async def tc_f_26_cs(ctx: CaseContext) -> None:
 @_f(
     "TC_F_27_CS", "Table 158", "Trigger message - NotImplemented",
     "A message the station does not implement is answered NotImplemented.",
-    "F04.FR.01",
+    "F06.FR.08",
     ("TriggerMessageResponse status is NotImplemented",),
     _fault("TC_F_27_CS", "trigger_not_implemented_accepted", "Accepts a trigger for a message it cannot send.",
            "TriggerMessageResponse status is NotImplemented"),

@@ -85,7 +85,7 @@ async def _a06_prepare(csms):
     title="Basic Authentication - Valid username/password combination",
     part6=f"{DOC} Table 1, TC_A_01_CS",
     purpose="A security profile 1 charge point authenticates the WebSocket upgrade with HTTP Basic credentials.",
-    requirements="A00.FR.202, A00.FR.203, A00.FR.204, A00.FR.205, A00.FR.301, A00.FR.302, A00.FR.304",
+    requirements="A00.FR.202, A00.FR.203, A00.FR.204, A00.FR.205, A00.FR.301, A00.FR.302, A00.FR.304, B01.FR.01, B01.FR.05, B01.FR.09",
     preconditions="SecurityCtrlr.BasicAuthPassword configured, security profile 1",
     assertions=(
         "the upgrade request carries an Authorization header using the Basic scheme",
@@ -386,7 +386,7 @@ async def tc_a_06_cs(ctx: CaseContext) -> None:
     title="TLS - Client-side certificate - valid certificate",
     part6=f"{DOC} Table 5, TC_A_07_CS",
     purpose="A security profile 3 charge point presents a client certificate the CSMS accepts.",
-    requirements="A00.FR.401, A00.FR.402, A00.FR.415, A00.FR.416, A00.FR.422, A00.FR.502, A00.FR.503",
+    requirements="A00.FR.401, A00.FR.402, A00.FR.415, A00.FR.416, A00.FR.422, A00.FR.502, A00.FR.503, A00.FR.507, A00.FR.508, A00.FR.511",
     preconditions="security profile 3, a ChargingStationCertificate installed",
     assertions=(
         "the TLS handshake completes with a client certificate presented",
@@ -778,7 +778,7 @@ async def tc_a_14_cs(ctx: CaseContext) -> None:
     title="Update Charging Station Certificate by request of CSMS - SignCertificateRequest Rejected",
     part6=f"{DOC} Table 10, TC_A_15_CS",
     purpose="When the CSMS rejects the CSR the charge point stops asking for a certificate.",
-    requirements="N/a (the document lists none for this case)",
+    requirements="N/a",
     preconditions="security profile 3",
     assertions=(
         "TriggerMessageResponse.status is Accepted",

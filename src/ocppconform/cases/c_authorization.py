@@ -90,7 +90,7 @@ def _auth_case(case_id, table, title, purpose, requirements, assertions, fault, 
 
 @_auth_case(
     "TC_C_02_CS", "Table 56", "Local start transaction - Authorization Invalid/Unknown",
-    "An invalid idToken starts nothing.", "C01.FR.02, C01.FR.03",
+    "An invalid idToken starts nothing.", "C01.FR.02, C06.FR.02",
     ("the AuthorizeRequest carries the presented idToken", "no TransactionEventRequest follows the refused authorization"),
     FaultSpec(
         name="authorize_accepts_invalid",
@@ -107,7 +107,7 @@ async def tc_c_02_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_05_CS", "Table 57", "Local start transaction - Authorization invalid - Cable lock",
-    "An invalid idToken with a locked cable starts nothing.", "C01.FR.02, C01.FR.03",
+    "An invalid idToken with a locked cable starts nothing.", "C01.FR.02, C06.FR.02",
     ("the AuthorizeRequest carries the presented idToken", "no TransactionEventRequest follows the refused authorization"),
     FaultSpec(
         name="authorize_accepts_invalid_with_cable_lock",
@@ -202,7 +202,7 @@ async def tc_c_56_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_04_CS", "Table 58", "Local Stop Transaction - Different idToken",
-    "A different valid idToken does not stop someone else's transaction.", "C01.FR.04",
+    "A different valid idToken does not stop someone else's transaction.", "N/a",
     ("the different idToken is authorized", "the running transaction is not stopped by it"),
     FaultSpec(
         name="stop_on_any_token",
@@ -248,7 +248,7 @@ async def tc_c_04_cs(ctx: CaseContext) -> None:
 # ---------------------------------------------------------------------------
 @_auth_case(
     "TC_C_08_CS", "Table 61", "Authorization through authorization cache - Accepted",
-    "A token in the cache is accepted without asking the CSMS.", "C11.FR.02, C11.FR.03",
+    "A token in the cache is accepted without asking the CSMS.", "C12.FR.02, C12.FR.04",
     ("no AuthorizeRequest is sent for a cached token", "a TransactionEventRequest starts the transaction", "energy transfer starts"),
     FaultSpec(
         name="cache_ignored",
@@ -281,7 +281,7 @@ async def tc_c_08_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_09_CS", "Table 62", "Authorization through authorization cache - Invalid & Not Accepted",
-    "A cached invalid token is still refused by the CSMS and starts nothing.", "C11.FR.02",
+    "A cached invalid token is still refused by the CSMS and starts nothing.", "C12.FR.05, C10.FR.03",
     ("an AuthorizeRequest is sent for the cached invalid token", "no TransactionEventRequest follows"),
     FaultSpec(
         name="cache_skips_authorize_for_invalid",
@@ -300,7 +300,7 @@ async def tc_c_09_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_10_CS", "Table 63", "Authorization through authorization cache - Blocked",
-    "A cached blocked token is refused and starts nothing.", "C11.FR.02",
+    "A cached blocked token is refused and starts nothing.", "C12.FR.05, C10.FR.03",
     ("an AuthorizeRequest is sent for the cached blocked token", "no TransactionEventRequest follows"),
     FaultSpec(
         name="cache_skips_authorize_for_blocked",
@@ -319,7 +319,7 @@ async def tc_c_10_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_11_CS", "Table 64", "Authorization through authorization cache - Expired",
-    "A cache entry past its expiry is not used.", "C11.FR.02, C11.FR.05",
+    "A cache entry past its expiry is not used.", "C12.FR.05, C10.FR.03",
     ("an AuthorizeRequest is sent for the expired cache entry",),
     FaultSpec(
         name="cache_serves_expired_entry",
@@ -341,7 +341,7 @@ async def tc_c_11_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_12_CS", "Table 65", "Authorization through authorization cache - Invalid & Accepted",
-    "A cached invalid token the CSMS now accepts starts the transaction.", "C11.FR.02",
+    "A cached invalid token the CSMS now accepts starts the transaction.", "C12.FR.05, C10.FR.03",
     ("the CSMS accepts the token", "the transaction starts"),
     FaultSpec(
         name="csms_accepted_ignored",
@@ -381,7 +381,7 @@ async def tc_c_12_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_13_CS", "Table 66", "Authorization through authorization cache - Accepted but cable not connected yet",
-    "A cached token is accepted before the cable is in, and the transaction waits for it.", "C11.FR.02",
+    "A cached token is accepted before the cable is in, and the transaction waits for it.", "C12.FR.02, C12.FR.04",
     ("a TransactionEventRequest with triggerReason Authorized is sent", "the transaction starts before the cable is plugged"),
     FaultSpec(
         name="no_event_before_cable",
@@ -415,7 +415,7 @@ async def tc_c_13_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_57_CS", "Table 71", "Authorization through authorization cache - AuthCacheDisablePostAuthorize",
-    "With DisablePostAuthorize a cached invalid token is refused without asking the CSMS.", "C11.FR.06",
+    "With DisablePostAuthorize a cached invalid token is refused without asking the CSMS.", "C12.FR.05, C10.FR.03",
     ("no AuthorizeRequest is sent", "the authorization is refused"),
     FaultSpec(
         name="post_authorize_disable_ignored",
@@ -465,7 +465,7 @@ async def tc_c_57_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_32_CS", "Table 72", "Store Authorization Data in the Authorization Cache - Persistent over reboot",
-    "A cache entry survives a reboot and still authorizes locally.", "C11.FR.01",
+    "A cache entry survives a reboot and still authorizes locally.", "C10.FR.02",
     ("the cached token authorizes after a reboot", "no AuthorizeRequest is sent"),
     FaultSpec(
         name="cache_lost_on_reboot",
@@ -491,7 +491,7 @@ async def tc_c_32_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_33_CS", "Table 73", "Store Authorization Data in the Authorization Cache - Update on AuthorizeResponse",
-    "An accepted AuthorizeResponse fills the cache, so the next presentation is local.", "C11.FR.01",
+    "An accepted AuthorizeResponse fills the cache, so the next presentation is local.", "C10.FR.04, C12.FR.06",
     ("the first presentation asks the CSMS", "the second presentation does not"),
     FaultSpec(
         name="cache_not_updated_from_authorize",
@@ -529,7 +529,7 @@ async def tc_c_33_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_34_CS", "Table 74", "Store Authorization Data in the Authorization Cache - Update on TransactionResponse",
-    "A TransactionEventResponse that rejects the token updates the cache.", "C11.FR.01",
+    "A TransactionEventResponse that rejects the token updates the cache.", "C10.FR.05, C12.FR.06",
     ("the first presentation starts from the cache", "after the CSMS rejects it, the next presentation asks the CSMS"),
     FaultSpec(
         name="cache_not_updated_from_tx_response",
@@ -585,7 +585,7 @@ async def tc_c_34_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_36_CS", "Table 75", "Store Authorization Data in the Authorization Cache - LocalPreAuthorize = false",
-    "With LocalPreAuthorize false the cache is not consulted before the CSMS.", "C11.FR.03",
+    "With LocalPreAuthorize false the cache is not consulted before the CSMS.", "C10.FR.11",
     ("an AuthorizeRequest is sent for a cached token",),
     FaultSpec(
         name="preauthorize_ignored",
@@ -610,7 +610,7 @@ async def tc_c_36_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_37_CS", "Table 76", "Clear Authorization Data in Authorization Cache - Accepted",
-    "ClearCache empties the cache, so the next presentation asks the CSMS.", "C11.FR.07",
+    "ClearCache empties the cache, so the next presentation asks the CSMS.", "C11.FR.01, C11.FR.02, C11.FR.03",
     ("ClearCacheResponse status is Accepted", "the next presentation sends an AuthorizeRequest"),
     FaultSpec(
         name="clear_cache_keeps_entries",
@@ -637,7 +637,7 @@ async def tc_c_37_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_38_CS", "Table 77", "Clear Authorization Data in Authorization Cache - Rejected",
-    "ClearCache is refused when caching is disabled.", "C11.FR.07",
+    "ClearCache is refused when caching is disabled.", "C11.FR.01, C11.FR.02, C11.FR.04",
     ("ClearCacheResponse status is Rejected",),
     FaultSpec(
         name="clear_cache_accepted_when_disabled",
@@ -687,7 +687,7 @@ async def _group_stop(ctx: CaseContext, *, cached: bool, label: str) -> None:
 
 @_auth_case(
     "TC_C_39_CS", "Table 78", "Authorization by GroupId - Success",
-    "A second idToken in the same group may stop the session.", "C04.FR.01",
+    "A second idToken in the same group may stop the session.", "C09.FR.02, C09.FR.03, C09.FR.05",
     ("the first token starts the transaction", "the second token in the group stops it"),
     FaultSpec(
         name="group_id_ignored",
@@ -705,7 +705,7 @@ async def tc_c_39_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_41_CS", "Table 79", "Authorization by GroupId - Success with Authorization Cache",
-    "Two cached tokens of one group: the second stops the session.", "C04.FR.01, C11.FR.02",
+    "Two cached tokens of one group: the second stops the session.", "C09.FR.02, C09.FR.03, C09.FR.07",
     ("both presentations are served from the cache", "the second token stops the transaction"),
     FaultSpec(
         name="cached_group_id_ignored",
@@ -724,7 +724,7 @@ async def tc_c_41_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_42_CS", "Table 80", "Authorization by GroupId - Not stopped by GroupId",
-    "An invalid token in the group does not stop the session.", "C04.FR.01",
+    "An invalid token in the group does not stop the session.", "C09.FR.11",
     ("the invalid group token is refused", "the transaction keeps running"),
     FaultSpec(
         name="invalid_group_token_stops",
@@ -762,7 +762,7 @@ async def tc_c_42_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_44_CS", "Table 81", "Authorization by GroupId - Invalid status with Authorization Cache",
-    "A cached invalid token is still refused and does not stop the session.", "C04.FR.01, C11.FR.02",
+    "A cached invalid token is still refused and does not stop the session.", "C09.FR.02, C09.FR.03, C09.FR.07",
     ("an AuthorizeRequest is sent for the cached invalid token", "the transaction keeps running"),
     FaultSpec(
         name="cached_invalid_group_stops",
@@ -796,7 +796,7 @@ async def tc_c_44_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_45_CS", "Table 82", "Authorization by GroupId - Master pass - Not able to start transaction",
-    "The master pass authorizes but never starts a transaction.", "C04.FR.02",
+    "The master pass authorizes but never starts a transaction.", "C16.FR.03",
     (
         "the station takes the master pass group idToken from the AuthorizeResponse",
         "no transaction starts on the master pass",
@@ -848,7 +848,7 @@ async def _master_pass_stops(ctx: CaseContext, *, evse: int | None, label: str) 
 
 @_auth_case(
     "TC_C_47_CS", "Table 84", "Stop Transaction with a Master Pass - All transactions",
-    "The master pass stops every transaction.", "C04.FR.02",
+    "The master pass stops every transaction.", "C16.FR.01",
     ("every transaction ends with stoppedReason MasterPass", "both EVSEs are free again"),
     FaultSpec(
         name="master_pass_wrong_reason",
@@ -913,7 +913,7 @@ async def tc_c_47_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_48_CS", "Table 85", "Stop Transaction with a Master Pass - Specific transaction",
-    "The master pass stops only the selected transaction.", "C04.FR.02",
+    "The master pass stops only the selected transaction.", "C16.FR.01",
     ("the selected transaction ends with stoppedReason MasterPass", "the other EVSE keeps charging"),
     FaultSpec(
         name="master_pass_stops_all_evse",
@@ -951,7 +951,7 @@ async def tc_c_48_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_49_CS", "Table 86", "Stop Transaction with a Master Pass - Without UI",
-    "Without a UI the master pass stops every transaction.", "C04.FR.02",
+    "Without a UI the master pass stops every transaction.", "C16.FR.02",
     ("every transaction ends with stoppedReason MasterPass",),
     FaultSpec(
         name="master_pass_no_stop",
@@ -998,7 +998,7 @@ async def tc_c_49_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_46_CS", "Table 83", "Store Authorization Data in the Authorization Cache - AuthCacheLifeTime",
-    "A cache entry stops being used once AuthCacheCtrlr.LifeTime has passed.", "C11.FR.05",
+    "A cache entry stops being used once AuthCacheCtrlr.LifeTime has passed.", "C10.FR.08",
     ("the cache entry is used while it is fresh", "after LifeTime it is not"),
     FaultSpec(
         name="cache_lifetime_ignored",
@@ -1303,7 +1303,7 @@ async def _offline_invalid_case(
     "TC_C_15_CS", "Table 67", "Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0",
     "With StopTxOnInvalidId false and MaxEnergyOnInvalidId set, the invalid id does not end the "
     "transaction, the flushed batch is marked offline and carries no SuspendedEVSE, and at most "
-    "MaxEnergyOnInvalidId is delivered after the invalidation.", "C11.FR.02",
+    "MaxEnergyOnInvalidId is delivered after the invalidation.", "C12.FR.02, C12.FR.04",
     ("the queued events are marked offline",
      "the queued batch reports ChargingStateChanged and neither Deauthorized nor SuspendedEVSE",
      "the transaction is still running",
@@ -1339,7 +1339,7 @@ async def tc_c_15_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_16_CS", "Table 68", "Authorization through authorization cache - StopTxOnInvalidId = true",
-    "With StopTxOnInvalidId true an invalid token ends the transaction.", "C11.FR.02",
+    "With StopTxOnInvalidId true an invalid token ends the transaction.", "C12.FR.02, C12.FR.04",
     ("the queued events are marked offline", "the transaction is deauthorized"),
     FaultSpec(
         name="no_deauthorize_after_offline_invalid",
@@ -1356,7 +1356,7 @@ async def tc_c_16_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_17_CS", "Table 69", "Authorization through authorization cache - StopTxOnInvalidId = false",
-    "Without StopTxOnInvalidId the energy flow stops but the transaction stays open.", "C11.FR.02",
+    "Without StopTxOnInvalidId the energy flow stops but the transaction stays open.", "C12.FR.02, C12.FR.04",
     ("the queued events are marked offline", "the transaction is suspended instead of ended"),
     FaultSpec(
         name="no_suspend_evse_after_offline_invalid",
@@ -1391,7 +1391,7 @@ async def tc_c_17_cs(ctx: CaseContext) -> None:
 @_auth_case(
     "TC_C_18_CS", "Table 70", "Authorization through authorization cache - StopTxOnInvalidId = true, MaxEnergyOnInvalidId > 0",
     "With both settings the transaction is deauthorized once the energy limit is reached, and "
-    "at most MaxEnergyOnInvalidId is delivered after the invalidation.", "C11.FR.02",
+    "at most MaxEnergyOnInvalidId is delivered after the invalidation.", "C12.FR.02, C12.FR.04",
     ("the queued events are marked offline", "the transaction is deauthorized",
      "the energy delivered after the invalid id is at most MaxEnergyOnInvalidId"),
     FaultSpec(
@@ -1409,7 +1409,7 @@ async def tc_c_18_cs(ctx: CaseContext) -> None:
 
 @_auth_case(
     "TC_C_26_CS", "Table 87", "Offline Authorization - Unknown Id",
-    "An unknown token used offline starts a transaction that the CSMS then calls invalid.", "C11.FR.02",
+    "An unknown token used offline starts a transaction that the CSMS then calls invalid.", "C15.FR.02, C15.FR.06, C15.FR.08, C13.FR.04",
     ("the queued events are marked offline", "one event reports chargingState SuspendedEVSE"),
     FaultSpec(
         name="offline_unknown_id_starts_charging",

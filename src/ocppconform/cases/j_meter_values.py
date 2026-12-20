@@ -181,7 +181,7 @@ ALIGNED = {"AlignedDataCtrlr.Interval": "1", "AlignedDataCtrlr.Measurands": "Ene
 @_j(
     "TC_J_01_CS", "Table 179", "Clock-aligned Meter Values - No transaction ongoing",
     "With no transaction the station still sends clock-aligned meter values and FiscalMetering events.",
-    "J01.FR.01",
+    "J01.FR.01, J01.FR.02, J01.FR.03, J01.FR.06, J01.FR.07, J01.FR.08, J01.FR.14, J01.FR.15",
     ("a MeterValuesRequest carries context Sample.Clock", "a NotifyEventRequest reports component FiscalMetering with trigger Periodic"),
     _fault("TC_J_01_CS", "no_clock_aligned_meter_values", "Sends no clock-aligned meter values when no transaction runs.",
            "a MeterValuesRequest carries context Sample.Clock"),
@@ -220,7 +220,7 @@ async def tc_j_01_cs(ctx: CaseContext) -> None:
 @_j(
     "TC_J_02_CS", "Table 180", "Clock-aligned Meter Values - Transaction ongoing",
     "Clock-aligned meter values keep arriving during a transaction.",
-    "J01.FR.01",
+    "J01.FR.01, J01.FR.02, J01.FR.03, J01.FR.06, J01.FR.07, J01.FR.08, J01.FR.14, J01.FR.15",
     ("a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction",),
     _fault("TC_J_02_CS", "clock_aligned_wrong_context", "Sends clock-aligned values with the wrong context.",
            "a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction"),
@@ -262,7 +262,7 @@ async def tc_j_02_cs(ctx: CaseContext) -> None:
 @_j(
     "TC_J_03_CS", "Table 181", "Clock-aligned Meter Values - EventType Ended",
     "The Ended event carries clock-aligned meter values.",
-    "J01.FR.02",
+    "J01.FR.01, J01.FR.02, J01.FR.03, J01.FR.06, J01.FR.07, J01.FR.08, J01.FR.14, J01.FR.15, E06.FR.11, E06.FR.17, E07.FR.08, E07.FR.13, E08.FR.09, E09.FR.05, E10.FR.04, E12.FR.07",
     ("the Ended event carries meterValue", "its sampled values have context Sample.Clock"),
     _fault("TC_J_03_CS", "ended_event_without_aligned_values", "Ends the transaction without clock-aligned meter values.",
            "the Ended event carries meterValue"),
@@ -313,7 +313,7 @@ async def tc_j_03_cs(ctx: CaseContext) -> None:
 @_j(
     "TC_J_04_CS", "Table 182", "Clock-aligned Meter Values - Signed",
     "With SignReadings the clock-aligned meter values in the Ended event are signed.",
-    "J01.FR.02",
+    "J01.FR.21",
     ("the Ended event carries meterValue", "the sampled values carry a signedMeterValue block"),
     _fault("TC_J_04_CS", "aligned_ended_values_not_signed", "Leaves the signedMeterValue out of the clock-aligned Ended values.",
            "the sampled values carry a signedMeterValue block"),
@@ -349,7 +349,7 @@ async def tc_j_04_cs(ctx: CaseContext) -> None:
 @_j(
     "TC_J_06_CS", "Table 183", "Clock-aligned Meter Values - No Meter Values during transaction",
     "With no sampled measurands configured the transaction carries no periodic values, but clock-aligned ones continue.",
-    "J01.FR.01",
+    "N/a",
     ("no TransactionEventRequest carries a Sample.Periodic meter value", "clock-aligned meter values keep arriving"),
     _fault("TC_J_06_CS", "periodic_values_without_measurands", "Sends periodic meter values although none are configured.",
            "no TransactionEventRequest carries a Sample.Periodic meter value"),
@@ -383,7 +383,7 @@ async def tc_j_06_cs(ctx: CaseContext) -> None:
 @_j(
     "TC_J_07_CS", "Table 184", "Sampled Meter Values - EventType Started - EVSE known",
     "The Started event carries the Transaction.Begin meter values.",
-    "J02.FR.01",
+    "J02.FR.01, J02.FR.02, J02.FR.03, J02.FR.04, J02.FR.10, E01.FR.09, E02.FR.09, E03.FR.07, E04.FR.05, E05.FR.05",
     ("the Started event carries meterValue", "its sampled values have context Transaction.Begin"),
     _fault("TC_J_07_CS", "started_without_begin_values", "Starts the transaction without Transaction.Begin meter values.",
            "the Started event carries meterValue"),
@@ -406,7 +406,7 @@ async def tc_j_07_cs(ctx: CaseContext) -> None:
 @_j(
     "TC_J_08_CS", "Table 185", "Sampled Meter Values - Context Transaction.Begin - EVSE not known",
     "A transaction the station starts without being told its EVSE reports the Transaction.Begin values on the event that names the EVSE.",
-    "J02.FR.01",
+    "J02.FR.01, J02.FR.02, J02.FR.03, J02.FR.04, J02.FR.10, E01.FR.17, E03.FR.11, E04.FR.11, E05.FR.08",
     ("the Updated event carries meterValue with context Transaction.Begin",),
     _fault("TC_J_08_CS", "cable_started_without_begin_values",
            "Starts a transaction without an EVSE and never reports the Transaction.Begin values.",
@@ -457,7 +457,7 @@ async def tc_j_08_cs(ctx: CaseContext) -> None:
 @_j(
     "TC_J_09_CS", "Table 186", "Sampled Meter Values - EventType Updated",
     "Periodic meter values arrive on the transaction with triggerReason MeterValuePeriodic.",
-    "J02.FR.02",
+    "J02.FR.01, J02.FR.02, J02.FR.03, J02.FR.04, J02.FR.10, J02.FR.11, J02.FR.14, E02.FR.10, E02.FR.11, E03.FR.08, E03.FR.09, E04.FR.06, E04.FR.09, E11.FR.03, E11.FR.06, E12.FR.03, E12.FR.06",
     ("an Updated event has triggerReason MeterValuePeriodic", "its sampled values have context Sample.Periodic"),
     _fault("TC_J_09_CS", "periodic_values_wrong_trigger", "Reports periodic meter values with the wrong triggerReason.",
            "an Updated event has triggerReason MeterValuePeriodic"),
@@ -491,7 +491,7 @@ async def _sampled_ended(ctx: CaseContext) -> dict:
 @_j(
     "TC_J_10_CS", "Table 187", "Sampled Meter Values - EventType Ended",
     "The Ended event carries Transaction.End meter values.",
-    "J02.FR.03",
+    "J02.FR.01, J02.FR.02, J02.FR.03, J02.FR.04, J02.FR.10, E06.FR.11, E06.FR.17, E07.FR.08, E07.FR.13, E08.FR.09, E09.FR.05, E10.FR.04, E12.FR.07",
     ("the Ended event carries meterValue", "one sampled value has context Transaction.End"),
     _fault("TC_J_10_CS", "ended_without_sampled_values", "Ends the transaction without Transaction.End meter values.",
            "one sampled value has context Transaction.End"),
@@ -514,7 +514,7 @@ async def tc_j_10_cs(ctx: CaseContext) -> None:
 @_j(
     "TC_J_11_CS", "Table 188", "Sampled Meter Values - Signed",
     "With SignReadings the sampled Transaction.End meter values are signed.",
-    "J02.FR.03",
+    "J02.FR.21",
     ("the Ended event carries meterValue", "the sampled values carry a signedMeterValue block"),
     _fault("TC_J_11_CS", "sampled_ended_values_not_signed", "Leaves the signedMeterValue out of the sampled Ended values.",
            "the sampled values carry a signedMeterValue block"),

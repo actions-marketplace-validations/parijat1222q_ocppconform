@@ -24,7 +24,7 @@ DOC = "Part 6 (2023-06-30)"
     title="Remote start transaction with charging profile - Ignore chargingProfile",
     part6=f"{DOC} Table 189, TC_K_38_CS",
     purpose="A remote start that carries a TxProfile is accepted, authorized and reported as a remote start.",
-    requirements="K01.FR.01",
+    requirements="F01.FR.12",
     preconditions="State is EVConnectedPreSession",
     assertions=(
         "RequestStartTransactionResponse status is Accepted",

@@ -85,7 +85,7 @@ def _fault(case_id: str, name: str, description: str, check: str) -> FaultSpec:
 @_e(
     "TC_E_01_CS", "Table 89", "Start transaction options - PowerPathClosed",
     "With TxStartPoint PowerPathClosed the transaction starts when the power path closes.",
-    "E01.FR.01",
+    "E01.FR.05, E01.FR.07, E01.FR.10, E01.FR.15, E01.FR.16",
     ("a TransactionEventRequest with eventType Started is sent", "its triggerReason is CablePluggedIn"),
     _fault("TC_E_01_CS", "start_on_power_path_closed_ignored", "Starts the transaction before the power path closes.",
            "its triggerReason is CablePluggedIn"),
@@ -114,7 +114,7 @@ async def tc_e_01_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_02_CS", "Table 90", "Start transaction options - EnergyTransfer",
     "With TxStartPoint EnergyTransfer the transaction starts when energy flows.",
-    "E01.FR.01",
+    "E01.FR.06, E01.FR.07, E01.FR.10, E01.FR.15, E01.FR.16",
     ("a TransactionEventRequest with eventType Started is sent", "transactionInfo.chargingState is Charging",
      "idToken is the configured valid idToken", "evse and evse.connectorId are provided"),
     _fault("TC_E_02_CS", "start_on_energy_transfer_ignored", "Never starts the transaction when energy transfer begins.",
@@ -146,7 +146,7 @@ async def tc_e_02_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_09_CS", "Table 91", "Start transaction options - EVConnected",
     "With TxStartPoint EVConnected the transaction starts when the cable is plugged in.",
-    "E01.FR.01",
+    "E01.FR.02, E01.FR.07, E01.FR.10, E01.FR.15, E01.FR.16",
     ("a TransactionEventRequest with eventType Started is sent", "its triggerReason is CablePluggedIn",
      "transactionInfo.chargingState is EVConnected"),
     _fault("TC_E_09_CS", "start_on_ev_connected_ignored", "Never starts the transaction when the cable is plugged in.",
@@ -178,7 +178,7 @@ async def tc_e_09_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_10_CS", "Table 92", "Start transaction options - Authorized - Local",
     "With TxStartPoint Authorized presenting a valid idToken starts the transaction.",
-    "E01.FR.01",
+    "E01.FR.03, E01.FR.07, E01.FR.10, E01.FR.15, E01.FR.16, C01.FR.02, C02.FR.01, C06.FR.02",
     ("an AuthorizeRequest carries the valid idToken", "the Started event has triggerReason Authorized",
      "the Started event carries the idToken"),
     _fault("TC_E_10_CS", "start_on_local_authorize_ignored", "Does not start the transaction when a local authorization is accepted.",
@@ -202,7 +202,7 @@ async def tc_e_10_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_13_CS", "Table 93", "Start transaction options - Authorized - Remote",
     "A RequestStartTransaction starts the transaction with triggerReason RemoteStart.",
-    "E01.FR.01",
+    "E01.FR.03, F01.FR.03, F01.FR.04, F01.FR.06, F01.FR.19, F02.FR.01",
     ("RequestStartTransactionResponse status is Accepted", "the Started event has triggerReason RemoteStart",
      "transactionInfo.remoteStartId is present"),
     _fault("TC_E_13_CS", "remote_start_wrong_trigger", "Reports a remote start with triggerReason Authorized.",
@@ -230,7 +230,7 @@ async def tc_e_13_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_11_CS", "Table 94", "Start transaction options - DataSigned",
     "With TxStartPoint DataSigned a signed meter value starts the transaction.",
-    "E01.FR.01",
+    "E01.FR.04, E01.FR.07, E01.FR.10, E01.FR.15, E01.FR.16",
     ("the Started event has triggerReason SignedDataReceived", "it carries a signed meter value"),
     _fault("TC_E_11_CS", "start_on_signed_data_ignored", "Never starts the transaction when signed data arrives.",
            "the Started event has triggerReason SignedDataReceived"),
@@ -266,7 +266,7 @@ async def tc_e_11_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_12_CS", "Table 95", "Start transaction options - ParkingBayOccupied",
     "With TxStartPoint ParkingBayOccupancy driving into the bay starts the transaction.",
-    "E01.FR.01",
+    "E01.FR.01, E01.FR.07, E01.FR.10, E01.FR.15, E01.FR.16",
     ("a TransactionEventRequest with eventType Started is sent", "its triggerReason is EVDetected"),
     _fault("TC_E_12_CS", "start_on_parking_bay_ignored", "Never starts the transaction when the EV enters the bay.",
            "its triggerReason is EVDetected"),
@@ -338,7 +338,7 @@ def _check_ended(ctx, *, trigger: str, stopped_reason: str | tuple[str, ...] | N
 @_e(
     "TC_E_03_CS", "Table 99", "Local start transaction - Cable plugin first - Success",
     "Cable first: authorization then energy transfer start the session.",
-    "E02.FR.01",
+    "E02.FR.01, E02.FR.05, E02.FR.06, E02.FR.07, E02.FR.13, E02.FR.15, E02.FR.16, E02.FR.17, E01.FR.16, C01.FR.02, C02.FR.01, C06.FR.02",
     ("the cable is plugged before the idToken is presented", "the transaction starts and reaches chargingState Charging"),
     _fault("TC_E_03_CS", "cable_first_no_start", "Never starts the session when the cable was plugged first.",
            "the transaction reaches chargingState Charging"),
@@ -366,7 +366,7 @@ async def tc_e_03_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_04_CS", "Table 100", "Local start transaction - Authorization first - Success",
     "Authorization first: the transaction waits for the cable, then charges.",
-    "E02.FR.01",
+    "E03.FR.01, E03.FR.06, E03.FR.12, E01.FR.16, C01.FR.02, C02.FR.01, C06.FR.02",
     ("the idToken is accepted before the cable is plugged", "the session reaches chargingState Charging"),
     _fault("TC_E_04_CS", "auth_first_no_start", "Never starts the session when the idToken came first.",
            "the session reaches chargingState Charging"),
@@ -415,7 +415,7 @@ async def _authorized_local(ctx: CaseContext) -> None:
 @_e(
     "TC_E_05_CS", "Table 101", "Local start transaction - Authorization first - Cable plugin timeout",
     "Authorization first with no cable ends the transaction on the connection timeout, then a new session works.",
-    "E02.FR.02",
+    "E03.FR.01, E03.FR.05, E03.FR.06, E03.FR.12, C01.FR.02, C02.FR.01, C06.FR.02",
     ("the ended event has triggerReason EVConnectTimeout and stoppedReason Timeout", "a later session still starts and charges"),
     _fault("TC_E_05_CS", "no_ev_connect_timeout_stop", "Leaves the transaction open when the EV connection times out.",
            "triggerReason is EVConnectTimeout"),
@@ -448,7 +448,7 @@ async def tc_e_05_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_38_CS", "Table 102", "Local start transaction - EV not ready",
     "An EV that is not ready leaves the transaction in chargingState SuspendedEV.",
-    "E02.FR.01",
+    "N/a",
     ("an Updated event reports chargingState SuspendedEV",),
     _fault("TC_E_38_CS", "ev_not_ready_reports_charging", "Reports Charging although the EV is not ready.",
            "an Updated event reports chargingState SuspendedEV"),
@@ -486,7 +486,7 @@ async def tc_e_38_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_52_CS", "Table 103", "Local start transaction - Authorization first - DisableRemoteAuthorization",
     "With DisableRemoteAuthorization the station refuses locally without asking the CSMS.",
-    "E02.FR.01",
+    "C01.FR.02, C01.FR.05",
     ("no AuthorizeRequest is sent", "the authorization is refused"),
     _fault("TC_E_52_CS", "disable_remote_authorization_ignored", "Asks the CSMS although DisableRemoteAuthorization is true.",
            "no AuthorizeRequest is sent"),
@@ -518,7 +518,7 @@ async def tc_e_52_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_06_CS", "Table 104", "Local Stop Transaction - Accepted",
     "A local stop ends the transaction and frees the connector.",
-    "E04.FR.01",
+    "E07.FR.04, E06.FR.15, C01.FR.03",
     ("the Ended event has triggerReason StopAuthorized and stoppedReason Local", "the connector reports Available"),
     _fault("TC_E_06_CS", "local_stop_keeps_transaction", "Keeps the transaction open after a local stop.",
            "triggerReason is StopAuthorized"),
@@ -537,7 +537,7 @@ async def tc_e_06_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_07_CS", "Table 105", "Stop transaction options - PowerPathClosed - Local stop",
     "With TxStopPoint PowerPathClosed a local stop ends the session.",
-    "E05.FR.01",
+    "E06.FR.06, E06.FR.15",
     ("the Ended event has triggerReason StopAuthorized",),
     _fault("TC_E_07_CS", "power_path_stop_ignored", "Ignores a local stop while TxStopPoint is PowerPathClosed.",
            "triggerReason is StopAuthorized"),
@@ -554,7 +554,7 @@ async def tc_e_07_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_35_CS", "Table 106", "Stop transaction options - PowerPathClosed - Remote stop",
     "A RequestStopTransaction ends the session with stoppedReason Remote.",
-    "E05.FR.01",
+    "E06.FR.06, E06.FR.15",
     ("RequestStopTransactionResponse status is Accepted", "the Ended event has triggerReason RemoteStop and stoppedReason Remote"),
     _fault("TC_E_35_CS", "remote_stop_ignored", "Ignores a RequestStopTransaction.",
            "RequestStopTransactionResponse status is Accepted"),
@@ -589,7 +589,7 @@ async def tc_e_35_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_37_CS", "Table 107", "Stop transaction options - PowerPathClosed - EV side disconnect",
     "With StopTxOnEVSideDisconnect false an EV-side disconnect still ends the session.",
-    "E05.FR.01",
+    "E06.FR.06, E06.FR.15",
     ("the Ended event has triggerReason EVCommunicationLost, chargingState Idle and stoppedReason EVDisconnected",),
     _fault("TC_E_37_CS", "ev_side_disconnect_keeps_transaction", "Keeps the session open when the EV side disconnects.",
            "triggerReason is EVCommunicationLost"),
@@ -618,7 +618,7 @@ async def tc_e_37_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_08_CS", "Table 108", "Stop transaction options - EnergyTransfer stopped - StopAuthorized",
     "With TxStopPoint EnergyTransfer a StopAuthorized ends the session.",
-    "E05.FR.01",
+    "E06.FR.07, E06.FR.15",
     ("the Ended event has triggerReason StopAuthorized",),
     _fault("TC_E_08_CS", "energy_transfer_stop_point_ignored", "Ignores StopAuthorized while TxStopPoint is EnergyTransfer.",
            "triggerReason is StopAuthorized"),
@@ -635,7 +635,7 @@ async def tc_e_08_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_22_CS", "Table 109", "Stop transaction options - EnergyTransfer stopped - SuspendedEV",
     "With TxStopPoint EnergyTransfer the EV suspending ends or suspends the session.",
-    "E05.FR.01",
+    "E06.FR.07, E06.FR.15",
     ("an event reports chargingState SuspendedEV or stoppedReason StoppedByEV",),
     _fault("TC_E_22_CS", "suspend_ev_reports_charging", "Keeps charging when the EV suspends the energy transfer.",
            "an event reports chargingState SuspendedEV or stoppedReason StoppedByEV"),
@@ -678,7 +678,7 @@ async def tc_e_22_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_14_CS", "Table 110", "Stop transaction options - EVDisconnected - Charging Station side",
     "With TxStopPoint EVConnected unplugging ends the session and frees the connector.",
-    "E05.FR.01",
+    "E06.FR.02, E06.FR.15",
     ("the connector reports Available", "the Ended event has triggerReason EVCommunicationLost and chargingState Idle"),
     _fault("TC_E_14_CS", "ev_connected_stop_point_ignored", "Keeps the session open after the cable is removed.",
            "triggerReason is EVCommunicationLost"),
@@ -724,7 +724,7 @@ async def _ev_side_disconnect(ctx: CaseContext, *, allowed: tuple[str, ...], lab
 @_e(
     "TC_E_20_CS", "Table 111", "Stop transaction options - EVDisconnected - EV side (IEC 61851-1 EV)",
     "An EV-side disconnect ends the session with stoppedReason EVDisconnected.",
-    "E05.FR.01",
+    "E06.FR.02, E06.FR.15",
     ("the Ended event has triggerReason EVCommunicationLost, chargingState Idle and stoppedReason EVDisconnected",),
     _fault("TC_E_20_CS", "ev_side_disconnect_not_ended", "Leaves the session open on an EV-side disconnect.",
            "triggerReason is EVCommunicationLost"),
@@ -738,7 +738,7 @@ async def tc_e_20_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_54_CS", "Table 112", "Stop transaction options - EVDisconnected - EV side (other EV)",
     "An EV-side disconnect ends the session with stoppedReason StoppedByEV or EVDisconnected.",
-    "E05.FR.01",
+    "E06.FR.02, E06.FR.15",
     ("the Ended event has triggerReason EVCommunicationLost and chargingState Idle",),
     _fault("TC_E_54_CS", "ev_side_disconnect_no_reason", "Ends the session without an EV-side stoppedReason.",
            "stoppedReason is StoppedByEV or EVDisconnected"),
@@ -752,7 +752,7 @@ async def tc_e_54_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_15_CS", "Table 113", "Stop transaction options - StopAuthorized - Local",
     "With TxStopPoint Authorized a presented idToken ends the session with stoppedReason Local.",
-    "E05.FR.01",
+    "E06.FR.03, E06.FR.15",
     ("the Ended event has triggerReason StopAuthorized and stoppedReason Local",),
     _fault("TC_E_15_CS", "authorized_stop_point_ignored", "Ignores a local stop while TxStopPoint is Authorized.",
            "triggerReason is StopAuthorized"),
@@ -769,7 +769,7 @@ async def tc_e_15_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_21_CS", "Table 114", "Stop transaction options - StopAuthorized - Remote",
     "With TxStopPoint Authorized a remote stop ends the session with stoppedReason Remote.",
-    "E05.FR.01",
+    "E06.FR.03, E06.FR.15, F03.FR.09",
     ("RequestStopTransactionResponse status is Accepted", "the Ended event has triggerReason RemoteStop and stoppedReason Remote"),
     _fault("TC_E_21_CS", "authorized_remote_stop_ignored", "Ignores RequestStopTransaction while TxStopPoint is Authorized.",
            "triggerReason is RemoteStop"),
@@ -788,7 +788,7 @@ async def tc_e_21_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_19_CS", "Table 115", "Stop transaction options - ParkingBayUnoccupied",
     "With TxStopPoint ParkingBayOccupied leaving the bay ends the session.",
-    "E05.FR.01",
+    "E06.FR.01, E06.FR.15",
     ("the Ended event has triggerReason EVDeparted and stoppedReason Local",),
     _fault("TC_E_19_CS", "parking_bay_stop_point_ignored", "Keeps the session open after the EV leaves the bay.",
            "triggerReason is EVDeparted"),
@@ -806,7 +806,7 @@ async def tc_e_19_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_16_CS", "Table 96", "Stop transaction options - Deauthorized - Invalid idToken",
     "A queued offline event answered with idTokenInfo Invalid deauthorizes the transaction.",
-    "E05.FR.02",
+    "E06.FR.04, E06.FR.15, C15.FR.04",
     ("the queued event is marked offline", "the Ended event has triggerReason Deauthorized and stoppedReason DeAuthorized"),
     _fault("TC_E_16_CS", "offline_invalid_not_deauthorized", "Leaves the transaction running when the CSMS calls the token invalid.",
            "triggerReason is Deauthorized"),
@@ -847,7 +847,7 @@ async def tc_e_16_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_17_CS", "Table 97", "Stop transaction options - Deauthorized - EV side disconnect",
     "With StopTxOnEVSideDisconnect true an EV-side disconnect ends the session.",
-    "E05.FR.02",
+    "E06.FR.04, E06.FR.15",
     ("the Ended event has triggerReason EVCommunicationLost, chargingState Idle and stoppedReason EVDisconnected",),
     _fault("TC_E_17_CS", "deauthorized_disconnect_ignored", "Keeps the session open when the EV side disconnects.",
            "triggerReason is EVCommunicationLost"),
@@ -867,7 +867,7 @@ async def tc_e_17_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_39_CS", "Table 98", "Stop transaction options - Deauthorized - timeout",
     "An authorized session with no EV ends on the EV connection timeout.",
-    "E05.FR.02",
+    "E06.FR.04, E06.FR.15",
     ("the Ended event has triggerReason EVConnectTimeout and stoppedReason Timeout",),
     _fault("TC_E_39_CS", "deauthorized_timeout_ignored", "Leaves the session open after the EV connection timeout.",
            "triggerReason is EVConnectTimeout"),
@@ -972,7 +972,7 @@ async def _unlock_case(ctx: CaseContext, *, unlock: bool, label: str) -> None:
 @_e(
     "TC_E_24_CS", "Table 116", "Disconnect cable on EV-side - UnlockOnEVSideDisconnect is true",
     "With UnlockOnEVSideDisconnect the EV-side disconnect ends the session and frees the connector.",
-    "E06.FR.01",
+    "E09.FR.01, E09.FR.02, E09.FR.04",
     ("the Ended event has triggerReason EVCommunicationLost and chargingState Idle", "the connector reports Available"),
     _fault("TC_E_24_CS", "unlock_on_ev_side_disconnect_ignored", "Keeps the connector occupied after an EV-side disconnect.",
            "the connector reports Available after the cable is released"),
@@ -986,7 +986,7 @@ async def tc_e_24_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_25_CS", "Table 117", "Disconnect cable on EV-side - UnlockOnEVSideDisconnect is false",
     "Without UnlockOnEVSideDisconnect the session ends and the connector is released at the station side.",
-    "E06.FR.01",
+    "E09.FR.01, E09.FR.03, E09.FR.04",
     ("the Ended event has triggerReason EVCommunicationLost and chargingState Idle", "the connector reports Available"),
     _fault("TC_E_25_CS", "no_unlock_keeps_connector", "Keeps the connector occupied after the station side is released.",
            "the connector reports Available after the cable is released"),
@@ -1001,7 +1001,7 @@ async def tc_e_25_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_26_CS", "Table 118", "Disconnect cable on EV-side - Suspend transaction",
     "With StopTxOnEVSideDisconnect false the session is suspended and resumes when the EV returns.",
-    "E06.FR.02",
+    "E10.FR.01, E10.FR.03",
     ("the event has triggerReason EVCommunicationLost and chargingState Idle", "the connector reports Available",
      "a later event reports chargingState Charging"),
     _fault("TC_E_26_CS", "suspend_does_not_resume", "Never resumes the session when the EV reconnects.",
@@ -1046,7 +1046,7 @@ async def tc_e_26_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_27_CS", "Table 119", "Disconnect cable on EV-side - Suspend transaction - Fixed cable connection timeout",
     "A suspended session that is not resumed ends on the EV connection timeout.",
-    "E06.FR.02",
+    "E10.FR.02, E10.FR.03",
     ("the event has triggerReason EVCommunicationLost", "the session ends with triggerReason EVConnectTimeout and stoppedReason Timeout"),
     _fault("TC_E_27_CS", "suspended_session_never_times_out", "Leaves the suspended session open forever.",
            "triggerReason is EVConnectTimeout"),
@@ -1076,7 +1076,7 @@ async def tc_e_27_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_28_CS", "Table 120", "Check Transaction status - TransactionId unknown",
     "An unknown transactionId reports no ongoing transaction and no queued messages.",
-    "E07.FR.01",
+    "E14.FR.01",
     ("GetTransactionStatusResponse ongoingIndicator is false", "messagesInQueue is false"),
     _fault("TC_E_28_CS", "unknown_transaction_reported_ongoing", "Reports an unknown transaction as ongoing.",
            "ongoingIndicator is false"),
@@ -1091,7 +1091,7 @@ async def tc_e_28_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_30_CS", "Table 122", "Check Transaction status - Ongoing - without message in queue",
     "An ongoing transaction reports ongoingIndicator true and no queued messages.",
-    "E07.FR.01",
+    "E14.FR.02, E14.FR.05",
     ("ongoingIndicator is true", "messagesInQueue is false"),
     _fault("TC_E_30_CS", "ongoing_not_reported", "Reports an ongoing transaction as not ongoing.",
            "ongoingIndicator is true"),
@@ -1108,7 +1108,7 @@ async def tc_e_30_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_32_CS", "Table 124", "Check Transaction status - Ended - without message in queue",
     "An ended transaction reports ongoingIndicator false and no queued messages.",
-    "E07.FR.01",
+    "E14.FR.03, E14.FR.05",
     ("ongoingIndicator is false", "messagesInQueue is false"),
     _fault("TC_E_32_CS", "ended_reported_ongoing", "Reports an ended transaction as ongoing.",
            "ongoingIndicator is false"),
@@ -1130,7 +1130,7 @@ async def tc_e_32_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_34_CS", "Table 126", "Check Transaction status - Without transactionId - without message in queue",
     "Without a transactionId the ongoingIndicator is omitted and messagesInQueue is false.",
-    "E07.FR.02",
+    "E14.FR.06, E14.FR.08",
     ("ongoingIndicator is omitted", "messagesInQueue is false"),
     _fault("TC_E_34_CS", "no_transaction_id_reports_ongoing", "Sends an ongoingIndicator when no transactionId was given.",
            "ongoingIndicator is omitted"),
@@ -1163,7 +1163,7 @@ async def _offline_queue(ctx: CaseContext, *, stop: bool, label: str):
 @_e(
     "TC_E_29_CS", "Table 121", "Check Transaction status - Ongoing - with message in queue",
     "An ongoing transaction with queued meter values reports both flags true, then flushes them.",
-    "E07.FR.01",
+    "E14.FR.02, E14.FR.04",
     ("ongoingIndicator is true", "messagesInQueue is true", "the flushed events are marked offline and carry meterValues"),
     _fault("TC_E_29_CS", "queue_not_reported", "Reports messagesInQueue false while the queue is not empty.",
            "messagesInQueue is true"),
@@ -1198,7 +1198,7 @@ async def tc_e_29_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_31_CS", "Table 123", "Check Transaction status - Ended - with message in queue",
     "A transaction stopped offline reports ongoingIndicator false with messages still queued.",
-    "E07.FR.01",
+    "E14.FR.03, E14.FR.04",
     ("ongoingIndicator is false", "messagesInQueue is true", "an Ended event is flushed with offline true"),
     _fault("TC_E_31_CS", "ended_queue_not_reported", "Reports messagesInQueue false although the stop is still queued.",
            "messagesInQueue is true"),
@@ -1294,7 +1294,7 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_33_CS", "Table 125", "Check Transaction status - Without transactionId - with message in queue",
     "Without a transactionId a non-empty queue reports messagesInQueue true and no ongoingIndicator.",
-    "E07.FR.02",
+    "E14.FR.06, E14.FR.07",
     ("ongoingIndicator is omitted", "messagesInQueue is true"),
     _fault("TC_E_33_CS", "no_transaction_id_queue_not_reported", "Reports messagesInQueue false while the queue is not empty.",
            "messagesInQueue is true"),
@@ -1425,7 +1425,7 @@ async def _retry_run(ctx: CaseContext, *, mode: str, attempts: int, succeed_on: 
     "TC_E_41_CS", "Table 128", "Retry sending transaction message when failed - Max retry count reached",
     "An unanswered TransactionEvent is retried MessageAttemptsTransactionEvent times, then dropped."
     " The retry interval is configured too, so the pacing the count is measured against is the case's own rather than whatever the station arrived with.",
-    "E08.FR.01",
+    "E13.FR.01, E13.FR.02, E13.FR.03, E13.FR.04",
     ("the station sends the message 3 time(s)",),
     _fault("TC_E_41_CS", "no_transaction_retry", "Sends a TransactionEvent only once.",
            "the station sends the message 3 time(s)"),
@@ -1456,7 +1456,7 @@ async def tc_e_41_cs(ctx: CaseContext) -> None:
     "TC_E_50_CS", "Table 129", "Retry sending transaction message when failed - Max retry count reached - CallError",
     "A TransactionEvent answered with a CallError is retried, then dropped."
     " The retry interval is configured too, so the pacing the count is measured against is the case's own rather than whatever the station arrived with.",
-    "E08.FR.01",
+    "E13.FR.01, E13.FR.02, E13.FR.03, E13.FR.04",
     ("the station sends the message 3 time(s)",),
     _fault("TC_E_50_CS", "no_transaction_retry_on_call_error", "Gives up on a CallError without retrying.",
            "the station sends the message 3 time(s)"),
@@ -1489,7 +1489,7 @@ async def tc_e_50_cs(ctx: CaseContext) -> None:
     "TC_E_42_CS", "Table 130", "Retry sending transaction message when failed - Success before the max retry count",
     "A TransactionEvent answered on the second attempt is not retried further."
     " The retry interval is configured too, so the pacing the count is measured against is the case's own rather than whatever the station arrived with.",
-    "E08.FR.01",
+    "E13.FR.01, E13.FR.02, E13.FR.03",
     ("the station stops after 2 transmission(s)",),
     _fault("TC_E_42_CS", "retry_ignores_success", "Keeps retrying a TransactionEvent that was already answered.",
            "the station stops after 2 transmission(s)"),
@@ -1520,7 +1520,7 @@ async def tc_e_42_cs(ctx: CaseContext) -> None:
     "TC_E_51_CS", "Table 131", "Retry sending transaction message when failed - Success before the max retry count - CallError",
     "A TransactionEvent answered with a CallError once, then accepted, is not retried further."
     " The retry interval is configured too, so the pacing the count is measured against is the case's own rather than whatever the station arrived with.",
-    "E08.FR.01",
+    "E13.FR.01, E13.FR.02, E13.FR.03",
     ("the station stops after 2 transmission(s)",),
     _fault("TC_E_51_CS", "call_error_retry_ignores_success", "Keeps retrying after the message was accepted.",
            "the station stops after 2 transmission(s)"),
@@ -1579,7 +1579,7 @@ def _offline_batch(window: list[dict]) -> list[dict]:
 @_e(
     "TC_E_40_CS", "Table 127", "Offline Behaviour - Connection loss during transaction",
     "Events produced during a connection loss are queued, then sent with offline true and their meter values.",
-    "E09.FR.01",
+    "E11.FR.01, E11.FR.02, E11.FR.06",
     ("the flushed batch is not empty", "every event in the flushed batch is marked offline",
      "every event in the flushed batch is Updated", "every event in the flushed batch carries meterValues"),
     _fault("TC_E_40_CS", "offline_events_not_queued", "Drops the events produced while the connection was down.",
@@ -1619,7 +1619,7 @@ async def tc_e_40_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_43_CS", "Table 132", "Offline Behaviour - Transaction during offline period",
     "A whole transaction that happens offline is queued and flushed with offline true.",
-    "E09.FR.01",
+    "E12.FR.01, E12.FR.02, E12.FR.06",
     ("every flushed event is marked offline", "a Started and an Ended event are among them"),
     _fault("TC_E_43_CS", "offline_transaction_not_queued", "Loses a transaction that happened entirely offline.",
            "a Started and an Ended event are among them"),
@@ -1704,7 +1704,7 @@ async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> No
 @_e(
     "TC_E_44_CS", "Table 133", "Offline Behaviour - Stop transaction during offline period",
     "A stop that happens offline is queued and flushed with offline true.",
-    "E09.FR.01",
+    "E08.FR.01, E08.FR.04, E08.FR.05, E08.FR.06, E08.FR.07, E08.FR.08",
     ("every flushed event is marked offline", "an Ended event is among them"),
     _fault("TC_E_44_CS", "offline_stop_not_queued", "Loses the stop that happened offline.",
            "an Ended event is among them"),
@@ -1719,7 +1719,7 @@ async def tc_e_44_cs(ctx: CaseContext) -> None:
 @_e(
     "TC_E_45_CS", "Table 134", "Offline Behaviour - Stop transaction during offline period - Same GroupId",
     "A stop made with another idToken of the same group, while offline, is queued with offline true.",
-    "E09.FR.01",
+    "E08.FR.02, E08.FR.04, E08.FR.05, E08.FR.06, E08.FR.07, E08.FR.08",
     ("every flushed event is marked offline", "an Ended event is among them"),
     _fault("TC_E_45_CS", "offline_group_stop_not_queued", "Loses an offline stop made with a group idToken.",
            "an Ended event is among them"),

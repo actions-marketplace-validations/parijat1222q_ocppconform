@@ -84,7 +84,7 @@ async def _change(ctx: CaseContext, status: str, *, evse: dict | None = None) ->
 @_g(
     "TC_G_01_CS", "Table 159", "Connector status Notification - Available to Occupied",
     "Plugging in reports the connector Occupied.",
-    "G01.FR.01",
+    "G01.FR.01, N07.FR.19",
     ("StatusNotificationRequest reports Occupied", "NotifyEventRequest reports AvailabilityState Occupied"),
     _fault("TC_G_01_CS", "occupied_not_reported", "Keeps reporting Available after the cable is plugged in.",
            "StatusNotificationRequest reports Occupied"),
@@ -108,7 +108,7 @@ async def tc_g_01_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_02_CS", "Table 160", "Connector status Notification - Occupied to Available",
     "Unplugging reports the connector Available again.",
-    "G01.FR.01",
+    "G01.FR.01, N07.FR.19",
     ("StatusNotificationRequest reports Available", "NotifyEventRequest reports AvailabilityState Available"),
     _fault("TC_G_02_CS", "available_not_reported", "Keeps reporting Occupied after the cable is removed.",
            "StatusNotificationRequest reports Available"),
@@ -150,7 +150,7 @@ async def _operative(ctx: CaseContext, *, evse: dict | None, label: str) -> int:
 @_g(
     "TC_G_03_CS", "Table 161", "Change Availability EVSE - Operative to inoperative",
     "Making an EVSE inoperative reports every connector of that EVSE Unavailable.",
-    "G02.FR.01",
+    "G03.FR.01, G03.FR.02, G03.FR.04, G03.FR.06",
     ("ChangeAvailabilityResponse status is Accepted", "every connector of that EVSE reports Unavailable"),
     _fault("TC_G_03_CS", "evse_inoperative_not_reported", "Leaves the connectors of the EVSE Available.",
            "every connector of that EVSE reports Unavailable"),
@@ -170,7 +170,7 @@ async def tc_g_03_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_04_CS", "Table 162", "Change Availability EVSE - Inoperative to operative",
     "Making an EVSE operative again reports its connectors Available.",
-    "G02.FR.01",
+    "G03.FR.01, G03.FR.02, G03.FR.04, G03.FR.07",
     ("ChangeAvailabilityResponse status is Accepted", "every connector of that EVSE reports Available"),
     _fault("TC_G_04_CS", "evse_operative_not_reported", "Leaves the connectors Unavailable.",
            "every connector of that EVSE reports Available"),
@@ -192,7 +192,7 @@ async def tc_g_04_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_05_CS", "Table 163", "Change Availability Charging Station - Operative to inoperative",
     "Making the whole station inoperative reports every connector Unavailable.",
-    "G02.FR.01",
+    "G04.FR.01, G04.FR.02, G04.FR.03, G04.FR.05, G04.FR.07",
     ("ChangeAvailabilityResponse status is Accepted", "every connector reports Unavailable"),
     _fault("TC_G_05_CS", "station_inoperative_not_reported", "Leaves connectors Available after the station was made inoperative.",
            "every connector reports Unavailable"),
@@ -212,7 +212,7 @@ async def tc_g_05_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_06_CS", "Table 164", "Change Availability Charging Station - Inoperative to operative",
     "Making the station operative again reports every connector Available.",
-    "G02.FR.01",
+    "G04.FR.01, G04.FR.02, G04.FR.03, G04.FR.05, G04.FR.08",
     ("ChangeAvailabilityResponse status is Accepted", "every connector reports Available"),
     _fault("TC_G_06_CS", "station_operative_not_reported", "Leaves connectors Unavailable after the station was made operative.",
            "every connector reports Available"),
@@ -234,7 +234,7 @@ async def tc_g_06_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_07_CS", "Table 165", "Change Availability Connector - Operative to inoperative",
     "Making one connector inoperative reports that connector Unavailable.",
-    "G02.FR.01",
+    "G03.FR.01, G03.FR.02, G03.FR.04, G03.FR.06",
     ("ChangeAvailabilityResponse status is Accepted", "that connector reports Unavailable"),
     _fault("TC_G_07_CS", "connector_inoperative_not_reported", "Leaves the connector Available.",
            "that connector reports Unavailable"),
@@ -254,7 +254,7 @@ async def tc_g_07_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_08_CS", "Table 166", "Change Availability Connector - Inoperative to operative",
     "Making one connector operative again reports it Available.",
-    "G02.FR.01",
+    "G03.FR.01, G03.FR.02, G03.FR.04, G03.FR.07",
     ("ChangeAvailabilityResponse status is Accepted", "that connector reports Available"),
     _fault("TC_G_08_CS", "connector_operative_not_reported", "Leaves the connector Unavailable.",
            "that connector reports Available"),
@@ -272,7 +272,7 @@ async def tc_g_08_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_09_CS", "Table 167", "Change Availability EVSE - Operative to operative",
     "An EVSE that is already operative is answered Accepted without a status change.",
-    "G02.FR.01",
+    "G03.FR.01, G03.FR.02, G03.FR.03, G03.FR.04",
     ("ChangeAvailabilityResponse status is Accepted", "no connector is reported Unavailable"),
     _fault("TC_G_09_CS", "operative_to_operative_reports_unavailable", "Reports a connector Unavailable although nothing changed.",
            "no connector is reported Unavailable"),
@@ -290,7 +290,7 @@ async def tc_g_09_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_10_CS", "Table 168", "Change Availability EVSE - Inoperative to inoperative",
     "An EVSE that is already inoperative stays Unavailable and is answered Accepted.",
-    "G02.FR.01",
+    "G03.FR.01, G03.FR.02, G03.FR.03, G03.FR.04",
     ("ChangeAvailabilityResponse status is Accepted", "the connectors stay Unavailable"),
     _fault("TC_G_10_CS", "inoperative_to_inoperative_reports_available", "Reports a connector Available although it stays inoperative.",
            "the connectors stay Unavailable"),
@@ -338,7 +338,7 @@ async def _scheduled_case(
 @_g(
     "TC_G_11_CS", "Table 169", "Change Availability EVSE - With ongoing transaction",
     "Making a busy EVSE inoperative is Scheduled, then applied once the transaction ends.",
-    "G02.FR.02",
+    "G03.FR.01, G03.FR.02, G03.FR.04, G03.FR.05",
     ("ChangeAvailabilityResponse status is Scheduled", "the connector is reported Unavailable once the transaction has ended"),
     _fault("TC_G_11_CS", "scheduled_evse_never_applied", "Answers Scheduled but never reports the connector Unavailable.",
            "the connector is reported Unavailable once the transaction has ended"),
@@ -390,7 +390,7 @@ async def tc_g_11_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_12_CS", "Table 170", "Change Availability Charging Station - Operative to operative",
     "An operative station answered Operative stays Available.",
-    "G02.FR.01",
+    "G04.FR.01, G04.FR.02, G04.FR.03, G04.FR.04, G04.FR.05",
     ("ChangeAvailabilityResponse status is Accepted", "no connector is reported Unavailable"),
     _fault("TC_G_12_CS", "station_operative_to_operative_unavailable", "Reports a connector Unavailable although nothing changed.",
            "no connector is reported Unavailable"),
@@ -405,7 +405,7 @@ async def tc_g_12_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_13_CS", "Table 171", "Change Availability Charging Station - Inoperative to inoperative",
     "A station that is already inoperative stays Unavailable and is answered Accepted.",
-    "G02.FR.01",
+    "G04.FR.01, G04.FR.02, G04.FR.03, G04.FR.04, G04.FR.05",
     ("ChangeAvailabilityResponse status is Accepted", "the connectors stay Unavailable"),
     _fault("TC_G_13_CS", "station_inoperative_to_inoperative_available", "Reports a connector Available although it stays inoperative.",
            "the connectors stay Unavailable"),
@@ -422,7 +422,7 @@ async def tc_g_13_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_14_CS", "Table 172", "Change Availability Charging Station - With ongoing transaction",
     "Making the whole station inoperative while busy is Scheduled, then applied.",
-    "G02.FR.02",
+    "G04.FR.01, G04.FR.02, G04.FR.03, G04.FR.05, G04.FR.06",
     ("ChangeAvailabilityResponse status is Scheduled", "the connector is reported Unavailable once the transaction has ended"),
     _fault("TC_G_14_CS", "scheduled_station_never_applied", "Answers Scheduled but never reports the connectors Unavailable.",
            "the connector is reported Unavailable once the transaction has ended"),
@@ -437,7 +437,7 @@ async def tc_g_14_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_15_CS", "Table 173", "Change Availability Connector - Operative to operative",
     "An operative connector answered Operative stays Available.",
-    "G02.FR.01",
+    "G03.FR.01, G03.FR.02, G03.FR.03, G03.FR.04",
     ("ChangeAvailabilityResponse status is Accepted", "no connector is reported Unavailable"),
     _fault("TC_G_15_CS", "connector_operative_to_operative_unavailable", "Reports the connector Unavailable although nothing changed.",
            "no connector is reported Unavailable"),
@@ -452,7 +452,7 @@ async def tc_g_15_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_16_CS", "Table 174", "Change Availability Connector - Inoperative to inoperative",
     "An inoperative connector stays Unavailable and is answered Accepted.",
-    "G02.FR.01",
+    "G03.FR.01, G03.FR.02, G03.FR.03, G03.FR.04",
     ("ChangeAvailabilityResponse status is Accepted", "the connector stays Unavailable"),
     _fault("TC_G_16_CS", "connector_inoperative_to_inoperative_available", "Reports the connector Available although it stays inoperative.",
            "the connector stays Unavailable"),
@@ -469,7 +469,7 @@ async def tc_g_16_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_17_CS", "Table 175", "Change Availability Connector - With ongoing transaction",
     "Making a busy connector inoperative is Scheduled, then applied to that connector.",
-    "G02.FR.02",
+    "G03.FR.01, G03.FR.02, G03.FR.04, G03.FR.05",
     ("ChangeAvailabilityResponse status is Scheduled", "that connector is reported Unavailable once the transaction has ended"),
     _fault("TC_G_17_CS", "scheduled_connector_never_applied", "Answers Scheduled but never reports the connector Unavailable.",
            "G17: the connector is reported Unavailable once the transaction has ended"),
@@ -518,7 +518,7 @@ async def _persist_case(ctx: CaseContext, *, evse: dict | None, label: str) -> N
 @_g(
     "TC_G_18_CS", "Table 176", "Change Availability EVSE - state persists across reboot",
     "An EVSE made inoperative is still Unavailable after a reboot.",
-    "G02.FR.03",
+    "G03.FR.08, G01.FR.01",
     ("the connectors report Unavailable again after the reboot",),
     _fault("TC_G_18_CS", "evse_unavailable_lost_on_reboot", "Forgets the inoperative EVSE across a reboot.",
            "the connectors report Unavailable again after the reboot"),
@@ -532,7 +532,7 @@ async def tc_g_18_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_19_CS", "Table 177", "Change Availability Connector - state persists across reboot",
     "A connector made inoperative is still Unavailable after a reboot.",
-    "G02.FR.03",
+    "G03.FR.08",
     ("the connectors report Unavailable again after the reboot", "the boot sends a StartupOfTheDevice or ResetOrReboot security event"),
     _fault("TC_G_19_CS", "connector_unavailable_lost_on_reboot", "Forgets the inoperative connector across a reboot.",
            "the connectors report Unavailable again after the reboot"),
@@ -559,7 +559,7 @@ async def tc_g_19_cs(ctx: CaseContext) -> None:
 @_g(
     "TC_G_21_CS", "Table 178", "Change Availability Charging Station - state persists across reboot",
     "A station made inoperative is still Unavailable after a reboot.",
-    "G02.FR.03",
+    "G04.FR.09",
     ("the connectors report Unavailable again after the reboot",),
     _fault("TC_G_21_CS", "station_unavailable_lost_on_reboot", "Forgets the inoperative station across a reboot.",
            "the connectors report Unavailable again after the reboot"),

@@ -17,7 +17,7 @@ DOC = "Part 6 (2023-06-30)"
     title="Data Transfer to the Charging Station - Unknown VendorId / Unknown MessageId",
     part6=f"{DOC} Table 229, TC_P_01_CS",
     purpose="A vendor the station does not implement is refused with one of the Unknown/Rejected statuses.",
-    requirements="P01.FR.01",
+    requirements="P01.FR.05, P01.FR.06",
     assertions=("DataTransferResponse status is UnknownVendorId, UnknownMessageId or Rejected",),
     fault=FaultSpec(
         name="unknown_vendor_data_transfer_accepted",
@@ -43,7 +43,7 @@ async def tc_p_01_cs(ctx: CaseContext) -> None:
     title="CustomData - Receive custom data",
     part6=f"{DOC} Table 230, TC_P_03_CS",
     purpose="A value written with SetVariables can be read back with GetVariables.",
-    requirements="P02.FR.01",
+    requirements="N/a",
     assertions=(
         "SetVariablesResponse reports Accepted for OfflineThreshold",
         "GetVariablesResponse returns 200 for OfflineThreshold",
