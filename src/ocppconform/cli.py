@@ -29,6 +29,7 @@ from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
 from .faults import CATALOGUE, PROTOCOLS, build, names as fault_names
 from .report import (
+    red_by_obligation,
     render_fault_matrix_html,
     render_fault_matrix_markdown,
     render_html,
@@ -380,6 +381,9 @@ async def _cmd_run(args: argparse.Namespace) -> int:
     )
     if faults.enabled():
         print(f"faults: {', '.join(faults.enabled())}")
+    obligation_line = red_by_obligation(result)
+    if obligation_line:
+        print(obligation_line)
     written = _write_reports(
         result,
         Path(cfg.get("run", "out")),
@@ -548,6 +552,9 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
             f"profiles: {profile_report['mandatory_passed']}/{profile_report['mandatory_implemented']} "
             f"mandatory cases passed"
         )
+    obligation_line = red_by_obligation(result)
+    if obligation_line:
+        print(obligation_line)
 
     exit_code = 0 if red == 0 else 1
     gap = _coverage_gap(result) if args.require_coverage else []

@@ -142,6 +142,17 @@ every check with its detail, every frame). Markdown is for reading in a terminal
 a diff. HTML is self-contained, no external assets, one card per case with the
 assertions, the check table and the wire trace behind a disclosure.
 
+Every case entry also carries its Part 5 obligation: the flag that document gives the
+charging station for that case, M or C, and the profiles that give it. Part 5 has a
+second column for the CSMS, and the two disagree for some cases (TC_F_01 is C for the
+station and M for the backend), so the report prints the station's and says which role
+it is quoting. Each report counts red three ways - mandatory, conditional, and cases no
+profile lists, named rather than defaulted to mandatory - so a release gate can ask for
+no red on the mandatory list instead of no red at all, which no certified product meets.
+A case the capability declaration leaves out is printed with its flag beside the
+capability it needs, because that is what makes such a skip a condition rather than an
+omission.
+
 ## Fault injection
 
 A fault is a named, single deviation in the reference charge point plus a

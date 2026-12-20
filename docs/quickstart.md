@@ -103,7 +103,7 @@ the whole contract a pipeline needs.
 
 | Path | What it is |
 | --- | --- |
-| `reports/ci/suite.json` | every case, its assertions, the values they saw and its frames |
+| `reports/ci/suite.json` | every case, its assertions, the values they saw, its frames and its Part 5 flag |
 | `reports/ci/junit.xml` | the same run as JUnit, which every CI service renders |
 | `reports/clean/suite.html`, `reports/fault/suite.html` | a readable report per case, from the two `run` steps |
 

@@ -178,6 +178,30 @@ class SuiteResult:
         report["run_cases"] = len(self.cases)
         return report
 
+    def obligation_for(self, case_id: str) -> dict | None:
+        """This protocol's Part 5 obligation for one case, on the station's side."""
+        from . import profiles as profiles_mod
+
+        return profiles_mod.obligation(self.ocpp_version, case_id)
+
+    def obligation_map(self) -> dict[str, dict] | None:
+        """Every case in this run's Part 5 obligation, with the matrix read once."""
+        from . import profiles as profiles_mod
+
+        return profiles_mod.obligations_for(
+            self.ocpp_version, [case.case.id for case in self.cases]
+        )
+
+    def obligations(self) -> dict | None:
+        """This run's red split by obligation: mandatory, conditional, and no profile at all."""
+        from . import profiles as profiles_mod
+
+        return profiles_mod.by_obligation(
+            self.ocpp_version,
+            self.cases,
+            [str(entry.get("id") or "") for entry in self.not_run],
+        )
+
     @property
     def summary(self) -> dict:
         statuses = [c.status for c in self.cases]
@@ -264,6 +288,7 @@ class SuiteResult:
         return block
 
     def to_dict(self) -> dict:
+        obligation_map = self.obligation_map()
         return {
             "suite": {
                 "name": "ocppconform",
@@ -290,12 +315,23 @@ class SuiteResult:
             "blocks": self.blocks(),
             "coverage": self.coverage or {},
             "profiles": self.profiles(),
+            "by_obligation": self.obligations(),
             "declaration": self.declaration,
             "not_run": self.not_run,
             "performance": self.performance(),
             "firmware": self.firmware(),
-            "cases": [case.to_dict() for case in self.cases],
+            "cases": [self._case_dict(case, obligation_map) for case in self.cases],
         }
+
+    def _case_dict(self, case: CaseResult, obligation_map: dict[str, dict] | None) -> dict:
+        """One case's entry, with the Part 5 flag and profile it is reported under.
+
+        The flag is added here rather than in the case, because it is a fact about Part 5
+        and not about the case: a case does not know which certification profile owes it.
+        """
+        row = case.to_dict()
+        row["part5"] = (obligation_map or {}).get(case.case.id)
+        return row
 
 
 def _needs_csms_authorization(case: Case, base=None) -> bool:
