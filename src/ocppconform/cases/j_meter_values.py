@@ -204,6 +204,9 @@ async def tc_j_04_cs(ctx: CaseContext) -> None:
         bool(signed) and all(key in signed[0]["signedMeterValue"] for key in ("encodingMethod", "publicKey", "signedMeterData", "signingMethod")),
         f"signed={signed[0] if signed else None}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4's added post-scenario rule for this case, the same one TC_J_09_CS carries.
+        _check_no_ev_location(ctx, "J04")
 
 
 @_j(

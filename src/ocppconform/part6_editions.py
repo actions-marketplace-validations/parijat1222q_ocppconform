@@ -68,7 +68,6 @@ NOT_YET_ENCODED = frozenset(
         # TC_J_08_CS carry more than the location rule their siblings have; TC_L_13_CS also
         # needs a relaxation, because Edition 4 no longer asks for InstallRebooting.
         "TC_J_03_CS",
-        "TC_J_04_CS",
         "TC_J_07_CS",
         "TC_J_08_CS",
         "TC_J_10_CS",
