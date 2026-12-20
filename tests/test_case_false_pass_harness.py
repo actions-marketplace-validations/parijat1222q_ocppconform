@@ -418,3 +418,45 @@ class ConnectorAvailabilityIsOneStoreTest(unittest.TestCase):
             held,
             "the device model still says the connector is Available while the station reported it Unavailable",
         )
+
+
+class EveryStationMessageIsRecordedTest(unittest.TestCase):
+    """The record of what the station sent holds messages no handler was registered for.
+
+    Session.calls used to be filled by the per-action handler, so an action this CSMS had no
+    handler for - NotifyDisplayMessages, NotifyCustomerInformation - was answered without ever
+    reaching the record. Every wire-derived substitute is built on that record, so a substitute
+    reading it would have seen nothing where the station had spoken.
+    """
+
+    def test_a_message_with_no_registered_handler_still_reaches_the_record(self) -> None:
+        import asyncio
+
+        from ocppconform.config import ChargePointConfig
+        from ocppconform.cp import ReferenceChargePoint
+        from ocppconform.csms import MockCSMS
+
+        async def scenario() -> list[str]:
+            csms = MockCSMS()
+            await csms.start()
+            cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"), None)
+            try:
+                await cp.connect(csms.url + "/CP001")
+                await cp.boot("PowerUp")
+                await asyncio.sleep(0.3)
+                try:
+                    await cp._notify_display_messages(7, [{"id": 1, "priority": "NormalCycle"}])
+                except Exception:  # noqa: BLE001 - the answer is not what this test is about
+                    pass
+                await asyncio.sleep(0.2)
+                return sorted({call.action for call in csms.session.calls})
+            finally:
+                await cp.close()
+                await csms.stop()
+
+        recorded = asyncio.run(scenario())
+        self.assertIn(
+            "NotifyDisplayMessages",
+            recorded,
+            f"the station sent it and the record does not have it: {recorded}",
+        )

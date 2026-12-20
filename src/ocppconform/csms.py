@@ -180,6 +180,14 @@ class Session:
 
     def _on_frame(self, direction: str, message: rpc.Message) -> None:
         self.csms.trace.record("csms->cp" if direction == "out" else "cp->csms", message)
+        if direction != "out" and isinstance(message, rpc.Call):
+            # The record of what the station sent is what every wire-derived answer is built
+            # on, and it used to hold only the actions this CSMS had a handler for:
+            # NotifyDisplayMessages and NotifyCustomerInformation were answered without ever
+            # reaching it, so a case reading the record saw nothing where the station had
+            # spoken. The handler still records its own calls; this catches the rest.
+            if not any(existing.unique_id == message.unique_id for existing in self.calls):
+                self.calls.append(message)
 
     def _on_violation(self, violation: rpc.RpcViolation) -> None:
         """Keep a response that answered no request this CSMS was waiting for."""
