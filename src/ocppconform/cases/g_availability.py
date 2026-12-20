@@ -25,6 +25,25 @@ def _statuses(ctx: CaseContext, since: int = 0) -> list[tuple]:
     return out
 
 
+def _final_statuses(ctx: CaseContext, since: int = 0, until: int | None = None) -> dict[tuple, str]:
+    """The last status each connector reported in a window, keyed by (evseId, connectorId).
+
+    A case about what a station reports after a change has to read where each connector
+    ended, not every notification it sent on the way. A station that reports Available and
+    then Unavailable for the same connector has done what the requirement asks; a check over
+    the whole list fails it for the order it chose.
+    """
+    frames = ctx.cp_calls("StatusNotification")[since:until]
+    out: dict[tuple, str] = {}
+    for frame in frames:
+        payload = frame.payload or {}
+        key = (payload.get("evseId"), payload.get("connectorId"))
+        status = payload.get("connectorStatus")
+        if status:
+            out[key] = status
+    return out
+
+
 def _last_status(ctx: CaseContext) -> tuple | None:
     """The last status the station reported, or None when it has reported none.
 
@@ -159,12 +178,18 @@ async def _operative(ctx: CaseContext, *, evse: dict | None, label: str) -> int:
 )
 async def tc_g_03_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    was = _final_statuses(ctx)
     before = await _inoperative(ctx, evse={"id": 1}, expect="Accepted", label="G03")
-    reported = [s for s in _statuses(ctx, before) if s[0] == 1]
+    now = {key: status for key, status in _final_statuses(ctx, before).items() if key[0] == 1}
     ctx.check(
-        "every connector of that EVSE reports Unavailable",
-        bool(reported) and all(s[2] == "Unavailable" for s in reported),
-        f"statuses={_statuses(ctx, before)}",
+        "every connector of that EVSE ends Unavailable",
+        bool(now) and all(status == "Unavailable" for status in now.values()),
+        f"final statuses={now}",
+    )
+    ctx.check(
+        "the EVSE was Available before it was made inoperative",
+        any(status == "Available" for (evse, _), status in was.items() if evse == 1),
+        f"statuses before the change={was}",
     )
 
 
@@ -201,12 +226,18 @@ async def tc_g_04_cs(ctx: CaseContext) -> None:
 )
 async def tc_g_05_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
+    was = _final_statuses(ctx)
     before = await _inoperative(ctx, evse=None, expect="Accepted", label="G05")
-    reported = _statuses(ctx, before)
+    now = _final_statuses(ctx, before)
     ctx.check(
-        "every connector reports Unavailable",
-        len(reported) >= 2 and all(s[2] == "Unavailable" for s in reported),
-        f"statuses={reported}",
+        "every connector ends Unavailable",
+        len(now) >= 2 and all(status == "Unavailable" for status in now.values()),
+        f"final statuses={now}",
+    )
+    ctx.check(
+        "the station was reporting Available before it was made inoperative",
+        any(status == "Available" for status in was.values()),
+        f"statuses before the change={was}",
     )
 
 

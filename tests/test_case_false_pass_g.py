@@ -54,3 +54,35 @@ class SilentStatusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EchoesAvailableBeforeUnavailable(ReferenceChargePoint):
+    """Reports Available for a connector, then Unavailable, when the EVSE is made inoperative.
+
+    That is a station doing what the requirement asks: the connector ends Unavailable. The
+    availability cases used to assert over every notification in the window, so this station
+    failed them for the order it chose. G_03 and G_05 read the final status per connector now.
+    """
+
+    async def change_availability(self, operational_status, evse_id=None, connector_id=None, **kwargs):
+        answer = await super().change_availability(
+            operational_status, evse_id, connector_id, **kwargs
+        )
+        if str(operational_status).lower() == "inoperative":
+            for connector in (1, 2):
+                await self.status_notification(1, connector, "Available", force_notify=True)
+                await self.status_notification(1, connector, "Unavailable", force_notify=True)
+        return answer
+
+
+class OrderOfNotificationsTest(unittest.TestCase):
+    def test_a_connector_that_passes_through_available_still_ends_unavailable(self) -> None:
+        for case_id, check_name in (
+            ("TC_G_03_CS", "every connector of that EVSE ends Unavailable"),
+            ("TC_G_05_CS", "every connector ends Unavailable"),
+        ):
+            with self.subTest(case=case_id):
+                result = run_with([case_id], EchoesAvailableBeforeUnavailable)
+                case = result.cases[0]
+                self.assertEqual(case.status, "pass", case.error)
+                self.assertIn(check_name, [c.name for c in case.checks if c.ok])
