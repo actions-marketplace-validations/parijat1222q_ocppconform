@@ -58,3 +58,28 @@ class Edition4MeteringTest(unittest.TestCase):
             "J02: no sampledValue carries location EV except when measurand is SoC",
             "a MeterValuesRequest carries context Sample.Clock during the transaction",
         )
+
+    def test_j04_edition4_adds_the_location_rule(self) -> None:
+        self.assert_passes("TC_J_04_CS", 4, "J04: no sampledValue carries location EV except when measurand is SoC")
+
+    def test_j07_edition4_adds_the_location_rule(self) -> None:
+        self.assert_passes("TC_J_07_CS", 4, "J07: no sampledValue carries location EV except when measurand is SoC")
+
+    def test_j10_edition4_adds_the_location_rule(self) -> None:
+        self.assert_passes("TC_J_10_CS", 4, "J10: no sampledValue carries location EV except when measurand is SoC")
+
+    def test_j03_edition4_checks_context_everywhere_and_the_timestamp_window(self) -> None:
+        self.assert_passes(
+            "TC_J_03_CS",
+            4,
+            "J03: every sampled value has context Sample.Clock",
+            "J03: the first meterValue timestamp is at or after the transaction start",
+            "J03: the last meterValue timestamp is at or before the transaction end",
+        )
+
+    def test_j08_edition4_validates_the_first_request_with_an_evse(self) -> None:
+        self.assert_passes(
+            "TC_J_08_CS",
+            4,
+            "J08: the first TransactionEventRequest carrying an evse value carries Transaction.Begin values",
+        )
