@@ -180,6 +180,14 @@ authorised asks the rig, because no OCPP message reports it and the connection's
 them, and this is the field to add. On the suite's own reference rig that is 18 of the
 103 Part 5 mandatory 2.0.1 cases (73 of the 423 in the registry), so a rig without it
 loses that part of the transaction block rather than reporting it wrongly.
+
+The same rig is what puts a station back between cases. A case can leave the station
+registered Pending or Rejected - TC_B_30_CS is about exactly that - and no CSMS message
+undoes it, because a station told its registration was refused answers the CSMS with
+CALLERROR. The restore therefore power-cycles such a station through the rig before the
+next case. Without an action API it cannot: a harness cannot power-cycle a station it did
+not start, so the run records that the station stayed as the case left it and the next
+case's own boot check reports what it met.
 [`examples/everest_rig.py`](examples/everest_rig.py) is a complete rig for an EVerest
 SIL station and needs nothing beyond the standard library. Run against a two-EVSE
 EVerest stack and the blank 2.0.1 CS declaration, the 70 cases that skipped before the

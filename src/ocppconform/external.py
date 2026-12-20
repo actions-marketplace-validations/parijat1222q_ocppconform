@@ -384,7 +384,11 @@ class ExternalChargePoint:
                 # Rejected, which the specification allows: there is nothing for it to boot
                 # again for. The boot it sent when it dialled in is the one this connection
                 # has, so that is the boot the case can assert on.
-                connect_boot = self.boot_call or self._boot_on_connection()
+                # A boot frame from an earlier case must never answer this case's question:
+                # the run's own boot on this connection is the only one that is about the
+                # station as it stands, and a case that has just been told Rejected would
+                # otherwise read the answer the case before it earned.
+                connect_boot = self._boot_on_connection()
                 if connect_boot is None:
                     raise ActionUnavailable("the charge point sent no BootNotificationRequest") from None
                 # The response itself is outside this case's trace window, so the CSMS's own
@@ -561,6 +565,41 @@ class ExternalChargePoint:
                 return {"status": status}
             await asyncio.sleep(0.05)
         raise ActionUnavailable("the station did not boot on the connection the power cycle made")
+
+    async def restore_registration(self) -> None:
+        """Put a station whose boot was refused back to Accepted, through the rig.
+
+        A case can leave the station registered as Pending or Rejected - TC_B_30_CS is about
+        exactly that - and no CSMS message puts it back: a station told its registration was
+        refused answers the CSMS's requests with CALLERROR, including the TriggerMessage that
+        would ask it to boot again. The next case then meets a station that refuses everything
+        and its own boot check fails on a verdict the case before it earned. The rig is the
+        station's control API, so the power cycle is asked for there.
+
+        Without a rig nothing can be asked: a harness cannot power-cycle a station it did not
+        start. The step says so in the run rather than pretending the station came back, and
+        the cases that need a registered station report what they met.
+        """
+        if self.registration_status in (None, "Accepted"):
+            return
+        if self.actions is None:
+            self.events.append(
+                "registration restore: the station is "
+                f"{self.registration_status!r} after the case and there is no action API to "
+                "power-cycle it, so the next case meets it as it stands"
+            )
+            return
+        # The answer this case scripted is not the answer to the restore's boot; the next case
+        # clears the script anyway, so it is cleared here rather than one case late.
+        self.csms.reset_script()
+        answer = await self.cold_boot()
+        status = answer.get("status")
+        self.events.append(f"registration restore: the power cycle was answered {status!r}")
+        if status != "Accepted":
+            self.errors.append(
+                "registration restore: the station answered "
+                f"{status!r} to the boot the power cycle caused"
+            )
 
     async def enter_parking_bay(
         self, evse_id: int | None = None, connector_id: int | None = None
