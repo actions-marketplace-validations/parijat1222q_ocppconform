@@ -19,7 +19,7 @@ from .csms import CsmsConfig, MockCSMS
 from .external import ActionUnavailable, ExternalChargePoint
 from .faults import Faults
 from .payload_checks import check_payloads
-from .schema import SCHEMA21_DIR, SchemaStore
+from .schema import SchemaStore
 from .trace import FrameRecord
 
 def _coverage(edition: int = 3) -> dict:
@@ -499,16 +499,7 @@ class SuiteRunner:
             from .coverage import document as part6_document
 
             self.part6_document = part6_document(self.part6_edition)
-        # An Edition 4 run is a 2.1 run, and 2.1 has messages and fields the 2.0.1 set does not
-        # carry (SetDefaultTariff, operationMode on a charging schedule period). Validating one
-        # against the other either refuses a message the spec allows or, worse, accepts a message
-        # it does not - which is a run measured against the wrong rules. The 2.1 runner names its
-        # own directory; the shared runner reaches Edition 4 through part6_edition, so it has to
-        # say so here or the external 2.1 path keeps the 2.0.1 set.
-        directory = self.schema_directory
-        if directory is None and self.part6_edition >= 4:
-            directory = SCHEMA21_DIR
-        self.schemas = SchemaStore(directory)
+        self.schemas = SchemaStore(self.schema_directory)
 
     async def run(self, cases: list[Case]) -> SuiteResult:
         started_at = _now()

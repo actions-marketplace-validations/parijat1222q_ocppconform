@@ -1495,44 +1495,29 @@ class TransactionsFromFramesTest(unittest.TestCase):
         cp = self._station([self._started(), other])
         self.assertEqual({"T1", "T2"}, {t.transaction_id for t in cp.transactions.values()})
 
-class SchemaEditionTest(unittest.TestCase):
-    """A 2.1 run validates against the 2.1 schemas, and a 2.0.1 run against its own.
 
-    The external 2.1 path reaches Edition 4 through part6_edition rather than through the 2.1
-    runner, and it was handing the schema store the 2.0.1 directory: a 2.1 case was measured
-    against rules that do not contain the message or the field it was sending. Both directions
-    are pinned here, because a fix that only widens the 2.1 side could hide the reverse.
+class SchemaEditionTest(unittest.TestCase):
+    """Which schema set a run reads: the one that goes with its cases, not its coverage list.
+
+    ``--part6-edition 4`` runs the 2.0.1 cases that the Edition 4 document lists, through the
+    2.0.1 runner and the 2.0.1 station. It is a 2.0.1 run whose coverage target is Edition 4,
+    not a 2.1 run: the cases, the messages and the station are all 2.0.1. Pointing that run at
+    the 2.1 schemas measured 2.0.1 messages against 2.1 rules, and nine monitoring cases went
+    red for a field 2.0.1 does not carry - 2.1's VariableMonitoringType requires
+    eventNotificationType, which the 2.0.1 document has no field for. A 2.1 run is
+    ``--protocol 2.1``, and the 2.1 runner names its own set, so both directions are pinned
+    here: the edition decides which cases run, the cases decide which rules they are measured
+    against.
     """
 
-    PROFILE = {
-        "evseId": 1,
-        "chargingProfile": {
-            "id": 1,
-            "stackLevel": 0,
-            "chargingProfilePurpose": "TxDefaultProfile",
-            "chargingProfileKind": "Absolute",
-            "chargingSchedule": [
-                {
-                    "id": 1,
-                    "chargingRateUnit": "W",
-                    "chargingSchedulePeriod": [
-                        {"startPeriod": 0, "limit": 6000.0, "operationMode": "CentralSetpoint"}
-                    ],
-                }
-            ],
-        },
-    }
-
-    def test_an_edition_4_run_reads_the_2_1_schemas(self) -> None:
+    def test_an_edition_4_run_reads_the_2_0_1_schemas(self):
         runner = SuiteRunner(part6_edition=4)
-        self.assertEqual("2.1", runner.schemas.version)
-        self.assertIn("SetDefaultTariffRequest", runner.schemas.names())
-        self.assertEqual([], runner.schemas.validate("SetChargingProfileRequest", self.PROFILE))
+        self.assertEqual(runner.schemas.directory.name, "schemas")
+        self.assertEqual(runner.schemas.version, "2.0.1")
 
-    def test_a_2_0_1_run_reads_its_own_schemas(self) -> None:
-        runner = SuiteRunner(part6_edition=3)
-        self.assertEqual("2.0.1", runner.schemas.version)
-        self.assertNotIn("SetDefaultTariffRequest", runner.schemas.names())
-        errors = runner.schemas.validate("SetChargingProfileRequest", self.PROFILE)
-        self.assertTrue(errors, "the 2.0.1 schema accepted a 2.1-only field")
-        self.assertIn("operationMode", " ".join(errors))
+    def test_a_2_1_run_reads_the_2_1_schemas(self):
+        from ocppconform import runner21
+
+        runner = runner21.SuiteRunner21()
+        self.assertEqual(runner.schemas.directory.name, "schemas21")
+        self.assertEqual(runner.schemas.version, "2.1")
