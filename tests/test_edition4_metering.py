@@ -83,3 +83,6 @@ class Edition4MeteringTest(unittest.TestCase):
             4,
             "J08: the first TransactionEventRequest carrying an evse value carries Transaction.Begin values",
         )
+
+    def test_j11_edition4_adds_the_location_rule(self) -> None:
+        self.assert_passes("TC_J_11_CS", 4, "J11: no sampledValue carries location EV except when measurand is SoC")
