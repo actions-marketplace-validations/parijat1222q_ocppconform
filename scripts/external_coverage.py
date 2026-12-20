@@ -406,7 +406,12 @@ def self_skipping() -> list[str]:
             continue
         if _stops_itself(case.run):
             ids.append(case.id)
-    return list(dict.fromkeys(ids))
+    # A case registered in both editions is one case. If either registration reads the station's
+    # inside it is a row in the other table, and the two counts have to be disjoint or the page
+    # describes more cases than exist. TC_C_16_CS and TC_C_17_CS were in both: the 2.1
+    # registration stopped itself and the 2.0.1 one still reached into the station.
+    rows = {row["id"] for row in derive()}
+    return [case_id for case_id in dict.fromkeys(ids) if case_id not in rows]
 
 
 def _raising_members() -> set[str]:

@@ -6,12 +6,12 @@ is a CSMS and nothing more. A case that reads the station's own state cannot run
 runner turns that into a skip. A skip is not a failure, so a run against a real station can
 be green over cases that never ran.
 
-The hole is a handful of shared reads, not 244 separate cases: most rows below are one
+The hole is a handful of shared reads, not 240 separate cases: most rows below are one
 of a few helpers that every case in a block goes through, and the substitute that answers the
 helper answers them all at once.
 
-244 cases stop at the station's inside, counted at 4 calls deep from the case
-body across both editions. A further 14 stop themselves with a reason of
+240 cases stop at the station's inside, counted at 4 calls deep from the case
+body across both editions. A further 18 stop themselves with a reason of
 their own before they read anything - a fault the suite injects, a precondition it cannot set
 up - and they are deliberately not rows here: the station's privacy is not what stops them, and
 counting the two together is what makes a coverage number unreadable.
@@ -19,7 +19,7 @@ counting the two together is what makes a coverage number unreadable.
 | Group | Cases |
 | --- | --- |
 | 1. Wire-derived substitute available | 72 |
-| 2. Partly visible - a decision per case | 87 |
+| 2. Partly visible - a decision per case | 83 |
 | 3. Rig action only - an omission, not a limitation | 50 |
 | 4. Wire substitute and a rig action together | 30 |
 | error. Errors instead of skipping (a private member raises AttributeError, not StationInternal) | 5 |
@@ -33,7 +33,7 @@ moves from wire-and-rig to rig-only has had one of its two obstacles removed and
 running, not further. Read the groups as what still stands between a case and a real station,
 not as a score.
 
-The largest remaining item needs no vendor cooperation. `transaction` is read by 81 cases and
+The largest remaining item needs no vendor cooperation. `transaction` is read by 80 cases and
 is answerable from the `TransactionEvent` frames the run already records - the same shape as
 `auth_status`, a wire substitute for something the CSMS already sees, not a rig dependency.
 
@@ -139,16 +139,15 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_130_CS | Ad hoc payment - QR code with a maximum energy | C | `present_qr_payment` | rig action `external.py` does not mirror | 3 |  |
 | TC_C_13_CS | Authorization through authorization cache - Accepted but cable not connected yet | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
 | TC_C_14_CS | Authorization through authorization cache - GroupID equal to MasterPassGroupId | C | `group_tokens`, `transaction` | the local list the run sent; TransactionEvent frames; `_open_transactions` already reads them | 1 | external |
-| TC_C_15_CS | Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0 | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |  |
-| TC_C_16_CS | Authorization through authorization cache - StopTxOnInvalidId = true | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |  |
-| TC_C_17_CS | Authorization through authorization cache - StopTxOnInvalidId = false | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |  |
-| TC_C_18_CS | Authorization through authorization cache - StopTxOnInvalidId = true, MaxEnergyOnInvalidId > 0 | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |  |
+| TC_C_15_CS | Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0 | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
+| TC_C_16_CS | Authorization through authorization cache - StopTxOnInvalidId = true | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
+| TC_C_17_CS | Authorization through authorization cache - StopTxOnInvalidId = false | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
+| TC_C_18_CS | Authorization through authorization cache - StopTxOnInvalidId = true, MaxEnergyOnInvalidId > 0 | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
 | TC_C_21_CS | Offline authorization through local authorization list - Accepted | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
 | TC_C_22_CS | Offline authorization through local authorization list - Invalid | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
 | TC_C_23_CS | Offline authorization through local authorization list - Blocked | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
 | TC_C_24_CS | Offline authorization through local authorization list - Expired | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
 | TC_C_25_CS | Offline authorization through local authorization list - Local Authorization List > Authorization Cache | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
-| TC_C_26_CS | Offline Authorization - Unknown Id | C | `auth`, `online`, `outbox`, `transaction`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the CSMS's own socket state; not on the wire: the station's offline queue; TransactionEvent frames; `_open_transactions` already reads them; TransactionEvent frames, keyed by transactionId | 2 |  |
 | TC_C_27_CS | Online authorization through local authorization list - Accepted | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
 | TC_C_28_CS | Online authorization through local authorization list - Invalid | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
 | TC_C_29_CS | Online authorization through local authorization list - Blocked | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
@@ -200,7 +199,6 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_E_115_CS | Resuming transaction after interruption - Powerloss - TxResumptionTimeout = 0 | E | `power_loss`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 | external |
 | TC_E_116_CS | Resuming transaction after interruption - Powerloss - TxResumptionTimeout expired | E | `power_loss` | rig action `external.py` does not mirror | 3 | external |
 | TC_E_11_CS | Start transaction options - DataSigned | E | `sign_data` | rig action `external.py` does not mirror | 3 |  |
-| TC_E_16_CS | Stop transaction options - Deauthorized - Invalid idToken | E | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
 | TC_E_21_CS | Stop transaction options - StopAuthorized - Remote | E | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 | external |
 | TC_E_29_CS | Check Transaction status - Ongoing - with message in queue | E | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 | external |
 | TC_E_30_CS | Check Transaction status - Ongoing - without message in queue | E | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 | external |
@@ -210,8 +208,6 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_E_39_CS | Stop transaction options - Deauthorized - timeout | E | `tx_start_points` | rig action `external.py` does not mirror | 3 |  |
 | TC_E_41_CS | Retry sending transaction message when failed - Max retry count reached | E | `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
 | TC_E_42_CS | Retry sending transaction message when failed - Success before the max retry count | E | `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
-| TC_E_44_CS | Offline Behaviour - Stop transaction during offline period | E | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 | external |
-| TC_E_45_CS | Offline Behaviour - Stop transaction during offline period - Same GroupId | E | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 | external |
 | TC_E_46_CS | End of charging process 15118 | E | `ev_session_stop`, `present_contract_certificate`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |  |
 | TC_E_50_CS | Retry sending transaction message when failed - Max retry count reached - CallError | E | `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
 | TC_E_51_CS | Retry sending transaction message when failed - Success before the max retry count - CallError | E | `suspend_evse` | rig action `external.py` does not mirror | 3 | external |

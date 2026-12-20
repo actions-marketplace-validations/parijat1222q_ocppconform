@@ -1138,6 +1138,17 @@ async def _offline_invalid_case(
     ``cached`` is the memory state the table asks for: an idToken the station holds in
     its cache (C15 to C18) or one it has never seen (C26, whose memory state is "N/a").
     """
+    if getattr(ctx.cp, "external", False):
+        # Not a cache read: the case needs the station to stay offline for the length of a
+        # transaction, and this run has no way to hold it there. A CSMS can drop the connection
+        # but cannot stop the station reconnecting, and nothing in the driver refuses the
+        # reconnection for a period, so the offline stretch cannot be set up. The cache read
+        # comes after that, not instead of it.
+        ctx.skip(
+            "the case needs the station held offline for the length of a transaction; a CSMS can "
+            "drop the connection but cannot stop the station reconnecting, and this run has no way "
+            "to hold it offline, so the offline stretch cannot be set up"
+        )
     await common.booted(ctx)
     if cached:
         _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")

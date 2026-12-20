@@ -816,6 +816,14 @@ async def tc_e_19_cs(ctx: CaseContext) -> None:
     preconditions="State is StartOfflineTransaction",
 )
 async def tc_e_16_cs(ctx: CaseContext) -> None:
+    if getattr(ctx.cp, "external", False):
+        # Not a cache read: the case needs the station offline for the length of a transaction,
+        # and this run has no way to hold it offline. The cache entry it seeds comes after that.
+        ctx.skip(
+            "the case needs the station held offline for the length of a transaction; a CSMS can "
+            "drop the connection but cannot stop the station reconnecting, and this run has no way "
+            "to hold it offline, so the offline stretch cannot be set up"
+        )
     await common.booted(ctx)
     ctx.cp.auth.cache.enabled = True
     from ..authstore import AuthEntry
@@ -1695,6 +1703,16 @@ GROUP_SECOND_TOKEN = "04A1B2C3D4E5F7"
 
 
 async def _offline_stop_case(ctx: CaseContext, *, group: bool, label: str) -> None:
+    if getattr(ctx.cp, "external", False):
+        # Not a cache read: the case needs the station to stay offline for the length of a
+        # transaction, and this run has no way to hold it there. A CSMS can drop the connection
+        # but cannot stop the station reconnecting, and nothing in the driver refuses the
+        # reconnection for a period, so the offline stretch cannot be set up.
+        ctx.skip(
+            "the case needs the station held offline for the length of a transaction; a CSMS can "
+            "drop the connection but cannot stop the station reconnecting, and this run has no way "
+            "to hold it offline, so the offline stretch cannot be set up"
+        )
     await common.booted(ctx)
     ctx.cp.auth.cache.enabled = True
     from ..authstore import AuthEntry
