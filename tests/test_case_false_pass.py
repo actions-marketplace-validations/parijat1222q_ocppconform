@@ -1018,6 +1018,86 @@ class LostStationVerdictTest(unittest.TestCase):
         self.assertEqual(0, run.summary["skipped"])
 
 
+class ExternalStationDiesTest(unittest.TestCase):
+    """A station that dials in, answers, and then stops: the run must end red.
+
+    This is the external path - the mode people point at a real charge point - driven by a
+    station the suite did not create. It is the only shape that would have caught either
+    version of the station-liveness check being wrong: ours judged it by a flag it does not
+    carry, and the earlier run-level path marked the rest of the run skipped.
+    """
+
+    def test_a_station_that_dies_mid_run_ends_it_red(self) -> None:
+        from dataclasses import replace
+
+        from ocppconform.case import Case
+        from ocppconform.runner import SuiteRunner
+
+        def trivial(case_id: str, pause: float) -> Case:
+            async def run(ctx) -> None:
+                await asyncio.sleep(pause)
+                ctx.check(f"{case_id}: the station is there", True, "")
+
+            return Case(id=case_id, title=case_id, part6=case_id, purpose="", run=run, block="T")
+
+        cases = [trivial("TC_T_01_CS", 0.4), trivial("TC_T_02_CS", 0.4), trivial("TC_T_03_CS", 0.4)]
+
+        async def scenario():
+            probe = socket.socket()
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+            probe.close()
+            url = f"ws://127.0.0.1:{port}/CP001"
+            runner = SuiteRunner(case_timeout=15)
+            station = ReferenceChargePoint(replace(runner.cp_config, security_profile=1))
+
+            async def dial():
+                for _ in range(100):
+                    try:
+                        await station.connect(url)
+                        break
+                    except Exception:  # noqa: BLE001 - the CSMS may not be listening yet
+                        await asyncio.sleep(0.05)
+                for _ in range(100):
+                    try:
+                        await station.boot(reason="PowerUp")
+                        return
+                    except Exception:  # noqa: BLE001
+                        await asyncio.sleep(0.05)
+
+            async def die():
+                # Long enough for the first case, then the socket goes and nothing dials again.
+                await asyncio.sleep(0.6)
+                station._closing = True
+                station._online.clear()
+                if station.peer is not None:
+                    await station.peer.close()
+
+            async def impatient(csms, cp, wait_s: float = 90.0) -> bool:
+                # The 90 s allowance is the harness's patience with a station that is
+                # rebooting; this one never comes back, so the test does not wait it out.
+                return await SuiteRunner._await_station_return(runner, csms, cp, 0.5)
+
+            runner._await_station_return = impatient
+            dialling = asyncio.create_task(dial())
+            dying = asyncio.create_task(die())
+            result = await runner.run_external(cases, url, connect_timeout=10.0)
+            await dialling
+            await dying
+            return result
+
+        result = asyncio.run(scenario())
+        statuses = [(case.case.id, case.status) for case in result.cases]
+        self.assertEqual("fail", result.verdict, f"a run that lost its station cannot be a pass: {statuses}")
+        self.assertTrue(result.station_lost, f"the run records that the station went away: {statuses}")
+        unrun = [case for case in result.cases if "did not come back" in (case.error or "")]
+        self.assertTrue(unrun, f"the cases the station was not there for say so: {statuses}")
+        self.assertTrue(
+            all(case.status == "error" for case in unrun),
+            f"a case the station was not there for is an error, not a skip: {[(c.case.id, c.status) for c in unrun]}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 

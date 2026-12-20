@@ -325,11 +325,20 @@ def _station_events(cp) -> list[str]:
 
 
 def _station_gone(csms: MockCSMS) -> bool:
-    """True when the station's connection is closed or there is no session at all."""
+    """True when the station's connection is closed or there is no session at all.
+
+    The peer's own closed event is the signal: the CSMS waits on it for the whole connection,
+    so it is set when the station's socket ends, whoever ended it. ``ws._closed`` is only set
+    when this side closes, which is why a station that simply died went unnoticed until the
+    next message was written to it.
+    """
     session = csms.session
     if session is None:
         return True
-    closed = getattr(session.ws, "_closed", None)
+    closed = getattr(getattr(session, "peer", None), "closed", None)
+    if closed is not None:
+        return closed.is_set()
+    closed = getattr(getattr(session, "ws", None), "_closed", None)
     return bool(closed is not None and closed.is_set())
 
 
@@ -347,21 +356,13 @@ async def _station_still_there(cp, csms, *, timeout: float = 2.0) -> bool:
     over a station that died is reporting on nothing. The grace period is for a station in
     the middle of a reconnect when the case ends, which the offline cases do on purpose.
     """
-    # A station the suite did not create - an external one - is a driver on top of the CSMS
-    # session, and it does not carry the reference station's online flag. There the run-level
-    # check is the one that has the evidence, so this one does not judge what it cannot see.
-    if not hasattr(cp, "online"):
-        return True
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
-    #: A station that is somebody else's has no ``online`` flag to read: the driver raises
-    #: for every member only the suite's own station has, and a CSMS can see exactly one
-    #: thing about it, which is whether the connection is still open.
+    # A station that is somebody else's has no ``online`` flag to read: the driver raises for
+    # every member only the suite's own station has, and what a CSMS can see about it is
+    # whether its connection is still open. Both drivers are judged here, in one place.
     external = bool(getattr(cp, "external", False))
     while True:
-        # The suite's own station has an ``online`` flag; somebody else's has none, and the
-        # driver raises for every member only the suite's station has. What a CSMS can see
-        # about an external station is whether its connection is still open.
         alive = not _station_gone(csms) if external else bool(cp.online)
         if alive:
             return True
@@ -409,8 +410,9 @@ class SuiteRunner:
         self.cp_config = cp_config or ChargePointConfig()
         self.faults = faults or Faults()
         self.case_timeout = case_timeout
-        #: Set when the station went away and did not come back. The run reports it, so a
-        #: station that vanished is not read as a green suite.
+        #: Set when the station went away and did not come back: the rest of the run cannot
+        #: be read as evidence about it, so the remaining cases are errors, not skips, and
+        #: the run reports it rather than looking green.
         self.station_lost = False
         #: True when the timeout came from an explicit choice rather than the default: a cap
         #: the operator asked for is a cap, even for a case that declares a longer one.
@@ -422,9 +424,6 @@ class SuiteRunner:
         #: runner names its own document and keeps the default; the class attribute is
         #: the Edition 3 string, so an unparameterised 2.0.1 runner still says 3.
         self.part6_edition = int(part6_edition)
-        #: Set when the station went away and did not come back: the rest of the run cannot
-        #: be read as evidence about it, so the remaining cases are errors, not skips.
-        self.station_lost = False
         if self.ocpp_version == OCPP_VERSION:
             from .coverage import document as part6_document
 
