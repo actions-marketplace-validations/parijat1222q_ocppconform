@@ -16,12 +16,27 @@ from . import _common as common
 BLOCK = "L"
 DOC = "Part 6 (2023-06-30)"
 
-FIRMWARE = {
-    "location": "ftp://firmware.example/cp.bin",
-    "retrieveDateTime": "2026-01-01T00:00:00Z",
-    "signingCertificate": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
-    "signature": "c2lnbmF0dXJl",
-}
+#: A real station downloads and flashes firmware, so the flow is not over in the second and
+#: a half these cases used to allow. This is the deadline they give it, not a sleep: the wait
+#: returns as soon as the status the case asserts on has arrived, and only a station that will
+#: never send it pays the whole budget. A rig whose station flashes for longer than this
+#: raises --case-timeout with it.
+FIRMWARE_DEADLINE = 45.0
+
+#: How long a case watches for something that must *not* happen before the transaction
+#: ends. A negative check needs a window: asking the instant the expected status arrives
+#: passes a station that is simply a little slower to do the wrong thing, which is how the
+#: two faults below stopped being caught. The station that does it wrongly sends the status
+#: within milliseconds of the one before it, so this is short on purpose.
+FORBIDDEN_DEADLINE = 3.0
+
+#: What a station may answer to UpdateFirmware. The suite has no firmware trust store and no
+#: file server, so the location and certificate it offers are whatever the rig configured; a
+#: station that refuses them is conformant, and the case then reports the refusal and checks
+#: what the station said happened, instead of pretending to have installed anything.
+ACCEPTED_ANSWERS = ("Accepted",)
+REFUSED_ANSWERS = ("Rejected", "InvalidCertificate", "RevokedCertificate")
+REFUSAL_STATUSES = ("InvalidSignature", "InvalidCertificate", "DownloadFailed")
 
 
 def _cfg(**variables: str):
@@ -71,11 +86,50 @@ def _has_in_order(statuses: list[str], expected: list[str]) -> bool:
     return all(any(status == want for status in it) for want in expected)
 
 
+def _firmware(ctx: CaseContext) -> dict:
+    """The firmware the CSMS offers, from the rig's configuration.
+
+    No constant is acceptable to a station: the suite has no firmware trust store and no
+    file server, so these defaults are placeholders no real station can validate or reach.
+    A rig sets them to values its station accepts, exactly as TC_F_19_CS does.
+    """
+    return {
+        "location": ctx.cp.cfg.firmware_location,
+        "retrieveDateTime": "2026-01-01T00:00:00Z",
+        "signingCertificate": ctx.cp.cfg.firmware_signing_certificate,
+        "signature": "c2lnbmF0dXJl",
+    }
+
+
 async def _update(ctx: CaseContext, request_id: int = 1) -> dict:
-    return await ctx.send("UpdateFirmware", {"requestId": request_id, "firmware": dict(FIRMWARE)})
+    return await ctx.send("UpdateFirmware", {"requestId": request_id, "firmware": _firmware(ctx)})
 
 
-def _check_edition4_install(ctx: CaseContext, label: str) -> None:
+async def _refused(ctx: CaseContext, response: dict, label: str) -> bool:
+    """Report how the station answered, and whether it refused the update.
+
+    A refusal is a conformant answer to a certificate the station does not trust, so it is
+    reported as such rather than as a failure; a station that refuses has still to say what
+    happened to the update, which is the second check here.
+    """
+    status = response.get("status")
+    ctx.check(
+        f"{label}: UpdateFirmware is answered Accepted, Rejected or InvalidCertificate",
+        status in ACCEPTED_ANSWERS + REFUSED_ANSWERS,
+        f"status={status}",
+    )
+    if status not in REFUSED_ANSWERS:
+        return False
+    await common.wait_until(lambda: any(s in REFUSAL_STATUSES for s in _statuses(ctx)), FIRMWARE_DEADLINE)
+    ctx.check(
+        f"{label}: a station that refuses the update reports why",
+        any(s in REFUSAL_STATUSES for s in _statuses(ctx)),
+        f"statuses={_statuses(ctx)}",
+    )
+    return True
+
+
+async def _check_edition4_install(ctx: CaseContext, label: str) -> None:
     """The two assertions Edition 4 added to a successful install, on any path.
 
     Edition 4 has the connector go Unavailable before the install (L_01 step 9) and the
@@ -89,6 +143,9 @@ def _check_edition4_install(ctx: CaseContext, label: str) -> None:
         "Unavailable" in connector,
         f"statuses={connector}",
     )
+    # Installed is reported after the reboot, which is a separate step from the status
+    # sequence the case waited for, so it gets its own deadline rather than a stopwatch.
+    await common.wait_until(lambda: _has_in_order(_statuses(ctx), ["Installing", "Installed"]), FIRMWARE_DEADLINE)
     statuses = _statuses(ctx)
     ctx.check(
         f"{label}: the station reports Installed after the install",
@@ -97,8 +154,12 @@ def _check_edition4_install(ctx: CaseContext, label: str) -> None:
     )
 
 
-def _check_edition4_firmware_updated(ctx: CaseContext, label: str) -> None:
+async def _check_edition4_firmware_updated(ctx: CaseContext, label: str) -> None:
     """The FirmwareUpdated security event Edition 4 ends a completed update with."""
+    await common.wait_until(
+        lambda: "FirmwareUpdated" in [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")],
+        FIRMWARE_DEADLINE,
+    )
     types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
     ctx.check(
         f"{label}: a SecurityEventNotification type FirmwareUpdated is sent",
@@ -107,16 +168,24 @@ def _check_edition4_firmware_updated(ctx: CaseContext, label: str) -> None:
     )
 
 
-async def _run(ctx: CaseContext, expected: list[str], *, label: str) -> None:
+async def _run(ctx: CaseContext, expected: list[str], *, label: str) -> bool:
+    """Offer the update and wait for the status notifications the case asserts on.
+
+    Returns False when the station refused the update: the install assertions do not apply
+    then, and the refusal has already been reported. Waiting on the sequence itself rather
+    than on a stopwatch is what lets a station that really downloads and flashes pass.
+    """
     response = await _update(ctx)
-    ctx.check_equal(f"{label}: UpdateFirmwareResponse status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(2.5)
+    if await _refused(ctx, response, label):
+        return False
+    await common.wait_until(lambda: _has_in_order(_statuses(ctx), expected), FIRMWARE_DEADLINE)
     statuses = _statuses(ctx)
     ctx.check(
         f"{label}: the firmware status notifications follow {expected}",
         _has_in_order(statuses, expected),
         f"statuses={statuses}",
     )
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -134,16 +203,34 @@ async def _run(ctx: CaseContext, expected: list[str], *, label: str) -> None:
 )
 async def tc_l_01_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    await _run(ctx, ["Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"], label="L01")
+    # The boot's own Available is not what this case asks about: the station has to report
+    # the connector back in service after the firmware reboot, so only frames after this
+    # mark count, and an empty window is a failed check rather than an IndexError.
+    statuses_before = len(ctx.cp_calls("StatusNotification"))
+    if not await _run(ctx, ["Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"], label="L01"):
+        return
+    await common.wait_until(
+        lambda: any((b.payload or {}).get("reason") == "FirmwareUpdate" for b in ctx.cp_calls("BootNotification")),
+        FIRMWARE_DEADLINE,
+    )
     boots = [f.payload or {} for f in ctx.cp_calls("BootNotification")]
     ctx.check("the reboot reports reason FirmwareUpdate", any(b.get("reason") == "FirmwareUpdate" for b in boots),
               f"reasons={[b.get('reason') for b in boots]}")
+    await common.wait_until(
+        lambda: "FirmwareUpdated" in [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")],
+        FIRMWARE_DEADLINE,
+    )
     types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
     ctx.check("a SecurityEventNotification type FirmwareUpdated is sent", "FirmwareUpdated" in types, f"types={types}")
-    ctx.check("the connectors report Available again", ctx.cp_calls("StatusNotification")[-1].payload.get("connectorStatus") == "Available",
-              f"last={ctx.cp_calls('StatusNotification')[-1].payload.get('connectorStatus')}")
+    await common.wait_until(
+        lambda: [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")[statuses_before:]][-1:] == ["Available"],
+        FIRMWARE_DEADLINE,
+    )
+    after = [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")[statuses_before:]]
+    ctx.check("the connectors report Available again", bool(after) and after[-1] == "Available",
+              f"statuses after the update={after}")
     if ctx.part6_edition >= 4:
-        _check_edition4_install(ctx, "L01")
+        await _check_edition4_install(ctx, "L01")
 
 
 @_l(
@@ -160,7 +247,7 @@ async def tc_l_02_cs(ctx: CaseContext) -> None:
     _force(ctx, "firmware_install_scheduled")
     await _run(ctx, ["Downloading", "Downloaded", "SignatureVerified", "InstallScheduled", "Installing", "InstallRebooting"], label="L02")
     if ctx.part6_edition >= 4:
-        _check_edition4_install(ctx, "L02")
+        await _check_edition4_install(ctx, "L02")
 
 
 @_l(
@@ -176,7 +263,7 @@ async def tc_l_03_cs(ctx: CaseContext) -> None:
     _force(ctx, "firmware_download_scheduled")
     await _run(ctx, ["DownloadScheduled", "Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"], label="L03")
     if ctx.part6_edition >= 4:
-        _check_edition4_install(ctx, "L03")
+        await _check_edition4_install(ctx, "L03")
 
 
 @_l(
@@ -194,7 +281,10 @@ async def tc_l_05_cs(ctx: CaseContext) -> None:
     ctx.check_in("UpdateFirmwareResponse status is InvalidCertificate or RevokedCertificate",
                  response.get("status"), ("InvalidCertificate", "RevokedCertificate"))
     if ctx.part6_edition >= 4:
-        await ctx.settle(0.3)
+        await common.wait_until(
+            lambda: "InvalidFirmwareSigningCertificate" in [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")],
+            FIRMWARE_DEADLINE,
+        )
         types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
         ctx.check(
             "a SecurityEventNotification type InvalidFirmwareSigningCertificate is sent",
@@ -215,7 +305,12 @@ async def tc_l_05_cs(ctx: CaseContext) -> None:
 async def tc_l_06_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     _force(ctx, "firmware_invalid_signature")
-    await _run(ctx, ["Downloading", "Downloaded", "InvalidSignature"], label="L06")
+    if not await _run(ctx, ["Downloading", "Downloaded", "InvalidSignature"], label="L06"):
+        return
+    await common.wait_until(
+        lambda: "InvalidFirmwareSignature" in [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")],
+        FIRMWARE_DEADLINE,
+    )
     types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
     ctx.check("a SecurityEventNotification type InvalidFirmwareSignature is sent", "InvalidFirmwareSignature" in types, f"types={types}")
 
@@ -289,11 +384,12 @@ async def tc_l_08_cs(ctx: CaseContext) -> None:
 async def tc_l_10_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     first = await _update(ctx, 1)
-    ctx.check_equal("the first UpdateFirmwareResponse status is Accepted", first.get("status"), "Accepted")
+    if await _refused(ctx, first, "L10"):
+        return
     await ctx.settle(0.05)
     second = await _update(ctx, 2)
     ctx.check_equal("the second UpdateFirmwareResponse status is AcceptedCanceled", second.get("status"), "AcceptedCanceled")
-    await ctx.settle(2.5)
+    await common.wait_until(lambda: "InstallRebooting" in _statuses(ctx), FIRMWARE_DEADLINE)
     ctx.check("the flow completes with InstallRebooting", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
     if ctx.part6_edition >= 4:
         # Edition 4 (L_10 tool validations) ties every status notification to the request
@@ -321,7 +417,12 @@ async def tc_l_10_cs(ctx: CaseContext) -> None:
             bool(after) and set(after) == {2},
             f"requestIds={after}",
         )
+        await common.wait_until(lambda: _statuses(ctx)[-1:] == ["Installed"], FIRMWARE_DEADLINE)
         ctx.check("L10: the update ends with Installed", _statuses(ctx)[-1:] == ["Installed"], f"statuses={_statuses(ctx)}")
+        await common.wait_until(
+            lambda: "FirmwareUpdated" in [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")],
+            FIRMWARE_DEADLINE,
+        )
         types = [f.payload.get("type") for f in ctx.cp_calls("SecurityEventNotification")]
         ctx.check("L10: a SecurityEventNotification type FirmwareUpdated is sent", "FirmwareUpdated" in types, f"types={types}")
 
@@ -337,15 +438,16 @@ async def tc_l_10_cs(ctx: CaseContext) -> None:
 async def tc_l_11_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     _force(ctx, "firmware_cannot_cancel")
-    await _update(ctx, 1)
+    if await _refused(ctx, await _update(ctx, 1), "L11"):
+        return
     await ctx.settle(0.05)
     second = await _update(ctx, 2)
     ctx.check_equal("the second UpdateFirmwareResponse status is Rejected", second.get("status"), "Rejected")
-    await ctx.settle(2.5)
+    await common.wait_until(lambda: "InstallRebooting" in _statuses(ctx), FIRMWARE_DEADLINE)
     ctx.check("the first update still completes", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
     if ctx.part6_edition >= 4:
-        _check_edition4_install(ctx, "L11")
-        _check_edition4_firmware_updated(ctx, "L11")
+        await _check_edition4_install(ctx, "L11")
+        await _check_edition4_firmware_updated(ctx, "L11")
 
 
 async def _busy_firmware(ctx: CaseContext, expected: list[str], *, label: str) -> None:
@@ -353,7 +455,7 @@ async def _busy_firmware(ctx: CaseContext, expected: list[str], *, label: str) -
     await common.energy_transfer_started(ctx)
     await _run(ctx, expected, label=label)
     await common.stop_authorized(ctx)
-    await ctx.settle(2.0)
+    await common.wait_until(lambda: "InstallRebooting" in _statuses(ctx), FIRMWARE_DEADLINE)
     ctx.check(f"{label}: the update completes once the transaction has ended",
               "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
 
@@ -373,21 +475,26 @@ async def tc_l_12_cs(ctx: CaseContext) -> None:
     _force(ctx, "firmware_waits_for_transaction_download")
     await common.energy_transfer_started(ctx)
     await _run(ctx, ["DownloadScheduled"], label="L12")
+    await common.wait_until(lambda: "Downloading" in _statuses(ctx), FORBIDDEN_DEADLINE)
     ctx.check(
         "no download starts before the transaction has ended",
         "Downloading" not in _statuses(ctx),
         f"statuses={_statuses(ctx)}",
     )
     await common.stop_authorized(ctx)
-    await ctx.settle(2.0)
+    await common.wait_until(
+        lambda: _has_in_order(_statuses(ctx), ["DownloadScheduled", "Downloading", "Downloaded",
+                                               "SignatureVerified", "Installing", "InstallRebooting"]),
+        FIRMWARE_DEADLINE,
+    )
     ctx.check(
         "L12: the update completes once the transaction has ended",
         _has_in_order(_statuses(ctx), ["DownloadScheduled", "Downloading", "Downloaded", "SignatureVerified", "Installing", "InstallRebooting"]),
         f"statuses={_statuses(ctx)}",
     )
     if ctx.part6_edition >= 4:
-        _check_edition4_install(ctx, "L12")
-        _check_edition4_firmware_updated(ctx, "L12")
+        await _check_edition4_install(ctx, "L12")
+        await _check_edition4_firmware_updated(ctx, "L12")
 
 
 @_l(
@@ -408,7 +515,7 @@ async def tc_l_13_cs(ctx: CaseContext) -> None:
     statuses = [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
     ctx.check("the connectors report Unavailable during the update", "Unavailable" in statuses, f"statuses={statuses}")
     await common.stop_authorized(ctx)
-    await ctx.settle(2.0)
+    await common.wait_until(lambda: "InstallRebooting" in _statuses(ctx), FIRMWARE_DEADLINE)
     ctx.check("the update completes once the transaction has ended", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
 
 
@@ -427,13 +534,14 @@ async def tc_l_14_cs(ctx: CaseContext) -> None:
     _force(ctx, "firmware_waits_for_transaction_install")
     await common.energy_transfer_started(ctx)
     await _run(ctx, ["Downloading", "Downloaded", "SignatureVerified", "InstallScheduled"], label="L14")
+    await common.wait_until(lambda: "Installing" in _statuses(ctx), FORBIDDEN_DEADLINE)
     ctx.check(
         "no install starts before the transaction has ended",
         "Installing" not in _statuses(ctx),
         f"statuses={_statuses(ctx)}",
     )
     await common.stop_authorized(ctx)
-    await ctx.settle(2.0)
+    await common.wait_until(lambda: "InstallRebooting" in _statuses(ctx), FIRMWARE_DEADLINE)
     ctx.check("the update completes after the transaction", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
     if ctx.part6_edition >= 4:
         # Edition 4 allows either schedule at step 9 (InstallScheduled when the install
@@ -445,8 +553,8 @@ async def tc_l_14_cs(ctx: CaseContext) -> None:
             "InstallScheduled" in statuses or "Installing" in statuses,
             f"statuses={statuses}",
         )
-        _check_edition4_install(ctx, "L14")
-        _check_edition4_firmware_updated(ctx, "L14")
+        await _check_edition4_install(ctx, "L14")
+        await _check_edition4_firmware_updated(ctx, "L14")
 
 
 @_l(
@@ -476,9 +584,9 @@ async def tc_l_15_cs(ctx: CaseContext) -> None:
             f"statuses={flow}",
         )
         await common.stop_authorized(ctx)
-        await ctx.settle(2.0)
-        _check_edition4_install(ctx, "L15")
-        _check_edition4_firmware_updated(ctx, "L15")
+        await common.wait_until(lambda: "Installed" in _statuses(ctx), FIRMWARE_DEADLINE)
+        await _check_edition4_install(ctx, "L15")
+        await _check_edition4_firmware_updated(ctx, "L15")
 
 
 @_l(
@@ -495,8 +603,14 @@ async def tc_l_16_cs(ctx: CaseContext) -> None:
     _force(ctx, "firmware_no_reboot")
     await common.energy_transfer_started(ctx)
     response = await _update(ctx)
-    ctx.check_equal("UpdateFirmwareResponse status is Accepted", response.get("status"), "Accepted")
-    await ctx.settle(2.5)
+    if await _refused(ctx, response, "L16"):
+        return
+    # Wait for the flow to end, not for the end this case wants: a station that reboots when
+    # it should not reaches InstallRebooting, and waiting for Installed would then sit out the
+    # whole deadline and still pass a station that reports Installed after the reboot.
+    await common.wait_until(
+        lambda: any(s in ("Installed", "InstallRebooting") for s in _statuses(ctx)), FIRMWARE_DEADLINE
+    )
     ctx.check_equal("the status notifications end with Installed", _statuses(ctx)[-1] if _statuses(ctx) else None, "Installed")
     ctx.check("no InstallRebooting is reported", "InstallRebooting" not in _statuses(ctx), f"statuses={_statuses(ctx)}")
     if ctx.part6_edition >= 4:
@@ -508,7 +622,7 @@ async def tc_l_16_cs(ctx: CaseContext) -> None:
             _has_in_order(statuses, ["Installing", "Installed"]),
             f"statuses={statuses}",
         )
-        _check_edition4_firmware_updated(ctx, "L16")
+        await _check_edition4_firmware_updated(ctx, "L16")
 
 
 @_l(
@@ -523,7 +637,7 @@ async def tc_l_18_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     response = await ctx.send(
         "UpdateFirmware",
-        {"requestId": 3, "firmware": {"location": "ftp://firmware.example/cp.bin", "retrieveDateTime": "2026-01-01T00:00:00Z"}},
+        {"requestId": 3, "firmware": {"location": ctx.cp.cfg.firmware_location, "retrieveDateTime": "2026-01-01T00:00:00Z"}},
     )
     ctx.check_in("UpdateFirmwareResponse status is Rejected or InvalidCertificate", response.get("status"),
                  ("Rejected", "InvalidCertificate"))

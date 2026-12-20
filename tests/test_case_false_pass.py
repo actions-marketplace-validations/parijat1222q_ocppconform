@@ -18,8 +18,10 @@ import asyncio
 import unittest
 from dataclasses import replace
 
+from unittest import mock
+
 from ocppconform.case import CaseContext
-from ocppconform.cases import find
+from ocppconform.cases import find, l_firmware
 from ocppconform.cp import ChargePointConfig, ReferenceChargePoint
 from ocppconform.csms import CsmsConfig, MockCSMS
 from ocppconform.faults import Faults
@@ -594,6 +596,81 @@ class OfflineFlushWaitTest(unittest.TestCase):
                     f"{case_id} has to wait for the flush it asserts on: "
                     f"{[(x.name, x.detail[:200]) for c in failed for x in c.checks if not x.ok]}",
                 )
+
+
+class RefusesTheCertificateStation(ReferenceChargePoint):
+    """A station that does not trust the signing certificate the CSMS offers.
+
+    Conformant: the suite has no firmware trust store, so the certificate in its default
+    request is a placeholder, and a rig supplies one its station accepts. A case that
+    demands an install from a station that refused the certificate fails real hardware.
+    """
+
+    async def _on_update_firmware(self, call):
+        self.firmware_status = "DownloadFailed"
+        self._spawn(self._send_firmware_status())
+        return {"status": "InvalidCertificate"}
+
+
+class SlowFlashingStation(ReferenceChargePoint):
+    """Takes a second over each firmware status, the way a station that really flashes does."""
+
+    async def _send_firmware_status(self) -> None:
+        await asyncio.sleep(1.0)
+        await super()._send_firmware_status()
+
+
+class SilentAfterRebootStation(ReferenceChargePoint):
+    """Never reports the connector's state again once the firmware has rebooted."""
+
+    async def _send_firmware_status(self) -> None:
+        await super()._send_firmware_status()
+        if self.firmware_status == "InstallRebooting":
+            self._firmware_rebooted = True
+
+    async def status_notification(self, evse_id, connector_id, status, **kwargs):
+        if status == "Available" and getattr(self, "_firmware_rebooted", False):
+            return {"connectorStatus": status}
+        return await super().status_notification(evse_id, connector_id, status, **kwargs)
+
+
+class FirmwareCaseTest(unittest.TestCase):
+    """The firmware deadline is minutes on a rig; these tests give it seconds."""
+
+    def setUp(self) -> None:
+        patcher = mock.patch.object(l_firmware, "FIRMWARE_DEADLINE", 8.0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_station_that_refuses_the_certificate_is_not_failed(self) -> None:
+        result = run_with(["TC_L_01_CS"], RefusesTheCertificateStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "pass",
+            case.status,
+            f"a station that refuses a placeholder certificate is conformant: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+
+    def test_a_slow_flash_is_waited_for(self) -> None:
+        result = run_with(["TC_L_01_CS"], SlowFlashingStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "pass",
+            case.status,
+            f"a station that flashes for five seconds has to be waited for: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+
+    def test_a_station_silent_after_the_reboot_fails_l01(self) -> None:
+        result = run_with(["TC_L_01_CS"], SilentAfterRebootStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "the boot's own Available is not the report L01 asks for; a station that never "
+            "reports the connector back after the firmware reboot has to fail",
+        )
 
 
 if __name__ == "__main__":

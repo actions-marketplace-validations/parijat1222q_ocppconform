@@ -185,6 +185,24 @@ async def booted(ctx: CaseContext, *, require_availability_event: bool = False) 
 OFFLINE_FLUSH_DEADLINE = 10.0
 
 
+async def wait_until(done, timeout: float):
+    """Poll ``done`` until it returns something truthy, or the deadline passes.
+
+    The one primitive behind every wait a case does on something the station owes it: a
+    deadline rather than a sleep, so a station that is merely slow pays nothing and a
+    station that never sends it pays the whole budget and then fails its own check.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        value = done()
+        if value:
+            return value
+        if loop.time() >= deadline:
+            return value
+        await asyncio.sleep(0.05)
+
+
 async def wait_for_events(ctx: CaseContext, done, timeout: float = OFFLINE_FLUSH_DEADLINE) -> list[dict]:
     """Poll the station's TransactionEvents until `done` holds, or the deadline passes.
 
@@ -195,15 +213,11 @@ async def wait_for_events(ctx: CaseContext, done, timeout: float = OFFLINE_FLUSH
     A station that gets the behaviour wrong still fails here, because the predicate never
     holds; it just takes the deadline to say so.
     """
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
-    while True:
+    def poll():
         events = [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
-        if done(events):
-            return events
-        if loop.time() >= deadline:
-            return events
-        await asyncio.sleep(0.05)
+        return events if done(events) else None
+
+    return await wait_until(poll, timeout) or [frame.payload or {} for frame in ctx.cp_calls("TransactionEvent")]
 
 
 def ask_while_queued(ctx: CaseContext, payload: dict, *, action: str = "GetTransactionStatus") -> list[dict]:
