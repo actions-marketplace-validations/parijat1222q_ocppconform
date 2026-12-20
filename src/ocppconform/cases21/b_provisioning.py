@@ -748,7 +748,17 @@ async def tc_b_11_cs(ctx: CaseContext) -> None:
         ("Rejected", "InvalidValue"),
     )
     got = await _get(ctx, [("OCPPCommCtrlr", "OfflineThreshold", None, "Actual")])
-    ctx.check_equal("the old integer value survives", (got[0] if got else {}).get("attributeValue"), "300")
+    previous = (got[0] if got else {}).get("attributeValue")
+    if getattr(ctx.cp, "external", False) and previous != "300":
+        # The assertion below is about the value the station had before this case, so it needs the
+        # default. On a shared connection an earlier case can have set it, and a CSMS cannot put a
+        # station's device model back to its defaults; the 2.0.1 twin has the same guard.
+        ctx.skip(
+            f"precondition not met: OfflineThreshold was {previous!r} before this case, not the default "
+            "'300'. An earlier case in the same connection set it, and a CSMS cannot put the station's "
+            "device model back to its defaults."
+        )
+    ctx.check_equal("the old integer value survives", previous, "300")
     boolean = await _set(ctx, [("AuthCtrlr", "AuthorizeRemoteStart", "not-a-boolean", "Actual")])
     ctx.check_equal(
         "a boolean variable set to 'not-a-boolean' is Rejected",
@@ -2116,8 +2126,17 @@ async def tc_b_17_cs(ctx: CaseContext) -> None:
 )
 async def tc_b_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    # "Active" is a criterion this station does not implement; Problem it does.
+    # The table's precondition is that the station does not support the Active criterion, and no
+    # CSMS can take a capability away. A station that answers Accepted is saying the precondition
+    # does not hold, so the case cannot judge it rather than failing it for its capability.
     response = await ctx.send("GetReport", {"requestId": 24, "componentCriteria": ["Available", "Active"]})
+    status = response.get("status")
+    supported = getattr(ctx.cp.cfg, "component_criteria_supported", ())
+    if status == "Accepted" and (getattr(ctx.cp, "external", False) or "Active" in supported):
+        ctx.skip(
+            "precondition not met: the station accepts the Active component criterion, so it has no "
+            "criterion it does not support for this case to send"
+        )
     await ctx.settle(0.4)
     reports = [f.payload or {} for f in ctx.cp_calls("NotifyReport")]
     ctx.check_equal("GetReportResponse.status is NotSupported", response.get("status"), "NotSupported")
