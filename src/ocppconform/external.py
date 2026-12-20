@@ -415,14 +415,20 @@ class ExternalChargePoint:
         case that depends on it says so.
         """
         for evse_id in range(1, max(1, self.cfg.connectors) + 1):
-            try:
-                await self.csms.call(
-                    "ChangeAvailability",
-                    {"operationalStatus": "Operative", "evse": {"id": evse_id}},
-                    timeout=3,
-                )
-            except Exception:
-                continue
+            for _attempt in range(2):
+                try:
+                    answer = await self.csms.call(
+                        "ChangeAvailability",
+                        {"operationalStatus": "Operative", "evse": {"id": evse_id}},
+                        timeout=3,
+                    )
+                except Exception:
+                    break
+                # Scheduled means the station will do it; Accepted means it has. Anything
+                # else is a station that will not take the restore, and a second ask is the
+                # only way to tell a slow station from a refusing one.
+                if (answer or {}).get("status") in ("Accepted", "Scheduled"):
+                    break
 
     # --------------------------------------------------------- CSMS-driven bits
     async def heartbeat(self) -> dict:

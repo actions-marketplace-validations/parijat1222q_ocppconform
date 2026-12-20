@@ -1151,11 +1151,11 @@ class ReferenceChargePoint:
             for key in list(self.connector_status):
                 self.connector_status[key] = "Available"
         """Send a BootNotificationRequest and follow the status the CSMS returns."""
-        if self.cfg.boot_connector_status is not None:
-            # A station told which status to boot with reports it instead of whatever the
-            # previous case left behind: a lab station that always boots Available can then
-            # run the cases an Unavailable boot closes off. Unset, the station keeps the
-            # status it had, which is what the availability cases rely on.
+        if self.cfg.boot_connector_status is not None and not self.connector_status:
+            # A station told which status to boot with reports it on its first boot, so a lab
+            # station can start from Available and run the cases an Unavailable boot closes
+            # off. Only the first boot: a reconnect is not a fresh start, and a case that
+            # checks a connector keeps the status it had across one would be broken by it.
             for key in self.cfg.connectors:
                 self.connector_status[key] = self.cfg.boot_connector_status
         if self.faults.on("status_before_boot"):
