@@ -108,8 +108,8 @@ IDENTICAL_TEXT = {
         case_id: "The A-D and J-P surveys found the wording differs and the assertion does not; the case asserts the same behaviour."
         for case_id in (
             "TC_A_04_CS", "TC_A_06_CS", "TC_A_09_CS", "TC_A_10_CS", "TC_A_21_CS", "TC_A_22_CS",
-            "TC_B_11_CS", "TC_B_26_CS", "TC_B_30_CS", "TC_B_45_CS", "TC_B_46_CS", "TC_B_47_CS",
-            "TC_B_49_CS", "TC_B_50_CS", "TC_C_06_CS", "TC_C_07_CS", "TC_C_08_CS", "TC_C_09_CS",
+            "TC_B_11_CS", "TC_B_26_CS", "TC_B_45_CS", "TC_B_46_CS", "TC_B_47_CS",
+            "TC_B_49_CS", "TC_C_06_CS", "TC_C_07_CS", "TC_C_08_CS", "TC_C_09_CS",
             "TC_C_10_CS", "TC_C_11_CS", "TC_C_12_CS", "TC_C_13_CS", "TC_C_16_CS", "TC_C_18_CS",
             "TC_C_32_CS", "TC_C_33_CS", "TC_C_36_CS", "TC_C_37_CS", "TC_C_38_CS", "TC_C_39_CS",
             "TC_C_41_CS", "TC_C_42_CS", "TC_C_44_CS", "TC_C_45_CS", "TC_C_46_CS", "TC_C_48_CS",
