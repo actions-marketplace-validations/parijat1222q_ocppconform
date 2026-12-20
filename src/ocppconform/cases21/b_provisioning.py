@@ -328,14 +328,10 @@ async def tc_b_03_cs(ctx: CaseContext) -> None:
         # cycle makes a new one, so the Rejected answer is the CSMS's default for this case. The
         # retry this case measures is then accepted, which is the answer it expects, and the
         # between-case restore puts the script back.
-        # The rig can power-cycle the station, and the CSMS answers the boot that follows, but the
-        # reference station does not retry a Rejected boot after a power cycle: close() marks it as
-        # closing (cp.py:1044), connect() does not clear that flag, and the retry task returns
-        # without sending (cp.py:1287). Until it can retry, the case skips with this reason rather
-        # than failing a station that never got to show the behaviour the case is about.
-        raise ActionUnavailable(
-            "the rig's power cycle leaves the reference station unable to retry a Rejected boot, "
-            "so this run cannot watch the retry the case is about"
+        ctx.csms.set_default("BootNotification", rejected)
+        await ctx.cp.cold_boot()
+        ctx.csms.set_default(
+            "BootNotification", {"status": "Accepted", "interval": interval, "currentTime": common.now()}
         )
     else:
         ctx.csms.override_next("BootNotification", rejected)
