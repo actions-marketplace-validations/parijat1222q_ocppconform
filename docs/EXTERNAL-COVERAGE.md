@@ -6,11 +6,11 @@ is a CSMS and nothing more. A case that reads the station's own state cannot run
 runner turns that into a skip. A skip is not a failure, so a run against a real station can
 be green over cases that never ran.
 
-The hole is a handful of shared reads, not 246 separate cases: most rows below are one
+The hole is a handful of shared reads, not 244 separate cases: most rows below are one
 of a few helpers that every case in a block goes through, and the substitute that answers the
 helper answers them all at once.
 
-246 cases stop at the station's inside, counted at 4 calls deep from the case
+244 cases stop at the station's inside, counted at 4 calls deep from the case
 body across both editions. A further 14 stop themselves with a reason of
 their own before they read anything - a fault the suite injects, a precondition it cannot set
 up - and they are deliberately not rows here: the station's privacy is not what stops them, and
@@ -18,7 +18,7 @@ counting the two together is what makes a coverage number unreadable.
 
 | Group | Cases |
 | --- | --- |
-| 1. Wire-derived substitute available | 74 |
+| 1. Wire-derived substitute available | 72 |
 | 2. Partly visible - a decision per case | 87 |
 | 3. Rig action only - an omission, not a limitation | 50 |
 | 4. Wire substitute and a rig action together | 30 |
@@ -96,8 +96,6 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_A_11_CS | Update Charging Station Certificate by request of CSMS - Success | A | `installed` | GetInstalledCertificateIds | 1 |  |
 | TC_A_12_CS | Update Charging Station Certificate by request of CSMS - Success - V2G Certificate | A | `installed` | GetInstalledCertificateIds | 1 |  |
 | TC_A_15_CS | Update Charging Station Certificate by request of CSMS - SignCertificateRequest Rejected | A | `installed` | GetInstalledCertificateIds | 1 |  |
-| TC_A_19_CS | Upgrade Charging Station Security Profile - Accepted | A | `installed` | GetInstalledCertificateIds | 1 |  |
-| TC_A_21_CS | Upgrade Charging Station Security Profile - No valid ChargingStationCertificate installed | A | `installed` | GetInstalledCertificateIds | 1 |  |
 | TC_B_100_CS | Set new NetworkConnectionProfile - Identity and password | B | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
 | TC_B_104_CS | Reset ImmediateAndResume - Without ongoing transaction | B | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
 | TC_B_107_CS | Set new NetworkConnectionProfile - Add and remove slot from NetworkConfigurationPriority | B | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
