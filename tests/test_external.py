@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import types
 import unittest
+from dataclasses import replace
+from unittest import mock
 
 from ocppconform import external, rpc
 from ocppconform.case import Case
@@ -497,15 +499,35 @@ class ExternalRunStationMemberTest(unittest.TestCase):
 
 
 def run_external_against_reference_station(
-    cases: list[Case], port: int, station_config: ChargePointConfig | None = None
+    cases: list[Case],
+    port: int,
+    station_config: ChargePointConfig | None = None,
+    *,
+    station_faults: tuple[str, ...] = (),
+    runner_config: ChargePointConfig | None = None,
 ):
-    """Run external-mode cases while the reference station dials in, as a real one would."""
+    """Run external-mode cases while the reference station dials in, as a real one would.
+
+    ``station_faults`` gives the station one named defect, the way the fault matrix does for
+    an internal run: the case has to fail a station that misbehaves here too, or running
+    against a real one would only mean the case never looks. ``runner_config`` is the
+    station's capability declaration as the run reads it, which a case that reads
+    ``ctx.cp.cfg`` needs to match the station the suite was told about.
+    """
 
     async def main():
-        runner = SuiteRunner(case_timeout=30)
-        url = f"ws://127.0.0.1:{port}/CP001"
-        cp = ReferenceChargePoint(station_config or ChargePointConfig(identity="CP001"))
+        from ocppconform.faults import Faults
 
+        runner = SuiteRunner(case_timeout=30)
+        if runner_config is not None:
+            runner.cp_config = runner_config
+        url = f"ws://127.0.0.1:{port}/CP001"
+        cp = ReferenceChargePoint(
+            station_config or ChargePointConfig(identity="CP001"),
+            faults=Faults(names=frozenset(station_faults)) if station_faults else None,
+        )
+
+    
         async def station() -> None:
             await asyncio.sleep(0.5)
             await cp.connect(url)
@@ -886,3 +908,84 @@ class GroupAEndpointTest(unittest.TestCase):
         client, calls = self._client()
         client.external_constraint(2500.0)
         self.assertEqual(calls, [("POST", "/external-constraint", {"limit": 2500.0})])
+class DisplayReportStation(FakeCSMS):
+    """A station that answers GetDisplayMessages the way a real one does.
+
+    The response carries a status and nothing else: the messages themselves arrive in the
+    NotifyDisplayMessages the station sends afterwards, which is why the driver waits for
+    that notification instead of reading a list out of the answer.
+    """
+
+    def __init__(
+        self,
+        *,
+        status: str = "Accepted",
+        messages: tuple[dict, ...] = (),
+        report: bool = True,
+        call_error: tuple[str, str] | None = None,
+    ) -> None:
+        super().__init__()
+        self.status = status
+        self.messages = list(messages)
+        self.report = report
+        self.call_error = call_error
+
+    async def call(self, action: str, payload: dict, timeout: float | None = None) -> dict:
+        if action != "GetDisplayMessages":
+            return await super().call(action, payload, timeout)
+        self.sent.append((action, payload))
+        if self.call_error is not None:
+            raise rpc.CallErrorResponse(*self.call_error)
+        if self.report:
+            # The station sends the messages in a notification of its own, after it has
+            # answered the request: that is the frame the driver has to wait for.
+            self.trace.frames.append(
+                types.SimpleNamespace(
+                    index=len(self.trace.frames),
+                    t=0.0,
+                    at="",
+                    direction="cp->csms",
+                    kind="CALL",
+                    action="NotifyDisplayMessages",
+                    unique_id=f"notify-{payload['requestId']}",
+                    payload={"requestId": payload["requestId"], "messageInfo": self.messages},
+                )
+            )
+        return {"status": self.status}
+
+
+class ReportedDisplayMessagesTest(unittest.TestCase):
+    """What the station says it holds, asked over the wire.
+
+    A CSMS cannot read a charge point's display memory. The driver asks, and the answer is
+    the station's own report - which is the only thing a case can hold a real station to.
+    """
+
+    def _driver(self, csms: FakeCSMS) -> "external.ExternalChargePoint":
+        return external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+
+    def test_the_report_is_the_messages_the_station_sent(self):
+        message = {"id": 1, "priority": "NormalCycle", "message": {"format": "ASCII", "content": "Welcome"}}
+        csms = DisplayReportStation(messages=(message,))
+        held = asyncio.run(self._driver(csms).reported_display_messages())
+        self.assertEqual(held, {1: message})
+        self.assertEqual(csms.sent[-1][0], "GetDisplayMessages")
+
+    def test_a_station_that_reports_nothing_has_not_said_it_holds_nothing(self):
+        # Accepted and then silence is not "the station holds nothing": a case that read it
+        # that way would pass a station that lost the report.
+        csms = DisplayReportStation(report=False)
+        with mock.patch.object(external, "DISPLAY_REPORT_TIMEOUT_S", 0.2):
+            with self.assertRaises(RuntimeError) as caught:
+                asyncio.run(self._driver(csms).reported_display_messages())
+        self.assertIn("NotifyDisplayMessages", str(caught.exception))
+
+    def test_unknown_is_an_empty_report(self):
+        csms = DisplayReportStation(status="Unknown")
+        self.assertEqual(asyncio.run(self._driver(csms).reported_display_messages()), {})
+
+    def test_a_station_without_the_action_is_a_skip_that_names_it(self):
+        csms = DisplayReportStation(call_error=("NotImplemented", "no display messages here"))
+        with self.assertRaises(external.ActionUnavailable) as caught:
+            asyncio.run(self._driver(csms).reported_display_messages())
+        self.assertIn("GetDisplayMessages", str(caught.exception))

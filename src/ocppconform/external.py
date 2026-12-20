@@ -23,6 +23,11 @@ EV_TIMEOUT_TARGET_S = 5.0
 EV_TIMEOUT_MARGIN_S = 8.0
 #: A station that will not let its timer be shortened is waited out only up to this long.
 EV_TIMEOUT_MAX_WAIT_S = 30.0
+#: How long the driver waits for the NotifyDisplayMessages that answers its GetDisplayMessages.
+DISPLAY_REPORT_TIMEOUT_S = 5.0
+#: The first requestId the driver's own GetDisplayMessages uses. A case numbers its own from 1
+#: and the report is matched by requestId, so the driver's must start clear of the cases'.
+DISPLAY_REQUEST_ID_BASE = 900_000
 
 
 class ActionUnavailable(RuntimeError):
@@ -66,6 +71,8 @@ class ExternalChargePoint:
         #: the cases that need one are skipped before they read this.
         self.tls_failure_log: list[tuple[str, str, str]] = []
         self.external = True
+        #: How many display-message reports this run has asked for, so each requestId is its own.
+        self._display_request_seq = 0
         #: The rig's action API, when the station under test has one. Without it the cases
         #: that need hands are skipped; with it they run, which is the difference between
         #: "works on the cases that need no hardware" and "works on the list".
@@ -521,6 +528,67 @@ class ExternalChargePoint:
                 status = info.get("status")
                 return status if isinstance(status, str) else None
         return None
+
+    async def reported_display_messages(self) -> dict[int, dict]:
+        """Ask the station which display messages it holds, and return what it reports.
+
+        A CSMS cannot read a station's display memory. It sends GetDisplayMessages, the
+        station answers with a status, and - when it holds anything that matches - sends a
+        NotifyDisplayMessages carrying the messages. The response has no message list of its
+        own in either edition, so the report is that notification, matched by requestId.
+
+        An empty dict means the station reported holding nothing, which is what a case that
+        expects a message to have been refused reads. A station that answers Accepted and
+        then reports nothing has said nothing at all, and that raises: a case must not
+        conclude a message was refused because the station stayed quiet.
+        """
+        request_id = self._next_display_request_id()
+        # The notification is read from the trace, not from connection_calls: the session keeps
+        # the calls it answered from a handler, and a NotifyDisplayMessages is answered without
+        # one, so it never reaches that record. The trace carries every frame either way.
+        mark = len(self.csms.trace.frames)
+        try:
+            response = await self.csms.call(
+                "GetDisplayMessages", {"requestId": request_id}, timeout=DISPLAY_REPORT_TIMEOUT_S
+            )
+        except rpc.CallErrorResponse as exc:
+            if exc.code in ("NotImplemented", "NotSupported"):
+                raise ActionUnavailable(
+                    "the station does not answer GetDisplayMessages, so the suite cannot ask it "
+                    f"which display messages it holds ({exc.code}: {exc.description})"
+                ) from exc
+            raise
+        if response.get("status") != "Accepted":
+            return {}
+        deadline = asyncio.get_running_loop().time() + DISPLAY_REPORT_TIMEOUT_S
+        while True:
+            for frame in self.csms.trace.frames[mark:]:
+                if frame.direction != "cp->csms" or frame.action != "NotifyDisplayMessages":
+                    continue
+                payload = frame.payload or {}
+                if payload.get("requestId") != request_id:
+                    continue
+                # messageInfo is the field both documents name; a station that sends the
+                # list under "messages" is still reporting, and the case's own schema check
+                # is where that spelling is judged.
+                reported = payload.get("messageInfo") or payload.get("messages") or []
+                return {
+                    message["id"]: message
+                    for message in reported
+                    if isinstance(message, dict) and isinstance(message.get("id"), int)
+                }
+            if asyncio.get_running_loop().time() >= deadline:
+                raise RuntimeError(
+                    "the station answered GetDisplayMessages Accepted and sent no "
+                    f"NotifyDisplayMessages for requestId {request_id}, so the suite cannot tell "
+                    "which display messages it holds"
+                )
+            await asyncio.sleep(0.05)
+
+    def _next_display_request_id(self) -> int:
+        """A requestId no case uses, so the report the driver reads is the answer to its own."""
+        self._display_request_seq += 1
+        return DISPLAY_REQUEST_ID_BASE + self._display_request_seq
 
     async def stop_local(
         self,
