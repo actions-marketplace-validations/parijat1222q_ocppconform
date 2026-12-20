@@ -1438,3 +1438,7 @@ class ExternalChargePoint:
                 )
                 continue
             await self._set_variable(component, variable, before, instance)
+            # The model this run reads has to go back too: it is the only view of the station
+            # a CSMS has, and a value left there is one case's configuration deciding the next
+            # case's verdict - the same leak the local authorization list had.
+            self.device_model.set_value(component, variable, before, instance)
