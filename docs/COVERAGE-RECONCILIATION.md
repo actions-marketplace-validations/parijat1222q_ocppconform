@@ -142,6 +142,14 @@ Edition 3 checks are its Edition 4 checks. It was removed from the not-yet-encod
 classification error rather than as encoded work, and an independent read of the block is what
 confirms that removal.
 
+**`TC_J_02_CS`** (Table 180) gives the station two ways to report its clock-aligned values, and the
+case accepts both. Steps 1-2 are a `MeterValuesRequest`; steps 3-4 are a `TransactionEventRequest`
+with `triggerReason MeterValueClock`, and both editions keep the tool validations for both paths.
+The case used to accept only the `MeterValuesRequest`, so a station that reported the values on the
+transaction failed a case the document lets it pass; the reference station sends the
+`MeterValuesRequest` by default, and the station setting `clock_aligned_on_transaction_event` makes
+it take the other path so the branch is exercised rather than assumed.
+
 **`TC_J_06_CS` and `TC_J_09_CS`** read a sampled value's `context` as the schema defines it, which
 is what stops the pair from disagreeing with itself. `MeterValuesRequest.json` declares
 ReadingContextEnumType with `"default": "Sample.Periodic"`, and its description says so in words:

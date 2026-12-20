@@ -836,13 +836,13 @@ async def tc_j_01_cs_21(ctx: CaseContext) -> None:
     requirements='J01.FR.01',
     preconditions='State is EnergyTransferStarted',
     assertions=(
-        'a MeterValuesRequest carries context Sample.Clock during the transaction',
+        'a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction',
     ),
     fault=FaultSpec(
         name='clock_aligned_wrong_context_21',
         description='Sends clock-aligned values with the wrong context.',
         expected_case='TC_J_02_CS',
-        expected_check='a MeterValuesRequest carries context Sample.Clock during the transaction',
+        expected_check='a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction',
         station_switch='clock_aligned_wrong_context',
     ),
     configure=_TWINS['TC_J_02_CS'].configure,

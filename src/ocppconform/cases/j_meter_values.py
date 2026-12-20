@@ -142,9 +142,9 @@ async def tc_j_01_cs(ctx: CaseContext) -> None:
     "TC_J_02_CS", "Table 180", "Clock-aligned Meter Values - Transaction ongoing",
     "Clock-aligned meter values keep arriving during a transaction.",
     "J01.FR.01",
-    ("a MeterValuesRequest carries context Sample.Clock during the transaction",),
+    ("a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction",),
     _fault("TC_J_02_CS", "clock_aligned_wrong_context", "Sends clock-aligned values with the wrong context.",
-           "a MeterValuesRequest carries context Sample.Clock during the transaction"),
+           "a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction"),
     configure=_cfg(**ALIGNED),
     preconditions="State is EnergyTransferStarted",
 )
@@ -152,12 +152,18 @@ async def tc_j_02_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     await common.energy_transfer_started(ctx)
     before = len(ctx.cp_calls("MeterValues"))
+    before_events = len(_tx(ctx))
     await ctx.settle(3.2)
     values = _samples(ctx, "MeterValues")[before:]
+    clocked = [e for e in _tx(ctx)[before_events:] if e.get("triggerReason") == "MeterValueClock"]
+    # The case's scenario allows either path: steps 1-2 are a MeterValuesRequest and steps 3-4 a
+    # TransactionEventRequest with triggerReason MeterValueClock, and both editions keep the tool
+    # validations for both. Accepting only the first failed a station that took the second.
     ctx.check(
-        "a MeterValuesRequest carries context Sample.Clock during the transaction",
-        any("Sample.Clock" in _contexts(payload) for payload in values),
-        f"MeterValues={[_contexts(p) for p in values]}",
+        "a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction",
+        any("Sample.Clock" in _contexts(payload) for payload in values)
+        or any("Sample.Clock" in _contexts(event) for event in clocked),
+        f"MeterValues={[_contexts(p) for p in values]} MeterValueClock events={[_contexts(e) for e in clocked]}",
     )
     if ctx.part6_edition >= 4:
         # Edition 4 deletes this case's NotifyEvent FiscalMetering validation, adds

@@ -1304,3 +1304,29 @@ class EvseNotKnownCaseTest(unittest.TestCase):
             "Started and never sends that event has not shown the behaviour the case is about: "
             f"{[(x.name, x.detail[:200]) for x in case.checks if x.ok]}",
         )
+
+
+class ClockAlignedOnTheTransactionStation(ReferenceChargePoint):
+    """Reports its clock-aligned values on the transaction, not on a MeterValuesRequest.
+
+    TC_J_02_CS's scenario gives the station both paths: steps 1-2 are a MeterValuesRequest, steps
+    3-4 a TransactionEventRequest with triggerReason MeterValueClock, and both editions keep both
+    sets of tool validations. The case accepted only the first, so a station that took the second
+    failed a case the document lets it pass.
+    """
+
+    async def _aligned_loop(self, interval: int) -> None:
+        self.cfg = replace(self.cfg, clock_aligned_on_transaction_event=True)
+        await super()._aligned_loop(interval)
+
+
+class ClockAlignedPathTest(unittest.TestCase):
+    def test_j02_passes_a_station_that_reports_the_values_on_the_transaction(self) -> None:
+        result = run_with(["TC_J_02_CS"], ClockAlignedOnTheTransactionStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "pass",
+            case.status,
+            "the document allows the clock-aligned values on a MeterValueClock transaction event, "
+            f"which is the path this station takes: {[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )

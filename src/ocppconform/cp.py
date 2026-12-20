@@ -328,6 +328,12 @@ class ChargePointConfig:
     #: do both, so the edition the suite is validating is a station setting: True is Edition 3's
     #: behaviour and the default, False is Edition 4's.
     suspend_on_invalid_id: bool = True
+    #: Whether clock-aligned values are reported on the transaction instead of on a
+    #: MeterValuesRequest. Part 6's clock-aligned cases let the station choose: TC_J_02_CS steps
+    #: 1-2 are a MeterValuesRequest, steps 3-4 a TransactionEventRequest with triggerReason
+    #: MeterValueClock, and both editions keep both sets of tool validations. Off is the
+    #: MeterValuesRequest the reference station sends by default.
+    clock_aligned_on_transaction_event: bool = False
     #: Whether this station learns which EVSE a transaction runs on only after it starts. With
     #: this on and TxCtrlr.TxStartPoint Authorized, a transaction started by an authorization is
     #: announced by a Started event that names no EVSE and carries no meter values, followed by
@@ -2372,13 +2378,18 @@ class ReferenceChargePoint:
                 if self.faults.on("clock_aligned_wrong_context"):
                     for value in values:
                         value["context"] = "Sample.Periodic"
-                await self._send(
-                    "MeterValues",
-                    {
-                        "evseId": evse_id,
-                        "meterValue": [{"timestamp": utc_now(), "sampledValue": values}],
-                    },
-                )
+                meter_value = [{"timestamp": utc_now(), "sampledValue": values}]
+                key = (evse_id, connector_id)
+                if self.cfg.clock_aligned_on_transaction_event:
+                    # The document's other path for the same values: a TransactionEventRequest
+                    # with triggerReason MeterValueClock rather than a MeterValuesRequest. This
+                    # station reports them there and nowhere else.
+                    if self.transactions.get(key) is not None:
+                        await self._tx_update(
+                            key, "MeterValueClock", self._charging_state_now(key), meter_values=meter_value
+                        )
+                else:
+                    await self._send("MeterValues", {"evseId": evse_id, "meterValue": meter_value})
                 await self._notify_fiscal_metering(evse_id, connector_id, measurands)
 
     async def _notify_fiscal_metering(self, evse_id: int, connector_id: int, measurands: list[str]) -> None:

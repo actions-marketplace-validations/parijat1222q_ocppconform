@@ -56,7 +56,7 @@ class Edition4MeteringTest(unittest.TestCase):
             "TC_J_02_CS",
             4,
             "J02: no sampledValue carries location EV except when measurand is SoC",
-            "a MeterValuesRequest carries context Sample.Clock during the transaction",
+            "a MeterValuesRequest or a MeterValueClock transaction event carries context Sample.Clock during the transaction",
         )
 
     def test_j04_edition4_adds_the_location_rule(self) -> None:
