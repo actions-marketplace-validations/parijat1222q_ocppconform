@@ -663,7 +663,14 @@ async def run_k_31_cs(ctx: CaseContext) -> None:
     ctx.check_equal("the request is accepted", response.get("status"), "Accepted")
     await ctx.settle(0.6)
     evses = sorted({report.get("evseId") for report in _reports(ctx)})
-    ctx.check("the station reports for every EVSE it holds a profile for", evses == [0, 1], f"evseIds={evses}")
+    # Containment, not equality: a station may hold its operator's profiles on other EVSEs,
+    # and reporting those too is what the document asks of it. What the case needs is that the
+    # two it installed are reported.
+    ctx.check(
+        "the station reports for every EVSE it holds a profile for",
+        {0, 1}.issubset(set(evses)),
+        f"evseIds={evses}",
+    )
 
 
 @case(

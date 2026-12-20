@@ -66,7 +66,17 @@ def _data(token: str, status: str = "Accepted") -> dict:
 
 
 async def _seed(ctx: CaseContext, version: int, tokens: list[str]) -> None:
-    """Memory State IdTokenLocalAuthList: the station holds a list at a known version."""
+    """Memory State IdTokenLocalAuthList: the station holds a list at a known version.
+
+    The version asked for is raised above the one the station already reports. A Full update
+    whose version is not above the current one is answered VersionMismatch (D01.FR.06), so on
+    a station whose operator holds the list at a higher version every D case would otherwise
+    fail on its own setup line, and the failure would read as the station refusing a valid
+    request. The cases read the version back afterwards, so the number is not pinned here.
+    """
+    current = await _version(ctx)
+    if isinstance(current, int) and current >= version:
+        version = current + 1
     response = await ctx.send(
         "SendLocalList",
         {

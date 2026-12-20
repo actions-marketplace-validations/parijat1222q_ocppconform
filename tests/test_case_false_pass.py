@@ -1330,3 +1330,67 @@ class ClockAlignedPathTest(unittest.TestCase):
             "the document allows the clock-aligned values on a MeterValueClock transaction event, "
             f"which is the path this station takes: {[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
         )
+class SeedingDoesNotAssumeAnEmptyStationTest(unittest.TestCase):
+    """Two cases that assumed the station arrived with nothing already on it."""
+
+    def test_seeding_reads_the_version_the_station_already_holds(self) -> None:
+        import asyncio
+
+        from ocppconform.cases.d_local_list import _seed
+
+        class _Ctx:
+            def __init__(self, version: int) -> None:
+                self.version = version
+                self.sent: list[tuple] = []
+
+            async def send(self, action, payload=None):
+                self.sent.append((action, payload))
+                if action == "GetLocalListVersion":
+                    return {"versionNumber": self.version}
+                return {"status": "Accepted"}
+
+            def check_equal(self, *args, **kwargs) -> None:
+                pass
+
+        ctx = _Ctx(17)
+        asyncio.run(_seed(ctx, 5, ["TOKEN_A"]))
+        seeds = [payload for action, payload in ctx.sent if action == "SendLocalList"]
+        self.assertTrue(seeds, "the seed never sent a SendLocalList")
+        self.assertGreater(
+            seeds[0]["versionNumber"],
+            17,
+            "the seed asked for a version the station already had, which D01.FR.06 refuses",
+        )
+
+    def test_k31_accepts_a_station_that_also_holds_its_operators_profiles(self) -> None:
+        import asyncio
+
+        from ocppconform.cases import all_cases
+        from ocppconform.cp import ReferenceChargePoint
+        from ocppconform.runner import SuiteRunner
+
+        class _OperatorProfileStation(ReferenceChargePoint):
+            """A station that already holds a profile on a third EVSE before the case installs."""
+
+            def __init__(self, *args, **kwargs) -> None:
+                super().__init__(*args, **kwargs)
+                self.charging_profiles[99] = {
+                    "id": 99,
+                    "evseId": 2,
+                    "stackLevel": 0,
+                    "chargingProfilePurpose": "TxDefaultProfile",
+                    "chargingProfileKind": "Absolute",
+                    "chargingSchedule": [
+                        {
+                            "id": 1,
+                            "chargingRateUnit": "W",
+                            "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 4000.0}],
+                        }
+                    ],
+                }
+
+        runner = SuiteRunner()
+        runner.cp_class = _OperatorProfileStation  # type: ignore[assignment]
+        case = next(c for c in all_cases() if c.id == "TC_K_31_CS")
+        result = asyncio.run(runner.run_case(case))
+        self.assertEqual("pass", result.status, result.error or [c.name for c in result.checks if not c.ok])
