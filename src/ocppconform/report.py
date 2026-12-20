@@ -129,9 +129,12 @@ def red_by_obligation(result: SuiteResult) -> str | None:
             "than passed."
         )
     if mandatory["left_out"]:
+        core = mandatory.get("left_out_core_mandatory", 0)
+        other = mandatory.get("left_out_unclaimed_profile", 0)
         text += (
             f" {mandatory['left_out']} mandatory case(s) were left out by the declaration, which "
-            "is untested rather than passed."
+            f"is untested rather than passed: {core} mandatory in Core and {other} mandatory only "
+            "in a profile the declaration does not claim."
         )
     if unlisted["total"]:
         named = ", ".join(unlisted["cases"])
@@ -341,10 +344,10 @@ def render_markdown(result: SuiteResult) -> str:
         lines.append("")
         if labels:
             lines.append(
-                "Where such a case is flagged C, this is the legitimate skip: the condition Part 5 "
-                "states for it is the capability the declaration leaves out. Where it is flagged M, "
-                "the declaration has left a mandatory case untested, and the count above says so "
-                "rather than the row passing quietly."
+                "A case flagged C is left out because the declaration does not include the "
+                "capability it tests. A case flagged M here is mandatory only in a profile the "
+                "declaration does not claim; a case mandatory in Core cannot appear in this table "
+                "at all, because no declaration may leave one out."
             )
             lines.append("")
     slowest = slowest_cases(result)
@@ -770,10 +773,10 @@ def render_html(result: SuiteResult) -> str:
         out.append("</tbody></table>")
         if labels:
             out.append(
-                "<p>Where such a case is flagged C, this is the legitimate skip: the condition "
-                "Part 5 states for it is the capability the declaration leaves out. Where it is "
-                "flagged M, the declaration has left a mandatory case untested, and the count "
-                "above says so rather than the row passing quietly.</p>"
+                "<p>A case flagged C is left out because the declaration does not include the "
+                "capability it tests. A case flagged M here is mandatory only in a profile the "
+                "declaration does not claim; a case mandatory in Core cannot appear in this table "
+                "at all, because no declaration may leave one out.</p>"
             )
 
     failing = [(case, row) for case in result.cases for row in case.failures()]

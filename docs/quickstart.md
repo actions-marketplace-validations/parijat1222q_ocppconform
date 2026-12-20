@@ -166,7 +166,8 @@ messages in the run is reported as not measured rather than as zero.
   own and `ocppconform run --external ws://…` drives a station that dials in. Cases
   that need a physical action are skipped with the action named, rather than failed.
 - **Say what your product claims.** `ocppconform pics init` writes a capability
-  declaration, and a run scoped to it reports by case id exactly what the claim leaves
-  untested.
+  declaration and the certification profiles it is tested against, and a run scoped to it
+  reports by case id exactly what the claim leaves untested. A case Part 5 makes mandatory
+  in Core always runs, whatever the capability flags say.
 - **See what is covered.** [2.0.1](COVERAGE.md), [2.1](COVERAGE-21.md) and
   [1.6](COVERAGE-16.md) are counted case for case against their documents.

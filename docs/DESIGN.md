@@ -153,6 +153,18 @@ A case the capability declaration leaves out is printed with its flag beside the
 capability it needs, because that is what makes such a skip a condition rather than an
 omission.
 
+What a declaration is allowed to leave out is Part 5's rule, not the capability model's.
+The model files whole blocks under optional capabilities (J under meter_values, M under
+advanced_security, P under data_transfer) while Part 5 makes many of those cases mandatory
+in Core, so gating on capability alone let a vendor who turned advanced_security off drop
+seventeen Core-mandatory cases and read green. `pics.select` now decides by obligation: a
+case mandatory in Core always runs whatever the flags say; a case conditional in Core runs
+when its capability is declared; a case mandatory in a claimed profile runs; a case
+conditional in a claimed profile runs when its capability is declared; and a case mandatory
+only in an unclaimed profile is left out. A declaration therefore carries the profiles it
+claims, Core always among them, and a file that predates the rule claims all of them,
+because narrowing a claim must be written down rather than implied by a missing line.
+
 ## Fault injection
 
 A fault is a named, single deviation in the reference charge point plus a

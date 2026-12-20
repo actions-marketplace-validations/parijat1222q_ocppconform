@@ -73,12 +73,14 @@ class DeclarationReportTest(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.out = self.dir / "reports"
         self.pics = self.dir / "pics.toml"
-        # Core only, so the two data-transfer cases are left out.
-        self.pics.write_text("[features]\ncore = true\ndata_transfer = false\n", encoding="utf-8")
+        # Core only, meter values off. TC_J_06 is conditional in Core and needs meter_values,
+        # so the flag is what leaves it out. TC_J_01 is mandatory in Core and no declaration
+        # may leave it out, which is the rule this file's cases sit either side of.
+        self.pics.write_text("[features]\ncore = true\nmeter_values = false\n", encoding="utf-8")
 
     def test_declaration_and_not_run_are_recorded(self) -> None:
         completed = run_ci(
-            "--case", "TC_P_01_CS", "--case", "TC_A_01_CS",
+            "--case", "TC_J_06_CS", "--case", "TC_A_01_CS",
             "--pics", str(self.pics), "--out", str(self.out),
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -86,10 +88,10 @@ class DeclarationReportTest(unittest.TestCase):
         self.assertIsNotNone(report["declaration"])
         self.assertEqual(report["declaration"]["path"], str(self.pics))
         self.assertEqual(len(report["declaration"]["sha256"]), 64)
-        self.assertFalse(report["declaration"]["capabilities"]["data_transfer"])
+        self.assertFalse(report["declaration"]["capabilities"]["meter_values"])
         self.assertTrue(report["declaration"]["capabilities"]["core"])
-        self.assertEqual([row["id"] for row in report["not_run"]], ["TC_P_01_CS"])
-        self.assertEqual(report["not_run"][0]["needs"], "data_transfer")
+        self.assertEqual([row["id"] for row in report["not_run"]], ["TC_J_06_CS"])
+        self.assertEqual(report["not_run"][0]["needs"], "meter_values")
         self.assertEqual(report["not_run"][0]["outcome"], "report")
         self.assertEqual([case["id"] for case in report["cases"]], ["TC_A_01_CS"])
 
@@ -97,8 +99,8 @@ class DeclarationReportTest(unittest.TestCase):
         suites = {suite.get("name"): suite for suite in junit.findall("testsuite")}
         self.assertIn("not_run", suites)
         skipped = suites["not_run"].findall("testcase")
-        self.assertEqual([case.get("name") for case in skipped], ["TC_P_01_CS"])
-        self.assertEqual(skipped[0].find("skipped").get("message"), "needs data_transfer")
+        self.assertEqual([case.get("name") for case in skipped], ["TC_J_06_CS"])
+        self.assertEqual(skipped[0].find("skipped").get("message"), "needs meter_values")
         # The total counts the case that was left out, so the gap is visible.
         self.assertEqual(junit.get("tests"), "2")
         self.assertEqual(junit.get("skipped"), "1")
@@ -107,8 +109,8 @@ class DeclarationReportTest(unittest.TestCase):
     def test_compare_reports_a_case_that_became_testable(self) -> None:
         first = self.dir / "first"
         second = self.dir / "second"
-        run_ci("--case", "TC_P_01_CS", "--pics", str(self.pics), "--out", str(first))
-        run_ci("--case", "TC_P_01_CS", "--out", str(second))
+        run_ci("--case", "TC_J_06_CS", "--pics", str(self.pics), "--out", str(first))
+        run_ci("--case", "TC_J_06_CS", "--out", str(second))
         env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
         completed = subprocess.run(
             [sys.executable, "-m", "ocppconform", "compare",
@@ -116,7 +118,7 @@ class DeclarationReportTest(unittest.TestCase):
             cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=120,
         )
         self.assertIn("newly testable: 1", completed.stdout)
-        self.assertIn("TC_P_01_CS", completed.stdout)
+        self.assertIn("TC_J_06_CS", completed.stdout)
 
 
 if __name__ == "__main__":

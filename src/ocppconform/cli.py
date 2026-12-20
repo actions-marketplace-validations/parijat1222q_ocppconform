@@ -79,7 +79,7 @@ async def _run16_cases(cases, case_timeout: float, on_case=None, faults=None, sh
     )
 
 
-def _apply_pics(cases, path: str | None, policy: str):
+def _apply_pics(cases, path: str | None, policy: str, protocol: str = "2.0.1"):
     """Scope the registry to a capability declaration, reporting what it leaves out.
 
     Returns the selected cases, the cases the declaration left out (as report rows),
@@ -90,7 +90,7 @@ def _apply_pics(cases, path: str | None, policy: str):
     if str(path).lower().endswith((".xlsx", ".xlsm")):
         return _apply_pics_form(cases, path, policy)
     declaration = pics_mod.load(path)
-    selection = pics_mod.select(cases, declaration)
+    selection = pics_mod.select(cases, declaration, protocol)
     by_id = {case.id: case for case in cases}
     not_run = []
     for case_id, reason in selection.untestable:
@@ -100,7 +100,7 @@ def _apply_pics(cases, path: str | None, policy: str):
                 "id": case_id,
                 "block": case.block if case else "",
                 "title": case.title if case else "",
-                "needs": reason.replace("needs ", ""),
+                "needs": reason[len("needs "):] if reason.startswith("needs ") else "",
                 "reason": reason,
                 "outcome": policy,
             }
@@ -117,6 +117,7 @@ def _apply_pics(cases, path: str | None, policy: str):
         "vendor": declaration.vendor,
         "model": declaration.model,
         "capabilities": {name: declaration.declares(name) for name in pics_mod.FEATURES},
+        "profiles": {name: declaration.claims(name) for name in pics_mod.PROFILES},
         "policy": policy,
     }
     if policy == "skip":
@@ -295,7 +296,10 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         return 2
     print(config_mod.header(cfg))
     cases, not_run, declaration = _apply_pics(
-        cases, getattr(args, "pics", None) or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")
+        cases,
+        getattr(args, "pics", None) or cfg.get("pics", "path"),
+        cfg.get("pics", "untestable_policy"),
+        protocol,
     )
     shuffle_seed = _shuffle_seed(getattr(args, "shuffle", None))
     if shuffle_seed is not None:
@@ -486,7 +490,10 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         return 0 if red16 == 0 else 1
 
     selected, not_run, declaration = _apply_pics(
-        selected, args.pics or cfg.get("pics", "path"), cfg.get("pics", "untestable_policy")
+        selected,
+        args.pics or cfg.get("pics", "path"),
+        cfg.get("pics", "untestable_policy"),
+        protocol,
     )
     faults = build(args.fault)
     if protocol == "2.1":
@@ -745,7 +752,7 @@ def _cmd_pics(args: argparse.Namespace) -> int:
     print(pics_mod.explain(all_cases()), end="")
     if args.pics:
         declaration = pics_mod.load(args.pics)
-        selection = pics_mod.select(all_cases(), declaration)
+        selection = pics_mod.select(all_cases(), declaration, args.protocol)
         print("")
         print(f"untestable under {args.pics}: {len(selection.untestable)} of {len(all_cases())} case(s)")
         for case_id, reason in selection.untestable:

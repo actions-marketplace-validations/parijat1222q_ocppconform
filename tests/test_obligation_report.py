@@ -201,7 +201,7 @@ class DeclaredRunTest(unittest.TestCase):
         completed = subprocess.run(
             [
                 sys.executable, "-m", "ocppconform", "run",
-                "--case", "TC_B_01_CS", "--case", "TC_J_01_CS",
+                "--case", "TC_B_01_CS", "--case", "TC_J_06_CS",
                 "--pics", str(pics), "--out", str(out), "--quiet",
             ],
             cwd=str(ROOT),
@@ -213,9 +213,12 @@ class DeclaredRunTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         markdown = (out / "suite.md").read_text(encoding="utf-8")
         self.assertIn("Left out by the declaration", markdown)
-        self.assertIn("| TC_J_01_CS | M (Core) | meter_values |", markdown)
+        # TC_J_06 is conditional in Core and needs meter_values, so the flag is what makes
+        # the skip legitimate. TC_J_01, mandatory in Core, can no longer be left out at all.
+        self.assertIn("| TC_J_06_CS | C (Core) | meter_values |", markdown)
         document = json.loads((out / "suite.json").read_text(encoding="utf-8"))
-        self.assertEqual(1, document["by_obligation"]["mandatory"]["left_out"])
+        self.assertEqual(0, document["by_obligation"]["mandatory"]["left_out"])
+        self.assertEqual(1, document["by_obligation"]["conditional"]["left_out"])
 
 
 class MandatoryRedGateTest(unittest.TestCase):

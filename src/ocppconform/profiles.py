@@ -196,9 +196,21 @@ def by_obligation(protocol: str, cases: list, left_out: list[str] = ()) -> dict 
     for case_id in left_out:
         found = _obligation_of(rows.get(_bare(case_id)))
         requirement = found.get("requirement") or "none"
-        buckets[requirement]["left_out"] += 1
+        bucket = buckets[requirement]
+        bucket["left_out"] += 1
+        if requirement == MANDATORY:
+            # Two different facts hide behind one count: a case mandatory in Core, which no
+            # declaration may leave out, and one mandatory only in a profile the declaration
+            # does not claim, which is the legitimate kind.
+            if any(
+                row["profile"] == "Core" and row["requirement"] == MANDATORY
+                for row in found.get("profiles") or []
+            ):
+                bucket["left_out_core_mandatory"] = bucket.get("left_out_core_mandatory", 0) + 1
+            else:
+                bucket["left_out_unclaimed_profile"] = bucket.get("left_out_unclaimed_profile", 0) + 1
         if requirement == "none":
-            buckets[requirement]["cases"].append(case_id)
+            bucket["cases"].append(case_id)
     for bucket in buckets.values():
         bucket["red"] = bucket["failed"] + bucket["errors"]
     return {
