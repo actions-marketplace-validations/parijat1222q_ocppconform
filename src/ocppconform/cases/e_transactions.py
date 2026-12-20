@@ -1263,9 +1263,7 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
         await common.wait_for_answer(remote_answers)
         remote_events = await common.wait_for_events(
             ctx,
-            lambda seen: any(
-                e.get("eventType") == "Ended" and e.get("offline") is True for e in seen[remote_before:]
-            ),
+            lambda seen: _flush_reaches_the_end_of_the_scenario(seen[remote_before:]),
         )
         remote_events = remote_events[remote_before:]
         states = [
@@ -1549,6 +1547,43 @@ async def tc_e_51_cs(ctx: CaseContext) -> None:
     await _retry_case(ctx, mode="error", attempts=3, succeed_on=2, label="E51")
 
 
+def _flush_reaches_the_end_of_the_scenario(window: list[dict]) -> bool:
+    """The flush that carries the suspension and the end of the transaction.
+
+    Waiting for the first Ended event with offline true is not enough. The station flushes
+    what it had queued when the connection came back, and the first frame of that flush can
+    be the scenario's Started carrying chargingState EVConnected; a wait that stops there
+    reads a window with no SuspendedEV in it and fails a station that queued the rest a
+    moment later. The state the scenario ends in is the terminal frame, so the wait is for
+    the suspension and the end together.
+    """
+    states = [
+        (event.get("transactionInfo") or {}).get("chargingState")
+        for event in window
+        if event.get("offline") is True
+    ]
+    return "SuspendedEV" in states and any(
+        event.get("eventType") == "Ended" and event.get("offline") is True for event in window
+    )
+
+
+def _flush_closed(window: list[dict]) -> bool:
+    """The queued run has ended: offline events, then live traffic after them.
+
+    The first offline event does not close the batch - the station sends its queue and then
+    carries on live, and an event without the flag after the run is what says the run is
+    over. The offline authorization cases already wait this way; a wait that stops at the
+    first offline event reads a window that is still being written.
+    """
+    seen_offline = False
+    for event in window:
+        if event.get("offline") is True:
+            seen_offline = True
+        elif seen_offline:
+            return True
+    return False
+
+
 def _offline_batch(window: list[dict]) -> list[dict]:
     """The run of queued events in the window, from the first event marked offline.
 
@@ -1601,7 +1636,7 @@ async def tc_e_40_cs(ctx: CaseContext) -> None:
     silence = common.SilenceWindow(ctx)
     await common.check_station_returned(ctx, connections, silence)
     window = await common.wait_for_events(
-        ctx, lambda seen: bool(_offline_batch(seen[before:])), silence.remaining()
+        ctx, lambda seen: _flush_closed(seen[before:]), silence.remaining()
     )
     window = window[before:]
     batch = _offline_batch(window)
