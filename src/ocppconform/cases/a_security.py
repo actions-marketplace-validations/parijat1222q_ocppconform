@@ -1128,6 +1128,26 @@ async def tc_a_20_cs(ctx: CaseContext) -> None:
             response.get("status"),
             ("Accepted", "Rejected"),
         )
+        if response.get("status") == "Rejected":
+            # Errata 2026-11 6.2.1: "If the Charging Station responds with a
+            # SetNetworkProfileResponse with status Rejected, then step 3/4 will not be
+            # executed." The note exists because some stations answer this way, so a rejection
+            # ends the case rather than failing it - but the station still has to be the one the
+            # title describes: still on the connection it was on, and still answering.
+            ctx.note("A20: the station turned the new profile down; steps 3 and 4 are not executed")
+            await ctx.settle(0.4)
+            ctx.check_equal(
+                "A20: the station that rejected the profile keeps its current connection",
+                ctx.csms.connection_count,
+                before,
+            )
+            answered = await common.get_variable(ctx, "OCPPCommCtrlr", "NetworkConfigurationPriority")
+            ctx.check(
+                "A20: the station that rejected the profile still answers a GetVariables",
+                bool((answered or {}).get("attributeStatus")),
+                f"GetVariablesResponse={answered}",
+            )
+            return
     else:
         ctx.check_equal("SetNetworkProfileResponse.status is Accepted", response.get("status"), "Accepted")
     results = await common.set_variables(ctx, [("OCPPCommCtrlr", "NetworkConfigurationPriority", f"{new_slot},{active_slot}")])

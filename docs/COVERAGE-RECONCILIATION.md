@@ -248,3 +248,24 @@ Two things in these tables the suite does not assert, recorded rather than encod
   configuration. The only difference between the two cases is `MaxEnergyOnInvalidId`, which is
   not a reason for the suspend state to change. Worth raising with the Open Charge Alliance
   alongside `TC_F_04_CS`.
+
+## Errata 2026-11, case by case
+
+Errata 2026-11 names 38 Part 6 cases. Each is checked against its erratum, and the ones that
+needed no change are recorded here so the check is not repeated. A case whose erratum did change it
+is in the commit that changed it.
+
+**`TC_B_24_CS`** - no change needed. Erratum 6.2.3 (2026-11) says the case uses the memory state
+Reserved without enabling reservations, and adds `ReservationCtrlr.ReservationEnabled is true (If
+implemented)` to its configuration state. The case already sets `ReservationCtrlr.Enabled` to
+`true`: the 2.0.1 registration reuses the 2.1 case's configure hook, which carries that line, and
+`ReservationCtrlr.Enabled` is the 2.0.1 name for the variable the 2.1 text calls
+ReservationEnabled. No other B case depends on reservations.
+
+**`TC_A_20_CS`** - changed. Erratum 6.2.1 adds: "If the Charging Station responds with a
+SetNetworkProfileResponse with status Rejected, then step 3/4 will not be executed." Edition 4's
+branch accepted either status and then ran steps 3 and 4 anyway, asserting that the priority change
+was Rejected; a station that turned the profile down and stored the priority it was handed failed a
+case the erratum says ends at step 2. The Rejected branch now records why it stops, checks that the
+station kept its current connection, and checks that it still answers a GetVariables, so a station
+that has stopped working is not read as one that refused the profile.

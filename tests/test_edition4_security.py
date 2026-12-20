@@ -10,6 +10,39 @@ from __future__ import annotations
 import unittest
 
 
+def run_with_station(case_id: str, station, edition: int):
+    """Run one case against a station that answers differently from the reference one."""
+    import asyncio
+
+    from ocppconform.cases import find
+    from ocppconform.runner import SuiteRunner
+
+    class Runner(SuiteRunner):
+        cp_class = station
+
+    return asyncio.run(Runner(case_timeout=40, part6_edition=edition).run(find([case_id])))
+
+
+from ocppconform.cp import ReferenceChargePoint
+
+
+class RejectsTheNetworkProfileStation(ReferenceChargePoint):
+    """A station that turns the new network profile down instead of storing it.
+
+    Errata 2026-11 6.2.1: "If the Charging Station responds with a SetNetworkProfileResponse with
+    status Rejected, then step 3/4 will not be executed." The note exists because some stations
+    answer this way, so the case has to say what happens then rather than only accept Accepted.
+    """
+
+    async def _on_set_network_profile(self, call):
+        return {"status": "Rejected"}
+
+    def _check_network_priority(self, value):
+        # Having turned the profile down, this station has no reason to refuse the priority that
+        # points at it: the erratum is what says steps 3 and 4 are not executed at all.
+        return None
+
+
 class Edition4SecurityTest(unittest.TestCase):
     def run_case(self, case_id: str, edition: int):
         import asyncio
@@ -157,3 +190,14 @@ class RejectedBootDisconnectTest(unittest.TestCase):
                     ).run_case(case)
                 )
                 self.assertEqual("fail", result.status)
+
+class RejectedNetworkProfileTest(unittest.TestCase):
+    def test_a20_accepts_a_station_that_rejects_the_profile(self) -> None:
+        result = run_with_station("TC_A_20_CS", RejectsTheNetworkProfileStation, 4)
+        case = result.cases[0]
+        self.assertEqual(
+            "pass",
+            case.status,
+            "the errata says a rejected profile ends the case at step 2; the case demanded an "
+            f"Accepted answer and failed the station: {[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
