@@ -1315,6 +1315,7 @@ async def tc_e_31_cs_21(ctx: CaseContext) -> None:
         expected_check='RequestStartTransactionResponse status is Accepted',
         station_switch='remote_start_after_cable_ignored',
     ),
+    configure=_TWINS['TC_F_01_CS'].configure,
 )
 async def tc_f_01_cs_21(ctx: CaseContext) -> None:
     await f_remote_control.tc_f_01_cs(ctx)
@@ -1356,6 +1357,7 @@ async def tc_f_02_cs_21(ctx: CaseContext) -> None:
     assertions=(
         'RequestStartTransactionResponse status is Accepted',
         'the Started event has triggerReason RemoteStart',
+        'no AuthorizeRequest is sent for the remote idToken',
         'the session charges once the cable is in',
     ),
     fault=FaultSpec(
