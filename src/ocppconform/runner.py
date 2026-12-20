@@ -348,6 +348,20 @@ _STATION_LOST = (
 )
 
 
+def _budget_error(case: Case, cp, budget: float) -> str:
+    """What to say when a case runs out of budget.
+
+    A bare "did not finish" leaves the reader guessing whether the suite or the station
+    stalled. When the case was waiting on a physical action the station knows which one,
+    and naming it is the difference between a hang and a finding.
+    """
+    error = f"case did not finish within {budget:g}s"
+    waiting_on = getattr(cp, "waiting_on", None)
+    if waiting_on:
+        error += f": it was waiting for {waiting_on}"
+    return error
+
+
 async def _station_still_there(cp, csms, *, timeout: float = 2.0) -> bool:
     """Whether the station is on the wire, with a moment for one that is reconnecting.
 
@@ -812,7 +826,7 @@ class SuiteRunner:
             error = str(exc)
         except asyncio.TimeoutError:
             status = "error"
-            error = f"case did not finish within {self._case_timeout(case):g}s"
+            error = _budget_error(case, cp, self._case_timeout(case))
         except CaseSkipped as exc:
             # A precondition the run could not set up: not a pass and not a failure.
             status = "skip"
@@ -946,7 +960,7 @@ class SuiteRunner:
             error = str(exc)
         except asyncio.TimeoutError:
             status = "error"
-            error = f"case did not finish within {self._case_timeout(case):g}s"
+            error = _budget_error(case, cp, self._case_timeout(case))
         except CaseSkipped as exc:
             # A precondition the run could not set up: not a pass and not a failure. The
             # external path has always read it this way; a case whose precondition depends

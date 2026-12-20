@@ -842,12 +842,12 @@ class StartEnergyTransferEndpointTest(unittest.TestCase):
         calls: list[tuple] = []
         client = ActionClient("http://rig.example")
 
-        def fake_call(method, path, payload=None):
+        async def fake_call(method, path, payload=None):
             calls.append((method, path, payload))
             return {}
 
         client._call = fake_call  # type: ignore[assignment]
-        client.start_energy_transfer(2, 1)
+        asyncio.run(client.start_energy_transfer(2, 1))
         self.assertEqual(calls, [("POST", "/connectors/2/1/start-energy-transfer", None)])
 
 
@@ -881,7 +881,7 @@ class GroupAEndpointTest(unittest.TestCase):
         calls: list[tuple] = []
         client = ActionClient("http://rig.example")
 
-        def fake_call(method, path, payload=None):
+        async def fake_call(method, path, payload=None):
             calls.append((method, path, payload))
             return {}
 
@@ -890,22 +890,22 @@ class GroupAEndpointTest(unittest.TestCase):
 
     def test_unplug_calls_the_connector_endpoint(self):
         client, calls = self._client()
-        client.unplug(1, 2)
+        asyncio.run(client.unplug(1, 2))
         self.assertEqual(calls, [("POST", "/connectors/1/2/unplug", None)])
 
     def test_disconnect_calls_the_station_endpoint(self):
         client, calls = self._client()
-        client.disconnect()
+        asyncio.run(client.disconnect())
         self.assertEqual(calls, [("POST", "/disconnect", None)])
 
     def test_local_generation_carries_the_limit(self):
         client, calls = self._client()
-        client.local_generation(4000.0)
+        asyncio.run(client.local_generation(4000.0))
         self.assertEqual(calls, [("POST", "/local-generation", {"limit": 4000.0})])
 
     def test_external_constraint_carries_the_limit(self):
         client, calls = self._client()
-        client.external_constraint(2500.0)
+        asyncio.run(client.external_constraint(2500.0))
         self.assertEqual(calls, [("POST", "/external-constraint", {"limit": 2500.0})])
 class DisplayReportStation(FakeCSMS):
     """A station that answers GetDisplayMessages the way a real one does.

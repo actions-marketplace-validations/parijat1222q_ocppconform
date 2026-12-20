@@ -10,6 +10,7 @@ faked.
 from __future__ import annotations
 
 import asyncio
+import inspect
 
 from . import rpc
 from .cp import ChargePointConfig
@@ -44,6 +45,40 @@ class StationInternal(ActionUnavailable, AttributeError):
     """
 
 
+class _RigProxy:
+    """The action client, with the station told what it is waiting for.
+
+    A case that times out waiting on the rig has to say so: the failure message names the
+    action, not just the budget. The station keeps that name while the call is in flight and
+    clears it when the call returns, so the runner reads a live answer rather than a guess.
+    """
+
+    def __init__(self, station: "ExternalChargePoint", what: str) -> None:
+        self._station = station
+        self._what = what
+
+    def __getattr__(self, name: str):
+        target = getattr(self._station.actions, name)
+        if not callable(target):
+            return target
+
+        async def call(*args, **kwargs):
+            self._station.waiting_on = self._what
+            try:
+                result = target(*args, **kwargs)
+                if inspect.isawaitable(result):
+                    result = await result
+            except asyncio.CancelledError:
+                # The case ran out of budget here. Leave the name in place: it is what the
+                # failure message reports, and clearing it on the way out would erase the
+                # only account of what the case was waiting for.
+                raise
+            self._station.waiting_on = None
+            return result
+
+        return call
+
+
 class ExternalChargePoint:
     """CSMS-side driver for a charge point that is already connected."""
 
@@ -63,6 +98,9 @@ class ExternalChargePoint:
         #: The boot this run has seen, kept for the lifetime of the run. A station boots
         #: once per process, not once per connection, so a reconnect must not lose it.
         self.boot_call: rpc.Call | None = None
+        #: The physical action the case is waiting for right now, if any. The runner reads it
+        #: when a case runs out of budget, so the failure says what it was waiting for.
+        self.waiting_on: str | None = None
         #: Every inbound call this run has seen, across reconnects.
         self._all_calls: list[rpc.Call] = []
         self._seen_ids: set[str] = set()
@@ -387,7 +425,7 @@ class ExternalChargePoint:
                 f"{what} is a physical action, and this run has no action API to perform it: "
                 "start the station's rig and pass --actions URL"
             )
-        return self.actions
+        return _RigProxy(self, what)
 
     @property
     def ev(self):
@@ -399,20 +437,20 @@ class ExternalChargePoint:
 
     async def cold_boot(self) -> dict:
         rig = self._rig("a cold boot")
-        rig.cold_boot()
+        await rig.cold_boot()
         return {"status": "booted"}
 
     async def enter_parking_bay(
         self, evse_id: int | None = None, connector_id: int | None = None
     ) -> None:
         rig = self._rig("driving into a parking bay")
-        rig.enter_parking_bay(evse_id or 1)
+        await rig.enter_parking_bay(evse_id or 1)
 
     async def leave_parking_bay(
         self, evse_id: int | None = None, connector_id: int | None = None
     ) -> None:
         rig = self._rig("driving out of a parking bay")
-        rig.leave_parking_bay(evse_id or 1)
+        await rig.leave_parking_bay(evse_id or 1)
 
     @property
     def roots(self):
@@ -423,11 +461,11 @@ class ExternalChargePoint:
 
     async def plug_in(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("plugging a cable into the charge point")
-        rig.plug_in(evse_id or 1, connector_id or 1)
+        await rig.plug_in(evse_id or 1, connector_id or 1)
 
     async def plug_out(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("removing a cable from the charge point")
-        rig.plug_out(evse_id or 1, connector_id or 1)
+        await rig.plug_out(evse_id or 1, connector_id or 1)
 
     async def present_token(
         self, token: str, evse_id: int | None = None, connector_id: int | None = None
@@ -438,7 +476,7 @@ class ExternalChargePoint:
         # authorization, for instance - would answer for a station that never asked the
         # CSMS this time, which is a pass the case has not earned.
         seen_before = {call.unique_id for call in self.connection_calls("Authorize")}
-        answer = rig.present_token(token)
+        answer = await rig.present_token(token)
         status = answer.get("status") if isinstance(answer, dict) else None
         if status:
             return status
@@ -480,29 +518,29 @@ class ExternalChargePoint:
     async def unplug(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         """The EV is disconnected from the EVSE."""
         rig = self._rig("removing a cable from the charge point")
-        rig.unplug(evse_id or 1, connector_id or 1)
+        await rig.unplug(evse_id or 1, connector_id or 1)
 
     async def disconnect(self, reason: str = "test") -> None:
         """The connection drops the way a network outage would; the cable stays in."""
         rig = self._rig("dropping the charge point's connection")
-        rig.disconnect()
+        await rig.disconnect()
 
     async def apply_local_generation(self, limit: float, *, source: str = "EMS") -> int:
         """An external system reports the power available locally."""
         rig = self._rig("reporting locally available power to the charge point")
-        return int(rig.local_generation(float(limit)).get("profiles", 0))
+        return int((await rig.local_generation(float(limit))).get("profiles", 0))
 
-    def generate_external_constraint(self, limit: float | None = None) -> int:
+    async def generate_external_constraint(self, limit: float | None = None) -> int:
         """Install the station's external-constraint profile, as an EMS limit would."""
         rig = self._rig("reporting an external constraint to the charge point")
-        return int(rig.external_constraint(float(limit or 0)).get("profiles", 0))
+        return int((await rig.external_constraint(float(limit or 0))).get("profiles", 0))
 
     async def start_energy_transfer(
         self, evse_id: int | None = None, connector_id: int | None = None
     ) -> None:
         """The EV starts transferring energy on that connector."""
         rig = self._rig("starting energy transfer on the charge point")
-        rig.start_energy_transfer(evse_id or 1, connector_id or 1)
+        await rig.start_energy_transfer(evse_id or 1, connector_id or 1)
 
     @property
     def auth_status(self) -> str | None:
@@ -602,11 +640,11 @@ class ExternalChargePoint:
 
     async def suspend_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("suspending charging on the EV side")
-        rig.suspend_charging(evse_id or 1, connector_id or 1)
+        await rig.suspend_charging(evse_id or 1, connector_id or 1)
 
     async def resume_ev(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         rig = self._rig("resuming charging on the EV side")
-        rig.resume_charging(evse_id or 1, connector_id or 1)
+        await rig.resume_charging(evse_id or 1, connector_id or 1)
 
     async def ev_connect_timeout(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         """Give the station its EV connection timeout, the way a lab waits it out.

@@ -703,8 +703,9 @@ class ReferenceChargePoint:
         self.allowed_energy_transfer: list | None = None
         #: The profile id a single external limit is kept under, so a later one replaces it (Q06).
         self.single_external_limit_id: int | None = None
-        if self._external_constraint_band():
-            self.generate_external_constraint()
+        #: Whether the station owes itself an external-constraint profile at connect time; the
+        #: install is a message, so it happens on connect rather than in the constructor.
+        self._external_constraint_pending = self._external_constraint_band()
         #: DER controls the CSMS installed, by controlId (R01, R04).
         self.der_controls: dict[str, dict] = {}
         #: The operation mode the station is running in (2.1, K01.FR.110).
@@ -811,6 +812,9 @@ class ReferenceChargePoint:
         return {"Authorization": f"Basic {token}"}
 
     async def connect(self, url: str | None = None) -> None:
+        if getattr(self, "_external_constraint_pending", False):
+            self._external_constraint_pending = False
+            await self.generate_external_constraint()
         """Open the WebSocket to the CSMS, with TLS and credentials if configured.
 
         A station may know more than one CSMS address (a second network profile);
@@ -6285,15 +6289,15 @@ class ReferenceChargePoint:
         ]
         return max(used, default=0) + 1 if used else 9001
 
-    def apply_external_limit(self, limit: float) -> int:
+    async def apply_external_limit(self, limit: float) -> int:
         """An external system replaces the limit it imposed (K12, K24).
 
         A new limit is a new constraint: the station keeps its own profile numbered
         above the old one rather than rewriting the profile the CSMS already saw.
         """
-        return self.generate_external_constraint(limit)
+        return await self.generate_external_constraint(limit)
 
-    def generate_external_constraint(self, limit: float | None = None) -> int:
+    async def generate_external_constraint(self, limit: float | None = None) -> int:
         """Install the station's own external-constraint profile, as it does when an EMS limits it."""
         profile_id = self._next_external_constraint_id()
         if self.faults.on("external_constraint_reused") and self.external_constraints:

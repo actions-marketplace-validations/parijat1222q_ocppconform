@@ -51,7 +51,17 @@ class ActionClient:
     base_url: str
     timeout: float = 10.0
 
-    def _call(self, method: str, path: str, payload: dict | None = None) -> dict:
+    async def _call(self, method: str, path: str, payload: dict | None = None) -> dict:
+        """Call the rig without blocking the loop.
+
+        The HTTP client underneath is urllib, which blocks. Run in the loop's own thread it
+        holds the loop for the length of the request, and a per-case budget cannot fire
+        while it does: asyncio can only cancel at an await point. Off the loop, a case
+        waiting on a rig that never answers is cut by its own budget.
+        """
+        return await asyncio.to_thread(self._call_blocking, method, path, payload)
+
+    def _call_blocking(self, method: str, path: str, payload: dict | None = None) -> dict:
         url = self.base_url.rstrip("/") + path
         data = json.dumps(payload).encode() if payload is not None else None
         request = urllib.request.Request(url, data=data, method=method)
@@ -74,47 +84,47 @@ class ActionClient:
             raise ActionFailed(f"the action API at {self.base_url} is unreachable: {exc.reason}") from None
 
     # ------------------------------------------------------------- actions
-    def state(self) -> dict:
-        return self._call("GET", "/state")
+    async def state(self) -> dict:
+        return await self._call("GET", "/state")
 
-    def cold_boot(self) -> dict:
-        return self._call("POST", "/cold-boot")
+    async def cold_boot(self) -> dict:
+        return await self._call("POST", "/cold-boot")
 
-    def plug_in(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/plug-in")
+    async def plug_in(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/plug-in")
 
-    def plug_out(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/plug-out")
+    async def plug_out(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/plug-out")
 
-    def unplug(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/unplug")
+    async def unplug(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/unplug")
 
-    def disconnect(self) -> dict:
-        return self._call("POST", "/disconnect")
+    async def disconnect(self) -> dict:
+        return await self._call("POST", "/disconnect")
 
-    def local_generation(self, limit: float) -> dict:
-        return self._call("POST", "/local-generation", {"limit": limit})
+    async def local_generation(self, limit: float) -> dict:
+        return await self._call("POST", "/local-generation", {"limit": limit})
 
-    def external_constraint(self, limit: float) -> dict:
-        return self._call("POST", "/external-constraint", {"limit": limit})
+    async def external_constraint(self, limit: float) -> dict:
+        return await self._call("POST", "/external-constraint", {"limit": limit})
 
-    def present_token(self, token: str) -> dict:
-        return self._call("POST", "/tokens", {"token": token})
+    async def present_token(self, token: str) -> dict:
+        return await self._call("POST", "/tokens", {"token": token})
 
-    def start_energy_transfer(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/start-energy-transfer")
+    async def start_energy_transfer(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/start-energy-transfer")
 
-    def suspend_charging(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/suspend")
+    async def suspend_charging(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/suspend")
 
-    def resume_charging(self, evse_id: int, connector_id: int) -> dict:
-        return self._call("POST", f"/connectors/{evse_id}/{connector_id}/resume")
+    async def resume_charging(self, evse_id: int, connector_id: int) -> dict:
+        return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/resume")
 
-    def enter_parking_bay(self, evse_id: int) -> dict:
-        return self._call("POST", f"/parking-bay/{evse_id}/enter")
+    async def enter_parking_bay(self, evse_id: int) -> dict:
+        return await self._call("POST", f"/parking-bay/{evse_id}/enter")
 
-    def leave_parking_bay(self, evse_id: int) -> dict:
-        return self._call("POST", f"/parking-bay/{evse_id}/leave")
+    async def leave_parking_bay(self, evse_id: int) -> dict:
+        return await self._call("POST", f"/parking-bay/{evse_id}/leave")
 
 
 class _Handler(BaseHTTPRequestHandler):

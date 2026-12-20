@@ -151,7 +151,7 @@ async def tc_k_15_cs(ctx: CaseContext) -> None:
 )
 async def tc_k_52_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    ctx.cp.generate_external_constraint(8.0)
+    await ctx.cp.generate_external_constraint(8.0)
     await ctx.settle(0.3)
     response = await ctx.send(
         "GetChargingProfiles",

@@ -2324,7 +2324,7 @@ async def tc_k_123_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_k_124_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    ctx.cp.apply_external_limit(6.0)
+    await ctx.cp.apply_external_limit(6.0)
 
     async def reported(request_id: int) -> list[dict]:
         answer = await ctx.send(
@@ -2354,7 +2354,7 @@ async def tc_k_124_cs_21(ctx: CaseContext) -> None:
         )
         ctx.check_equal("K124: the first constraint starts at period 0", periods[0].get("startPeriod"), 0)
     first_id = first[0].get("id") if first else None
-    ctx.cp.apply_external_limit(7.0)
+    await ctx.cp.apply_external_limit(7.0)
     second = await reported(12402)
     fresh = [
         profile
