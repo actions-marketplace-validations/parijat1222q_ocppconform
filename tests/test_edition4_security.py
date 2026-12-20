@@ -70,6 +70,19 @@ class Edition4SecurityTest(unittest.TestCase):
         )
 
 
+    def test_a05_edition4_refuses_all_five_certificate_kinds(self) -> None:
+        self.assert_passes(
+            "TC_A_05_CS",
+            4,
+            "A05: a certificate with a expired is refused",
+            "A05: a certificate with a future validity date is refused",
+            "A05: a certificate with a not signed by the installed root is refused",
+            "A05: a certificate with a CommonName that is not the FQDN is refused",
+            "A05: a certificate with a wildcard CommonName matching the FQDN is refused",
+            "A05: each of the five refusals is reported with InvalidCsmsCertificate",
+        )
+
+
 class MigratedRootEditionTest(unittest.TestCase):
     """TC_B_50_CS stops asking about the old CSMS root under Edition 4.
 

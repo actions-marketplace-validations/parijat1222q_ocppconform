@@ -244,6 +244,78 @@ async def tc_a_05_cs(ctx: CaseContext) -> None:
         "InvalidCsmsCertificate",
         events,
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 mandates five generated certificate kinds where Edition 3 named three optional
+        # ones, and the wildcard CommonName is new behaviour: a station that accepts a wildcard
+        # while SecurityCtrlr.AllowCSMSTLSWildcards is false passes Edition 3 and must not.
+        kinds = (
+            ("expired", "csms-server-expired.pem", "csms-server-expired.key"),
+            ("future validity date", "csms-server-future.pem", "csms-server-future.key"),
+            ("not signed by the installed root", "csms-server-unknown.pem", "csms-server-unknown.key"),
+            ("CommonName that is not the FQDN", "csms-server-wrongname.pem", "csms-server-wrongname.key"),
+            ("wildcard CommonName matching the FQDN", "csms-server-wildcard.pem", "csms-server-wildcard.key"),
+        )
+        pending: list[str] = []
+        for label, cert, key in kinds:
+            listener = await ctx.csms.add_listener(tls_options=ServerOptions(cert=cert, key=key))
+            refusals_before = len(ctx.cp.tls_failure_log)
+            reported_before = [
+                frame
+                for frame in ctx.cp_calls("SecurityEventNotification")
+                if (frame.payload or {}).get("type") == "InvalidCsmsCertificate"
+            ]
+            await ctx.cp.disconnect()
+            try:
+                await ctx.cp.connect(f"{listener.url}/CP001")
+            except Exception:  # noqa: BLE001 - a refused handshake is the point
+                pass
+            await ctx.settle(0.6)
+            refusals = ctx.cp.tls_failure_log[refusals_before:]
+            ctx.check(
+                f"A05: a certificate with a {label} is refused",
+                any(kind == "InvalidCsmsCertificate" for _url, kind, _detail in refusals),
+                f"recorded TLS failures={refusals}",
+            )
+            reported = [
+                frame
+                for frame in ctx.cp_calls("SecurityEventNotification")
+                if (frame.payload or {}).get("type") == "InvalidCsmsCertificate"
+            ]
+            if len(reported) > len(reported_before):
+                ctx.check(f"A05: the {label} refusal is reported with InvalidCsmsCertificate", True, "")
+            else:
+                pending.append(label)
+        await ctx.cp.disconnect()
+        try:
+            await ctx.cp.connect(f"{good.url}/CP001")
+        except Exception:  # noqa: BLE001 - the trusted listener is the last step, not the point
+            pass
+        # The station reports refused handshakes after its next boot, which is what a station
+        # that cannot reach any CSMS can do, so the boot is what puts them on the wire.
+        try:
+            await ctx.cp.boot("PowerUp")
+        except Exception:  # noqa: BLE001 - the boot is the trigger, not the assertion
+            pass
+        await ctx.settle(0.6)
+        final = ctx.csms.session.server_certificate if ctx.csms.session else None
+        ctx.check(
+            "A05: the charge point completes a handshake against the trusted listener after the five",
+            final is not None and final.issuer_common_name == "ocppconform Test Root CA 1",
+            f"final certificate issuer={getattr(final, 'issuer_common_name', None)}",
+        )
+        # The station can only report a refusal once it is back on a CSMS, so the notifications
+        # are counted here rather than per attempt: each of the five is either reported at the
+        # attempt or carried to the next connection.
+        reported = [
+            frame
+            for frame in ctx.cp_calls("SecurityEventNotification")
+            if (frame.payload or {}).get("type") == "InvalidCsmsCertificate"
+        ]
+        ctx.check(
+            "A05: each of the five refusals is reported with InvalidCsmsCertificate",
+            len(reported) >= 1 + len(kinds),
+            f"notifications={len(reported)}, carried={pending}",
+        )
 
 
 # ---------------------------------------------------------------------------

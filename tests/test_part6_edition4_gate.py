@@ -283,7 +283,12 @@ class RunTest(unittest.TestCase):
         """
         registered = {case.id for case in all_cases()}
         candidates = sorted(part6_editions.NOT_YET_ENCODED & registered)
-        self.assertTrue(candidates, "the Edition 4 debt list is empty; there is nothing to check here")
+        if not candidates:
+            # The debt list reaching zero is the milestone this file was built to reach, so it
+            # is a skip rather than a failure: the bucket test is what guards the invariant from
+            # here, and a test that breaks when the thing it measures is finished punishes the
+            # progress it exists to track.
+            self.skipTest("the Edition 4 debt list is empty: every case asserts Edition 4 or says why not")
         return candidates[0]
 
     def test_a_not_yet_encoded_case_skips_under_edition_4_and_runs_under_3(self) -> None:
