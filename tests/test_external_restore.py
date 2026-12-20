@@ -1,0 +1,103 @@
+"""What a restore is allowed to delete.
+
+A restore that clears everything because it cannot tell what the suite installed from what
+the station arrived with is not a restore: it strips a real station of its factory
+certificates and its operator's charging profiles, and the run after it fails on a station
+the suite has changed. These tests pin what may be deleted: the difference the run made,
+and nothing else.
+"""
+
+from __future__ import annotations
+
+import types
+import unittest
+
+from ocppconform import external, rpc
+from ocppconform.cp import ChargePointConfig
+
+
+class FakeCSMS:
+    """A station that lists certificates and answers the clear messages."""
+
+    def __init__(self, chains=None, start_chains=None) -> None:
+        self.sent: list[tuple[str, dict]] = []
+        self.trace = types.SimpleNamespace(frames=[])
+        self.chains = chains or []
+        #: What GetInstalledCertificateIds answers the first time it is asked, which is the
+        #: snapshot the run takes before any case installs anything.
+        self.start_chains = start_chains if start_chains is not None else self.chains
+        self._asked = 0
+
+    def frame(self, action: str, payload: dict, direction: str = "csms->cp") -> None:
+        self.trace.frames.append(
+            types.SimpleNamespace(direction=direction, kind="CALL", action=action, payload=payload, unique_id=action)
+        )
+
+    async def call(self, action: str, payload: dict, timeout: float | None = None) -> dict:
+        self.sent.append((action, payload))
+        if action == "GetInstalledCertificateIds":
+            self._asked += 1
+            chains = self.start_chains if self._asked == 1 else self.chains
+            return {"certificateHashDataChain": chains}
+        if action in ("DeleteCertificate", "ClearChargingProfile"):
+            return {"status": "Accepted"}
+        raise AssertionError(f"unexpected call {action}")
+
+
+def _chain(serial: str) -> dict:
+    return {"certificateType": "CSMSRootCertificate", "certificateHashData": {"serialNumber": serial}}
+
+
+def station(csms: FakeCSMS) -> external.ExternalChargePoint:
+    return external.ExternalChargePoint(ChargePointConfig(), csms)  # type: ignore[arg-type]
+
+
+class CertificateRestoreTest(unittest.IsolatedAsyncioTestCase):
+    async def test_only_the_certificates_the_run_installed_are_deleted(self) -> None:
+        csms = FakeCSMS(
+            start_chains=[_chain("FACTORY")],
+            chains=[_chain("FACTORY"), _chain("SUITE1")],
+        )
+        cp = station(csms)
+        csms.frame("InstallCertificate", {"certificateType": "CSMSRootCertificate", "certificate": "pem"})
+        await cp._snapshot_installed_certificates()
+        await cp.restore_certificates()
+        deleted = [payload["certificateHashData"]["serialNumber"] for a, payload in csms.sent if a == "DeleteCertificate"]
+        self.assertEqual(deleted, ["SUITE1"], "a factory root is not the suite's to delete")
+
+    async def test_a_station_that_will_not_list_leaves_everything_alone(self) -> None:
+        csms = FakeCSMS(start_chains=None, chains=[_chain("FACTORY")])
+
+        async def refuse(action, payload, timeout=None):
+            csms.sent.append((action, payload))
+            raise rpc.CallErrorResponse("NotSupported", "no certificate store")
+
+        csms.call = refuse  # type: ignore[assignment]
+        cp = station(csms)
+        csms.frame("InstallCertificate", {"certificateType": "CSMSRootCertificate", "certificate": "pem"})
+        await cp._snapshot_installed_certificates()
+        await cp.restore_certificates()
+        self.assertEqual([a for a, _ in csms.sent if a == "DeleteCertificate"], [])
+        self.assertTrue(any("nothing was deleted" in error for error in cp.errors))
+
+
+class ChargingProfileRestoreTest(unittest.IsolatedAsyncioTestCase):
+    async def test_only_the_profile_ids_the_run_set_are_cleared(self) -> None:
+        csms = FakeCSMS()
+        cp = station(csms)
+        csms.frame("SetChargingProfile", {"evseId": 1, "chargingProfile": {"id": 105}})
+        csms.frame("SetChargingProfile", {"evseId": 1, "chargingProfile": {"id": 106}})
+        await cp.restore_charging_profiles()
+        cleared = [payload for action, payload in csms.sent if action == "ClearChargingProfile"]
+        self.assertEqual(cleared, [{"chargingProfileId": 105}, {"chargingProfileId": 106}])
+        self.assertNotIn({}, cleared, "an empty ClearChargingProfile means every profile the station holds")
+
+    async def test_a_run_that_set_no_profile_clears_nothing(self) -> None:
+        csms = FakeCSMS()
+        cp = station(csms)
+        await cp.restore_charging_profiles()
+        self.assertEqual([a for a, _ in csms.sent if a == "ClearChargingProfile"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

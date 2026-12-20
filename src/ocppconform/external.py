@@ -47,6 +47,10 @@ class ExternalChargePoint:
         self.csms = csms
         self.registration_status: str | None = None
         self.errors: list[str] = []
+        #: The certificate serials the station held before the run installed anything. The
+        #: restore deletes only what is not here, so a factory root is never the suite's to
+        #: delete. None means the station would not say, and then nothing is deleted.
+        self.certificates_at_start: set[str] | None = None
         #: The boot this run has seen, kept for the lifetime of the run. A station boots
         #: once per process, not once per connection, so a reconnect must not lose it.
         self.boot_call: rpc.Call | None = None
@@ -204,7 +208,28 @@ class ExternalChargePoint:
         self.boot_call = call
         self.registration_status = self._response_status(call)
         await asyncio.sleep(0.2)
+        await self._snapshot_installed_certificates()
         return True
+
+    async def _snapshot_installed_certificates(self) -> None:
+        """Remember the certificates the station arrived with, before any case installs one.
+
+        A certificate cannot be told from another by asking later which the suite installed:
+        GetInstalledCertificateIds lists what the station holds, whoever put it there. What
+        can be told is the difference between that list at the start of the run and the same
+        list at the end, and that difference is what the restore is allowed to delete.
+        """
+        try:
+            response = await self.csms.call("GetInstalledCertificateIds", {}, timeout=5)
+        except Exception as exc:  # noqa: BLE001 - a station that will not list is a reason
+            self.errors.append(f"certificate snapshot: {type(exc).__name__}: {exc}")
+            return
+        serials = set()
+        for chain in (response or {}).get("certificateHashDataChain") or []:
+            serial = ((chain.get("certificateHashData") or {}).get("serialNumber") or "").upper()
+            if serial:
+                serials.add(serial)
+        self.certificates_at_start = serials
 
     async def boot(self, reason: str = "PowerUp") -> dict:
         session = self.csms.session
@@ -582,6 +607,67 @@ class ExternalChargePoint:
             return False, status
         return False, "no result"
 
+    @staticmethod
+    def _variable_of(key: tuple) -> dict:
+        """The VariableType of one (component, variable[, instance]) key."""
+        wanted: dict = {"name": key[1]}
+        if len(key) > 2 and key[2] is not None:
+            wanted["instance"] = key[2]
+        return wanted
+
+    async def _read_variables(self, keys) -> dict[tuple, str | None]:
+        """The values to put back, in one GetVariables."""
+        data = [
+            {"component": {"name": key[0]}, "variable": self._variable_of(key)}
+            for key in keys
+        ]
+        try:
+            answer = await self.csms.call("GetVariables", {"getVariableData": data}, timeout=5)
+        except rpc.CallErrorResponse as exc:
+            for key in keys:
+                self.errors.append(f"could not read {key[0]}.{key[1]}: CALLERROR {exc.code}")
+            return {}
+        except Exception:  # noqa: BLE001 - a station that will not answer is a reason, not a crash
+            return {}
+        out: dict[tuple, str | None] = {}
+        results = (answer or {}).get("getVariableResult") or []
+        for key, result in zip(keys, results):
+            if result.get("attributeStatus") != "Accepted":
+                continue
+            value = result.get("attributeValue")
+            out[key] = None if value is None else str(value)
+        return out
+
+    async def _set_variables(self, wanted: dict[tuple, str]) -> tuple[dict[tuple, bool], dict[tuple, str]]:
+        """Ask for every value in one SetVariables. (accepted by key, the status it gave)."""
+        data = [
+            {
+                "attributeValue": value,
+                "component": {"name": key[0]},
+                "variable": self._variable_of(key),
+            }
+            for key, value in wanted.items()
+        ]
+        try:
+            answer = await self.csms.call("SetVariables", {"setVariableData": data}, timeout=5)
+        except rpc.CallErrorResponse as exc:
+            status = f"CALLERROR {exc.code}" + (f" ({exc.description})" if exc.description else "")
+            return {}, {key: status for key in wanted}
+        except Exception as exc:  # noqa: BLE001
+            return {}, {key: type(exc).__name__ for key in wanted}
+        accepted: dict[tuple, bool] = {}
+        statuses: dict[tuple, str] = {}
+        results = (answer or {}).get("setVariableResult") or []
+        for key, result in zip(wanted, results):
+            status = str(result.get("attributeStatus") or "no status")
+            statuses[key] = status
+            accepted[key] = status in ("Accepted", "RebootRequired")
+        for key in wanted:
+            if key not in statuses:
+                accepted[key] = False
+                statuses[key] = "no result"
+        return accepted, statuses
+
     async def _ev_connection_timeout_seconds(self) -> float | None:
         """``TxCtrlr.EVConnectionTimeOut`` as the station reports it, or None."""
         value = await self._read_variable("TxCtrlr", "EVConnectionTimeOut")
@@ -692,16 +778,19 @@ class ExternalChargePoint:
         behaving as it was configured, and a case written for CSMS authorization cannot
         be made to fit it from the CSMS side.
         """
+        # One read and one write, whatever the case configures: a case can ask for forty
+        # values, and forty round trips in each direction is how a run that ends in a skip
+        # came to take half a minute before it decided to skip. The messages are the same;
+        # only the batching is new.
+        before = await self._read_variables(wanted)
+        accepted, statuses = await self._set_variables(wanted)
         refusals: list[str] = []
         for key, value in wanted.items():
-            component, variable = key[0], key[1]
-            instance = key[2] if len(key) > 2 else None
-            before = await self._read_variable(component, variable, instance)
-            accepted, status = await self._set_variable(component, variable, value, instance)
-            if accepted:
-                self._changed_variables.append((key, before))
+            if accepted.get(key):
+                self._changed_variables.append((key, before.get(key)))
             else:
-                refusals.append(f"{component}.{variable} = {value!r} ({status})")
+                component, variable = key[0], key[1]
+                refusals.append(f"{component}.{variable} = {value!r} ({statuses.get(key, 'no status')})")
         if refusals:
             await self.restore_configuration()
             raise ActionUnavailable(
@@ -789,6 +878,17 @@ class ExternalChargePoint:
         """
         if not self._certificates_installed_this_run():
             return
+        if self.certificates_at_start is None:
+            # The station would not list its certificates when the run started, so there is
+            # no way to tell its own roots from the ones a case installed. Deleting the lot
+            # would strip a real station of its factory CSMS and manufacturer roots, which
+            # is worse than leaving a test certificate behind.
+            self.errors.append(
+                "certificate restore: the station would not list its certificates at the start of "
+                "the run, so the suite cannot tell its own from the ones a case installed; nothing "
+                "was deleted"
+            )
+            return
         try:
             response = await self.csms.call("GetInstalledCertificateIds", {}, timeout=5)
         except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
@@ -797,6 +897,10 @@ class ExternalChargePoint:
         for chain in (response or {}).get("certificateHashDataChain") or []:
             hash_data = chain.get("certificateHashData") or {}
             if not hash_data:
+                continue
+            serial = (hash_data.get("serialNumber") or "").upper()
+            if not serial or serial in self.certificates_at_start:
+                # The station arrived with this one: it is not the suite's to delete.
                 continue
             try:
                 await self.csms.call("DeleteCertificate", {"certificateHashData": hash_data}, timeout=5)
@@ -823,16 +927,42 @@ class ExternalChargePoint:
         ClearChargingProfile and no criteria, which the specification defines as every
         profile the station holds.
         """
-        try:
-            response = await self.csms.call("ClearChargingProfile", {}, timeout=5)
-        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
-            self.errors.append(f"charging profile restore: {type(exc).__name__}: {exc}")
+        ids = self._charging_profile_ids()
+        if not ids:
             return
-        status = (response or {}).get("status")
-        if status not in (None, "Accepted", "Unknown"):
-            self.errors.append(
-                f"charging profile restore: the station answered {status} to ClearChargingProfile"
-            )
+        for profile_id in ids:
+            try:
+                response = await self.csms.call(
+                    "ClearChargingProfile", {"chargingProfileId": profile_id}, timeout=5
+                )
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                self.errors.append(f"charging profile restore: {type(exc).__name__}: {exc}")
+                continue
+            status = (response or {}).get("status")
+            if status not in (None, "Accepted", "Unknown"):
+                self.errors.append(
+                    f"charging profile restore: the station answered {status} to ClearChargingProfile "
+                    f"for profile {profile_id}"
+                )
+
+    def _charging_profile_ids(self) -> list[int]:
+        """Every charging profile id this run set, oldest first.
+
+        ClearChargingProfile with no criteria means every profile the station holds, which
+        includes the operator's own TxDefaultProfile and any site power cap: clearing those
+        silently removes the profile that limits a real installation's load. So the ids come
+        from the SetChargingProfile requests this run sent, the same way the display
+        messages do, and nothing else is touched.
+        """
+        ids: list[int] = []
+        for frame in getattr(self.csms.trace, "frames", []):
+            if frame.direction != "csms->cp" or frame.kind != "CALL" or frame.action != "SetChargingProfile":
+                continue
+            profile = (frame.payload or {}).get("chargingProfile") or {}
+            profile_id = profile.get("id")
+            if isinstance(profile_id, int) and profile_id not in ids:
+                ids.append(profile_id)
+        return ids
 
     async def restore_transactions(self, timeout: float = 10.0) -> None:
         """End a transaction an earlier case left running, the way a lab clears the unit.
@@ -971,5 +1101,13 @@ class ExternalChargePoint:
             key, before = self._changed_variables.pop()
             component, variable = key[0], key[1]
             instance = key[2] if len(key) > 2 else None
-            if before is not None:
-                await self._set_variable(component, variable, before, instance)
+            if before is None:
+                # The station would not say what the value was before the case changed it,
+                # so it cannot be put back. Leaving that unsaid is how a station ends a run
+                # different from how it started without the report mentioning it.
+                self.errors.append(
+                    f"configuration restore: {component}.{variable} was unreadable before the case "
+                    f"changed it, so the value the case set is still on the station"
+                )
+                continue
+            await self._set_variable(component, variable, before, instance)
