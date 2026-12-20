@@ -573,9 +573,9 @@ async def tc_g_21_cs(ctx: CaseContext) -> None:
 @case(
     id="TC_G_20_CS",
     block=BLOCK,
-    table="Table 132",
+    table="Table 347",
     title="Connector status Notification - Lock Failure",
-    part6=f"{DOC} Table 132, TC_G_20_CS",
+    part6=f"{DOC} Table 347, TC_G_20_CSMS",
     purpose="A failed connector plug retention lock is reported as a problem on that variable, and the station "
             "does not start a charge through it.",
     requirements="G05.FR.01, G05.FR.02",

@@ -7452,8 +7452,9 @@ class ReferenceChargePoint:
         if not self.cfg.customer_information_supported and not self.faults.on(
             "customer_information_processed_anyway"
         ):
-            # The station cannot process the request, and says so rather than pretending (N09.FR.03).
-            return {"status": "Invalid"}
+            # The station cannot process the request and says so rather than pretending: N09.FR.03
+            # names Rejected, not Invalid, and Table 380 has the OCTT answer Rejected.
+            return {"status": "Rejected"}
         request_id = call.payload.get("requestId")
         token = self._customer_reference(call.payload)
         data = "" if self.faults.on("customer_information_empty") else self._customer_record(token)
@@ -7493,8 +7494,8 @@ class ReferenceChargePoint:
         if not self.cfg.customer_information_supported and not self.faults.on(
             "customer_information_processed_anyway"
         ):
-            # A request the station cannot process is answered Invalid (N10.FR.05).
-            return {"status": "Invalid"}
+            # A request the station cannot process is answered Rejected (N10.FR.05).
+            return {"status": "Rejected"}
         report = bool(call.payload.get("report"))
         request_id = call.payload.get("requestId")
         token = self._customer_reference(call.payload)

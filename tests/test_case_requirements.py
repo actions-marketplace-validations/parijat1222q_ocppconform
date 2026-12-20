@@ -20,6 +20,25 @@ DATA = Path(__file__).resolve().parents[1] / "src" / "ocppconform"
 #: what a case verifies, so the missing requirement is the document's gap, not the case's.
 PART2_GAPS = {"E06.FR.17", "E07.FR.03", "E07.FR.13"}
 
+#: Cases whose scenario Part 6 documents only as a CSMS table, identified by matching the table
+#: name: the pointer follows the scenario to that table, and the requirements field stays the
+#: station's own. Copying the table's Requirement(s) would be wrong, because what those lines
+#: name are CSMS obligations - G05.FR.03 is "the CSMS SHALL respond with a NotifyEventResponse",
+#: N09.FR.01 and N09.FR.04 are the CSMS setting the report flag and naming the customer, and
+#: Table 385 names no requirement at all. This is a deliberate category, not a skip: a station
+#: case cannot cite a CSMS obligation as the thing it verifies.
+CSMS_SCENARIO = {
+    "TC_G_20_CS": 347,
+    "TC_N_29_CS": 380,
+    "TC_N_34_CS": 385,
+}
+
+#: Cases that are a second implementation of a table another case already owns, so their field
+#: is derived from that case's table. TC_C_100_CS's Test case name is word for word Table 101's,
+#: which is TC_E_05_CS. Whether the suite should carry both is a question about the suite, not
+#: about the citation, so the duplication is recorded here and not acted on.
+DERIVED_FROM_TABLE_OF = {"TC_C_100_CS": "TC_E_05_CS"}
+
 #: Cases in the 2.0.1 registry that name a Part 6 (2023-06-30) table whose number belongs to a
 #: different case, so there is no Requirement(s) line that is theirs to copy. Their `part6`
 #: field needs a look before their requirements can be derived, so they are listed here rather
@@ -88,12 +107,34 @@ class RequirementCitationsTest(unittest.TestCase):
             "with the table that names it, do not drop it from the case",
         )
 
+    def test_a_case_derived_from_another_cases_table_cites_it(self) -> None:
+        wrong = []
+        for case_id, owner in DERIVED_FROM_TABLE_OF.items():
+            mine = set(ids(self.cases[case_id].requirements))
+            theirs = set(ids(self.inventory[owner]["requirements"]))
+            if mine != theirs:
+                wrong.append((case_id, sorted(mine), sorted(theirs)))
+        self.assertEqual([], wrong, "these cases must cite the table they are a second run of")
+
+    def test_a_csms_scenario_keeps_its_own_requirement_and_points_at_the_csms_table(self) -> None:
+        wrong = []
+        for case_id, table in CSMS_SCENARIO.items():
+            case = self.cases[case_id]
+            pointer = f"Table {table}"
+            if pointer not in (case.part6 or ""):
+                wrong.append((case_id, case.part6, f"expected {pointer}"))
+            if not ids(case.requirements):
+                wrong.append((case_id, case.requirements, "expected the station's own requirement"))
+        self.assertEqual([], wrong, "these cases point at their scenario's CSMS table")
+
     def test_every_case_either_has_a_table_or_names_its_own_document(self) -> None:
         unexplained = sorted(
             case_id
             for case_id, case in self.cases.items()
             if case_id not in self.inventory
             and case_id not in TABLE_BELONGS_TO_ANOTHER_CASE
+            and case_id not in CSMS_SCENARIO
+            and case_id not in DERIVED_FROM_TABLE_OF
             and EDITION4 not in (case.part6 or "")
         )
         self.assertEqual(

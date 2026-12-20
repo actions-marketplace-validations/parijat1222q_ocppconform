@@ -1498,11 +1498,11 @@ async def tc_c_14_cs(ctx: CaseContext) -> None:
 
 
 @_auth_case(
-    "TC_C_100_CS", "Table 49",
+    "TC_C_100_CS", "Table 101",
     "Local start transaction - Authorization first - Cable plugin timeout",
     "A transaction that started on the driver's token ends when the cable is not plugged in within the "
     "connection timeout, and the event says why.",
-    "C01.FR.26",
+    "E03.FR.01, E03.FR.05, E03.FR.06, E03.FR.12, C01.FR.02, C02.FR.01, C06.FR.02",
     (
         "the transaction starts on the token",
         "the station reports EVConnectTimeout",

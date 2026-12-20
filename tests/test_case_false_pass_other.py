@@ -256,3 +256,35 @@ class ClockAlignedPathTest(unittest.TestCase):
             "the document allows the clock-aligned values on a MeterValueClock transaction event, "
             f"which is the path this station takes: {[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
         )
+
+
+class AnswersInvalidStation(ReferenceChargePoint):
+    """Answers a CustomerInformation request it cannot process with status Invalid.
+
+    N09.FR.03 names Rejected, and Table 380, which documents this scenario from the CSMS side,
+    has the station answer Rejected. TC_N_29_CS asserted Invalid, so this station passed a case
+    it should have failed - the station's own code said so too: the comment named N09.FR.03 and
+    the line below it returned Invalid.
+    """
+
+    async def _report_customer_information(self, call) -> dict:
+        response = await super()._report_customer_information(call)
+        if response.get("status") == "Rejected":
+            return {"status": "Invalid"}
+        return response
+
+
+class N29RejectedStatusTest(unittest.TestCase):
+    def test_n29_fails_a_station_that_answers_invalid(self) -> None:
+        result = run_with(["TC_N_29_CS"], AnswersInvalidStation, part6_edition=4)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "N09.FR.03 names status Rejected, not Invalid: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+        self.assertIn(
+            "CustomerInformationResponse status is Rejected",
+            [check.name for check in case.checks if not check.ok],
+        )
