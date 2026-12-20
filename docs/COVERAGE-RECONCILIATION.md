@@ -294,3 +294,31 @@ Station does not send a TransactionEventRequest with: offline = true, triggerRea
 chargingState = Charging". The case already asserts that no `TransactionEventRequest` reports the
 EMAID authorized or the transaction charging, which forbids it in every event rather than only in
 the offline ones.
+
+**`TC_K_09_CS`, `TC_K_21_CS`, `TC_K_22_CS`, `TC_K_23_CS`, `TC_K_28_CS`, `TC_K_39_CS`,
+`TC_K_40_CS`, `TC_K_41_CS` and `TC_K_56_CS`** - no change needed. Erratum 6.2.18 (pages 337-384)
+renames the test system's own configured value "<Configured max time deviation>" to "<Configured max
+clock deviation>". Nothing in the suite reads it: it is a value the test system compares against, not
+a station variable, so the rename changes no assertion and no case configuration.
+
+**`TC_L_07_CS`** - no change needed. Erratum 6.2.17 changes how the test system builds the failing
+location - `"does_not_exist_download" + <Configured firmware location> + "_does_not_exist"` - and
+adds the install and retrieve date-times to its UpdateFirmwareRequest. The case asserts the
+DownloadFailed status the station reports, which the erratum leaves as it was.
+
+**`TC_M_24_CS`** - no change needed. Erratum 6.2.20 changes a note: steps 1 and 2 are executed for
+subCA1 and subCA2, and "are not intended to be executed for the V2G Charging Station (leaf), but it
+is not disallowed". The case asks for a status request per certificate the station itself chose to
+check and requires at least two, so a station that skips the leaf passes and one that asks for it
+also passes.
+
+**`TC_O_24_CS`** - no change needed. Erratum 6.2.21 adds the NotifyDisplayMessages step and the note
+that "the message from step 1 is NOT displayed anymore and is replaced by the message from step 5".
+The case asserts that both AlwaysFront messages are accepted, that both are reported back, and that
+the display shows the newer one.
+
+**`TC_N_52_CS`** - still open. Erratum 6.2.19 adds the GetMonitoringReport step and its validation
+(`getMonitoringResult[0].status EmptyResultSet` for the cleared monitor), plus the note that the
+station should send no NotifyEventRequest for it. The case asserts the Alerting event before the
+clear, the Accepted answer, and that the cleared monitor raises nothing afterwards, but not the
+EmptyResultSet report.
