@@ -693,3 +693,68 @@ class CacheAuthorizedWireCheckTest(unittest.TestCase):
         source = inspect.getsource(tc_c_13_cs)
         self.assertNotIn("ctx.cp.transaction is not None", source)
         self.assertIn("transactionId", source, "the case no longer checks the transaction on the wire")
+
+
+class WssDialPathTest(unittest.TestCase):
+    """A wss:// URL gives the external listener TLS, so A_04 and A_22 can run externally.
+
+    The external harness listened on plain ws whatever URL it was given, so the two cases
+    that assert TLS session properties could never pass against a real station. The scheme
+    now decides, and this holds the wiring: the listener is built with TLS options.
+    """
+
+    def test_a_wss_url_gives_the_listener_tls_options(self) -> None:
+        import asyncio
+
+        from ocppconform.runner import SuiteRunner
+
+        recorded: dict = {}
+
+        class _RecordingCSMS:
+            def __init__(self, config, **kwargs) -> None:
+                recorded.update(kwargs)
+
+            async def start(self) -> None:
+                pass
+
+            async def wait_for_cp(self, timeout: float) -> None:
+                raise RuntimeError("no station in this test")
+
+            async def stop(self) -> None:
+                pass
+
+        runner = SuiteRunner()
+        runner.csms_class = _RecordingCSMS  # type: ignore[assignment]
+        with self.assertRaises(RuntimeError):
+            asyncio.run(
+                runner.run_external([], "wss://127.0.0.1:9000/CP001", connect_timeout=0.01)
+            )
+        self.assertIsNotNone(recorded.get("tls_options"), "a wss:// URL left the listener plain")
+
+    def test_a_ws_url_still_asks_for_no_tls(self) -> None:
+        import asyncio
+
+        from ocppconform.runner import SuiteRunner
+
+        recorded: dict = {}
+
+        class _RecordingCSMS:
+            def __init__(self, config, **kwargs) -> None:
+                recorded.update(kwargs)
+
+            async def start(self) -> None:
+                pass
+
+            async def wait_for_cp(self, timeout: float) -> None:
+                raise RuntimeError("no station in this test")
+
+            async def stop(self) -> None:
+                pass
+
+        runner = SuiteRunner()
+        runner.csms_class = _RecordingCSMS  # type: ignore[assignment]
+        with self.assertRaises(RuntimeError):
+            asyncio.run(
+                runner.run_external([], "ws://127.0.0.1:9000/CP001", connect_timeout=0.01)
+            )
+        self.assertIsNone(recorded.get("tls_options"), "a ws:// URL asked for TLS")

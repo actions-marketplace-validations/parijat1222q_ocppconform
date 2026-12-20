@@ -515,6 +515,13 @@ class SuiteRunner:
     ) -> SuiteResult:
         """Run cases against a charge point that dials in to the mock CSMS."""
         parsed = urlsplit(url)
+        # A wss:// URL is how a rig asks for the TLS dial path: the station dials in over TLS
+        # and the cases that assert TLS session properties (A_04, A_22) have a session to
+        # read. Without it the listener is plain ws and those cases can never pass externally.
+        scheme = parsed.scheme or "ws"
+        if scheme not in ("ws", "wss"):
+            raise RuntimeError(f"external mode takes a ws:// or wss:// URL, got {url!r}")
+        tls_options = tls.ServerOptions() if scheme == "wss" else None
         host = parsed.hostname or "127.0.0.1"
         # The port is the one in the URL the station was given, so it is the user's choice and
         # not the harness's: an external charge point dials the address it was configured
@@ -525,7 +532,9 @@ class SuiteRunner:
         # The runner's own CSMS class, not the 2.0.1 one: the subprotocol follows the
         # config today, and a 2.1 run whose handlers live on MockCSMS21 must not be
         # served by a 2.0.1 server in external mode either.
-        csms = self.csms_class(self.csms_config, host=host, port=port, faults=self.faults)
+        csms = self.csms_class(
+            self.csms_config, host=host, port=port, tls_options=tls_options, faults=self.faults
+        )
         await csms.start()
         started_at = _now()
         started = time.perf_counter()
