@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..case import CaseAborted, CaseContext
 from ..cases import _common as common
+from ..cases.o_display import _held
 from ..faults import FaultSpec
 from . import case21
 from ._schema_checks import check_station_payloads
@@ -1811,7 +1812,7 @@ async def tc_o_101_cs_21(ctx: CaseContext) -> None:
         },
     )
     ctx.check_equal("TC_O_101: the message is accepted", answer.get("status"), "Accepted")
-    stored = ctx.cp.display_messages.get(101) or {}
+    stored = (await _held(ctx)).get(101) or {}
     carried = stored.get("message") or {}
     content = (carried[0] if isinstance(carried, list) else carried).get("content")
     ctx.check_equal(

@@ -249,7 +249,7 @@ async def run_o_06_cs(ctx: CaseContext) -> None:
     message["transactionId"] = transaction_id
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("O06: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
-    stored = ctx.cp.display_messages.get(6) or {}
+    stored = (await _held(ctx)).get(6) or {}
     ctx.check_equal(
         "O06: the station keeps the message with its transaction id", stored.get("transactionId"), transaction_id
     )
@@ -524,7 +524,7 @@ async def run_o_14_cs(ctx: CaseContext) -> None:
         f"display={ctx.cp.driver_display}",
     )
     waited = 0.0
-    while waited < 6.0 and 14 in ctx.cp.display_messages:
+    while waited < 6.0 and 14 in await _held(ctx):
         await ctx.settle(0.2)
         waited += 0.2
     report = await ctx.send("GetDisplayMessages", {"requestId": 114, "id": [14]})
@@ -792,7 +792,7 @@ async def run_o_28_cs(ctx: CaseContext) -> None:
     response = await ctx.send("SetDisplayMessage", {"message": message})
     ctx.check_equal("O28: SetDisplayMessageResponse status is Accepted", response.get("status"), "Accepted")
     waited = 0.0
-    while waited < 6.0 and 28 in ctx.cp.display_messages:
+    while waited < 6.0 and 28 in await _held(ctx):
         await ctx.settle(0.2)
         waited += 0.2
     report = await ctx.send("GetDisplayMessages", {"requestId": 128, "id": [28]})
