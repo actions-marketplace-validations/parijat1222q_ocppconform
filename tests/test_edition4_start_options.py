@@ -71,3 +71,12 @@ class Edition4StartOptionsTest(unittest.TestCase):
             "E52: no transaction is started",
             "E52: the station does not start charging",
         )
+
+    def test_e31_edition4_runs_the_remote_scenario(self) -> None:
+        self.assert_passes(
+            "TC_E_31_CS",
+            4,
+            "E31: the flushed events run from EnergyTransferSuspended",
+            "E31: the flushed events end with the transaction ended",
+            "E31: the connector reports Available again once the parking bay is free",
+        )

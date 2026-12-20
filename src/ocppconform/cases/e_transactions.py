@@ -1229,6 +1229,48 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
         any(e.get("eventType") == "Ended" and e.get("offline") is True for e in events),
         f"events={[(e.get('eventType'), e.get('offline')) for e in events]}",
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 adds a remote scenario: the EV stops the energy transfer while the station is
+        # offline, and the flushed events run from EnergyTransferSuspended through
+        # ParkingBayUnoccupied, where Edition 3 validated StopAuthorized through
+        # ParkingBayUnoccupied only.
+        await common.energy_transfer_started(ctx)
+        transaction_id = ctx.cp.transaction.transaction_id
+        await ctx.csms.go_away(listener)
+        await ctx.settle(0.2)
+        await ctx.cp.suspend_ev()
+        await ctx.cp.unplug()
+        await ctx.cp.leave_parking_bay()
+        remote_answers = common.ask_while_queued(ctx, {"transactionId": transaction_id})
+        await ctx.csms.come_back(listener)
+        await common.wait_for_answer(remote_answers)
+        remote_events = await common.wait_for_events(
+            ctx,
+            lambda seen: any(
+                e.get("eventType") == "Ended" and e.get("offline") is True for e in seen
+            ),
+        )
+        states = [
+            (event.get("transactionInfo") or {}).get("chargingState")
+            for event in remote_events
+            if event.get("offline") is True
+        ]
+        ctx.check(
+            "E31: the flushed events run from EnergyTransferSuspended",
+            "SuspendedEV" in states,
+            f"chargingStates={states}",
+        )
+        ctx.check(
+            "E31: the flushed events end with the transaction ended",
+            any(event.get("eventType") == "Ended" for event in remote_events),
+            f"eventTypes={[event.get('eventType') for event in remote_events]}",
+        )
+        await ctx.settle(0.6)
+        ctx.check(
+            "E31: the connector reports Available again once the parking bay is free",
+            (ctx.cp_calls("StatusNotification")[-1].payload or {}).get("connectorStatus") == "Available",
+            f"last={(ctx.cp_calls('StatusNotification')[-1].payload or {}).get('connectorStatus')}",
+        )
 
 
 @_e(
