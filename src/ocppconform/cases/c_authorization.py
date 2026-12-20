@@ -535,7 +535,7 @@ async def tc_c_34_cs(ctx: CaseContext) -> None:
         name="preauthorize_ignored",
         description="Consults the authorization cache even though LocalPreAuthorize is false.",
         expected_case="TC_C_36_CS",
-        expected_check="an AuthorizeRequest is sent for a cached token",
+        expected_check="Authorized: AuthorizeRequest carries the configured idToken",
     ),
     configure=lambda config: replace(
         config,
@@ -547,8 +547,9 @@ async def tc_c_36_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
     _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     await common.ev_connected_pre_session(ctx)
-    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
-    ctx.check("an AuthorizeRequest is sent for a cached token", bool(_authorize_calls(ctx)), "the cache was used")
+    # The cache was cleared, so the presentation must ask the CSMS: that is the state's own
+    # check, and the inline copy is gone with it.
+    await common.authorized(ctx)
 
 
 @_auth_case(
