@@ -398,7 +398,7 @@ def self_skipping() -> list[str]:
     from ocppconform.cases21 import all_cases21
     from ocppconform.external import ExternalChargePoint
 
-    defined = _members(ExternalChargePoint)
+    defined = _members(ExternalChargePoint) - _raising_members()
     ids: list[str] = []
     for case in list(all_cases()) + list(all_cases21()):
         found, _resolved = _reads(case.run)
@@ -409,12 +409,43 @@ def self_skipping() -> list[str]:
     return list(dict.fromkeys(ids))
 
 
+def _raising_members() -> set[str]:
+    """Members the driver defines that always raise: a case reading one is still a hole.
+
+    A property whose body is a raise exists so that the skip can name what the case wanted,
+    not because a CSMS can have it. Counting it as "defined" made the table treat the case as
+    never having touched the station, which flatters the suite - the one direction a coverage
+    number must not be wrong in. Found by TC_B_47_CS and TC_B_50_CS, which read ``roots`` and
+    appeared in no row at all.
+    """
+    from ocppconform.external import ExternalChargePoint
+
+    raising: set[str] = set()
+    for name in dir(ExternalChargePoint):
+        try:
+            attr = inspect.getattr_static(ExternalChargePoint, name)
+        except AttributeError:
+            continue
+        fn = attr.fget if isinstance(attr, property) else (attr if inspect.isfunction(attr) else None)
+        if fn is None:
+            continue
+        try:
+            tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+        except (OSError, TypeError, SyntaxError):  # pragma: no cover - generated source
+            continue
+        if any(isinstance(node, ast.Raise) for node in ast.walk(tree)) and not any(
+            isinstance(node, ast.Return) for node in ast.walk(tree)
+        ):
+            raising.add(name)
+    return raising
+
+
 def derive() -> list[dict]:
     from ocppconform.cases import all_cases
     from ocppconform.cases21 import all_cases21
     from ocppconform.external import ExternalChargePoint
 
-    defined = _members(ExternalChargePoint)
+    defined = _members(ExternalChargePoint) - _raising_members()
     rows: dict[str, dict] = {}
     for case in list(all_cases()) + list(all_cases21()):
         found, _resolved = _reads(case.run)

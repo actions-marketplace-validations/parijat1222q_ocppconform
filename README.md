@@ -120,7 +120,10 @@ project, including the failures it exists to catch, is in
   power cycle the unit, and it cannot read the station's authorization store or
   offline queue. Cases that need any of those are reported as skipped, with the reason
   and the action named, and they appear under "Not run" in the report. They are never
-  counted as passes.
+  counted as passes. Some of that state has no message at all: no OCPP message asks a
+  station which charging-station certificate it has installed - `GetInstalledCertificateIds`
+  carries roots and V2G chains only - so the cases that want it skip for good, not for want
+  of a substitute.
 - **External mode is 2.0.1 and 2.1 only.** OCPP 1.6 is simulated only and the CLI refuses
   `--protocol 1.6 --external`. A 2.1 external run checks the messages the station sends;
   it does not carry the coverage a 2.0.1 external run gives, for the reasons under
