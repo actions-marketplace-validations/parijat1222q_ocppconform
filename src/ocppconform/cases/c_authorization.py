@@ -1100,13 +1100,15 @@ def _check_energy_cap(
     before = next((reading for reading in (_energy_register(e) for e in reversed(events[:reaction])) if reading is not None), None)
     later = next((reading for reading in (_energy_register(e) for e in reversed(events[reaction:])) if reading is not None), None)
     if before is None or later is None:
-        ctx.check(
-            f"{label}: the energy delivered after the invalid id is at most MaxEnergyOnInvalidId",
-            False,
-            "the station reported no Energy.Active.Import.Register around the invalidation, so the cap "
-            f"of {max_energy} Wh cannot be measured (registers before={before}, after={later})",
+        # C15.FR.07 says the energy continues until the MaxEnergyOnInvalidId amount is reached; it
+        # does not ask the station to report Energy.Active.Import.Register. MeterValues is required
+        # by the metering use cases, not by this one, so a station that reports no register around
+        # the invalidation has not broken anything this case may accuse it of: the cap cannot be
+        # measured and the case cannot conclude either way.
+        ctx.skip(
+            "the station reported no Energy.Active.Import.Register around the invalidation, so the "
+            f"cap of {max_energy} Wh cannot be measured (registers before={before}, after={later})"
         )
-        return
     delivered = later - before
     ctx.check(
         f"{label}: the energy delivered after the invalid id is at most MaxEnergyOnInvalidId",

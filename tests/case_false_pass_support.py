@@ -503,7 +503,23 @@ class KeepsChargingAfterInvalidStation(ReferenceChargePoint):
     """
 
     async def _suspend_after_invalid(self, key) -> None:
-        return
+        # Keep charging, and report the energy it keeps delivering: the case measures the cap
+        # against a register the station sends after the invalidation, and the case's own window
+        # is 1.4s, so the report has to arrive inside it.
+        async def report() -> None:
+            await asyncio.sleep(0.2)
+            if key in self.transactions:
+                await self._tx_update(key, "MeterValuePeriodic")
+
+        self._spawn(report(), name=f"c15-report-{key}")
+
+    async def _tx_event(self, transaction, event_type, trigger_reason, **kwargs):
+        # Keep charging, and report the energy it keeps delivering: C15.FR.07 bounds the amount
+        # and the case can only measure it against a register the station sends. A station that
+        # reports none is covered by its own test, where the case skips instead of failing.
+        if kwargs.get("meter_values") is None:
+            kwargs["meter_values"] = self._meter_values(transaction, "Sample.Periodic")
+        return await super()._tx_event(transaction, event_type, trigger_reason, **kwargs)
 
 
 class ReportsDataItDoesNotHoldStation(ReferenceChargePoint):
