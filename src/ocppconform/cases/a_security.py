@@ -165,7 +165,6 @@ async def tc_a_01_cs(ctx: CaseContext) -> None:
         expected_case="TC_A_04_CS",
         expected_check="Booted: NotifyEventRequest reports the connector AvailabilityState as Available",
     ),
-    needs_tls_listener=True,
 )
 async def tc_a_04_cs(ctx: CaseContext) -> None:
     # Step 9 of Table 2 makes the station report the current state of all connectors, and

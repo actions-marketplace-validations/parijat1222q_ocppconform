@@ -186,7 +186,6 @@ async def _trigger_sign_certificate(ctx: CaseContext, label: str) -> dict:
         expected_case="TC_A_04_CS",
         expected_check="Booted: NotifyEventRequest reports the connector AvailabilityState as Available",
     ),
-    needs_tls_listener=True,
 )
 async def tc_a_04_cs(ctx: CaseContext) -> None:
     # Table 2 step 9 asks the station to report the current state of every connector, and
@@ -194,6 +193,15 @@ async def tc_a_04_cs(ctx: CaseContext) -> None:
     # case asserts it while the shared Booted state does not.
     await common.booted(ctx, require_availability_event=True)
     info = _session_tls(ctx)
+    if info is None and getattr(ctx.cp, "external", False):
+        # The run dialled this station at ws://, so there is no TLS session for the case to be
+        # inside. That is the run's own configuration and not something the station chose: a
+        # station that dials wss:// reaches this check with a session and is judged on it. The
+        # case must not be skipped by a flag, because a wss:// run can judge it.
+        raise ActionUnavailable(
+            "the station dialled ws:// in this run, so there is no TLS session to be inside; "
+            "the case needs a station that dials wss:// with a certificate this run trusts"
+        )
     ctx.check("the WebSocket upgrade happens inside a TLS session", info is not None, "the session is plain ws://")
     if info is None:
         return
