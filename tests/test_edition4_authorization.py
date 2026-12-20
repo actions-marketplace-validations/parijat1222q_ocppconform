@@ -75,3 +75,10 @@ class Edition4AuthorizationTest(unittest.TestCase):
             "C04: no TransactionEventRequest after the second token carries an idToken",
             "C04: the station has not sent a TransactionEventRequest with eventType Ended",
         )
+
+    def test_c17_edition4_reports_the_suspension_online_with_charging_state_changed(self) -> None:
+        self.assert_passes(
+            "TC_C_17_CS",
+            4,
+            "C17: the suspending event has triggerReason ChargingStateChanged and is not offline",
+        )

@@ -1308,6 +1308,23 @@ async def tc_c_16_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_17_cs(ctx: CaseContext) -> None:
     await _offline_invalid_case(ctx, stop_on_invalid=False, label="C17")
+    if ctx.part6_edition >= 4:
+        # Errata 2026-11 6.2.6 gives the suspending event triggerReason ChargingStateChanged
+        # instead of SuspendedEVSE, and has it sent online rather than from the queue.
+        suspending = [
+            event
+            for event in _tx(ctx)
+            if (event.get("transactionInfo") or {}).get("chargingState") == "SuspendedEVSE"
+        ]
+        ctx.check(
+            "C17: the suspending event has triggerReason ChargingStateChanged and is not offline",
+            bool(suspending)
+            and all(
+                event.get("triggerReason") == "ChargingStateChanged" and event.get("offline") in (None, False)
+                for event in suspending
+            ),
+            f"events={[(e.get('triggerReason'), e.get('offline')) for e in suspending]}",
+        )
 
 
 @_auth_case(

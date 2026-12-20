@@ -1658,7 +1658,11 @@ class ReferenceChargePoint:
                     }
                 )
             payload.setdefault("meterValue", []).append({"timestamp": utc_now(), "sampledValue": sampled})
-        if transaction.started_offline or not self.online:
+        # offline says this message was queued because the station was offline when it was
+        # built, not that the transaction began offline: a transaction started during an outage
+        # sends its later events online once the connection is back (TC_C_17_CS step 5 asks for
+        # the suspending event to be online).
+        if not self.online:
             payload["offline"] = True
         if self.faults.on("tx_wrong_trigger") and trigger_reason == "Authorized":
             payload["triggerReason"] = "CablePluggedIn"
@@ -3746,7 +3750,11 @@ class ReferenceChargePoint:
         if transaction is None or getattr(transaction, "deauthorized", False):
             return
         transaction.deauthorized = True
-        await self._tx_update(key, "Deauthorized", "SuspendedEVSE")
+        # Part 6 asks for triggerReason ChargingStateChanged on the event that suspends the
+        # transaction (TC_C_17_CS step 5, unchanged between Edition 3 and Edition 4): the state
+        # change is what is being reported, not a deauthorization, which is the ending event's
+        # trigger.
+        await self._tx_update(key, "ChargingStateChanged", "SuspendedEVSE")
 
     async def master_pass_stop(self, token: str, evse_id: int | None = None) -> None:
         """The master pass ends transactions: one EVSE, or all of them without a UI."""
