@@ -56,3 +56,18 @@ class Edition4StartOptionsTest(unittest.TestCase):
             "EVConnectedPreSession: StatusNotificationRequest reports the connector Occupied",
             "EnergyTransferStarted: the transaction reports chargingState Charging",
         )
+
+    def test_e14_edition4_accepts_an_omitted_stopped_reason(self) -> None:
+        self.assert_passes(
+            "TC_E_14_CS",
+            4,
+            "E14: stoppedReason is Local, EVDisconnected or omitted",
+        )
+
+    def test_e52_edition4_does_not_start_charging(self) -> None:
+        self.assert_passes(
+            "TC_E_52_CS",
+            4,
+            "E52: no transaction is started",
+            "E52: the station does not start charging",
+        )

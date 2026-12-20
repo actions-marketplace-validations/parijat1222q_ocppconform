@@ -499,6 +499,20 @@ async def tc_e_52_cs(ctx: CaseContext) -> None:
     status = await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     ctx.check("no AuthorizeRequest is sent", not ctx.cp_calls("Authorize"), f"AuthorizeRequests={len(ctx.cp_calls('Authorize'))}")
     ctx.check_in("the authorization is refused", status, ("Invalid", "Blocked", "Expired"))
+    if ctx.part6_edition >= 4:
+        # Edition 4's steps 2-3 execute EVConnectedPreSession after the refusal and assert that
+        # the station does not start charging: with the token refused, no transaction may start.
+        await common.ev_connected_pre_session(ctx)
+        ctx.check(
+            "E52: no transaction is started",
+            not [event for event in _tx(ctx) if event.get("eventType") == "Started"],
+            f"eventTypes={[event.get('eventType') for event in _tx(ctx)]}",
+        )
+        ctx.check(
+            "E52: the station does not start charging",
+            not ctx.cp.transactions,
+            f"transactions={list(ctx.cp.transactions)}",
+        )
 
 
 @_e(
@@ -676,7 +690,26 @@ async def tc_e_14_cs(ctx: CaseContext) -> None:
     await common.energy_transfer_started(ctx)
     await common.ev_disconnected(ctx)
     await ctx.settle(0.3)
-    _check_ended(ctx, trigger="EVCommunicationLost", stopped_reason=("Local", "EVDisconnected"), charging_state="Idle")
+    if ctx.part6_edition >= 4:
+        # Edition 4 widens the accepted stoppedReason: the transaction was not stopped by a
+        # RequestStopTransaction, so Local, EVDisconnected or no stoppedReason at all are all
+        # conformant, and the single Edition 3 check would fail a station that omits it.
+        ended = _ended(ctx)
+        ctx.check(
+            "a TransactionEventRequest with eventType Ended is sent",
+            ended is not None,
+            f"eventTypes={[e.get('eventType') for e in _tx(ctx)]}",
+        )
+        ctx.check_equal("triggerReason is EVCommunicationLost", (ended or {}).get("triggerReason"), "EVCommunicationLost")
+        reason = _info(ended).get("stoppedReason")
+        ctx.check(
+            "E14: stoppedReason is Local, EVDisconnected or omitted",
+            reason in (None, "Local", "EVDisconnected"),
+            f"stoppedReason={reason!r}",
+        )
+        ctx.check_equal("chargingState is Idle", _info(ended).get("chargingState"), "Idle")
+    else:
+        _check_ended(ctx, trigger="EVCommunicationLost", stopped_reason=("Local", "EVDisconnected"), charging_state="Idle")
 
 
 async def _ev_side_disconnect(ctx: CaseContext, *, allowed: tuple[str, ...], label: str) -> None:
