@@ -342,15 +342,35 @@ async def tc_m_18_cs(ctx: CaseContext) -> None:
 )
 async def tc_m_19_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    # The case is about a type with nothing installed, so it has to make sure of that
-    # rather than assume it. A run against a real station is one station for the whole
-    # suite, and the cases that install a manufacturer root cannot be relied on to have
-    # removed it - a station that keeps what it was given has its own reasons, and this case
-    # is not the one that judges them.
+    # The case is about a type with nothing installed, so it has to make sure of that rather
+    # than assume it. A run against a real station is one station for the whole suite, so the
+    # case may remove the fixture root an earlier case left behind - but only that one. A
+    # station that ships a manufacturer root of its own validates manufacturer certificates
+    # against it, and deleting it to reach NotFound would break the station for good, so those
+    # stations skip with the reason instead.
+    ours = x509.first_certificate(_pem("root-ca-2.pem")).serial.upper()
     existing = await _installed(ctx, "ManufacturerRootCertificate")
-    for chain in existing.get("certificateHashDataChain") or []:
-        if chain.get("certificateType") == "ManufacturerRootCertificate":
-            await ctx.send("DeleteCertificate", {"certificateHashData": chain.get("certificateHashData") or {}})
+    held = [
+        chain
+        for chain in existing.get("certificateHashDataChain") or []
+        if chain.get("certificateType") == "ManufacturerRootCertificate"
+    ]
+    theirs = [
+        chain
+        for chain in held
+        if str((chain.get("certificateHashData") or {}).get("serialNumber") or "").upper() != ours
+    ]
+    if theirs:
+        ctx.skip(
+            "the station holds a manufacturer root of its own "
+            f"(serials {[str((chain.get('certificateHashData') or {}).get('serialNumber')) for chain in theirs]}), "
+            "and this case needs the type to hold nothing; the suite does not delete a root the "
+            "station was shipped with."
+        )
+    for chain in held:
+        # Ours, left by an earlier case in the same run: removing it is what this case needs
+        # and what the suite is entitled to undo.
+        await ctx.send("DeleteCertificate", {"certificateHashData": chain.get("certificateHashData") or {}})
     listing = await _installed(ctx, "ManufacturerRootCertificate")
     ctx.check_equal("GetInstalledCertificateIdsResponse status is NotFound", listing.get("status"), "NotFound")
     ctx.check("certificateHashDataChain is omitted", "certificateHashDataChain" not in listing, f"response={listing}")

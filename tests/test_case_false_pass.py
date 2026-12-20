@@ -1161,6 +1161,36 @@ class N28NoDataTest(unittest.TestCase):
         )
 
 
+class ShipsItsOwnManufacturerRootStation(ReferenceChargePoint):
+    """Holds a manufacturer root it was shipped with, as a real station does.
+
+    TC_M_19_CS needs the ManufacturerRootCertificate type to hold nothing. The case used to
+    delete every manufacturer root it found to get there, which on a real station removes the
+    root it validates manufacturer certificates against, permanently and with nothing putting
+    it back.
+    """
+
+    def __init__(self, config=None, faults=None) -> None:
+        super().__init__(config, faults)
+        from ocppconform import tls, x509
+
+        shipped = x509.first_certificate((tls.CERT_DIR / "root-ca-1.pem").read_text(encoding="utf-8"))
+        self.installed.setdefault("ManufacturerRootCertificate", []).append(shipped)
+
+
+class M19KeepsTheStationsRootTest(unittest.TestCase):
+    def test_m19_skips_instead_of_deleting_the_stations_own_root(self) -> None:
+        result = run_with(["TC_M_19_CS"], ShipsItsOwnManufacturerRootStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "skip",
+            case.status,
+            "the case must not delete a manufacturer root the station was shipped with: "
+            f"status={case.status} error={case.error} "
+            f"checks={[(x.name, x.detail[:120]) for x in case.checks]}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 
