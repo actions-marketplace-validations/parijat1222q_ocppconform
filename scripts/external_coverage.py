@@ -324,7 +324,7 @@ A case that cannot run against a real station is a limitation, not a defect. The
 are not asserting the wrong thing; they are asserting something a CSMS cannot see or do. The
 fix for each is the substitute named in its row, never a weaker assertion.
 
-The rig group grows as the wire substitutes land, and that is not a regression: a case that
+The groups move as the wire substitutes land, and that is not a regression: a case that
 moves from wire-and-rig to rig-only has had one of its two obstacles removed and is closer to
 running, not further. Read the groups as what still stands between a case and a real station,
 not as a score.

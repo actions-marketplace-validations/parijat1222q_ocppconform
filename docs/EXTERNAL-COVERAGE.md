@@ -6,29 +6,29 @@ is a CSMS and nothing more. A case that reads the station's own state cannot run
 runner turns that into a skip. A skip is not a failure, so a run against a real station can
 be green over cases that never ran.
 
-The hole is one shared helper, not 288 separate cases. `_common.energy_transfer_started`
+The hole is one shared helper, not 263 separate cases. `_common.energy_transfer_started`
 - the state almost every transaction case goes through - calls `ctx.cp.start_energy_transfer()`
 and reads `ctx.cp.auth_status`, and `ExternalChargePoint` defines neither. Adding those two
 members, one a property over the `AuthorizeResponse` the run already saw and one a rig action,
 would move more cases into "runs against a real station" than every other substitute here
 combined.
 
-288 cases stop at the station's inside, counted at 4 calls deep from the case
+263 cases stop at the station's inside, counted at 4 calls deep from the case
 body across both editions.
 
 | Group | Cases |
 | --- | --- |
-| 1. Wire-derived substitute available | 78 |
+| 1. Wire-derived substitute available | 82 |
 | 2. Partly visible - a decision per case | 96 |
-| 3. Rig action only - an omission, not a limitation | 75 |
-| 4. Wire substitute and a rig action together | 34 |
+| 3. Rig action only - an omission, not a limitation | 50 |
+| 4. Wire substitute and a rig action together | 30 |
 | error. Errors instead of skipping (a private member raises AttributeError, not StationInternal) | 5 |
 
 A case that cannot run against a real station is a limitation, not a defect. The cases below
 are not asserting the wrong thing; they are asserting something a CSMS cannot see or do. The
 fix for each is the substitute named in its row, never a weaker assertion.
 
-The rig group grows as the wire substitutes land, and that is not a regression: a case that
+The groups move as the wire substitutes land, and that is not a regression: a case that
 moves from wire-and-rig to rig-only has had one of its two obstacles removed and is closer to
 running, not further. Read the groups as what still stands between a case and a real station,
 not as a score.
@@ -60,7 +60,6 @@ attribute's judgement without anybody filling a blank by hand.
 
 | Case | Title | Block | Reads | Substitute | Group |
 | --- | --- | --- | --- | --- | --- |
-| TC_A_05_CS | TLS - server-side certificate - Invalid certificate | A | `disconnect` | rig action `external.py` does not mirror | 3 |
 | TC_A_112_CS | Update Charging Station Certificate by request of CSMS - Success - V2G Certificate -20 | A | `installed` | GetInstalledCertificateIds | 1 |
 | TC_A_11_CS | Update Charging Station Certificate by request of CSMS - Success | A | `installed` | GetInstalledCertificateIds | 1 |
 | TC_A_12_CS | Update Charging Station Certificate by request of CSMS - Success - V2G Certificate | A | `installed` | GetInstalledCertificateIds | 1 |
@@ -72,11 +71,10 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_B_107_CS | Set new NetworkConnectionProfile - Add and remove slot from NetworkConfigurationPriority | B | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |
 | TC_B_109_CS | Set new NetworkConnectionProfile - identity set through SecurityCtrlr clears the slot | B | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |
 | TC_B_14_CS | Get Base Report - SummaryInventory | B | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |
-| TC_B_21_CS | Reset Charging Station - With Ongoing Transaction - OnIdle | B | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_B_26_CS | Reset EVSE - With Ongoing Transaction - OnIdle | B | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_B_29_CS | Reset EVSE - With ongoing transaction - Not Supported | B | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_B_30_CS | Cold Boot Charging Station - Pending/Rejected - SecurityError | B | `online` | the CSMS's own socket state | 1 |
-| TC_B_41_CS | Reset Charging Station - With multiple ongoing transactions - OnIdle | B | `transactions`, `unplug` | TransactionEvent frames, keyed by transactionId; rig action `external.py` does not mirror | 4 |
+| TC_B_41_CS | Reset Charging Station - With multiple ongoing transactions - OnIdle | B | `transactions` | TransactionEvent frames, keyed by transactionId | 1 |
 | TC_B_46_CS | Migrate to new ConnectionProfile - Fallback mechanism - Same CSMS Root | B | `events` | the NotifyEvent frames the station sent | 1 |
 | TC_B_47_CS | Migrate to new ConnectionProfile - Fallback after NetworkProfileConnectionAttempts - New CSMS Root | B | `events` | the NotifyEvent frames the station sent | 1 |
 | TC_B_49_CS | Migrate to new ConnectionProfile - Fallback after NetworkProfileConnectionAttempts | B | `events` | the NotifyEvent frames the station sent | 1 |
@@ -96,15 +94,15 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_111_CS | Integrated Payment Terminal - Cancelation prior to transaction - stopped by EV driver | C | `cancel_payment`, `payments`, `present_payment_token` | rig action `external.py` does not mirror | 3 |
 | TC_C_112_CS | Payment terminal - no EV connects after the CSMS authorized the payment | C | `payments`, `present_payment_token` | rig action `external.py` does not mirror | 3 |
 | TC_C_113_CS | Payment terminal - authorization cancelled after the transaction started | C | `payments`, `present_payment_token` | rig action `external.py` does not mirror | 3 |
-| TC_C_114_CS | Settlement at end of transaction - settled by CS, receipt by CS | C | `present_payment_token`, `transaction`, `unplug` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
-| TC_C_115_CS | Settlement at end of transaction - settled by CSMS | C | `present_payment_token`, `transaction`, `unplug` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
-| TC_C_116_CS | Settlement at end of transaction - settled by CS, receipt by CSMS | C | `present_payment_token`, `transaction`, `unplug` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
-| TC_C_119_CS | Settlement - is rejected or fails - Failed | C | `present_payment_token`, `transaction`, `unplug` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
+| TC_C_114_CS | Settlement at end of transaction - settled by CS, receipt by CS | C | `present_payment_token`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
+| TC_C_115_CS | Settlement at end of transaction - settled by CSMS | C | `present_payment_token`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
+| TC_C_116_CS | Settlement at end of transaction - settled by CS, receipt by CSMS | C | `present_payment_token`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
+| TC_C_119_CS | Settlement - is rejected or fails - Failed | C | `present_payment_token`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
 | TC_C_11_CS | Authorization through authorization cache - Expired | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
-| TC_C_120_CS | Settlement - is rejected or fails - Rejected | C | `present_payment_token`, `transaction`, `unplug` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
+| TC_C_120_CS | Settlement - is rejected or fails - Rejected | C | `present_payment_token`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
 | TC_C_121_CS | Incremental authorization - increasing enabled | C | `present_payment_token` | rig action `external.py` does not mirror | 3 |
 | TC_C_122_CS | Incremental authorization - increasing disabled | C | `present_payment_token` | rig action `external.py` does not mirror | 3 |
-| TC_C_124_CS | Ad hoc payment via stand-alone payment terminal - central cost calculation | C | `transaction`, `unplug` | TransactionEvent frames; `_open_transactions` already reads them; rig action `external.py` does not mirror | 4 |
+| TC_C_124_CS | Ad hoc payment via stand-alone payment terminal - central cost calculation | C | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_C_127_CS | Ad hoc payment - QR code without parameters | C | `present_qr_payment` | rig action `external.py` does not mirror | 3 |
 | TC_C_128_CS | Ad hoc payment - QR code with a maximum time | C | `present_qr_payment` | rig action `external.py` does not mirror | 3 |
 | TC_C_129_CS | Ad hoc payment - QR code with a maximum cost | C | `present_qr_payment` | rig action `external.py` does not mirror | 3 |
@@ -128,8 +126,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_30_CS | Online authorization through local authorization list - Expired | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_C_31_CS | Online authorization through local authorization list - Invalid & Accepted | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_C_32_CS | Store Authorization Data in the Authorization Cache - Persistent over reboot | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
-| TC_C_33_CS | Store Authorization Data in the Authorization Cache - Update on AuthorizeResponse | C | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_C_34_CS | Store Authorization Data in the Authorization Cache - Update on TransactionResponse | C | `auth`, `unplug` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; rig action `external.py` does not mirror | 2 |
+| TC_C_34_CS | Store Authorization Data in the Authorization Cache - Update on TransactionResponse | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_C_36_CS | Store Authorization Data in the Authorization Cache - LocalPreAuthorize = false | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_C_37_CS | Clear Authorization Data in Authorization Cache - Accepted | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_C_39_CS | Authorization by GroupId - Success | C | `auth`, `transaction_history` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames, full sequence per transactionId | 2 |
@@ -139,7 +136,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_43_CS | Authorization by GroupId - Invalid status with Local Authorization List | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_C_44_CS | Authorization by GroupId - Invalid status with Authorization Cache | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |
 | TC_C_45_CS | Authorization by GroupId - Master pass - Not able to start transaction | C | `group_tokens`, `transaction` | the local list the run sent; TransactionEvent frames; `_open_transactions` already reads them | 1 |
-| TC_C_46_CS | Store Authorization Data in the Authorization Cache - AuthCacheLifeTime | C | `auth`, `events`, `unplug` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the NotifyEvent frames the station sent; rig action `external.py` does not mirror | 2 |
+| TC_C_46_CS | Store Authorization Data in the Authorization Cache - AuthCacheLifeTime | C | `auth`, `events` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; the NotifyEvent frames the station sent | 2 |
 | TC_C_47_CS | Stop Transaction with a Master Pass - All transactions | C | `master_pass_stop`, `transactions` | rig action `external.py` does not mirror; TransactionEvent frames, keyed by transactionId | 4 |
 | TC_C_48_CS | Stop Transaction with a Master Pass - Specific transaction | C | `master_pass_stop`, `transactions` | rig action `external.py` does not mirror; TransactionEvent frames, keyed by transactionId | 4 |
 | TC_C_49_CS | Stop Transaction with a Master Pass - Without UI | C | `master_pass_stop` | rig action `external.py` does not mirror | 3 |
@@ -160,7 +157,6 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_D_07_CS | Send Local Authorization List - Persistent over reboot | D | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
 | TC_D_10_CS | Get Local List Version - Function disabled | D | `auth` | LocalAuthListCtrlr.Enabled, which GetVariables answers | 1 |
 | TC_E_01_CS | Start transaction options - PowerPathClosed | E | `close_power_path` | rig action `external.py` does not mirror | 3 |
-| TC_E_06_CS | Local Stop Transaction - Accepted | E | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_E_101_CS | Transactions with fixed cost, energy or time - CSMS calculates costs and CS specifies limit | E | `resume_evse`, `set_transaction_limit`, `suspend_evse`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
 | TC_E_102_CS | Transactions with fixed cost, energy or time - CSMS and CS both specify limits | E | `set_transaction_limit` | rig action `external.py` does not mirror | 3 |
 | TC_E_104_CS | Transactions with fixed cost, energy or time - CSMS calculates costs and specifies limit | E | `resume_evse`, `suspend_evse` | rig action `external.py` does not mirror | 3 |
@@ -174,37 +170,23 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_E_115_CS | Resuming transaction after interruption - Powerloss - TxResumptionTimeout = 0 | E | `power_loss`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
 | TC_E_116_CS | Resuming transaction after interruption - Powerloss - TxResumptionTimeout expired | E | `power_loss` | rig action `external.py` does not mirror | 3 |
 | TC_E_11_CS | Start transaction options - DataSigned | E | `sign_data` | rig action `external.py` does not mirror | 3 |
-| TC_E_14_CS | Stop transaction options - EVDisconnected - Charging Station side | E | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_E_16_CS | Stop transaction options - Deauthorized - Invalid idToken | E | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
-| TC_E_17_CS | Stop transaction options - Deauthorized - EV side disconnect | E | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_E_20_CS | Stop transaction options - EVDisconnected - EV side (IEC 61851-1 EV) | E | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_E_21_CS | Stop transaction options - StopAuthorized - Remote | E | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
-| TC_E_24_CS | Disconnect cable on EV-side - UnlockOnEVSideDisconnect is true | E | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_E_25_CS | Disconnect cable on EV-side - UnlockOnEVSideDisconnect is false | E | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_E_26_CS | Disconnect cable on EV-side - Suspend transaction | E | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_E_27_CS | Disconnect cable on EV-side - Suspend transaction - Fixed cable connection timeout | E | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_E_29_CS | Check Transaction status - Ongoing - with message in queue | E | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_E_30_CS | Check Transaction status - Ongoing - without message in queue | E | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
-| TC_E_31_CS | Check Transaction status - Ended - with message in queue | E | `online`, `transaction`, `unplug` | the CSMS's own socket state; TransactionEvent frames; `_open_transactions` already reads them; rig action `external.py` does not mirror | 4 |
-| TC_E_32_CS | Check Transaction status - Ended - without message in queue | E | `transaction`, `unplug` | TransactionEvent frames; `_open_transactions` already reads them; rig action `external.py` does not mirror | 4 |
+| TC_E_31_CS | Check Transaction status - Ended - with message in queue | E | `online`, `transaction` | the CSMS's own socket state; TransactionEvent frames; `_open_transactions` already reads them | 1 |
+| TC_E_32_CS | Check Transaction status - Ended - without message in queue | E | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_E_35_CS | Stop transaction options - PowerPathClosed - Remote stop | E | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
-| TC_E_37_CS | Stop transaction options - PowerPathClosed - EV side disconnect | E | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_E_39_CS | Stop transaction options - Deauthorized - timeout | E | `tx_start_points` | rig action `external.py` does not mirror | 3 |
 | TC_E_41_CS | Retry sending transaction message when failed - Max retry count reached | E | `suspend_evse` | rig action `external.py` does not mirror | 3 |
 | TC_E_42_CS | Retry sending transaction message when failed - Success before the max retry count | E | `suspend_evse` | rig action `external.py` does not mirror | 3 |
-| TC_E_43_CS | Offline Behaviour - Transaction during offline period | E | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_E_44_CS | Offline Behaviour - Stop transaction during offline period | E | `auth`, `unplug` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; rig action `external.py` does not mirror | 2 |
-| TC_E_45_CS | Offline Behaviour - Stop transaction during offline period - Same GroupId | E | `auth`, `unplug` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; rig action `external.py` does not mirror | 2 |
-| TC_E_46_CS | End of charging process 15118 | E | `ev_session_stop`, `present_contract_certificate`, `transaction`, `unplug` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
+| TC_E_44_CS | Offline Behaviour - Stop transaction during offline period | E | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
+| TC_E_45_CS | Offline Behaviour - Stop transaction during offline period - Same GroupId | E | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |
+| TC_E_46_CS | End of charging process 15118 | E | `ev_session_stop`, `present_contract_certificate`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
 | TC_E_50_CS | Retry sending transaction message when failed - Max retry count reached - CallError | E | `suspend_evse` | rig action `external.py` does not mirror | 3 |
 | TC_E_51_CS | Retry sending transaction message when failed - Success before the max retry count - CallError | E | `suspend_evse` | rig action `external.py` does not mirror | 3 |
 | TC_E_52_CS | Local start transaction - Authorization first - DisableRemoteAuthorization | E | `transactions` | TransactionEvent frames, keyed by transactionId | 1 |
-| TC_E_54_CS | Stop transaction options - EVDisconnected - EV side (other EV) | E | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_F_08_CS | Remote stop transaction - Success | F | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
-| TC_G_02_CS | Connector status Notification - Occupied to Available | G | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_G_11_CS | Change Availability EVSE - With ongoing transaction | G | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_G_14_CS | Change Availability Charging Station - With ongoing transaction | G | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_G_17_CS | Change Availability Connector - With ongoing transaction | G | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_G_20_CS | Connector status Notification - Lock Failure | G | `connector_lock_failure` | rig action `external.py` does not mirror | 3 |
 | TC_H_03_CS | Reserve a specific EVSE - Occupied - EVSE Reserved | H | `reservations` | partly: the run's own reservations are known; the station's table is not | 2 |
 | TC_H_04_CS | Reserve a specific EVSE - Occupied - EVSE Occupied | H | `transactions` | TransactionEvent frames, keyed by transactionId | 1 |
@@ -218,20 +200,15 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_H_22_CS | Reserve a specific EVSE - Configured to Reject | H | `reservations` | partly: the run's own reservations are known; the station's table is not | 2 |
 | TC_H_24_CS | Reserve an unspecified EVSE - GroupIdToken | H | `connector_status` | `connector_states()`, already used by `restore_connectors` | 1 |
 | TC_I_01_CS | Show EV Driver running total cost during charging - costUpdatedRequest | I | `driver_display`, `transaction` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; TransactionEvent frames; `_open_transactions` already reads them | 2 |
-| TC_I_02_CS | Show EV Driver Final Total Cost After Charging | I | `driver_display`, `unplug` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; rig action `external.py` does not mirror | 2 |
+| TC_I_02_CS | Show EV Driver Final Total Cost After Charging | I | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |
 | TC_I_07_CS | Show EV Driver running total cost during charging - transactionEventResponse | I | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |
 | TC_I_106_CS | Tariff - structure validation and persistence | I | `evs` | not on the wire: the station's own EV state | 2 |
 | TC_I_108_CS | Receive Driver Tariff - CS cannot process tariff - Deauthorize | I | `_key`, `evs` | `_key` is private on the station, so the case errors rather than skips; not on the wire: the station's own EV state | error |
-| TC_I_109_CS | Receive Driver Tariff - Goodflow | I | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_I_113_CS | Local Cost Calculation - Change transaction tariff - TariffMaxElements | I | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_I_114_CS | Local Cost Calculation - Change transaction tariff - TariffConditionsSupported is false | I | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_I_115_CS | Local Cost Calculation - Change transaction tariff - TariffConditionsSupported is true | I | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_I_116_CS | Local Cost Calculation - Change transaction tariff - goodflow | I | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_I_117_CS | Local Cost Calculation - Change transaction tariff - validations | I | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
-| TC_I_118_CS | Local Cost Calculation - Cost Details of Transaction - no tariff conditions | I | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_I_119_CS | Local Cost Calculation - Cost Details of Transaction - with tariff conditions | I | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_I_120_CS | Local Cost Calculation - Cost Details of Transaction - reservation | I | `unplug` | rig action `external.py` does not mirror | 3 |
-| TC_I_121_CS | Local Cost Calculation - Cost Details of Transaction - minCost/maxCost | I | `unplug` | rig action `external.py` does not mirror | 3 |
 | TC_K_02_CS | Set Charging Profile - TxProfile without ongoing transaction on the EVSE | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 |
 | TC_K_04_CS | Replace charging profile - With chargingProfileId | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 |
 | TC_K_06_CS | Clear Charging Profile - With stackLevel/purpose combination | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 |
@@ -247,18 +224,16 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_K_118_CS | Priority Charging - Requesting priority charging remotely | K | `transactions` | TransactionEvent frames, keyed by transactionId | 1 |
 | TC_K_119_CS | Priority Charging - Requesting priority charging locally | K | `driver_display`, `request_priority_charging` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire; rig action `external.py` does not mirror | 2 |
 | TC_K_11_CS | Set Charging Profile - Unable to set TxProfile on all EVSE at once | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 |
-| TC_K_120_CS | EMS Control - Notify charging limit - Local generation | K | `apply_local_generation` | rig action `external.py` does not mirror | 3 |
 | TC_K_121_CS | Charging Profile - Dynamic - Pull | K | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_K_124_CS | EMS Control - External Charging Limit in report | K | `apply_external_limit` | rig action `external.py` does not mirror | 3 |
 | TC_K_125_CS | EMS Control - Dynamic charging profiles in report | K | `charging_profiles`, `faults` | GetChargingProfiles, or the SetChargingProfile calls the run sent; partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |
 | TC_K_135_CS | Set Charging Profile - Unsupported feature - EvseSleep | K | `_tx_update`, `evse_sleep`, `transaction` | `_tx_update` is private on the station, so the case errors rather than skips; rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | error |
 | TC_K_14_CS | Set Charging Profile - Unexisting EVSEid | K | `evs` | not on the wire: the station's own EV state | 2 |
 | TC_K_19_CS | Set Charging Profile - ChargingProfileKind is Recurring | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 |
-| TC_K_34_CS | Get Charging Profile - EvseId > 0 + chargingLimitSource | K | `apply_local_generation` | rig action `external.py` does not mirror | 3 |
 | TC_K_37_CS | Remote start transaction with charging profile - Success | K | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_K_41_CS | Get Composite Schedule - Combining chargingProfilePurposes | K | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |
 | TC_K_47_CS | Get Composite Schedule - Unknown EVSEId | K | `evs` | not on the wire: the station's own EV state | 2 |
-| TC_K_52_CS | EMS Control - external charging limit outside a transaction - reported | K | `generate_external_constraint`, `install_external_constraint` | rig action `external.py` does not mirror | 3 |
+| TC_K_52_CS | EMS Control - Set / Update External Charging Limit - ChargingStationExternalConstraints in report | K | `install_external_constraint` | rig action `external.py` does not mirror | 3 |
 | TC_K_53_CS | Charging with load leveling based on High Level Communication - Success | K | `notify_ev_charging_needs`, `present_contract_certificate`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |
 | TC_K_54_CS | Charging with load leveling based on High Level Communication - No SASchedule (rejected) | K | `notify_ev_charging_needs`, `present_contract_certificate` | rig action `external.py` does not mirror | 3 |
 | TC_K_56_CS | Charging with load leveling based on High Level Communication - Offline | K | `notify_ev_charging_needs`, `online`, `present_contract_certificate` | rig action `external.py` does not mirror; the CSMS's own socket state | 4 |
