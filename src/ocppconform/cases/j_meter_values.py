@@ -162,7 +162,8 @@ async def tc_j_02_cs(ctx: CaseContext) -> None:
     ("the Ended event carries meterValue", "its sampled values have context Sample.Clock"),
     _fault("TC_J_03_CS", "ended_event_without_aligned_values", "Ends the transaction without clock-aligned meter values.",
            "the Ended event carries meterValue"),
-    configure=_cfg(**ALIGNED, **{"AlignedDataCtrlr.TxEndedMeasurands": "Energy.Active.Import.Register"}),
+    configure=_cfg(**ALIGNED, **{"AlignedDataCtrlr.TxEndedMeasurands": "Energy.Active.Import.Register",
+                                 "TxCtrlr.TxStopPoint": "Authorized"}),
     preconditions="State is EnergyTransferStarted",
 )
 async def tc_j_03_cs(ctx: CaseContext) -> None:
@@ -212,6 +213,7 @@ async def tc_j_03_cs(ctx: CaseContext) -> None:
     _fault("TC_J_04_CS", "aligned_ended_values_not_signed", "Leaves the signedMeterValue out of the clock-aligned Ended values.",
            "the sampled values carry a signedMeterValue block"),
     configure=_cfg(**ALIGNED, **{"AlignedDataCtrlr.TxEndedMeasurands": "Energy.Active.Import.Register",
+                                 "TxCtrlr.TxStopPoint": "Authorized",
                                  "SampledDataCtrlr.SignReadings": "true"}),
     preconditions="State is EnergyTransferStarted",
 )
@@ -364,6 +366,7 @@ async def _sampled_ended(ctx: CaseContext) -> dict:
     _fault("TC_J_10_CS", "ended_without_sampled_values", "Ends the transaction without Transaction.End meter values.",
            "one sampled value has context Transaction.End"),
     configure=_cfg(**{"SampledDataCtrlr.TxEndedMeasurands": "Energy.Active.Import.Register",
+                      "TxCtrlr.TxStopPoint": "Authorized",
                       "AlignedDataCtrlr.TxEndedMeasurands": ""}),
     preconditions="State is EnergyTransferStarted",
 )
@@ -385,6 +388,7 @@ async def tc_j_10_cs(ctx: CaseContext) -> None:
     _fault("TC_J_11_CS", "sampled_ended_values_not_signed", "Leaves the signedMeterValue out of the sampled Ended values.",
            "the sampled values carry a signedMeterValue block"),
     configure=_cfg(**{"SampledDataCtrlr.TxEndedMeasurands": "Energy.Active.Import.Register",
+                      "TxCtrlr.TxStopPoint": "Authorized",
                       "SampledDataCtrlr.SignReadings": "true",
                       "AlignedDataCtrlr.TxEndedMeasurands": ""}),
     preconditions="State is EnergyTransferStarted",
