@@ -102,3 +102,45 @@ class MigratedRootEditionTest(unittest.TestCase):
                     ).run_case(case)
                 )
                 self.assertEqual(expect_fault_status, faulted.status)
+
+
+class RejectedBootDisconnectTest(unittest.TestCase):
+    """TC_B_30_CS accepts a station that disconnects after a Rejected boot under Edition 4.
+
+    Edition 4's note reads "The Test System will only send this request if the Charging Station
+    does not disconnect", and the keep-the-connection-open prerequisite is deleted, so the
+    request is the test system's choice and a station that drops the connection is conformant.
+    Under Edition 3 the CALLERROR SecurityError is still required.
+
+    The station switch rejected_boot_disconnects makes the reference station drop the connection
+    instead of answering. Edition 3: the case fails. Edition 4: it passes. A station that
+    answers normally under Edition 4 still fails, because the fault that suppresses the
+    SecurityError is unchanged.
+    """
+
+    def test_the_relaxation_is_edition4_only_and_does_not_excuse_a_normal_answer(self) -> None:
+        import asyncio
+
+        from ocppconform.cases import all_cases
+        from ocppconform.faults import Faults, build
+        from ocppconform.runner import SuiteRunner
+
+        case = next(case for case in all_cases() if case.id == "TC_B_30_CS")
+        for edition, expected in ((3, "fail"), (4, "pass")):
+            with self.subTest(edition=edition, station="disconnects"):
+                result = asyncio.run(
+                    SuiteRunner(
+                        case_timeout=60,
+                        part6_edition=edition,
+                        faults=Faults(frozenset({"rejected_boot_disconnects"})),
+                    ).run_case(case)
+                )
+                self.assertEqual(expected, result.status)
+        for edition in (3, 4):
+            with self.subTest(edition=edition, station="answers normally"):
+                result = asyncio.run(
+                    SuiteRunner(
+                        case_timeout=60, part6_edition=edition, faults=build([case.fault.name])
+                    ).run_case(case)
+                )
+                self.assertEqual("fail", result.status)

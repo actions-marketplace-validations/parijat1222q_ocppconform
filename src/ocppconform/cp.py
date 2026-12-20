@@ -3828,6 +3828,12 @@ class ReferenceChargePoint:
             return
         if self.faults.on("no_security_error"):
             return
+        if self.faults.on("rejected_boot_disconnects"):
+            # Used by TC_B_30_CS's Edition 4 proof: Edition 4 makes the CSMS's request
+            # conditional on the station not disconnecting, so a station that drops the
+            # connection after a Rejected boot is behaving as the document allows.
+            self._spawn(self.disconnect("boot rejected"), name="cp-rejected-boot-disconnect")
+            raise rpc.CallErrorResponse("GenericError", "closing the connection")
         raise rpc.CallErrorResponse("SecurityError", "Charging station is not registered")
 
     async def _serve_custom_trigger(self, name: str) -> None:

@@ -354,7 +354,18 @@ async def tc_b_30_cs(ctx: CaseContext) -> None:
     # The station's answer to a CSMS request travels cp->csms, so a check that looked for
     # it among the csms->cp CALLRESULTs could never fail. The answer being a CALLERROR
     # SecurityError is the whole of step 4, and the check above is what holds it.
-    ctx.check_equal("GetBaseReport is answered with CALLERROR SecurityError", response.get("__error__"), "SecurityError")
+    if ctx.part6_edition >= 4:
+        # Edition 4's note reads "The Test System will only send this request if the Charging
+        # Station does not disconnect", and its keep-the-connection-open prerequisite is gone:
+        # a station that disconnects after the Rejected boot is conformant, and the request is
+        # the test system's choice, not the station's obligation.
+        ctx.check(
+            "the station answers GetBaseReport with CALLERROR SecurityError or has disconnected",
+            response.get("__error__") == "SecurityError" or not ctx.cp.online,
+            f"error={response.get('__error__')} online={ctx.cp.online}",
+        )
+    else:
+        ctx.check_equal("GetBaseReport is answered with CALLERROR SecurityError", response.get("__error__"), "SecurityError")
 
 
 # ---------------------------------------------------------------------------
