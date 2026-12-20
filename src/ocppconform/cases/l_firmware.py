@@ -515,8 +515,41 @@ async def tc_l_13_cs(ctx: CaseContext) -> None:
     statuses = [f.payload.get("connectorStatus") for f in ctx.cp_calls("StatusNotification")]
     ctx.check("the connectors report Unavailable during the update", "Unavailable" in statuses, f"statuses={statuses}")
     await common.stop_authorized(ctx)
-    await common.wait_until(lambda: "InstallRebooting" in _statuses(ctx), FIRMWARE_DEADLINE)
-    ctx.check("the update completes once the transaction has ended", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+    await common.wait_until(
+        lambda: "InstallRebooting" in _statuses(ctx) or "Installed" in _statuses(ctx), FIRMWARE_DEADLINE
+    )
+    if ctx.part6_edition < 4:
+        ctx.check("the update completes once the transaction has ended", "InstallRebooting" in _statuses(ctx), f"statuses={_statuses(ctx)}")
+    else:
+        # Edition 4 drops the InstallRebooting and BootNotification reason FirmwareUpdate bullets
+        # Edition 3 required, so the completion is Installing then Installed with the
+        # FirmwareUpdated event; it also adds step 14: once the transaction has ended every
+        # connector reports Unavailable, through a StatusNotification or a NotifyEvent.
+        statuses = _statuses(ctx)
+        ctx.check(
+            "L13: the update completes once the transaction has ended",
+            "Installing" in statuses or "Installed" in statuses,
+            f"statuses={statuses}",
+        )
+        unavailable = [
+            (frame.payload or {}).get("connectorStatus")
+            for frame in ctx.cp_calls("StatusNotification")
+        ]
+        notify_unavailable = [
+            data
+            for frame in ctx.cp_calls("NotifyEvent")
+            for data in (frame.payload or {}).get("eventData") or []
+            if (data.get("component") or {}).get("name") == "Connector"
+            and (data.get("variable") or {}).get("name") == "AvailabilityState"
+            and data.get("actualValue") == "Unavailable"
+        ]
+        ctx.check(
+            "L13: every connector reports Unavailable after the transaction, by StatusNotification or NotifyEvent",
+            unavailable.count("Unavailable") >= len(ctx.cp.cfg.connectors) or bool(notify_unavailable),
+            f"statuses={unavailable} notifyEvents={len(notify_unavailable)}",
+        )
+        await _check_edition4_install(ctx, "L13")
+        await _check_edition4_firmware_updated(ctx, "L13")
 
 
 @_l(

@@ -40,3 +40,11 @@ class Edition4DiagnosticsTest(unittest.TestCase):
             4,
             "N36: the second upload reports Uploading and Uploaded for its own requestId",
         )
+
+    def test_l13_edition4_relaxes_the_reboot_and_checks_every_connector(self) -> None:
+        self.assert_passes(
+            "TC_L_13_CS",
+            4,
+            "L13: the update completes once the transaction has ended",
+            "L13: every connector reports Unavailable after the transaction, by StatusNotification or NotifyEvent",
+        )
