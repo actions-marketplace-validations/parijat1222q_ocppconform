@@ -465,9 +465,22 @@ async def authorized(
             all(event.get("eventType") in expect_event_types for event in events),
             f"eventTypes={[event.get('eventType') for event in events]} wanted={list(expect_event_types)}",
         )
-    ctx.check_equal(
-        f"Authorized: the CSMS answered {expect_status} for the idToken", status, expect_status
-    )
+    if expect_authorize:
+        ctx.check_equal(
+            f"Authorized: the CSMS answered {expect_status} for the idToken", status, expect_status
+        )
+    else:
+        # The cache variant of this state: nothing was asked, so there is no CSMS answer to
+        # check, and the status the rig reports is the station's own decision, which a CSMS
+        # cannot read. What a CSMS can see is the consequence - the presentation the cache
+        # served produced a transaction event - and a station that ignored the token produces
+        # none. The default above is unchanged: a case that expects an exchange still fails
+        # when none happened.
+        ctx.check(
+            "Authorized: the cached token is honoured, so the presentation produces a transaction event",
+            bool(events),
+            f"eventTypes={[event.get('eventType') for event in events]}",
+        )
     return status
 
 

@@ -31,13 +31,90 @@ def _tx(ctx: CaseContext, since: int = 0) -> list[dict]:
 
 
 def _authorize_calls(ctx: CaseContext) -> list[dict]:
-    return [f.payload or {} for f in ctx.cp_calls("Authorize")]
+    """The AuthorizeRequests this case's own step caused.
+
+    Priming the cache asks once, and that ask is part of setting the case up rather than part
+    of what it asserts. The frames the priming caused are marked when it finishes, so a case
+    that says "no AuthorizeRequest is sent" is talking about its own step and not about the
+    setup - the same rule as the case window itself, one layer in.
+    """
+    mark = getattr(ctx.cp, "primed_at_index", -1)
+    return [f.payload or {} for f in ctx.cp_calls("Authorize") if f.index > mark]
 
 
-def _seed_cache(ctx: CaseContext, token: str, status: str, *, group_id: str | None = None, expiry: str | None = None) -> None:
+async def _seed_cache(
+    ctx: CaseContext, token: str, status: str, *, group_id: str | None = None, expiry: str | None = None
+) -> None:
     """Memory state IdTokenCached: the token is in the station's cache."""
-    ctx.cp.auth.cache.enabled = True
-    ctx.cp.auth.cache.store(AuthEntry(id_token=token, status=status, group_id_token=group_id, expiry=expiry))
+    if not getattr(ctx.cp, "external", False):
+        ctx.cp.auth.cache.enabled = True
+        ctx.cp.auth.cache.store(AuthEntry(id_token=token, status=status, group_id_token=group_id, expiry=expiry))
+        return
+    await _prime_cache(ctx, token, status, group_id=group_id, expiry=expiry)
+
+
+async def _prime_cache(
+    ctx: CaseContext, token: str, status: str, *, group_id: str | None = None, expiry: str | None = None
+) -> None:
+    """Put a token in a station's cache the way a CSMS can: answer it once.
+
+    A CSMS cannot write a station's cache. What it can do is what fills that cache in normal
+    operation - the station asks Authorize, the CSMS answers with an idTokenInfo, and the
+    station keeps that answer while AuthCacheCtrlr.Enabled is true. So the entry is primed by
+    presenting the token once and ending the session that started, which leaves the cache
+    holding what the case asked for and the connector where the case found it.
+
+    The expectation is the idTokenInfo the CSMS answered with, which is the CSMS's own record.
+    The observation is whether a later presentation asks again. Nothing here reads the cache.
+
+    A station that refuses the configuration the case needs is failed, not skipped: the case
+    would otherwise be testing a station that is not in the state it is about.
+    """
+    results = await common.set_variables(
+        ctx, [("AuthCacheCtrlr", "Enabled", "true"), ("AuthCtrlr", "LocalPreAuthorize", "true")]
+    )
+    refused = [
+        result
+        for result in results
+        if (result or {}).get("attributeStatus") not in ("Accepted", "RebootRequired")
+    ]
+    if refused:
+        ctx.fail(
+            "IdTokenCached: the station takes the cache configuration this case needs",
+            f"the station refused {refused}",
+        )
+        raise CaseAborted("the station refused the cache configuration")
+    info: dict = {"status": status}
+    if group_id:
+        info["groupIdToken"] = {"idToken": group_id, "type": ctx.cp.cfg.id_token_type}
+    if expiry:
+        info["cacheExpiryDateTime"] = expiry
+    # Both answers carry the same idTokenInfo, and both stay in place for the case: the station
+    # caches from the TransactionEventResponse as well as the Authorize one, and a CSMS that
+    # answered the second differently would be changing its mind mid-transaction. Taking the
+    # answers back afterwards was a race - the restore landed before the station had used them.
+    ctx.csms.set_default("Authorize", {"idTokenInfo": info})
+    ctx.csms.set_default("TransactionEvent", {"idTokenInfo": info})
+    ctx.cp.primed_cache = True
+    before = len(_authorize_calls(ctx))
+    transactions = len(ctx.cp_calls("TransactionEvent"))
+    await ctx.cp.present_token(token)
+    await ctx.wait_until(lambda: len(_authorize_calls(ctx)) > before, timeout=5.0)
+    await ctx.settle(0.3)
+    # The priming presented a token, so a session may have started: end it, and leave the
+    # connector where the case expects to find it.
+    if len(ctx.cp_calls("TransactionEvent")) > transactions:
+        # Only when the priming actually started a session: an unplug that arrives after the
+        # case has started its own ends the case's transaction, which is what a token the cache
+        # refuses produces when the priming unplugs anyway.
+        await ctx.cp.unplug()
+        await ctx.wait_until(
+            lambda: (ctx.cp.connector_states().get((ctx.cp.cfg.evse_id, ctx.cp.cfg.connector_id)) or "")
+            != "Occupied",
+            timeout=5.0,
+        )
+    await ctx.settle(0.2)
+    ctx.cp.primed_at_index = max((frame.index for frame in ctx.cp_calls("Authorize")), default=-1)
 
 
 def _cache_config(config):
@@ -261,7 +338,7 @@ async def tc_c_04_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_08_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     await common.ev_connected_pre_session(ctx)
     status = await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     ctx.check_equal("the cached token is accepted", status, "Accepted")
@@ -294,7 +371,7 @@ async def tc_c_08_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_09_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, INVALID, "Invalid")
+    await _seed_cache(ctx, INVALID, "Invalid")
     await _refused_token(ctx, INVALID, "Invalid", "C09")
 
 
@@ -313,7 +390,7 @@ async def tc_c_09_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_10_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, INVALID, "Blocked")
+    await _seed_cache(ctx, INVALID, "Blocked")
     await _refused_token(ctx, INVALID, "Blocked", "C10")
 
 
@@ -332,7 +409,7 @@ async def tc_c_10_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_11_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", expiry="2020-01-01T00:00:00Z")
+    await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", expiry="2020-01-01T00:00:00Z")
     await common.ev_connected_pre_session(ctx)
     # An expired entry must not be served from the cache, so the presentation asks the CSMS:
     # the state asserts the request is there, which is the check this case is about.
@@ -354,7 +431,7 @@ async def tc_c_11_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_12_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, INVALID, "Invalid")
+    await _seed_cache(ctx, INVALID, "Invalid")
     await common.ev_connected_pre_session(ctx)
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
     events_before = len(ctx.cp_calls("TransactionEvent"))
@@ -393,7 +470,7 @@ async def tc_c_12_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_13_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     # The presentation is the reusable state, with the eventTypes Edition 3 asks of it here.
     await common.authorized(ctx, expect_authorize=False, expect_event_types=("Started", "Updated"))
     events = _tx(ctx)
@@ -435,7 +512,7 @@ async def tc_c_13_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_57_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, INVALID, "Invalid")
+    await _seed_cache(ctx, INVALID, "Invalid")
     await common.ev_connected_pre_session(ctx)
     status = await ctx.cp.present_token(INVALID)
     ctx.check("no AuthorizeRequest is sent", not _authorize_calls(ctx), f"AuthorizeRequests={len(_authorize_calls(ctx))}")
@@ -477,7 +554,7 @@ async def tc_c_57_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_32_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     await ctx.send("Reset", {"type": "Immediate"})
     await ctx.settle(1.0)
     ctx.check_equal("the station is booted again", ctx.cp.registration_status, "Accepted")
@@ -542,7 +619,7 @@ async def tc_c_33_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_34_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     await common.ev_connected_pre_session(ctx)
     if ctx.part6_edition >= 4:
         # Edition 4's step 2 executes Reusable State Deauthorized, with the configuration that
@@ -601,7 +678,7 @@ async def tc_c_34_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_36_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     await common.ev_connected_pre_session(ctx)
     # The cache was cleared, so the presentation must ask the CSMS: that is the state's own
     # check, and the inline copy is gone with it.
@@ -623,7 +700,7 @@ async def tc_c_36_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_37_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     response = await ctx.send("ClearCache", {})
     ctx.check_equal("ClearCacheResponse status is Accepted", response.get("status"), "Accepted")
     await common.ev_connected_pre_session(ctx)
@@ -659,8 +736,8 @@ async def tc_c_38_cs(ctx: CaseContext) -> None:
 async def _group_stop(ctx: CaseContext, *, cached: bool, label: str) -> None:
     """A second token in the same group stops the session."""
     if cached:
-        _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", group_id=GROUP_ID)
-        _seed_cache(ctx, OTHER_VALID, "Accepted", group_id=GROUP_ID)
+        await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", group_id=GROUP_ID)
+        await _seed_cache(ctx, OTHER_VALID, "Accepted", group_id=GROUP_ID)
         await common.ev_connected_pre_session(ctx)
         await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     else:
@@ -777,8 +854,8 @@ async def tc_c_42_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_44_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", group_id=GROUP_ID)
-    _seed_cache(ctx, INVALID, "Invalid", group_id=GROUP_ID)
+    await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted", group_id=GROUP_ID)
+    await _seed_cache(ctx, INVALID, "Invalid", group_id=GROUP_ID)
     await common.ev_connected_pre_session(ctx)
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     await ctx.cp.start_energy_transfer()
@@ -1017,7 +1094,7 @@ async def tc_c_49_cs(ctx: CaseContext) -> None:
 )
 async def tc_c_46_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+    await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     await common.ev_connected_pre_session(ctx)
     await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
     ctx.check("the cache entry is used while it is fresh", not _authorize_calls(ctx), "the station asked the CSMS")
@@ -1151,7 +1228,7 @@ async def _offline_invalid_case(
         )
     await common.booted(ctx)
     if cached:
-        _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
+        await _seed_cache(ctx, ctx.cp.cfg.valid_id_token, "Accepted")
     listener = ctx.csms.listeners[0]
     before = ctx.csms.connection_count
     await ctx.csms.go_away(listener)

@@ -128,6 +128,14 @@ class ExternalChargePoint:
         #: station is left as the case found it.
         #: (component, variable[, instance]) -> the value it held before this case.
         self._changed_variables: list[tuple[tuple, str | None]] = []
+        #: Whether this case put an entry in the station's authorization cache. A case that
+        #: primes the cache has to have it cleared between cases, or the next one starts with a
+        #: token in it that it did not put there - the same leak the EV state had.
+        self.primed_cache = False
+        #: The CSMS answers a case scripted, and a scripted answer is global: it outlives the
+        #: case that set it unless the restore takes it back. Snapshotted here so the restore
+        #: puts back what the case found rather than what the case left.
+        self._defaults_snapshot: dict | None = None
         #: The station's device model is not visible from a CSMS, so the cases read the one
         #: the configuration declares. Anything the configuration does not say is the
         #: default the suite documents, not a guess about this station.
@@ -1526,8 +1534,52 @@ class ExternalChargePoint:
                 states[key] = status
         return states
 
+    def remember_defaults(self) -> None:
+        """Take the CSMS's scripted answers as the case found them."""
+        try:
+            session = self.csms._session()
+        except Exception:  # noqa: BLE001 - a CSMS that cannot be asked has nothing to restore
+            self._defaults_snapshot = None
+            return
+        self._defaults_snapshot = dict(session.defaults)
+
+    def restore_defaults(self) -> None:
+        """Put the CSMS's scripted answers back, so the next case is not told this one's story.
+
+        A default is global - set_default keeps it on the CSMS and not on the case - so a case
+        that answers Authorize a particular way changes what the next case is told unless this
+        runs. That is the same leak as the connector status and the EV state, one layer up: a
+        case that leaves the CSMS scripted leaves the run describing a CSMS nobody asked for.
+        """
+        if self._defaults_snapshot is None:
+            return
+        try:
+            session = self.csms._session()
+        except Exception:  # noqa: BLE001
+            return
+        session.defaults.clear()
+        session.defaults.update(self._defaults_snapshot)
+        self.csms.global_defaults.clear()
+        self.csms.global_defaults.update(self._defaults_snapshot)
+
     async def restore_configuration(self) -> None:
         """Put back every value this case changed on the station."""
+        self.restore_defaults()
+        if self.primed_cache:
+            # A cache entry is state this case put there, and ClearCache is the only message
+            # that takes one out. Not behind --clear-auth-cache: that flag says what a case may
+            # assume about the cache at the start, and this is what the case left behind.
+            self.primed_cache = False
+            try:
+                status = await self._clear_cache()
+            except Exception as exc:  # noqa: BLE001 - a restore that fails is reported, not raised
+                self.errors.append(f"authorization cache restore: ClearCache failed: {exc}")
+            else:
+                if status != "Accepted":
+                    self.errors.append(
+                        f"authorization cache restore: the station answered {status} to ClearCache, "
+                        "so the entry this case primed is still in its cache"
+                    )
         while self._changed_variables:
             key, before = self._changed_variables.pop()
             component, variable = key[0], key[1]

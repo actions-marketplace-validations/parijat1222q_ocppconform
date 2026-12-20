@@ -624,6 +624,9 @@ class SuiteRunner:
             # cable plugged, a card presented or a power cycle runs instead of skipping.
             has_rig = getattr(cp, "actions", None) is not None
             for case in cases:
+                # The CSMS's scripted answers are global: take them as this case found them, so
+                # the restore after it puts them back rather than leaving its story in place.
+                cp.remember_defaults()
                 edition_skip = self._edition4_skip(case)
                 if edition_skip is not None:
                     result = CaseResult(

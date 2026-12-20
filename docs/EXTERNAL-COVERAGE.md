@@ -108,8 +108,8 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_B_47_CS | Migrate to new ConnectionProfile - Fallback after NetworkProfileConnectionAttempts - New CSMS Root | B | `roots` | no substitute recorded for `roots` | 2 |  |
 | TC_B_50_CS | Migrate to new ConnectionProfile - Success - New CSMS Root - New CSMS | B | `roots` | no substitute recorded for `roots` | 2 |  |
 | TC_C_04_CS | Local Stop Transaction - Different idToken | C | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 | external |
-| TC_C_08_CS | Authorization through authorization cache - Accepted | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
-| TC_C_09_CS | Authorization through authorization cache - Invalid & Not Accepted | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
+| TC_C_08_CS | Authorization through authorization cache - Accepted | C | `auth`, `primed_at_index`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; no substitute recorded for `primed_at_index`; TransactionEvent frames; `_open_transactions` already reads them | 2 | external |
+| TC_C_09_CS | Authorization through authorization cache - Invalid & Not Accepted | C | `auth`, `primed_at_index` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; no substitute recorded for `primed_at_index` | 2 | external |
 | TC_C_100_CS | Local start transaction - Authorization first - Cable plugin timeout | C | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |  |
 | TC_C_103_CS | Prepaid card - success | C | `transactions` | TransactionEvent frames, keyed by transactionId | 1 |  |
 | TC_C_104_CS | Prepaid card - no credit | C | `transactions` | TransactionEvent frames, keyed by transactionId | 1 |  |
@@ -118,7 +118,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_107_CS | Payment terminal - authorization starts a transaction | C | `present_payment_token` | rig action `external.py` does not mirror | 3 |  |
 | TC_C_108_CS | Payment terminal - VAT number validation | C | `validate_vat_number`, `vat_results` | rig action `external.py` does not mirror | 3 |  |
 | TC_C_109_CS | Payment terminal - no EV connects within the timeout | C | `payments`, `present_payment_token` | rig action `external.py` does not mirror | 3 |  |
-| TC_C_10_CS | Authorization through authorization cache - Blocked | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
+| TC_C_10_CS | Authorization through authorization cache - Blocked | C | `auth`, `primed_at_index` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; no substitute recorded for `primed_at_index` | 2 | external |
 | TC_C_110_CS | Payment terminal - driver stops before the EV is connected | C | `cancel_payment`, `payments`, `present_payment_token` | rig action `external.py` does not mirror | 3 |  |
 | TC_C_111_CS | Integrated Payment Terminal - Cancelation prior to transaction - stopped by EV driver | C | `cancel_payment`, `payments`, `present_payment_token` | rig action `external.py` does not mirror | 3 |  |
 | TC_C_112_CS | Payment terminal - no EV connects after the CSMS authorized the payment | C | `payments`, `present_payment_token` | rig action `external.py` does not mirror | 3 |  |
@@ -127,7 +127,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_115_CS | Settlement at end of transaction - settled by CSMS | C | `present_payment_token`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 | external |
 | TC_C_116_CS | Settlement at end of transaction - settled by CS, receipt by CSMS | C | `present_payment_token`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 | external |
 | TC_C_119_CS | Settlement - is rejected or fails - Failed | C | `present_payment_token`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 | external |
-| TC_C_11_CS | Authorization through authorization cache - Expired | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
+| TC_C_11_CS | Authorization through authorization cache - Expired | C | `auth`, `primed_at_index` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; no substitute recorded for `primed_at_index` | 2 | external |
 | TC_C_120_CS | Settlement - is rejected or fails - Rejected | C | `present_payment_token`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 | external |
 | TC_C_121_CS | Incremental authorization - increasing enabled | C | `present_payment_token` | rig action `external.py` does not mirror | 3 | external |
 | TC_C_122_CS | Incremental authorization - increasing disabled | C | `present_payment_token` | rig action `external.py` does not mirror | 3 | external |
@@ -135,9 +135,9 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_127_CS | Ad hoc payment - QR code without parameters | C | `present_qr_payment` | rig action `external.py` does not mirror | 3 |  |
 | TC_C_128_CS | Ad hoc payment - QR code with a maximum time | C | `present_qr_payment` | rig action `external.py` does not mirror | 3 |  |
 | TC_C_129_CS | Ad hoc payment - QR code with a maximum cost | C | `present_qr_payment` | rig action `external.py` does not mirror | 3 |  |
-| TC_C_12_CS | Authorization through authorization cache - Invalid & Accepted | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
+| TC_C_12_CS | Authorization through authorization cache - Invalid & Accepted | C | `primed_at_index` | no substitute recorded for `primed_at_index` | 2 | external |
 | TC_C_130_CS | Ad hoc payment - QR code with a maximum energy | C | `present_qr_payment` | rig action `external.py` does not mirror | 3 |  |
-| TC_C_13_CS | Authorization through authorization cache - Accepted but cable not connected yet | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
+| TC_C_13_CS | Authorization through authorization cache - Accepted but cable not connected yet | C | `auth`, `primed_at_index` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; no substitute recorded for `primed_at_index` | 2 | external |
 | TC_C_14_CS | Authorization through authorization cache - GroupID equal to MasterPassGroupId | C | `group_tokens`, `transaction` | the local list the run sent; TransactionEvent frames; `_open_transactions` already reads them | 1 | external |
 | TC_C_15_CS | Authorization through authorization cache - StopTxOnInvalidId = false, MaxEnergyOnInvalidId > 0 | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
 | TC_C_16_CS | Authorization through authorization cache - StopTxOnInvalidId = true | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
@@ -153,19 +153,19 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_29_CS | Online authorization through local authorization list - Blocked | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
 | TC_C_30_CS | Online authorization through local authorization list - Expired | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
 | TC_C_31_CS | Online authorization through local authorization list - Invalid & Accepted | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
-| TC_C_32_CS | Store Authorization Data in the Authorization Cache - Persistent over reboot | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
+| TC_C_32_CS | Store Authorization Data in the Authorization Cache - Persistent over reboot | C | `primed_at_index` | no substitute recorded for `primed_at_index` | 2 | external |
 | TC_C_33_CS | Store Authorization Data in the Authorization Cache - Update on AuthorizeResponse | C | `stop_local` | no substitute recorded for `stop_local` | 2 |  |
-| TC_C_34_CS | Store Authorization Data in the Authorization Cache - Update on TransactionResponse | C | `auth`, `stop_local` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; no substitute recorded for `stop_local` | 2 |  |
-| TC_C_36_CS | Store Authorization Data in the Authorization Cache - LocalPreAuthorize = false | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
-| TC_C_37_CS | Clear Authorization Data in Authorization Cache - Accepted | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
-| TC_C_39_CS | Authorization by GroupId - Success | C | `auth`, `transaction_history` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames, full sequence per transactionId | 2 |  |
+| TC_C_34_CS | Store Authorization Data in the Authorization Cache - Update on TransactionResponse | C | `primed_at_index`, `stop_local` | no substitute recorded for `primed_at_index`; no substitute recorded for `stop_local` | 2 | external |
+| TC_C_36_CS | Store Authorization Data in the Authorization Cache - LocalPreAuthorize = false | C | `primed_at_index` | no substitute recorded for `primed_at_index` | 2 | external |
+| TC_C_37_CS | Clear Authorization Data in Authorization Cache - Accepted | C | `primed_at_index` | no substitute recorded for `primed_at_index` | 2 | external |
+| TC_C_39_CS | Authorization by GroupId - Success | C | `primed_at_index`, `transaction_history` | no substitute recorded for `primed_at_index`; TransactionEvent frames, full sequence per transactionId | 2 | external |
 | TC_C_40_CS | Authorization by GroupId - Success with Local Authorization List | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
-| TC_C_41_CS | Authorization by GroupId - Success with Authorization Cache | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
+| TC_C_41_CS | Authorization by GroupId - Success with Authorization Cache | C | `primed_at_index` | no substitute recorded for `primed_at_index` | 2 | external |
 | TC_C_42_CS | Authorization by GroupId - Not stopped by GroupId | C | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |  |
 | TC_C_43_CS | Authorization by GroupId - Invalid status with Local Authorization List | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
-| TC_C_44_CS | Authorization by GroupId - Invalid status with Authorization Cache | C | `auth`, `transaction` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames; `_open_transactions` already reads them | 2 |  |
+| TC_C_44_CS | Authorization by GroupId - Invalid status with Authorization Cache | C | `primed_at_index`, `transaction` | no substitute recorded for `primed_at_index`; TransactionEvent frames; `_open_transactions` already reads them | 2 | external |
 | TC_C_45_CS | Authorization by GroupId - Master pass - Not able to start transaction | C | `group_tokens`, `transaction` | the local list the run sent; TransactionEvent frames; `_open_transactions` already reads them | 1 |  |
-| TC_C_46_CS | Store Authorization Data in the Authorization Cache - AuthCacheLifeTime | C | `auth`, `stop_local` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; no substitute recorded for `stop_local` | 2 |  |
+| TC_C_46_CS | Store Authorization Data in the Authorization Cache - AuthCacheLifeTime | C | `auth`, `primed_at_index`, `stop_local` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; no substitute recorded for `primed_at_index`; no substitute recorded for `stop_local` | 2 |  |
 | TC_C_47_CS | Stop Transaction with a Master Pass - All transactions | C | `master_pass_stop`, `transactions` | rig action `external.py` does not mirror; TransactionEvent frames, keyed by transactionId | 4 |  |
 | TC_C_48_CS | Stop Transaction with a Master Pass - Specific transaction | C | `master_pass_stop`, `transactions` | rig action `external.py` does not mirror; TransactionEvent frames, keyed by transactionId | 4 |  |
 | TC_C_49_CS | Stop Transaction with a Master Pass - Without UI | C | `master_pass_stop` | rig action `external.py` does not mirror | 3 |  |
@@ -175,7 +175,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_C_53_CS | Authorization using Contract Certificates 15118 - Online - Central contract validation fails | C | `present_contract_certificate`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |  |
 | TC_C_54_CS | Authorization using Contract Certificates 15118 - Offline - ContractValidationOffline is true | C | `auth`, `present_contract_certificate` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; rig action `external.py` does not mirror | 2 |  |
 | TC_C_55_CS | Authorization using Contract Certificates 15118 - Offline - ContractValidationOffline is false | C | `auth`, `present_contract_certificate` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; rig action `external.py` does not mirror | 2 |  |
-| TC_C_57_CS | Authorization through authorization cache - AuthCacheDisablePostAuthorize | C | `auth`, `transactions` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not; TransactionEvent frames, keyed by transactionId | 2 |  |
+| TC_C_57_CS | Authorization through authorization cache - AuthCacheDisablePostAuthorize | C | `primed_at_index`, `transactions` | no substitute recorded for `primed_at_index`; TransactionEvent frames, keyed by transactionId | 2 | external |
 | TC_C_58_CS | Online authorization through local authorization list - LocalAuthListDisablePostAuthorize | C | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
 | TC_D_01_CS | Send Local Authorization List - Full | D | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
 | TC_D_02_CS | Send Local Authorization List - Differential Update | D | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
