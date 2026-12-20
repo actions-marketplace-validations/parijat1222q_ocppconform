@@ -497,3 +497,52 @@ class TheCsmsAcceptsWhatAStationMaySendTest(unittest.TestCase):
                 await csms.stop()
 
         self.assertEqual("answered", asyncio.run(scenario()))
+
+
+class NoStationMessageReachesTheFallbackTest(unittest.TestCase):
+    """Every action a station may send gets an answer, not the NotImplemented fallback.
+
+    _handle ends with a CallErrorResponse for anything it does not script, and thirteen actions
+    had fallen into that set unnoticed: the CSMS was refusing messages the document requires it
+    to accept, and nothing on the case side could see it because the CALLERROR goes back to the
+    station's send. This table fails on the fourteenth.
+    """
+
+    def test_no_action_a_station_may_send_falls_through_to_not_implemented(self) -> None:
+        import asyncio
+
+        from ocppconform import rpc
+        from ocppconform.config import ChargePointConfig
+        from ocppconform.cp import ReferenceChargePoint
+        from ocppconform.csms import CHARGING_STATION_ACTIONS, MockCSMS
+
+        async def scenario() -> list[tuple[str, str]]:
+            csms = MockCSMS()
+            await csms.start()
+            cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"), None)
+            refused: list[tuple[str, str]] = []
+            try:
+                await cp.connect(csms.url + "/CP001")
+                await cp.boot("PowerUp")
+                await asyncio.sleep(0.3)
+                session = csms.session
+                for action in CHARGING_STATION_ACTIONS:
+                    try:
+                        answer = await session._handle(rpc.Call(f"probe-{action}", action, {}))
+                    except rpc.CallErrorResponse as exc:
+                        refused.append((action, exc.code))
+                        continue
+                    if isinstance(answer, rpc.CallErrorResponse):
+                        refused.append((action, answer.code))
+                return refused
+            finally:
+                await cp.close()
+                await csms.stop()
+
+        refused = asyncio.run(scenario())
+        self.assertEqual(
+            [],
+            refused,
+            "the CSMS refuses messages a station may send: "
+            + ", ".join(f"{action} ({code})" for action, code in refused),
+        )

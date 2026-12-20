@@ -308,6 +308,43 @@ class Session:
         if call.action == "PullDynamicScheduleUpdate":
             # The station asked for the current setpoint of a dynamic schedule.
             return {"status": "Accepted", "scheduleUpdate": {"limit": 6.0}}
+        if call.action in (
+            # Messages a station may send whose response the document leaves empty. An answer
+            # is required and there is nothing to put in it, so it is answered with nothing
+            # rather than refused: a CALLERROR for one of these fails a conformant station.
+            "ClearedChargingLimit",
+            "CostUpdated",
+            "NotifyChargingLimit",
+            "NotifyMonitoringReport",
+            "NotifyPriorityCharging",
+            "NotifyWebPaymentStarted",
+            "PublishFirmwareStatusNotification",
+        ):
+            return {}
+        # Messages a station may send whose response carries fields. None of these is answered
+        # with an invented value: a CSMS with no certificate authority says so in the status the
+        # document defines, because a fabricated certificate would pass a check and look right.
+        if call.action == "Get15118EVCertificate":
+            # status and exiResponse are both required. There is no certificate to hand out, so
+            # the status says Failed and the response body is empty: an empty string satisfies
+            # the schema, which sets no minimum length.
+            return {"status": "Failed", "exiResponse": ""}
+        if call.action == "GetCertificateStatus":
+            return {"status": "Failed"}
+        if call.action == "ChangeTransactionTariff":
+            return {"status": "Rejected"}
+        if call.action == "NotifyAllowedEnergyTransfer":
+            return {"status": "Rejected"}
+        if call.action == "UpdateDynamicSchedule":
+            return {"status": "Rejected"}
+        if call.action == "ClearVariableMonitoring":
+            wanted = (call.payload or {}).get("clearMonitoringId") or []
+            return {
+                "clearMonitoringResult": [
+                    {"status": "NotFound", "id": monitor_id} for monitor_id in wanted
+                ]
+                or [{"status": "NotFound", "id": 0}]
+            }
         if call.action in ("NotifyDisplayMessages", "NotifyCustomerInformation"):
             # Both are messages a station is entitled to send, and the CSMS answers them with
             # an empty CALLRESULT. Refusing either with NotImplemented would fail a conformant
