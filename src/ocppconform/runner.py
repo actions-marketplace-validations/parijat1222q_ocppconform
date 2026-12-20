@@ -298,14 +298,17 @@ class SuiteResult:
         }
 
 
-def _needs_csms_authorization(case: Case) -> bool:
-    """True when the case configures something under AuthCtrlr, so it expects the CSMS to decide."""
+def _needs_csms_authorization(case: Case, base=None) -> bool:
+    """True when the case configures something under AuthCtrlr, so it expects the CSMS to decide.
+
+    The configuration the hook is asked about is the one the run is actually driving: a 2.1
+    hook that sets a variable only 2.1 declares raises against a 2.0.1 configuration, and
+    swallowing that answer said "no AuthCtrlr" for a case that had one, so the station's
+    cache was left in place and the case was judged on an answer it never asked for.
+    """
     if case.configure is None:
         return False
-    try:
-        configured = case.configure(ChargePointConfig())
-    except Exception:  # noqa: BLE001 - a hook that needs more context is not this question
-        return False
+    configured = case.configure(base if base is not None else ChargePointConfig())
     return any(component == "AuthCtrlr" for component, _variable in configured.variables)
 
 
@@ -351,8 +354,16 @@ async def _station_still_there(cp, csms, *, timeout: float = 2.0) -> bool:
         return True
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
+    #: A station that is somebody else's has no ``online`` flag to read: the driver raises
+    #: for every member only the suite's own station has, and a CSMS can see exactly one
+    #: thing about it, which is whether the connection is still open.
+    external = bool(getattr(cp, "external", False))
     while True:
-        if cp.online:
+        # The suite's own station has an ``online`` flag; somebody else's has none, and the
+        # driver raises for every member only the suite's station has. What a CSMS can see
+        # about an external station is whether its connection is still open.
+        alive = not _station_gone(csms) if external else bool(cp.online)
+        if alive:
             return True
         if loop.time() >= deadline:
             return False
@@ -398,6 +409,9 @@ class SuiteRunner:
         self.cp_config = cp_config or ChargePointConfig()
         self.faults = faults or Faults()
         self.case_timeout = case_timeout
+        #: Set when the station went away and did not come back. The run reports it, so a
+        #: station that vanished is not read as a green suite.
+        self.station_lost = False
         #: True when the timeout came from an explicit choice rather than the default: a cap
         #: the operator asked for is a cap, even for a case that declares a longer one.
         self.case_timeout_explicit = case_timeout_explicit
@@ -634,6 +648,7 @@ class SuiteRunner:
             faults=[],
             case_timeout_s=self.case_timeout,
             mode="external",
+            station_lost=self.station_lost,
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,
@@ -690,7 +705,7 @@ class SuiteRunner:
                     },
                 }
                 await cp.apply_case_configuration(wanted)
-            if getattr(cp, "clear_auth_cache", False) and _needs_csms_authorization(case):
+            if getattr(cp, "clear_auth_cache", False) and _needs_csms_authorization(case, self.cp_config):
                 # A station that answers from its own cache never asks the CSMS, and the
                 # case is written for the CSMS's answer. Only when the run asked for it.
                 await cp.prepare_authorization()

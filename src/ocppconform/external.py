@@ -74,6 +74,11 @@ class ExternalChargePoint:
             config.variables,
             network_slots=config.network_profile_slots,
             connector_types=config.connector_types,
+            der_variables=getattr(config, "der_variables", False),
+            # The variables only one edition declares: a 2.1 station reports PaymentCtrlr,
+            # tariff and DER values that the 2.0.1 list does not carry, and a device model
+            # built without them answers a 2.1 case from the wrong document.
+            extra_variables=getattr(config, "extra_variables", ()),
         )
 
     #: Station state a CSMS cannot see. A case that reads one of these gets a skip that
