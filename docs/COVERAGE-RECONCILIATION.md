@@ -142,6 +142,25 @@ Edition 3 checks are its Edition 4 checks. It was removed from the not-yet-encod
 classification error rather than as encoded work, and an independent read of the block is what
 confirms that removal.
 
+**`TC_J_06_CS` and `TC_J_09_CS`** read a sampled value's `context` as the schema defines it, which
+is what stops the pair from disagreeing with itself. `MeterValuesRequest.json` declares
+ReadingContextEnumType with `"default": "Sample.Periodic"`, and its description says so in words:
+"Type of detail value: start, end or sample. Default = \"Sample.Periodic\"". An omitted context is
+therefore a periodic reading, and the two cases are read that way:
+
+- `TC_J_06_CS` reports a station that sends periodic values with no context at all while
+  `SampledDataCtrlr.TxUpdatedMeasurands` is empty. Read raw, the field is absent, the values were
+  not recognised as periodic, and the case passed a station that reported values it was configured
+  not to report.
+- `TC_J_09_CS` requires the periodic values' context to be `Sample.Periodic`. Read raw, a station
+  that left the field out was failed for the default the schema supplies, and the failure named
+  `None` where the document names `Sample.Periodic`.
+
+The J block reads the default for every case that looks at a context, so a station that names the
+context explicitly and a station that relies on the default are judged by the same rule. The default
+does not excuse a context the case requires to be something else: an omitted `Transaction.Begin`
+context is still `Sample.Periodic`, and `TC_J_07_CS` still fails it.
+
 ## Where Part 2 and Part 6 disagree
 
 **`TC_B_06_CS` and `TC_B_09_CS`** (Tables 20 and 26) assert `attributeType = Actual` in the

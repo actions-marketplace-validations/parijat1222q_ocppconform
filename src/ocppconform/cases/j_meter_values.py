@@ -52,9 +52,22 @@ def _samples(ctx: CaseContext, action: str) -> list[dict]:
     return [f.payload or {} for f in ctx.cp_calls(action)]
 
 
+#: What a sampled value with no context is: `MeterValuesRequest.json` declares
+#: ReadingContextEnumType with `"default": "Sample.Periodic"` and says so in its description
+#: ("Type of detail value: start, end or sample. Default = \"Sample.Periodic\""), so an omitted
+#: context is a periodic reading rather than an unknown one.
+DEFAULT_READING_CONTEXT = "Sample.Periodic"
+
+
 def _contexts(payload: dict) -> list[str]:
+    """Every sampled value's reading context, with the schema's default applied.
+
+    Reading the field raw makes two mistakes at once: it fails a conformant station that leaves
+    a periodic value's context out (TC_J_09_CS), and it passes a station that reports periodic
+    values with no context at all where none may be reported (TC_J_06_CS).
+    """
     return [
-        value.get("context")
+        value.get("context") or DEFAULT_READING_CONTEXT
         for meter in payload.get("meterValue") or []
         for value in meter.get("sampledValue") or []
     ]
@@ -178,11 +191,11 @@ async def tc_j_03_cs(ctx: CaseContext) -> None:
         # Edition 4 widens the context rule from sampledValue[0] to every sampledValue and adds
         # the timestamp window: the first meterValue is at or after the transaction start and the
         # last is at or before its end.
-        values = [value for meter in event.get("meterValue") or [] for value in meter.get("sampledValue") or []]
+        contexts = _contexts(event)
         ctx.check(
             "J03: every sampled value has context Sample.Clock",
-            bool(values) and all(value.get("context") == "Sample.Clock" for value in values),
-            f"contexts={[value.get('context') for value in values]}",
+            bool(contexts) and all(context == "Sample.Clock" for context in contexts),
+            f"contexts={contexts}",
         )
         started = [e for e in _tx(ctx) if e.get("eventType") == "Started"]
         start_ts = common.parse_timestamp((started[-1] if started else {}).get("timestamp"))

@@ -1216,3 +1216,63 @@ class LogUploadIsTheStationsOwnTest(unittest.TestCase):
         station = cfg.cp_config()
         self.assertEqual("ftp://rig.example/cp.log", station.log_location)
         self.assertEqual(1.25, station.log_upload_seconds)
+
+
+class OmitsTheReadingContextStation(ReferenceChargePoint):
+    """Sends its transaction events' sampled values with no ``context``.
+
+    ``MeterValuesRequest.json`` declares ReadingContextEnumType with
+    ``"default": "Sample.Periodic"``, so a sampled value that leaves the field out is a periodic
+    reading. That makes the message conformant, and it also means the suite must read the default
+    rather than the field: the J block used to read ``get("context")`` raw. The clock-aligned
+    MeterValuesRequest keeps its context, so the only thing this station changes is the periodic
+    values that travel on the transaction events.
+    """
+
+    async def _call(self, action: str, payload: dict, *, queue_when_offline: bool = True) -> dict:
+        if action == "TransactionEvent":
+            for meter in payload.get("meterValue") or []:
+                for value in meter.get("sampledValue") or []:
+                    value.pop("context", None)
+        return await super()._call(action, payload, queue_when_offline=queue_when_offline)
+
+
+class ReadingContextDefaultTest(unittest.TestCase):
+    def test_j09_passes_a_station_that_leaves_the_context_out(self) -> None:
+        result = run_with(["TC_J_09_CS"], OmitsTheReadingContextStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "pass",
+            case.status,
+            "an omitted context is Sample.Periodic per the schema's default, so the periodic "
+            f"values this station sends are the ones the case asks for: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if not x.ok]}",
+        )
+
+    def test_j06_fails_a_station_that_leaves_the_context_out(self) -> None:
+        result = run_with(
+            ["TC_J_06_CS"], OmitsTheReadingContextStation, faults=("periodic_values_without_measurands",)
+        )
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "with no context the periodic values this station sends are Sample.Periodic by the "
+            "schema's default; a case that read the field raw saw None and passed them: "
+            f"{[(x.name, x.detail[:200]) for x in case.checks if x.ok]}",
+        )
+        self.assertIn(
+            "no TransactionEventRequest carries a Sample.Periodic meter value",
+            [x.name for x in case.failed_checks],
+            "the periodic values are the check that has to catch this station, not a side effect",
+        )
+
+    def test_j07_still_fails_a_station_that_leaves_the_context_out(self) -> None:
+        result = run_with(["TC_J_07_CS"], OmitsTheReadingContextStation)
+        case = result.cases[0]
+        self.assertEqual(
+            "fail",
+            case.status,
+            "the default is Sample.Periodic, which is not the Transaction.Begin context the "
+            "Started event must carry: the default must not excuse a missing context",
+        )
