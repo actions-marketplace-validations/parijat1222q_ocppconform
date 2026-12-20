@@ -151,7 +151,7 @@ async def tc_f_02_cs(ctx: CaseContext) -> None:
     "Without AuthorizeRemoteStart the remote start is trusted and the session charges.",
     "F01.FR.01",
     ("RequestStartTransactionResponse status is Accepted", "the Started event has triggerReason RemoteStart",
-     "the session charges once the cable is in"),
+     "no AuthorizeRequest is sent for the remote idToken", "the session charges once the cable is in"),
     _fault("TC_F_03_CS", "remote_start_without_authorize_rejected", "Refuses a remote start when AuthorizeRemoteStart is false.",
            "RequestStartTransactionResponse status is Accepted"),
     configure=_cfg(**{"AuthCtrlr.AuthorizeRemoteStart": "false", "TxCtrlr.TxStartPoint": "Authorized"}),
