@@ -460,3 +460,40 @@ class EveryStationMessageIsRecordedTest(unittest.TestCase):
             recorded,
             f"the station sent it and the record does not have it: {recorded}",
         )
+
+
+class TheCsmsAcceptsWhatAStationMaySendTest(unittest.TestCase):
+    """A station's NotifyDisplayMessages is answered, not refused.
+
+    The CSMS answered it with CALLERROR NotImplemented, which is the test system refusing a
+    message the document requires it to accept: a conformant station that installs display
+    messages and reports them was failed for doing the right thing. The assertion is a
+    CALLRESULT rather than merely "no error", because a station that is left unanswered is the
+    other way this goes wrong.
+    """
+
+    def test_notify_display_messages_is_answered_with_a_call_result(self) -> None:
+        import asyncio
+
+        from ocppconform.config import ChargePointConfig
+        from ocppconform.cp import ReferenceChargePoint
+        from ocppconform.csms import MockCSMS
+
+        async def scenario() -> str:
+            csms = MockCSMS()
+            await csms.start()
+            cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"), None)
+            try:
+                await cp.connect(csms.url + "/CP001")
+                await cp.boot("PowerUp")
+                await asyncio.sleep(0.3)
+                try:
+                    await cp._notify_display_messages(7, [{"id": 1, "priority": "NormalCycle"}])
+                except Exception as exc:  # noqa: BLE001 - the answer is the point of the test
+                    return f"the station was refused: {type(exc).__name__}: {exc}"
+                return "answered"
+            finally:
+                await cp.close()
+                await csms.stop()
+
+        self.assertEqual("answered", asyncio.run(scenario()))

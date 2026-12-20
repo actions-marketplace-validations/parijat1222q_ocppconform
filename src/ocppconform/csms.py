@@ -38,6 +38,11 @@ CHARGING_STATION_ACTIONS = (
     "Heartbeat",
     "StatusNotification",
     "TransactionEvent",
+    # Both are messages a station is entitled to send, and answering either with
+    # NotImplemented refuses a message the document requires the CSMS to accept. They were
+    # missing from this list, so the peer had no handler and the fallback refused them.
+    "NotifyDisplayMessages",
+    "NotifyCustomerInformation",
     "MeterValues",
     "NotifyEvent",
     "NotifyReport",
@@ -303,6 +308,11 @@ class Session:
         if call.action == "PullDynamicScheduleUpdate":
             # The station asked for the current setpoint of a dynamic schedule.
             return {"status": "Accepted", "scheduleUpdate": {"limit": 6.0}}
+        if call.action in ("NotifyDisplayMessages", "NotifyCustomerInformation"):
+            # Both are messages a station is entitled to send, and the CSMS answers them with
+            # an empty CALLRESULT. Refusing either with NotImplemented would fail a conformant
+            # station for a message the document requires the CSMS to accept.
+            return {}
         return rpc.CallErrorResponse("NotImplemented", f"Action {call.action} is not implemented")
 
     # ------------------------------------------------------------------ calls
