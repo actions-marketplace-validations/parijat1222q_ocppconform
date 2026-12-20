@@ -421,7 +421,7 @@ async def tc_c_13_cs(ctx: CaseContext) -> None:
         name="post_authorize_disable_ignored",
         description="Still asks the CSMS about a cached invalid token when DisablePostAuthorize is true.",
         expected_case="TC_C_57_CS",
-        expected_check="Authorized: no AuthorizeRequest is sent for the idToken",
+        expected_check="no AuthorizeRequest is sent",
     ),
     configure=lambda config: replace(
         config,
