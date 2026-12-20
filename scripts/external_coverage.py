@@ -236,6 +236,16 @@ def _external_test(test: ast.AST) -> str:
     return "ext"
 
 
+def _skips(stmts: list) -> bool:
+    """Whether this block ends by skipping the case - a reason of the case's own, not a read."""
+    for stmt in reversed(stmts):
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            name = getattr(stmt.value.func, "attr", getattr(stmt.value.func, "id", ""))
+            return name == "skip"
+        return False
+    return False
+
+
 def _terminates(stmts: list) -> bool:
     """Whether this block leaves the function, so what follows it is a different path."""
     for stmt in reversed(stmts):
@@ -279,6 +289,10 @@ def _walk_stmts(stmts, namespace, out, state, path: bool = True, depth: int = DE
                 _collect(stmt.test, namespace, out, state, depth, seen)
                 _walk_stmts(stmt.body, namespace, out, state, path, depth, seen)
                 if _terminates(stmt.body):
+                    # The case leaves on the external side of its own accord, before reading
+                    # anything of the station's: it is stopping itself, not being stopped.
+                    if _skips(stmt.body):
+                        state["self_skip"] = True
                     path = False
                     _walk_stmts(stmt.orelse, namespace, out, state, False, depth, seen)
                     continue
@@ -363,6 +377,36 @@ def _reads_all_branches(fn, depth: int = DEPTH, seen: set | None = None, out: se
             if target is not None:
                 _reads_all_branches(target, depth - 1, seen, out)
     return sorted(out)
+
+
+def _stops_itself(fn) -> bool:
+    """Whether the case leaves on the external side before it reads anything of the station's."""
+    out: set[str] = set()
+    state = {"resolved": False, "self_skip": False}
+    _walk_function(fn, out, state, DEPTH, {fn})
+    return bool(state.get("self_skip"))
+
+
+def self_skipping() -> list[str]:
+    """Cases that stop themselves with a reason of their own instead of reading the station.
+
+    A fault-injection case is the clearest one: its subject is a station defect it has to
+    create, and no CSMS can create one. It skips before it touches the station's inside, so it
+    is not a row in this table - the station's privacy is not what stops it.
+    """
+    from ocppconform.cases import all_cases
+    from ocppconform.cases21 import all_cases21
+    from ocppconform.external import ExternalChargePoint
+
+    defined = _members(ExternalChargePoint)
+    ids: list[str] = []
+    for case in list(all_cases()) + list(all_cases21()):
+        found, _resolved = _reads(case.run)
+        if [name for name in found if name not in defined]:
+            continue
+        if _stops_itself(case.run):
+            ids.append(case.id)
+    return list(dict.fromkeys(ids))
 
 
 def derive() -> list[dict]:
@@ -479,15 +523,15 @@ is a CSMS and nothing more. A case that reads the station's own state cannot run
 runner turns that into a skip. A skip is not a failure, so a run against a real station can
 be green over cases that never ran.
 
-The hole is one shared helper, not {len(rows)} separate cases. `_common.energy_transfer_started`
-- the state almost every transaction case goes through - calls `ctx.cp.start_energy_transfer()`
-and reads `ctx.cp.auth_status`, and `ExternalChargePoint` defines neither. Adding those two
-members, one a property over the `AuthorizeResponse` the run already saw and one a rig action,
-would move more cases into "runs against a real station" than every other substitute here
-combined.
+The hole is a handful of shared reads, not {len(rows)} separate cases: most rows below are one
+of a few helpers that every case in a block goes through, and the substitute that answers the
+helper answers them all at once.
 
 {len(rows)} cases stop at the station's inside, counted at {DEPTH} calls deep from the case
-body across both editions.
+body across both editions. A further {len(self_skipping())} stop themselves with a reason of
+their own before they read anything - a fault the suite injects, a precondition it cannot set
+up - and they are deliberately not rows here: the station's privacy is not what stops them, and
+counting the two together is what makes a coverage number unreadable.
 
 | Group | Cases |
 | --- | --- |

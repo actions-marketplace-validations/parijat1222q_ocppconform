@@ -6,20 +6,20 @@ is a CSMS and nothing more. A case that reads the station's own state cannot run
 runner turns that into a skip. A skip is not a failure, so a run against a real station can
 be green over cases that never ran.
 
-The hole is one shared helper, not 255 separate cases. `_common.energy_transfer_started`
-- the state almost every transaction case goes through - calls `ctx.cp.start_energy_transfer()`
-and reads `ctx.cp.auth_status`, and `ExternalChargePoint` defines neither. Adding those two
-members, one a property over the `AuthorizeResponse` the run already saw and one a rig action,
-would move more cases into "runs against a real station" than every other substitute here
-combined.
+The hole is a handful of shared reads, not 243 separate cases: most rows below are one
+of a few helpers that every case in a block goes through, and the substitute that answers the
+helper answers them all at once.
 
-255 cases stop at the station's inside, counted at 4 calls deep from the case
-body across both editions.
+243 cases stop at the station's inside, counted at 4 calls deep from the case
+body across both editions. A further 14 stop themselves with a reason of
+their own before they read anything - a fault the suite injects, a precondition it cannot set
+up - and they are deliberately not rows here: the station's privacy is not what stops them, and
+counting the two together is what makes a coverage number unreadable.
 
 | Group | Cases |
 | --- | --- |
 | 1. Wire-derived substitute available | 74 |
-| 2. Partly visible - a decision per case | 96 |
+| 2. Partly visible - a decision per case | 84 |
 | 3. Rig action only - an omission, not a limitation | 50 |
 | 4. Wire substitute and a rig action together | 30 |
 | error. Errors instead of skipping (a private member raises AttributeError, not StationInternal) | 5 |
@@ -269,18 +269,6 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_K_57_CS | Renegotiating a Charging Schedule - Initiated by EV | K | `notify_ev_charging_needs`, `present_contract_certificate`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |  |
 | TC_K_58_CS | Renegotiating a Charging Schedule - Initiated by CSMS | K | `present_contract_certificate`, `transaction` | rig action `external.py` does not mirror; TransactionEvent frames; `_open_transactions` already reads them | 4 |  |
 | TC_K_60_CS | Set Charging Profile - TxProfile with ongoing transaction on the EVSE | K | `transaction` | TransactionEvent frames; `_open_transactions` already reads them | 1 |  |
-| TC_L_02_CS | Secure Firmware Update - InstallScheduled | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_03_CS | Secure Firmware Update - DownloadScheduled | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_05_CS | Secure Firmware Update - InvalidCertificate | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_06_CS | Secure Firmware Update - InvalidSignature | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_07_CS | Secure Firmware Update - DownloadFailed | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_08_CS | Secure Firmware Update - InstallVerificationFailed or InstallationFailed | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_11_CS | Secure Firmware Update - Unable to cancel | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_12_CS | Secure Firmware Update - download scheduled during a transaction | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_13_CS | Secure Firmware Update - connector made unavailable during a transaction | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_14_CS | Secure Firmware Update - install scheduled during a transaction | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_15_CS | Secure Firmware Update - unavailable and install scheduled during a transaction | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_L_16_CS | Secure Firmware Update - Able to update firmware with ongoing transaction | L | `faults` | partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
 | TC_M_100_CS | Certificate Installation EV - ISO 15118-20 | M | `request_contract_certificate` | rig action `external.py` does not mirror | 3 |  |
 | TC_M_24_CS | Get Charging Station Certificate status - Success | M | `certificate_statuses`, `check_certificate_status`, `online` | not on the wire: the station's certificate status; the CSMS's own socket state | 2 |  |
 | TC_M_25_CS | Get Charging Station Certificate status - Rejected | M | `certificate_statuses`, `check_certificate_status`, `online` | not on the wire: the station's certificate status; the CSMS's own socket state | 2 |  |
