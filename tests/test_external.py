@@ -1180,3 +1180,45 @@ class EvStateOnTheWireTest(unittest.TestCase):
         self.assertEqual("fail", case.status, case.error)
         failed = [check.name for check in case.checks if not check.ok]
         self.assertTrue(any("Occupied" in name for name in failed), failed)
+
+
+class FaultInjectionCaseTest(unittest.TestCase):
+    """A case whose subject is a station defect says it cannot run, and why.
+
+    The fourteen fault-injection cases make the station misbehave in one named way and
+    check that it reports the misbehaviour correctly. A CSMS cannot inject a fault into a
+    station, so the skip is correct and permanent - but it used to say the case "reads the
+    station's own faults", which describes a read that never happens. Fault injection
+    belongs to simulated mode, and the reason now says so.
+    """
+
+    def test_a_fault_injection_case_skips_with_the_reason_it_cannot_run(self) -> None:
+        from ocppconform.cases.l_firmware import _force
+
+        async def inject(ctx) -> None:
+            _force(ctx, "no_installing_status")
+            ctx.check("unreachable: the injection skipped the case", False, "")
+
+        async def main():
+            runner = SuiteRunner(case_timeout=10)
+            url = "ws://127.0.0.1:9480/CP001"
+            cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
+
+            async def station() -> None:
+                await asyncio.sleep(0.5)
+                await cp.connect(url)
+                await cp.boot()
+
+            case = Case(id="TC_X_09_CS", title="injects a fault", part6="test", purpose="test", run=inject)
+            task = asyncio.create_task(station())
+            try:
+                return await runner.run_external([case], url, connect_timeout=20)
+            finally:
+                task.cancel()
+                await cp.close()
+
+        result = asyncio.run(main())
+        case_result = result.cases[0]
+        self.assertEqual("skip", case_result.status, case_result.error)
+        self.assertIn("injects a station fault", case_result.error or "")
+        self.assertNotIn("reads the station's own", case_result.error or "")

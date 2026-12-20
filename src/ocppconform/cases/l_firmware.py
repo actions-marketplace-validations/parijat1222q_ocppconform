@@ -72,6 +72,15 @@ def _fault(case_id: str, name: str, description: str, check: str) -> FaultSpec:
 
 def _force(ctx: CaseContext, *names: str) -> None:
     """Turn on the station behaviour this scenario needs (not the case's own fault)."""
+    if getattr(ctx.cp, "external", False):
+        # The case's subject is a station defect it has to create. A CSMS cannot inject one:
+        # fault injection belongs to simulated mode, where the station is ours to break. The
+        # skip says that, rather than "reads the station's own faults", which describes a read
+        # that never happens and makes the coverage number read like a limitation.
+        ctx.skip(
+            "the case injects a station fault, which a CSMS cannot do: fault injection belongs "
+            "to simulated mode, where the station is the suite's to break"
+        )
     from ..faults import Faults
 
     ctx.cp.faults = Faults(names=frozenset(set(names) | set(ctx.cp.faults.names)))
