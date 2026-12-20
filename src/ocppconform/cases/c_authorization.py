@@ -1194,32 +1194,56 @@ async def _offline_invalid_case(
         return any(event.get("offline") is not True for event in events)
 
     events = await common.wait_for_events(ctx, done, silence.remaining())
-    offline_events = [event for event in events if event.get("offline") is True]
-    ctx.check(f"{label}: the queued events are marked offline", bool(offline_events), f"events={[(e.get('triggerReason'), e.get('offline')) for e in events]}")
-    # The case knows what the outage was: the cable went in, the token was presented and the
-    # transfer started while the connection was down, so the queue has to hold the events
-    # those actions produce. Asking only whether *something* was marked offline cannot tell a
-    # station that queued the transaction from one that queued a single unrelated frame.
-    ctx.check(
-        f"{label}: the Started event the offline transaction produced is among the queued ones",
-        any(event.get("eventType") == "Started" for event in offline_events),
-        f"offline events={[event.get('eventType') for event in offline_events]}",
-    )
-    # The event the station sent when it answered the CSMS's Invalid: everything before it was
-    # queued before the invalidation, everything from it on is what the station did about it.
-    reaction = next(
+    # The batch is what the station sent before it answered the CSMS's Invalid: those were the
+    # events it queued while it was offline. It is defined by position rather than by the offline
+    # mark, because a batch defined by the mark makes "every queued event is marked offline" true
+    # of an empty list, and a station that queues nothing has not done what the scenario asks.
+    answer = next(
         (
             index
             for index, event in enumerate(events)
-            if (
-                stop_on_invalid
-                and event.get("triggerReason") == "Deauthorized"
-                and event.get("eventType") == "Ended"
+            if (event.get("triggerReason") == "Deauthorized" and event.get("eventType") == "Ended")
+            or (
+                not stop_on_invalid
+                and (event.get("transactionInfo") or {}).get("chargingState")
+                in ("SuspendedEV", "SuspendedEVSE")
             )
-            or (not stop_on_invalid and event.get("offline") is not True)
         ),
         None,
     )
+    if answer is not None:
+        batch = events[:answer]
+    else:
+        # The station never answered the invalid id, so there is no boundary to say where its
+        # queue ended: what it queued is the leading run of events it marked offline, and a
+        # station that marked none has an empty batch, which is a different fault from a batch
+        # it flushed without the mark.
+        batch = []
+        for event in events:
+            if event.get("offline") is not True:
+                break
+            batch.append(event)
+    # Three checks and not one: an empty batch, a batch missing what the case's own actions
+    # produce, and a batch that is not marked offline are three different station faults, and a
+    # failure has to say which of them happened.
+    ctx.check(
+        f"{label}: the station queued the events its offline transaction produced",
+        bool(batch),
+        "the station sent no TransactionEvent before it answered the invalid id: "
+        f"events={[(e.get('eventType'), e.get('triggerReason'), e.get('offline')) for e in events]}",
+    )
+    ctx.check(
+        f"{label}: the queued batch carries the Started event and the transfer start",
+        any(event.get("eventType") == "Started" for event in batch)
+        and any(event.get("triggerReason") == "ChargingStateChanged" for event in batch),
+        f"batch={[(e.get('eventType'), e.get('triggerReason')) for e in batch]}",
+    )
+    ctx.check(
+        f"{label}: the queued events are marked offline",
+        all(event.get("offline") is True for event in batch),
+        f"batch={[(e.get('triggerReason'), e.get('offline')) for e in batch]}",
+    )
+    reaction = answer
     if stop_on_invalid:
         # StopTxOnInvalidId is true and the transaction's stop points match, so the
         # Deauthorized event has to be the one that ends the transaction (C12.FR.04).
@@ -1240,7 +1264,6 @@ async def _offline_invalid_case(
         # ChargingStateChanged report marked offline; it does not require the station to
         # suspend, so this case asserts what the batch holds and leaves the answer to the
         # Invalid response to the cases whose tables name one.
-        batch = offline_events
         ctx.check(
             f"{label}: the queued batch reports ChargingStateChanged and neither Deauthorized nor SuspendedEVSE",
             bool(batch)
@@ -1304,7 +1327,9 @@ async def _offline_invalid_case(
     "With StopTxOnInvalidId false and MaxEnergyOnInvalidId set, the invalid id does not end the "
     "transaction, the flushed batch is marked offline and carries no SuspendedEVSE, and at most "
     "MaxEnergyOnInvalidId is delivered after the invalidation.", "C12.FR.02, C12.FR.04",
-    ("the queued events are marked offline",
+    ("the station queued the events its offline transaction produced",
+     "the queued batch carries the Started event and the transfer start",
+     "the queued events are marked offline",
      "the queued batch reports ChargingStateChanged and neither Deauthorized nor SuspendedEVSE",
      "the transaction is still running",
      "the energy delivered after the invalid id is at most MaxEnergyOnInvalidId"),
@@ -1340,7 +1365,9 @@ async def tc_c_15_cs(ctx: CaseContext) -> None:
 @_auth_case(
     "TC_C_16_CS", "Table 68", "Authorization through authorization cache - StopTxOnInvalidId = true",
     "With StopTxOnInvalidId true an invalid token ends the transaction.", "C12.FR.02, C12.FR.04",
-    ("the queued events are marked offline", "the transaction is deauthorized"),
+    ("the station queued the events its offline transaction produced",
+     "the queued batch carries the Started event and the transfer start",
+     "the queued events are marked offline", "the transaction is deauthorized"),
     FaultSpec(
         name="no_deauthorize_after_offline_invalid",
         description="Keeps the transaction running when the CSMS calls the token invalid and StopTxOnInvalidId is true.",
@@ -1357,7 +1384,9 @@ async def tc_c_16_cs(ctx: CaseContext) -> None:
 @_auth_case(
     "TC_C_17_CS", "Table 69", "Authorization through authorization cache - StopTxOnInvalidId = false",
     "Without StopTxOnInvalidId the energy flow stops but the transaction stays open.", "C12.FR.02, C12.FR.04",
-    ("the queued events are marked offline", "the transaction is suspended instead of ended"),
+    ("the station queued the events its offline transaction produced",
+     "the queued batch carries the Started event and the transfer start",
+     "the queued events are marked offline", "the transaction is suspended instead of ended"),
     FaultSpec(
         name="no_suspend_evse_after_offline_invalid",
         description="Leaves the transaction charging after the CSMS called the token invalid.",
@@ -1392,7 +1421,9 @@ async def tc_c_17_cs(ctx: CaseContext) -> None:
     "TC_C_18_CS", "Table 70", "Authorization through authorization cache - StopTxOnInvalidId = true, MaxEnergyOnInvalidId > 0",
     "With both settings the transaction is deauthorized once the energy limit is reached, and "
     "at most MaxEnergyOnInvalidId is delivered after the invalidation.", "C12.FR.02, C12.FR.04",
-    ("the queued events are marked offline", "the transaction is deauthorized",
+    ("the station queued the events its offline transaction produced",
+     "the queued batch carries the Started event and the transfer start",
+     "the queued events are marked offline", "the transaction is deauthorized",
      "the energy delivered after the invalid id is at most MaxEnergyOnInvalidId"),
     FaultSpec(
         name="no_deauthorize_with_energy_limit",

@@ -301,3 +301,39 @@ class C15TableTest(unittest.TestCase):
             "C15: the queued events are marked offline",
             [check.name for check in case.checks if not check.ok],
         )
+
+
+class QueuesNothingStation(ReferenceChargePoint):
+    """Loses the transaction events it queued while offline instead of flushing them.
+
+    TC_C_16_CS plugs in, presents a token and starts a transfer during the outage, so a station
+    that queued nothing has not done what the scenario asks. Before this check the case could
+    not say so: the batch was defined by the offline mark, so an empty queue and a queue that
+    was flushed without the mark produced the same failure.
+    """
+
+    async def flush_outbox(self) -> None:
+        self._drop_queued(lambda item: item.action == "TransactionEvent")
+        await super().flush_outbox()
+
+
+class OfflineBatchTest(unittest.TestCase):
+    def test_c16_fails_a_station_that_queues_nothing(self) -> None:
+        result = run_with(["TC_C_16_CS"], QueuesNothingStation)
+        failed = [check.name for check in result.cases[0].checks if not check.ok]
+        self.assertIn("C16: the station queued the events its offline transaction produced", failed)
+        self.assertNotIn(
+            "C16: the queued events are marked offline",
+            failed,
+            "an empty batch is not a batch of unmarked events, and the two failures must differ",
+        )
+
+    def test_c15_fails_a_station_that_flushes_its_queue_unmarked(self) -> None:
+        result = run_with(["TC_C_15_CS"], faults=("offline_batch_not_marked_offline",))
+        failed = [check.name for check in result.cases[0].checks if not check.ok]
+        self.assertIn("C15: the queued events are marked offline", failed)
+        self.assertNotIn(
+            "C15: the station queued the events its offline transaction produced",
+            failed,
+            "the batch was not empty; it was unmarked",
+        )
