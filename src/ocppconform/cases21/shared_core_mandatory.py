@@ -1409,7 +1409,7 @@ async def tc_n_35_cs_21(ctx: CaseContext) -> None:
     id='TC_N_32_CS',
     title='Clear Customer Information - Clear and no report',
     block='N',
-    purpose='Clearing without report sends no notification.',
+    purpose='Clearing without report sends no notification. The request sets clear true, so on a station that stores customer records this deletes them, and nothing in the suite puts them back.',
     requirements='N03.FR.01',
     preconditions='A transaction has taken place',
     assertions=(

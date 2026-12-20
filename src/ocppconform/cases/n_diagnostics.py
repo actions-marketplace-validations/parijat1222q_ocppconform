@@ -53,6 +53,15 @@ def _log_statuses(ctx: CaseContext) -> list[tuple]:
     return [(f.payload.get("status"), f.payload.get("requestId")) for f in ctx.cp_calls("LogStatusNotification")]
 
 
+#: Said in the description of every case that clears customer information. The document's
+#: cases ask for the clear, so the suite does it, but on a real station it removes records an
+#: operator may care about and nothing in the run restores them.
+NOTE = (
+    " The request sets clear true, so on a station that stores customer records this deletes "
+    "them, and nothing in the suite puts them back."
+)
+
+
 def _customer(ctx: CaseContext) -> list[dict]:
     return [f.payload or {} for f in ctx.cp_calls("NotifyCustomerInformation")]
 
@@ -258,7 +267,7 @@ async def _clear(ctx: CaseContext, *, report: bool, request_id: int, token: str 
 
 @_n(
     "TC_N_30_CS", "Table 223", "Clear Customer Information - Clear and report + data",
-    "Clearing with report sends the data that is being removed.",
+    "Clearing with report sends the data that is being removed." + NOTE,
     "N03.FR.01",
     ("CustomerInformationResponse status is Accepted", "NotifyCustomerInformationRequest carries the data that was cleared"),
     _fault("TC_N_30_CS", "clear_report_missing", "Clears the data without reporting what was removed.",
@@ -285,7 +294,7 @@ async def tc_n_30_cs(ctx: CaseContext) -> None:
 
 @_n(
     "TC_N_31_CS", "Table 224", "Clear Customer Information - Clear and report + no data",
-    "Clearing with report and nothing stored still sends a message saying there is no data.",
+    "Clearing with report and nothing stored still sends a message saying there is no data." + NOTE,
     "N03.FR.01",
     ("CustomerInformationResponse status is Accepted", "a NotifyCustomerInformationRequest is sent with no data"),
     _fault("TC_N_31_CS", "clear_no_data_notification_missing", "Sends nothing when there was no data to clear.",
@@ -303,7 +312,7 @@ async def tc_n_31_cs(ctx: CaseContext) -> None:
 
 @_n(
     "TC_N_32_CS", "Table 225", "Clear Customer Information - Clear and no report",
-    "Clearing without report sends no notification.",
+    "Clearing without report sends no notification." + NOTE,
     "N03.FR.01",
     ("CustomerInformationResponse status is Accepted", "no NotifyCustomerInformationRequest is sent"),
     _fault("TC_N_32_CS", "clear_without_report_notifies", "Reports data although report was false.",
@@ -322,7 +331,7 @@ async def tc_n_32_cs(ctx: CaseContext) -> None:
 
 @_n(
     "TC_N_62_CS", "Table 226", "Clear Customer Information - Clear and report - customerIdentifier",
-    "Clearing by customerIdentifier reports the data and leaves nothing to report afterwards.",
+    "Clearing by customerIdentifier reports the data and leaves nothing to report afterwards." + NOTE,
     "N03.FR.01",
     ("CustomerInformationResponse status is Accepted", "the report carries data",
      "a later CustomerInformation request reports no data"),
@@ -359,6 +368,9 @@ async def run_n_63_cs(ctx: CaseContext) -> None:
     2.0.1 station: it would be answered FormationViolation. It is registered in the 2.1 list
     only. If an Edition 4 schema set is ever vendored for 2.0.1 and it carries the field, the
     case returns to the 2.0.1 list as it stands.
+
+    The request sets clear true, so on a station that stores customer records this deletes
+    them, and nothing in the suite puts them back.
     """
     await common.booted(ctx)
     for certificate_type, name in (("V2GRootCertificate", "root-ca-1"), ("MORootCertificate", "mo-root")):
