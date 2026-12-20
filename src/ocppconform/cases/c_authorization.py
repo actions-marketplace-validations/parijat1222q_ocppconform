@@ -401,7 +401,7 @@ async def tc_c_13_cs(ctx: CaseContext) -> None:
         name="post_authorize_disable_ignored",
         description="Still asks the CSMS about a cached invalid token when DisablePostAuthorize is true.",
         expected_case="TC_C_57_CS",
-        expected_check="no AuthorizeRequest is sent",
+        expected_check="Authorized: no AuthorizeRequest is sent for the idToken",
     ),
     configure=lambda config: replace(
         config,
@@ -451,7 +451,7 @@ async def tc_c_57_cs(ctx: CaseContext) -> None:
         name="cache_lost_on_reboot",
         description="Forgets the authorization cache when it reboots.",
         expected_case="TC_C_32_CS",
-        expected_check="no AuthorizeRequest is sent",
+        expected_check="Authorized: no AuthorizeRequest is sent for the idToken",
     ),
     configure=_cache_config,
 )
@@ -461,8 +461,7 @@ async def tc_c_32_cs(ctx: CaseContext) -> None:
     await ctx.send("Reset", {"type": "Immediate"})
     await ctx.settle(1.0)
     ctx.check_equal("the station is booted again", ctx.cp.registration_status, "Accepted")
-    await ctx.cp.present_token(ctx.cp.cfg.valid_id_token)
-    ctx.check("no AuthorizeRequest is sent", not _authorize_calls(ctx), f"AuthorizeRequests={len(_authorize_calls(ctx))}")
+    await common.authorized(ctx, expect_authorize=False)
     ctx.check(
         "the cached token authorizes after a reboot",
         any(event.get("triggerReason") == "Authorized" for event in _tx(ctx)),
