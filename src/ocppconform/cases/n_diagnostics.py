@@ -114,6 +114,17 @@ async def tc_n_26_cs(ctx: CaseContext) -> None:
         statuses[-1] if statuses else None,
         ("UploadFailure", "BadMessage", "NotSupportedOperation", "PermissionDenied"),
     )
+    if ctx.part6_edition >= 4:
+        # Edition 4 turns the retry count into an assertion: the Uploading notification and the
+        # final failure notification are each sent exactly 1 or 4 times for the requestId.
+        # Edition 3 only said in a note that the station retries three times.
+        final = statuses[-1] if statuses else "UploadFailure"
+        counts = {status: sum(1 for sent in statuses if sent == status) for status in ("Uploading", final)}
+        ctx.check(
+            "N26: Uploading and the final failure are each sent exactly 1 or 4 times",
+            all(count in (1, 4) for count in counts.values()),
+            f"counts={counts} statuses={statuses}",
+        )
 
 
 @_n(
