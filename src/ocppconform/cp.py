@@ -169,6 +169,11 @@ class ChargePointConfig:
     """Structural facts about the charge point under test."""
 
     identity: str = "CP001"
+    #: The connector status the station reports for every connector when it boots. Available is
+    #: what a lab station boots with; Unavailable is what a station reports when it is not ready
+    #: to charge, and a suite that wants to exercise the availability cases from that starting
+    #: point sets it here rather than leaving it to whatever the previous case left behind.
+    boot_connector_status: str | None = None
     #: The idToken the station treats as a master pass. The group idToken that goes with it
     #: comes from the CSMS's AuthorizeResponse; the station no longer holds
     #: AuthCtrlr.MasterPassGroupId, which the OCPP errata removed from the test tool
@@ -1142,6 +1147,13 @@ class ReferenceChargePoint:
             for key in list(self.connector_status):
                 self.connector_status[key] = "Available"
         """Send a BootNotificationRequest and follow the status the CSMS returns."""
+        if self.cfg.boot_connector_status is not None:
+            # A station told which status to boot with reports it instead of whatever the
+            # previous case left behind: a lab station that always boots Available can then
+            # run the cases an Unavailable boot closes off. Unset, the station keeps the
+            # status it had, which is what the availability cases rely on.
+            for key in self.cfg.connectors:
+                self.connector_status[key] = self.cfg.boot_connector_status
         if self.faults.on("status_before_boot"):
             await self.status_notification(self.cfg.evse_id, self.cfg.connector_id, "Available")
         payload = {

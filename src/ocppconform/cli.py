@@ -925,7 +925,12 @@ async def _cmd_csms(args: argparse.Namespace) -> int:
 # ------------------------------------------------------ reference CP client
 async def _cmd_cp(args: argparse.Namespace) -> int:
     cp = ReferenceChargePoint(
-        ChargePointConfig(identity=args.identity, auto_heartbeat=args.auto_heartbeat, heartbeat_interval=args.interval)
+        ChargePointConfig(
+            identity=args.identity,
+            auto_heartbeat=args.auto_heartbeat,
+            heartbeat_interval=args.interval,
+            boot_connector_status=args.boot_connector_status,
+        )
     )
     deadline = time.monotonic() + args.retry
     while True:
@@ -1181,6 +1186,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="also serve the action API on this port, so cases that need a physical action can run",
     )
     cp.add_argument("--hold", type=float, default=5.0)
+    cp.add_argument(
+        "--boot-connector-status",
+        default=None,
+        choices=["Available", "Unavailable"],
+        help="the status the station reports for its connectors when it boots",
+    )
     cp.add_argument("--auto-heartbeat", action="store_true", help="send periodic Heartbeats like a real charge point")
     cp.add_argument("--interval", type=int, default=300, help="heartbeat interval in seconds")
     cp.add_argument("--retry", type=float, default=30.0, help="seconds to keep retrying the connection")
