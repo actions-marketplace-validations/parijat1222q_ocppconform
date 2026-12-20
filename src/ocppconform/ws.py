@@ -319,18 +319,36 @@ class WebSocket:
             self.close_code = code
             self.close_reason = reason
             await self._write_close(code, reason)
+        # A transport whose peer is already gone has nothing to close and nothing to wait
+        # for. Ask before closing, because close() marks the transport closing itself and
+        # would answer for us.
+        transport = getattr(self.writer, "transport", None)
+        peer_already_gone = transport is not None and (
+            transport.is_closing() or transport.get_extra_info("socket") is None
+        )
         try:
             self.writer.close()
             # From 3.12 StreamWriter.wait_closed() waits for the transport to finish, so a
             # peer that never drains it parks here. Bound it: the socket is closed either
             # way, and a teardown that waits for ever is what hung the 1.6 sweep.
-            await asyncio.wait_for(self.writer.wait_closed(), TEARDOWN_TIMEOUT)
+            #
+            # Skipping the wait when the peer is already gone is what keeps 3.12 and 3.13
+            # green: there the timeout's cancellation of the inner wait_closed() task comes
+            # back out of wait_for as CancelledError rather than as TimeoutError, and a
+            # teardown that raises once the peer has disconnected turns every case that ends
+            # with the station away into an error. 3.10 and 3.11 absorb it, which is why the
+            # suite was green there and red on the two newer interpreters.
+            if not peer_already_gone:
+                await asyncio.wait_for(self.writer.wait_closed(), TEARDOWN_TIMEOUT)
         except (ConnectionResetError, BrokenPipeError, asyncio.TimeoutError):
             pass
         except asyncio.CancelledError:
-            # Swallowing this would make asyncio.wait_for's timeout wait for ever too.
-            self._closed.set()
-            raise
+            # Only our own caller may cancel this teardown. A cancellation this task is not
+            # itself carrying came from wait_for's timeout on 3.12+ and is ours to absorb.
+            task = asyncio.current_task()
+            if task is not None and getattr(task, "cancelling", lambda: 0)():
+                self._closed.set()
+                raise
         self._closed.set()
 
     async def wait_closed(self) -> None:

@@ -98,3 +98,57 @@ async def _wait_for_socket(accepted: dict[str, object]) -> None:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TeardownWithPeerGoneTest(unittest.TestCase):
+    """Closing a connection whose peer is already gone does not wait on it.
+
+    A case that ends with the station away leaves the transport closing. On 3.12 and 3.13
+    StreamWriter.wait_closed() never completes for it, and the cancellation asyncio.wait_for
+    sends at the timeout comes back out as CancelledError instead of TimeoutError, which
+    escaped asyncio.run and made every disconnect case an error on those two interpreters.
+    The close path asks whether the peer is already gone before it waits at all.
+    """
+
+    def test_close_does_not_wait_for_a_transport_whose_peer_is_gone(self) -> None:
+        import asyncio
+
+        from ocppconform.ws import WebSocket
+
+        class _Transport:
+            def is_closing(self) -> bool:
+                return True
+
+            def get_extra_info(self, name: str):
+                return None
+
+        class _Writer:
+            def __init__(self) -> None:
+                self.transport = _Transport()
+                self.waited = False
+
+            def get_extra_info(self, name: str):
+                return None
+
+            def write(self, data: bytes) -> None:
+                pass
+
+            async def drain(self) -> None:
+                pass
+
+            def close(self) -> None:
+                pass
+
+            async def wait_closed(self) -> None:
+                self.waited = True
+                await asyncio.Event().wait()
+
+        async def scenario() -> "_Writer":
+            writer = _Writer()
+            connection = WebSocket(asyncio.StreamReader(), writer, role="client")  # type: ignore[arg-type]
+            connection._close_sent = True
+            await asyncio.wait_for(connection.close(), 5.0)
+            return writer
+
+        writer = asyncio.run(scenario())
+        self.assertFalse(writer.waited, "close() waited on a transport whose peer was gone")
