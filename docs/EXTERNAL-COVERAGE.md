@@ -18,7 +18,7 @@ body across both editions.
 
 | Group | Cases |
 | --- | --- |
-| 1. Wire-derived substitute available | 82 |
+| 1. Wire-derived substitute available | 79 |
 | 2. Partly visible - a decision per case | 96 |
 | 3. Rig action only - an omission, not a limitation | 50 |
 | 4. Wire substitute and a rig action together | 30 |
