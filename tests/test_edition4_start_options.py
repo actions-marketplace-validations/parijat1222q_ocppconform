@@ -76,6 +76,7 @@ class Edition4StartOptionsTest(unittest.TestCase):
         self.assert_passes(
             "TC_E_31_CS",
             4,
+            "E31: the station is offline before the EV suspends the transfer",
             "E31: the flushed events run from EnergyTransferSuspended",
             "E31: the flushed events end with the transaction ended",
             "E31: the connector reports Available again once the parking bay is free",

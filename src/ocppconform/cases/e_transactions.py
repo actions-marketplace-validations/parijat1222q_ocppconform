@@ -1236,13 +1236,25 @@ async def tc_e_31_cs(ctx: CaseContext) -> None:
         # ParkingBayUnoccupied only.
         await common.energy_transfer_started(ctx)
         transaction_id = ctx.cp.transaction.transaction_id
-        await ctx.csms.go_away(listener)
+        # Every listener goes away, not just the primary: the station has a fallback URL and
+        # reconnects to it within milliseconds, so closing one leaves it online and the
+        # suspension is then sent live instead of queued. go_away only stops accepting - the
+        # station notices on its next attempt - so the wait is for the station, not a sleep.
+        for closed in list(ctx.csms.listeners):
+            await ctx.csms.go_away(closed)
+        await common.wait_until(lambda: not ctx.cp.online, 3.0)
+        ctx.check(
+            "E31: the station is offline before the EV suspends the transfer",
+            not ctx.cp.online,
+            f"online={ctx.cp.online} after waiting for the disconnect",
+        )
         await ctx.settle(0.2)
         await ctx.cp.suspend_ev()
         await ctx.cp.unplug()
         await ctx.cp.leave_parking_bay()
         remote_answers = common.ask_while_queued(ctx, {"transactionId": transaction_id})
-        await ctx.csms.come_back(listener)
+        for closed in list(ctx.csms.listeners):
+            await ctx.csms.come_back(closed)
         await common.wait_for_answer(remote_answers)
         remote_events = await common.wait_for_events(
             ctx,
