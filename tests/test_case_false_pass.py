@@ -1362,6 +1362,31 @@ class SeedingDoesNotAssumeAnEmptyStationTest(unittest.TestCase):
             "the seed asked for a version the station already had, which D01.FR.06 refuses",
         )
 
+    def test_a_differential_case_runs_against_a_station_at_a_higher_version(self) -> None:
+        import asyncio
+
+        from ocppconform.cases import all_cases
+        from ocppconform.cp import ReferenceChargePoint
+        from ocppconform.runner import SuiteRunner
+
+        class _OperatorListStation(ReferenceChargePoint):
+            """A station whose operator left the local list at version 17."""
+
+            def __init__(self, *args, **kwargs) -> None:
+                super().__init__(*args, **kwargs)
+                self.auth.local_list.version = 17
+
+        runner = SuiteRunner()
+        runner.cp_class = _OperatorListStation  # type: ignore[assignment]
+        case = next(c for c in all_cases() if c.id == "TC_D_02_CS")
+        result = asyncio.run(runner.run_case(case))
+        self.assertEqual(
+            "pass",
+            result.status,
+            "a Differential update at the seeded version plus one is valid whatever version the "
+            f"station arrived with: {result.error or [c.name for c in result.checks if not c.ok]}",
+        )
+
     def test_k31_accepts_a_station_that_also_holds_its_operators_profiles(self) -> None:
         import asyncio
 

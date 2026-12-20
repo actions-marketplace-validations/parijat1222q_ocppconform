@@ -68,11 +68,13 @@ def _data(token: str, status: str = "Accepted") -> dict:
 async def _seed(ctx: CaseContext, version: int, tokens: list[str]) -> None:
     """Memory State IdTokenLocalAuthList: the station holds a list at a known version.
 
-    The version asked for is raised above the one the station already reports. A Full update
-    whose version is not above the current one is answered VersionMismatch (D01.FR.06), so on
-    a station whose operator holds the list at a higher version every D case would otherwise
-    fail on its own setup line, and the failure would read as the station refusing a valid
-    request. The cases read the version back afterwards, so the number is not pinned here.
+    The version asked for is raised above the one the station already reports, and the version
+    it used is returned so every follow-up update is derived from it. A station in service can
+    hold the list at any version its operator left it at, and a Differential update whose
+    version is not above that one is refused (D01.FR.19), so a case that pinned 5 would fail on
+    its own setup line against a station at 17 and the failure would read as the station
+    refusing a valid request. Which updates may carry a version that is not higher is D_01's
+    question and is not settled here.
     """
     current = await _version(ctx)
     if isinstance(current, int) and current >= version:
@@ -86,6 +88,7 @@ async def _seed(ctx: CaseContext, version: int, tokens: list[str]) -> None:
         },
     )
     ctx.check_equal(f"setup: the station accepts a Full list at version {version}", response.get("status"), "Accepted")
+    return version
 
 
 async def _version(ctx: CaseContext) -> object:
@@ -122,13 +125,14 @@ def _tokens(ctx: CaseContext) -> set[str]:
 )
 async def run_d_01_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
+    seeded = await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
+    lower = seeded - 2
     response = await ctx.send(
         "SendLocalList",
-        {"versionNumber": 3, "updateType": "Full", "localAuthorizationList": [_data(TOKEN_C)]},
+        {"versionNumber": lower, "updateType": "Full", "localAuthorizationList": [_data(TOKEN_C)]},
     )
     ctx.check_equal("D01: a Full update with a lower version number is accepted", response.get("status"), "Accepted")
-    ctx.check_equal("D01: GetLocalListVersion returns the version that was sent", await _version(ctx), 3)
+    ctx.check_equal("D01: GetLocalListVersion returns the version that was sent", await _version(ctx), lower)
     ctx.check(
         "D01: the list holds only the token the Full update carried",
         _tokens(ctx) == {TOKEN_C},
@@ -157,13 +161,14 @@ async def run_d_01_cs(ctx: CaseContext) -> None:
 )
 async def run_d_02_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    await _seed(ctx, 5, [TOKEN_A])
+    seeded = await _seed(ctx, 5, [TOKEN_A])
+    higher = seeded + 1
     response = await ctx.send(
         "SendLocalList",
-        {"versionNumber": 6, "updateType": "Differential", "localAuthorizationList": [_data(TOKEN_B)]},
+        {"versionNumber": higher, "updateType": "Differential", "localAuthorizationList": [_data(TOKEN_B)]},
     )
     ctx.check_equal("D02: the differential update is accepted", response.get("status"), "Accepted")
-    ctx.check_equal("D02: GetLocalListVersion returns the version that was sent", await _version(ctx), 6)
+    ctx.check_equal("D02: GetLocalListVersion returns the version that was sent", await _version(ctx), higher)
     ctx.check(
         "D02: the token from the differential update is in the list",
         TOKEN_B in _tokens(ctx),
@@ -197,17 +202,17 @@ async def run_d_02_cs(ctx: CaseContext) -> None:
 )
 async def run_d_03_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
+    seeded = await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
     response = await ctx.send(
         "SendLocalList",
         {
-            "versionNumber": 6,
+            "versionNumber": seeded + 1,
             "updateType": "Differential",
             "localAuthorizationList": [{"idToken": {"idToken": TOKEN_A, "type": "ISO14443"}}],
         },
     )
     ctx.check_equal("D03: the differential update is accepted", response.get("status"), "Accepted")
-    ctx.check_equal("D03: GetLocalListVersion returns the version that was sent", await _version(ctx), 6)
+    ctx.check_equal("D03: GetLocalListVersion returns the version that was sent", await _version(ctx), seeded + 1)
     ctx.check(
         "D03: the token sent without idTokenInfo is removed",
         TOKEN_A not in _tokens(ctx),
@@ -240,10 +245,10 @@ async def run_d_03_cs(ctx: CaseContext) -> None:
 )
 async def run_d_04_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
-    response = await ctx.send("SendLocalList", {"versionNumber": 5, "updateType": "Full"})
+    seeded = await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
+    response = await ctx.send("SendLocalList", {"versionNumber": seeded, "updateType": "Full"})
     ctx.check_equal("D04: the empty Full update is accepted", response.get("status"), "Accepted")
-    ctx.check_equal("D04: the version number is unchanged", await _version(ctx), 5)
+    ctx.check_equal("D04: the version number is unchanged", await _version(ctx), seeded)
     ctx.check(
         "D04: the list is empty",
         _tokens(ctx) == set(),
@@ -271,10 +276,10 @@ async def run_d_04_cs(ctx: CaseContext) -> None:
 )
 async def run_d_05_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
-    response = await ctx.send("SendLocalList", {"versionNumber": 6, "updateType": "Differential"})
+    seeded = await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
+    response = await ctx.send("SendLocalList", {"versionNumber": seeded + 1, "updateType": "Differential"})
     ctx.check_equal("D05: the empty differential update is accepted", response.get("status"), "Accepted")
-    ctx.check_equal("D05: GetLocalListVersion returns the version that was sent", await _version(ctx), 6)
+    ctx.check_equal("D05: GetLocalListVersion returns the version that was sent", await _version(ctx), seeded + 1)
     ctx.check(
         "D05: the entries are still in the list",
         _tokens(ctx) == {TOKEN_A, TOKEN_B},
@@ -302,13 +307,13 @@ async def run_d_05_cs(ctx: CaseContext) -> None:
 )
 async def run_d_06_cs(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
+    seeded = await _seed(ctx, 5, [TOKEN_A, TOKEN_B])
     response = await ctx.send(
         "SendLocalList",
-        {"versionNumber": 4, "updateType": "Differential", "localAuthorizationList": [_data(TOKEN_C)]},
+        {"versionNumber": seeded - 1, "updateType": "Differential", "localAuthorizationList": [_data(TOKEN_C)]},
     )
     ctx.check_equal("D06: the response status is VersionMismatch", response.get("status"), "VersionMismatch")
-    ctx.check_equal("D06: the version number is unchanged", await _version(ctx), 5)
+    ctx.check_equal("D06: the version number is unchanged", await _version(ctx), seeded)
     ctx.check(
         "D06: the token in the refused update is not in the list",
         TOKEN_C not in _tokens(ctx),
