@@ -194,6 +194,18 @@ class _Handler(BaseHTTPRequestHandler):
                         for evse, connector in getattr(station.cfg, "connectors", ())
                     ],
                     "identity": getattr(station.cfg, "identity", ""),
+                    # What each connector is authorised for right now. No OCPP message reports
+                    # it and a CSMS cannot see it, so the rig is the only side that can answer:
+                    # a case that needs the station authorised has to know whether it is. A rig
+                    # that does not report this leaves the key out, and the case layer says so
+                    # in the run rather than answering from the connection's last
+                    # AuthorizeRequest, which belongs to whoever presented a token last.
+                    "authorizations": {
+                        f"{evse}/{connector}": {"status": status, "token": token}
+                        for (evse, connector), (status, token) in (
+                            getattr(station, "auth_state", None) or {}
+                        ).items()
+                    },
                 },
             )
         else:

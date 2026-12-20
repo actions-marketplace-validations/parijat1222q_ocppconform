@@ -120,6 +120,11 @@ class ExternalChargePoint:
         self.external = True
         #: How many display-message reports this run has asked for, so each requestId is its own.
         self._display_request_seq = 0
+        #: How many times a case asked the station whether the connector was authorised and
+        #: the rig could not say, so the connection's last AuthorizeRequest answered instead.
+        #: The runner reports the cases this happened in; a rig that does not report the
+        #: station's authorization state is a named limit, not a silent one.
+        self.authorization_fallbacks = 0
         #: The rig's action API, when the station under test has one. Without it the cases
         #: that need hands are skipped; with it they run, which is the difference between
         #: "works on the cases that need no hardware" and "works on the list".
@@ -634,6 +639,35 @@ class ExternalChargePoint:
         """The EV starts transferring energy on that connector."""
         rig = self._rig("starting energy transfer on the charge point")
         await rig.start_energy_transfer(evse_id or 1, connector_id or 1)
+
+    async def connector_authorization(
+        self, evse_id: int, connector_id: int
+    ) -> tuple[str | None, str | None] | None:
+        """What the station holds as this connector's authorization, or None if it will not say.
+
+        The question a case actually has is about the station: is this connector authorised
+        now. A CSMS cannot see that - no OCPP message reports it - and ``auth_status`` below is
+        not it either: that is the last AuthorizeRequest the whole connection carried, so after
+        the first case that authorised anybody it answers "Accepted" for every case after it.
+        The rig is the station's control API, so this asks there, and the answer is the
+        station's own state rather than a reading of the wire.
+
+        None means the rig does not report it. A caller that gets None has to say so and count
+        it: a silent fallback to the connection-wide reading is the defect this replaces.
+        """
+        if self.actions is None:
+            return None
+        try:
+            answer = await self.actions.state()
+        except Exception as exc:  # noqa: BLE001 - a rig that cannot answer says so below
+            self.events.append(f"authorization state: the rig could not be asked: {exc}")
+            return None
+        if not isinstance(answer, dict) or "authorizations" not in answer:
+            return None
+        held = (answer.get("authorizations") or {}).get(f"{evse_id}/{connector_id}")
+        if not isinstance(held, dict):
+            return (None, None)
+        return (held.get("status"), held.get("token"))
 
     @property
     def auth_status(self) -> str | None:

@@ -148,6 +148,11 @@ class SuiteResult:
     #: Restore steps that raised during the run. A run with any of these measured cases
     #: against a starting state it did not put back, so it is reported and fails loudly.
     restore_failures: list[str] = field(default_factory=list)
+    #: Cases that decided whether the connector was authorised from the connection's last
+    #: AuthorizeRequest because the rig would not report the station's own authorization
+    #: state. Their verdicts are real, but they were reached on the weaker reading, so the
+    #: run names them rather than letting a rig without the field look like one with it.
+    authorization_fallbacks: list[str] = field(default_factory=list)
     #: The seed the case order was shuffled with, when the run was randomised. Recorded so a
     #: randomised run can be repeated exactly, and so a reader can see the order was not the
     #: registry's.
@@ -321,6 +326,9 @@ class SuiteResult:
             "by_obligation": self.obligations(),
             "declaration": self.declaration,
             "not_run": self.not_run,
+            # Cases that decided an authorization question from the connection rather than the
+            # station, because the rig does not report the station's own state.
+            "authorization_fallbacks": self.authorization_fallbacks,
             "performance": self.performance(),
             "firmware": self.firmware(),
             "cases": [self._case_dict(case, obligation_map) for case in self.cases],
@@ -485,6 +493,9 @@ class SuiteRunner:
         #: the run reports it rather than looking green.
         self.station_lost = False
         self.restore_failures: list[str] = []
+        #: Cases whose authorization question was answered from the connection's last
+        #: AuthorizeRequest because the rig does not report the station's own state.
+        self.authorization_fallback_cases: list[str] = []
         #: True when the timeout came from an explicit choice rather than the default: a cap
         #: the operator asked for is a cap, even for a case that declares a longer one.
         self.case_timeout_explicit = case_timeout_explicit
@@ -718,7 +729,14 @@ class SuiteRunner:
                             if on_case:
                                 on_case(result)
                             continue
+                    fallbacks_before = getattr(cp, "authorization_fallbacks", 0)
                     result = await self._run_case_on_session(case, csms, cp)
+                    if getattr(cp, "authorization_fallbacks", 0) > fallbacks_before:
+                        # This case decided whether the connector was authorised on the
+                        # connection's last AuthorizeRequest instead of on the station's own
+                        # state, because the rig does not report that state. Named per case so
+                        # the run can say which verdicts were reached on the weaker reading.
+                        self.authorization_fallback_cases.append(case.id)
                     if _station_gone(csms):
                         # A case can be the thing that takes the station away: a Reset, a
                         # reboot, a dropped socket. Wait for it to come back here, so the
@@ -741,6 +759,7 @@ class SuiteRunner:
             mode="external",
             station_lost=self.station_lost,
             restore_failures=list(self.restore_failures),
+            authorization_fallbacks=list(self.authorization_fallback_cases),
             coverage=self._coverage(),
             ocpp_version=self.ocpp_version,
             part6_document=self.part6_document,

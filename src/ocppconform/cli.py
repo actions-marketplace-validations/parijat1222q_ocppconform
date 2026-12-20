@@ -146,6 +146,27 @@ def _report_restore_failures(result) -> int:
     return 4
 
 
+def _report_authorization_fallbacks(result) -> None:
+    """Say which cases decided an authorization question from the connection, not the station.
+
+    A rig that does not report the connector's authorization state leaves the reusable
+    EnergyTransferStarted state unable to see the one fact it is about, so those cases skip. The
+    connection-wide reading it used to fall back on was the defect that hid TC_F_09_CS for a
+    whole round; a skip is the honest answer, and this line says which cases it cost and what a
+    rig has to add to stop costing them.
+    """
+    cases = list(getattr(result, "authorization_fallbacks", None) or [])
+    if not cases:
+        return
+    print("")
+    print(
+        f"authorization: {len(cases)} case(s) skipped because the rig does not report the "
+        "station's own authorization state (GET /state -> authorizations), which is the one fact "
+        "those cases need to know before they can present a token:"
+    )
+    print(f"  {', '.join(cases[:20])}" + (f" ... and {len(cases) - 20} more" if len(cases) > 20 else ""))
+
+
 def _coverage_gap(result) -> list[str]:
     """Charge-point cases of the document this run used that the suite does not implement."""
     coverage = result.coverage or {}
@@ -594,6 +615,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         exit_code = 0 if mandatory_red == 0 else 1
     else:
         exit_code = 0 if red == 0 else 1
+    _report_authorization_fallbacks(result)
     restore_exit = _report_restore_failures(result)
     if restore_exit:
         exit_code = exit_code or restore_exit
