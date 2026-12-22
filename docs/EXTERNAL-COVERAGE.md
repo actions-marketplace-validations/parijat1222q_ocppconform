@@ -6,28 +6,28 @@ is a CSMS and nothing more. A case that reads the station's own state cannot run
 runner turns that into a skip. A skip is not a failure, so a run against a real station can
 be green over cases that never ran.
 
-The hole is a handful of shared reads, not 198 separate cases: most rows below are one
+The hole is a handful of shared reads, not 191 separate cases: most rows below are one
 of a few helpers that every case in a block goes through, and the substitute that answers the
 helper answers them all at once.
 
 The number to read is per edition, because the two editions do not register the same cases: an
-Edition 4 (2.1) external run does not run 220 of its 577 cases, and a 2.0.1 run
-does not run 152 of its 423.
+Edition 4 (2.1) external run does not run 213 of its 577 cases, and a 2.0.1 run
+does not run 149 of its 423.
 
-Each is the same rule counted against the cases that edition registers: 198 cases stop
+Each is the same rule counted against the cases that edition registers: 191 cases stop
 at the station's inside, counted at 4 calls deep from the case body, and a further
 22 stop themselves with a reason of their own before they read anything - a
 fault the suite injects, a precondition it cannot set up - and they are deliberately not rows
 here: the station's privacy is not what stops them, and counting the two together is what makes
-a coverage number unreadable. The two buckets are 220 unique case ids across both
-editions; 68 of those exist only in 2.1 and 0 only in 2.0.1, so the per-edition
+a coverage number unreadable. The two buckets are 213 unique case ids across both
+editions; 64 of those exist only in 2.1 and 0 only in 2.0.1, so the per-edition
 counts do not add up to the union.
 
 | Group | Cases |
 | --- | --- |
 | 1. Wire-derived substitute available | 35 |
 | 2. Partly visible - a decision per case | 79 |
-| 3. Rig action only - an omission, not a limitation | 76 |
+| 3. Rig action only - an omission, not a limitation | 69 |
 | 4. Wire substitute and a rig action together | 3 |
 | error. Errors instead of skipping (a private member raises AttributeError, not StationInternal) | 5 |
 
@@ -180,12 +180,8 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_D_07_CS | Send Local Authorization List - Persistent over reboot | D | `auth` | partly: AuthCtrlr settings are readable with GetVariables; the cache contents are not | 2 |  |
 | TC_D_10_CS | Get Local List Version - Function disabled | D | `auth` | LocalAuthListCtrlr.Enabled, which GetVariables answers | 1 |  |
 | TC_E_01_CS | Start transaction options - PowerPathClosed | E | `close_power_path` | rig action `external.py` does not mirror | 3 |  |
-| TC_E_101_CS | Transactions with fixed cost, energy or time - CSMS calculates costs and CS specifies limit | E | `resume_evse`, `set_transaction_limit`, `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
+| TC_E_101_CS | Transactions with fixed cost, energy or time - CSMS calculates costs and CS specifies limit | E | `set_transaction_limit` | rig action `external.py` does not mirror | 3 | external |
 | TC_E_102_CS | Transactions with fixed cost, energy or time - CSMS and CS both specify limits | E | `set_transaction_limit` | rig action `external.py` does not mirror | 3 | external |
-| TC_E_104_CS | Transactions with fixed cost, energy or time - CSMS calculates costs and specifies limit | E | `resume_evse`, `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
-| TC_E_105_CS | Transactions with fixed cost, energy or time - CSMS specifies time limit | E | `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
-| TC_E_106_CS | Transactions with fixed cost, energy or time - CS specifies energy limit | E | `resume_evse`, `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
-| TC_E_107_CS | Transactions with fixed cost, energy or time - CS specifies time limit | E | `resume_evse`, `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
 | TC_E_108_CS | Transactions with fixed cost, energy or time - CS calculates costs and specifies limit | E | `set_transaction_limit` | rig action `external.py` does not mirror | 3 | external |
 | TC_E_112_CS | Resuming transaction after interruption - TxAllowEnergyTransferResumption is false | E | `power_loss` | rig action `external.py` does not mirror | 3 | external |
 | TC_E_113_CS | Resuming transaction after interruption - TxAllowEnergyTransferResumption is true | E | `power_loss` | rig action `external.py` does not mirror | 3 | external |
@@ -195,10 +191,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_E_11_CS | Start transaction options - DataSigned | E | `sign_data` | rig action `external.py` does not mirror | 3 |  |
 | TC_E_31_CS | Check Transaction status - Ended - with message in queue | E | `online` | the CSMS's own socket state | 1 | external |
 | TC_E_39_CS | Stop transaction options - Deauthorized - timeout | E | `tx_start_points` | rig action `external.py` does not mirror | 3 |  |
-| TC_E_42_CS | Retry sending transaction message when failed - Success before the max retry count | E | `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
 | TC_E_46_CS | End of charging process 15118 | E | `ev_session_stop`, `present_contract_certificate` | rig action `external.py` does not mirror | 3 |  |
-| TC_E_50_CS | Retry sending transaction message when failed - Max retry count reached - CallError | E | `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
-| TC_E_51_CS | Retry sending transaction message when failed - Success before the max retry count - CallError | E | `suspend_evse` | rig action `external.py` does not mirror | 3 | external |
 | TC_G_20_CS | Connector status Notification - Lock Failure | G | `connector_lock_failure` | rig action `external.py` does not mirror | 3 |  |
 | TC_H_03_CS | Reserve a specific EVSE - Occupied - EVSE Reserved | H | `reservations` | partly: the run's own reservations are known; the station's table is not | 2 |  |
 | TC_H_09_CS | Reserve an unspecified EVSE - Occupied - EVSE Reserved | H | `reserved` | partly: the run's own reservations are known; the station's table is not | 2 |  |

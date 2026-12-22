@@ -716,6 +716,16 @@ class ExternalChargePoint:
         rig = self._rig("starting energy transfer on the charge point")
         await rig.start_energy_transfer(evse_id or 1, connector_id or 1)
 
+    async def suspend_evse(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        """The EVSE stops delivering power, the way the EV or the grid would stop it."""
+        rig = self._rig("suspending power on the charge point")
+        await rig.suspend_charging(evse_id or 1, connector_id or 1)
+
+    async def resume_evse(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
+        """The EVSE delivers power again."""
+        rig = self._rig("resuming power on the charge point")
+        await rig.resume_charging(evse_id or 1, connector_id or 1)
+
     async def connector_authorization(
         self, evse_id: int, connector_id: int
     ) -> tuple[str | None, str | None] | None:
