@@ -8,3 +8,4 @@ build/
 *.egg-info/
 reports/
 site/
+.suite-chunks.json

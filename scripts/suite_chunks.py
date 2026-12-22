@@ -25,14 +25,35 @@ without running it, which is what the count in the CI log is measured over.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
+import time
 import unittest
 
 #: What the suite job in .github/workflows/ci.yml runs, split into its parts.
 START_DIR = "tests"
 PATTERN = "test_*.py"
-DEFAULT_CHUNKS = 12
+DEFAULT_CHUNKS = 20
+
+#: Modules that hold a sweep: one test that runs every case of a protocol, which takes a
+#: minute or more on its own. Balancing by test count cannot see that, so each of these gets
+#: a chunk to itself and the rest are balanced around them.
+SLOW_MODULES = (
+    "test_16",
+    "test_21",
+    # The false-pass modules run whole cases with a fault injected, so one test is minutes of
+    # real waiting. Measured: test_case_false_pass_c alone exceeds a two-minute call.
+    "test_case_false_pass_c",
+    "test_case_false_pass_g",
+    "test_case_false_pass_harness",
+    "test_case_false_pass_other",
+)
+
+#: Where a run records how long each test took, so the next run can balance by time rather
+#: than by count. A test that waits on a timeout is a second of count and a minute of clock,
+#: and balancing by count is what left the first chunks unable to finish in one call.
+CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".suite-chunks.json")
 
 
 def _prepare_path() -> None:
@@ -46,6 +67,41 @@ def _prepare_path() -> None:
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if root not in sys.path:
         sys.path.insert(0, root)
+
+
+class _TimedResult(unittest.TextTestResult):
+    """A result that also records how long each test took."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.durations: dict[str, float] = {}
+        self._started: dict[str, float] = {}
+
+    def startTest(self, test: unittest.TestCase) -> None:  # noqa: N802 - unittest's name
+        self._started[test.id()] = time.perf_counter()
+        super().startTest(test)
+
+    def stopTest(self, test: unittest.TestCase) -> None:  # noqa: N802 - unittest's name
+        started = self._started.pop(test.id(), None)
+        if started is not None:
+            self.durations[test.id()] = time.perf_counter() - started
+        super().stopTest(test)
+
+
+def _load_cache() -> dict[str, float]:
+    try:
+        with open(CACHE, encoding="utf-8") as handle:
+            return {str(k): float(v) for k, v in json.load(handle).items()}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_cache(durations: dict[str, float]) -> None:
+    try:
+        with open(CACHE, "w", encoding="utf-8") as handle:
+            json.dump(durations, handle, indent=0, sort_keys=True)
+    except OSError:
+        pass
 
 
 def discover() -> unittest.TestSuite:
@@ -77,31 +133,47 @@ def by_module() -> list[tuple[str, list[unittest.TestCase]]]:
 
 
 def plan(chunks: int) -> list[list[tuple[str, list[unittest.TestCase]]]]:
-    """Split the modules into ``chunks`` groups, balanced by test count, order kept.
+    """Split the suite into ``chunks`` groups, balanced by test count, order kept.
 
     Modules stay whole: a chunk that ran half a module would report a failure without the
-    tests that share its fixtures.
+    tests that share its fixtures. A module in SLOW_MODULES gets a chunk to itself, because
+    one test in it runs every case of a protocol and no amount of balancing by count can make
+    that fit a capped shell call alongside anything else.
     """
     groups = by_module()
-    total = sum(len(tests) for _name, tests in groups)
-    target = total / chunks if chunks else total
-    buckets: list[list[tuple[str, list[unittest.TestCase]]]] = [[] for _ in range(chunks)]
-    counts = [0] * chunks
+    durations = _load_cache()
+    slow_names = {name.split(".")[0] for name in dict(groups)} & set(SLOW_MODULES)
+    slow = [group for group in groups if group[0].split(".")[0] in slow_names]
+    fast = [group for group in groups if group[0].split(".")[0] not in slow_names]
+    # One chunk per slow module, and the rest shared between what is left.
+    slow_chunks = len(slow_names)
+    room = max(chunks - slow_chunks, 1)
+
+    def weight(tests: list[unittest.TestCase]) -> float:
+        """Seconds the group is expected to take, from the cache; its size when unknown."""
+        measured = [durations[t.id()] for t in tests if t.id() in durations]
+        if len(measured) >= max(1, len(tests) // 2):
+            return sum(measured)
+        return float(len(tests))
+
+    target = sum(weight(tests) for _name, tests in fast) / room if fast else 0
+    buckets: list[list[tuple[str, list[unittest.TestCase]]]] = [[] for _ in range(room)]
+    counts = [0] * room
     index = 0
-    for group in groups:
-        name, tests = group
-        # Fill the current bucket until it reaches the target, then move on, so the chunks
-        # come out in discovery order with roughly the same number of tests each.
-        while index < chunks - 1 and counts[index] >= target and buckets[index]:
+    for group in fast:
+        _name, tests = group
+        while index < room - 1 and counts[index] >= target and buckets[index]:
             index += 1
         buckets[index].append(group)
-        counts[index] += len(tests)
+        counts[index] += weight(tests)
+    for name in sorted(slow_names):
+        buckets.append([group for group in slow if group[0].split(".")[0] == name])
     return buckets
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--chunks", type=int, default=DEFAULT_CHUNKS, help="how many chunks (default 12)")
+    parser.add_argument("--chunks", type=int, default=DEFAULT_CHUNKS, help="how many chunks (default 20)")
     parser.add_argument("--run", type=int, metavar="N", help="run chunk N (1-based)")
     parser.add_argument("--list", action="store_true", help="list the chunks and their counts")
     parser.add_argument("--total", action="store_true", help="print the suite's test count")
@@ -162,7 +234,11 @@ def main(argv: list[str] | None = None) -> int:
         file=sys.stderr,
     )
     suite = unittest.TestSuite(tests)
-    result = unittest.TextTestRunner(verbosity=2 if args.verbose else 1).run(suite)
+    runner = unittest.TextTestRunner(verbosity=2 if args.verbose else 1, resultclass=_TimedResult)
+    result = runner.run(suite)
+    known = _load_cache()
+    known.update(getattr(result, "durations", {}))
+    _save_cache(known)
     return 0 if result.wasSuccessful() else 1
 
 
