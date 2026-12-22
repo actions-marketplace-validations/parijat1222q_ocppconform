@@ -171,9 +171,9 @@ async def _operative(ctx: CaseContext, *, evse: dict | None, label: str) -> int:
     "TC_G_03_CS", "Table 161", "Change Availability EVSE - Operative to inoperative",
     "Making an EVSE inoperative reports every connector of that EVSE Unavailable.",
     "G03.FR.01, G03.FR.02, G03.FR.04, G03.FR.06",
-    ("ChangeAvailabilityResponse status is Accepted", "every connector of that EVSE reports Unavailable"),
+    ("ChangeAvailabilityResponse status is Accepted", "every connector of that EVSE ends Unavailable"),
     _fault("TC_G_03_CS", "evse_inoperative_not_reported", "Leaves the connectors of the EVSE Available.",
-           "every connector of that EVSE reports Unavailable"),
+           "every connector of that EVSE ends Unavailable"),
     configure=_two_connectors,
 )
 async def tc_g_03_cs(ctx: CaseContext) -> None:
@@ -219,9 +219,9 @@ async def tc_g_04_cs(ctx: CaseContext) -> None:
     "TC_G_05_CS", "Table 163", "Change Availability Charging Station - Operative to inoperative",
     "Making the whole station inoperative reports every connector Unavailable.",
     "G04.FR.01, G04.FR.02, G04.FR.03, G04.FR.05, G04.FR.07",
-    ("ChangeAvailabilityResponse status is Accepted", "every connector reports Unavailable"),
+    ("ChangeAvailabilityResponse status is Accepted", "every connector ends Unavailable"),
     _fault("TC_G_05_CS", "station_inoperative_not_reported", "Leaves connectors Available after the station was made inoperative.",
-           "every connector reports Unavailable"),
+           "every connector ends Unavailable"),
     configure=_two_connectors,
 )
 async def tc_g_05_cs(ctx: CaseContext) -> None:
