@@ -47,6 +47,7 @@ SIGNATURE_ALGORITHMS: dict[str, tuple[str, str, str]] = {
     "1.2.840.113549.1.1.12": ("RSA PKCS#1 v1.5 with SHA-384", "rsa", "sha384"),
     "1.2.840.113549.1.1.13": ("RSA PKCS#1 v1.5 with SHA-512", "rsa", "sha512"),
     "1.2.840.10045.4.3.2": ("ECDSA P-256 with SHA-256", "ecdsa", "sha256"),
+    "1.2.840.10045.4.3.3": ("ECDSA P-384 with SHA-384", "ecdsa", "sha384"),
 }
 
 #: The DER DigestInfo prefix each hash needs inside an RSA PKCS#1 v1.5 signature
@@ -492,6 +493,19 @@ _P256 = {
 }
 
 
+#: NIST P-384, the curve OCPP's certificate profile names for a 384-bit key.
+_P384 = {
+    "p": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFF0000000000000000FFFFFFFF,
+    "a": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFF0000000000000000FFFFFFFC,
+    "b": 0xB3312FA7E23EE7E4988E056BE3F82D19181D9C6EFE8141120314088F5013875AC656398D8A2ED19D2A85C8EDD3EC2AEF,
+    "n": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973,
+    "g": (
+        0xAA87CA22BE8B05378EB1C71EF320AD746E1D3B628BA79B9859F741E082542A385502F25DBF55296C3A545E3872760AB7,
+        0x3617DE4A96262C6F5D9E98BF9292DC29F8F41DBD289A147CE9DA3113B5F0B8C00A60B1CE1D7E819D7A431D7C90EA0E5F,
+    ),
+}
+
+
 def _point_add(first, second, prime: int, a: int):
     """Affine point addition on y^2 = x^3 + ax + b over GF(prime)."""
     if first is None:
@@ -643,16 +657,78 @@ def _rsa_pss_verify(
     return True, ""
 
 
-def _ecdsa_p256_verify(
-    point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
+def _strict_tlv(data: bytes, offset: int) -> tuple[int, int, int]:
+    """A TLV that is DER, not merely something a lenient reader accepts.
+
+    Wycheproof's invalid vectors are mostly encodings a permissive parser takes: a length
+    written in one byte too many, a SEQUENCE tag changed to something else, padding after
+    the values. DER forbids all of them (X.690 10.1, 8.1.2), and a verifier that accepts a
+    non-DER signature accepts a signature no other implementation would have produced.
+    """
+    if offset + 2 > len(data):
+        raise X509Error("truncated DER")
+    tag = data[offset]
+    first = data[offset + 1]
+    index = offset + 2
+    if first < 0x80:
+        length = first
+    else:
+        count = first & 0x7F
+        if count == 0:
+            raise X509Error("indefinite lengths are not DER")
+        if index + count > len(data):
+            raise X509Error("truncated DER length")
+        raw = data[index : index + count]
+        if raw[0] == 0:
+            raise X509Error("a DER length is not padded with leading zeros")
+        length = int.from_bytes(raw, "big")
+        if length < 0x80:
+            raise X509Error("a DER length that fits in the short form must use it")
+        index += count
+    end = index + length
+    if end > len(data):
+        raise X509Error("truncated DER value")
+    return tag, index, end
+
+
+def _ecdsa_signature_parts(signature: bytes) -> tuple[int, int]:
+    """(r, s) from a DER ECDSA signature, rejecting anything that is not DER."""
+    tag, start, end = _strict_tlv(signature, 0)
+    if tag != 0x30:
+        raise X509Error("an ECDSA signature is a DER SEQUENCE")
+    if end != len(signature):
+        raise X509Error("the ECDSA signature carries data after its SEQUENCE")
+    values: list[int] = []
+    offset = start
+    while offset < end:
+        inner_tag, inner_start, inner_end = _strict_tlv(signature, offset)
+        if inner_tag != 0x02:
+            raise X509Error("an ECDSA signature holds two DER INTEGERs")
+        raw = signature[inner_start:inner_end]
+        if not raw:
+            raise X509Error("an ECDSA signature integer is empty")
+        if raw[0] & 0x80:
+            raise X509Error("an ECDSA signature integer is negative")
+        if len(raw) > 1 and raw[0] == 0x00 and raw[1] < 0x80:
+            raise X509Error("an ECDSA signature integer is not minimally encoded")
+        values.append(int.from_bytes(raw, "big"))
+        offset = inner_end
+    if len(values) != 2:
+        raise X509Error("an ECDSA signature holds exactly two integers")
+    return values[0], values[1]
+
+
+def _ecdsa_verify(
+    point: tuple[int, int],
+    message: bytes,
+    signature: bytes,
+    hash_name: str,
+    curve: dict = _P256,
 ) -> tuple[bool, str]:
-    """ECDSA verification over P-256 (SEC 1 section 4.1.4)."""
-    prime, a, order, generator = _P256["p"], _P256["a"], _P256["n"], _P256["g"]
+    """ECDSA verification over a short Weierstrass curve (SEC 1 section 4.1.4)."""
+    prime, a, order, generator = curve["p"], curve["a"], curve["n"], curve["g"]
     try:
-        tag, start, end = _tlv(signature, 0)
-        parts = list(_children(signature, start, end))
-        r = _der_int(signature[parts[0][1] : parts[0][2]])
-        s = _der_int(signature[parts[1][1] : parts[1][2]])
+        r, s = _ecdsa_signature_parts(signature)
     except (X509Error, IndexError):
         return False, "the ECDSA signature is not a DER SEQUENCE of two integers"
     if not (1 <= r < order and 1 <= s < order):
@@ -672,6 +748,20 @@ def _ecdsa_p256_verify(
     if total[0] % order != r:
         return False, "the ECDSA signature does not match the certificate"
     return True, ""
+
+
+def _ecdsa_p256_verify(
+    point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
+) -> tuple[bool, str]:
+    """ECDSA verification over P-256 (SEC 1 section 4.1.4)."""
+    return _ecdsa_verify(point, message, signature, hash_name, _P256)
+
+
+def _ecdsa_p384_verify(
+    point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
+) -> tuple[bool, str]:
+    """ECDSA verification over P-384 (SEC 1 section 4.1.4)."""
+    return _ecdsa_verify(point, message, signature, hash_name, _P384)
 
 
 def _signature_reason(child: Certificate, issuer: Certificate) -> str:
@@ -723,12 +813,17 @@ def _signature_reason(child: Certificate, issuer: Certificate) -> str:
             curve, point = _ec_public_point(issuer.spki)
         except X509Error as exc:
             return f"the public key of {issuer.common_name!r} cannot be read: {exc}"
-        if curve != OID_EC_P256:
+        curves = {
+            OID_EC_P256: (_P256, _ecdsa_p256_verify),
+            OID_EC_P384: (_P384, _ecdsa_p384_verify),
+        }
+        chosen = curves.get(curve)
+        if chosen is None:
             return (
                 f"{child.common_name!r} is signed with {name} on curve "
                 f"{curve or 'unknown'}, which this suite cannot verify"
             )
-        ok, why = _ecdsa_p256_verify(point, child.tbs, child.signature, hash_name)
+        ok, why = chosen[1](point, child.tbs, child.signature, hash_name)
     if ok:
         return ""
     detail = f": {why}" if why else ""
