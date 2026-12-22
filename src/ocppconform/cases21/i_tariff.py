@@ -1849,7 +1849,9 @@ async def tc_i_120_cs_21(ctx: CaseContext) -> None:
     ctx.check(
         "TC_I_120: the running report carries the usage of the session",
         all(key in usage for key in ("energy", "chargingTime", "idleTime"))
-        and abs(float(usage.get("reservationTime") or 0.0) - 0.5) <= 0.1
+        # CostDetailsType.totalUsage.reservationTime is a whole number of minutes, and the
+        # cost assertion above is the price of one minute: the report carries 1, not 0.5.
+        and int(usage.get("reservationTime") or 0) == 1
         and "chargingPeriods" not in reports[0],
         f"totalUsage={usage}",
     )

@@ -2435,7 +2435,9 @@ class ReferenceChargePoint:
             },
         }
         if (tariff.get("reservationTime") or {}).get("prices"):
-            details["totalUsage"]["reservationTime"] = round(state.get("reservation_minutes", 0.0), 2)
+            # CostDetailsType.totalUsage.reservationTime is an integer number of minutes; a
+            # float there is a schema violation the per-frame sweep found on TC_I_120_CS.
+            details["totalUsage"]["reservationTime"] = int(round(state.get("reservation_minutes", 0.0)))
         if final:
             periods = []
             for period in state.get("periods") or []:
