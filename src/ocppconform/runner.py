@@ -786,7 +786,9 @@ class SuiteRunner:
             ("local authorization list", cp.restore_local_list),
             ("charging profiles", cp.restore_charging_profiles),
             ("transactions", cp.restore_transactions),
+            ("connector locks", cp.restore_locks),
             ("registration", cp.restore_registration),
+            ("network profile", cp.restore_network_profile),
             ("connector reset", cp.reset_connectors),
             ("connectors", cp.restore_connectors),
         ]

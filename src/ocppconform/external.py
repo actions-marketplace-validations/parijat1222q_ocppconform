@@ -16,6 +16,7 @@ from . import rpc
 from .cp import ChargePointConfig
 from .csms import MockCSMS
 from .device_model import DeviceModel
+from .netprofile import RESERVED_SLOT
 from .trace import FrameRecord
 
 #: How long the suite asks a station's EV connection timer to be, and how much slack it
@@ -1379,6 +1380,73 @@ class ExternalChargePoint:
             if isinstance(profile_id, int) and profile_id not in ids:
                 ids.append(profile_id)
         return ids
+
+    async def restore_locks(self) -> None:
+        """Unlock every connector a case may have left locked, between cases.
+
+        A plug-retention case, a remote-unlock case or a fault that keeps a connector held
+        can leave a lock behind, and the next case then meets a connector that will not take
+        a cable - a failure it did not cause, on a station that is behaving. The station's
+        lock is not readable over OCPP, so the CSMS asks for an unlock on every connector it
+        is configured with. Unlocked, UnknownConnector and NotSupported are answers that
+        leave nothing to do; anything else is recorded rather than failing the run.
+        """
+        for evse_id, connector_id in list(self.cfg.connectors or []):
+            try:
+                response = await self.csms.call(
+                    "UnlockConnector",
+                    {"evseId": int(evse_id), "connectorId": int(connector_id)},
+                    timeout=5,
+                )
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                self.errors.append(f"connector lock restore: {type(exc).__name__}: {exc}")
+                continue
+            status = (response or {}).get("status")
+            if status not in (None, "Unlocked", "UnknownConnector", "NotSupported"):
+                self.errors.append(
+                    f"connector lock restore: the station answered {status} to UnlockConnector "
+                    f"for EVSE {evse_id} connector {connector_id}"
+                )
+
+    async def restore_network_profile(self) -> None:
+        """Point the suite's own network slot back at the CSMS the station is talking to.
+
+        Neither edition has a message that reads a slot back, so what the slot held before
+        the run cannot be put back - that is why the suite writes only one reserved slot and
+        nothing else (see :mod:`ocppconform.netprofile`). What a restore can still do is
+        undo the case that failed before its own cleanup: a slot left pointing at a listener
+        that stopped answering is a dead failover, and the reserved slot is written back to
+        the live CSMS, which is the end state the cases themselves leave.
+        """
+        base = str(getattr(self.csms, "url", None) or "").rstrip("/")
+        if not base:
+            # A harness CSMS that answers messages without listening has no URL to write.
+            return
+        try:
+            response = await self.csms.call(
+                "SetNetworkProfile",
+                {
+                    "configurationSlot": RESERVED_SLOT,
+                    "connectionData": {
+                        "ocppTransport": "JSON",
+                        "messageTimeout": 30,
+                        "ocppCsmsUrl": f"{base}/{self.cfg.identity}",
+                        "securityProfile": int(self.cfg.security_profile),
+                        "ocppInterface": "Wired0",
+                        "ocppVersion": "OCPP20",
+                    },
+                },
+                timeout=5,
+            )
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            self.errors.append(f"network profile restore: {type(exc).__name__}: {exc}")
+            return
+        status = (response or {}).get("status")
+        if status not in (None, "Accepted", "NotSupported"):
+            self.errors.append(
+                f"network profile restore: the station answered {status} to SetNetworkProfile "
+                f"for the reserved slot {RESERVED_SLOT}"
+            )
 
     async def restore_transactions(self, timeout: float = 10.0) -> None:
         """End a transaction an earlier case left running, the way a lab clears the unit.

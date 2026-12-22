@@ -40,8 +40,10 @@ class FakeCSMS:
             self._asked += 1
             chains = self.start_chains if self._asked == 1 else self.chains
             return {"certificateHashDataChain": chains}
-        if action in ("DeleteCertificate", "ClearChargingProfile"):
+        if action in ("DeleteCertificate", "ClearChargingProfile", "SetNetworkProfile"):
             return {"status": "Accepted"}
+        if action == "UnlockConnector":
+            return {"status": "Unlocked"}
         raise AssertionError(f"unexpected call {action}")
 
 
@@ -102,6 +104,52 @@ class ChargingProfileRestoreTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LockAndProfileRestoreTest(unittest.IsolatedAsyncioTestCase):
+    """The two states the CSMS cannot read back, and what the restore does about them."""
+
+    async def test_every_configured_connector_is_unlocked(self) -> None:
+        csms = FakeCSMS()
+        cp = station(csms)
+        await cp.restore_locks()
+        asked = [payload for action, payload in csms.sent if action == "UnlockConnector"]
+        self.assertEqual(
+            asked,
+            [{"evseId": 1, "connectorId": 1}, {"evseId": 1, "connectorId": 2}],
+            "a connector left locked by an earlier case is what the next case trips over",
+        )
+        self.assertEqual(cp.errors, [])
+
+    async def test_a_station_that_holds_the_connector_is_recorded(self) -> None:
+        csms = FakeCSMS()
+
+        async def hold(action, payload, timeout=None):
+            csms.sent.append((action, payload))
+            return {"status": "OngoingAuthorizedTransaction"}
+
+        csms.call = hold  # type: ignore[assignment]
+        cp = station(csms)
+        await cp.restore_locks()
+        self.assertEqual(len(cp.errors), 2)
+        self.assertIn("OngoingAuthorizedTransaction", cp.errors[0])
+
+    async def test_the_reserved_slot_is_pointed_at_the_live_csms(self) -> None:
+        csms = FakeCSMS()
+        csms.url = "ws://127.0.0.1:9000"
+        cp = station(csms)
+        await cp.restore_network_profile()
+        written = [payload for action, payload in csms.sent if action == "SetNetworkProfile"]
+        self.assertEqual(len(written), 1)
+        self.assertEqual(written[0]["configurationSlot"], 20)
+        self.assertEqual(written[0]["connectionData"]["ocppCsmsUrl"], "ws://127.0.0.1:9000/CP001")
+        self.assertEqual(cp.errors, [])
+
+    async def test_a_csms_that_does_not_listen_writes_nothing(self) -> None:
+        csms = FakeCSMS()
+        cp = station(csms)
+        await cp.restore_network_profile()
+        self.assertEqual([a for a, _ in csms.sent if a == "SetNetworkProfile"], [])
 
 
 class RestoreFailureTest(unittest.TestCase):
