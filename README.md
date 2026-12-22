@@ -781,10 +781,22 @@ Please do not paste text from the OCA test-case document into the repository: ca
 and table numbers are references, the descriptions and assertions here are written for
 this project.
 
-Two notes for a local run. The unit tests take about two and a half minutes, longer than
-some tooling allows one command to run: `python3 -m unittest discover -s tests -q` works
-from a shell, and splitting `tests/test_*.py` into two halves works where a command is
-capped. Seven 2.1 cases watch minutes of real clock time and declare timeouts of 180 to
+Two notes for a local run. The unit tests take about five to twelve minutes, longer than
+some tooling allows one command to run. `python3 -m unittest discover -s tests -q` is the
+whole thing, and `scripts/suite_chunks.py` runs the same suite in pieces small enough for a
+capped shell:
+
+    python3 scripts/suite_chunks.py --list        # what each chunk covers, and the counts
+    python3 scripts/suite_chunks.py --run 3       # run chunk 3 of 12
+    python3 scripts/suite_chunks.py --module test_21   # one module, still under the CI's
+                                                       # own discovery and import root
+
+The chunker matters more than it looks. `python -m unittest tests.test_16` is not the same
+test environment as `python -m unittest discover -s tests`: the first puts the repository
+root on `sys.path` and the second puts `tests/` there, so a test module that imports a
+helper beside it resolves under one and not the other. That difference kept the 1.6 sweeps
+red for two dispatch runs while the suite job stayed green. Run the CI's command, or this
+script, and not a module path. Seven 2.1 cases watch minutes of real clock time and declare timeouts of 180 to
 240 seconds, so a full 2.1 run needs a budget above four minutes; CI runs those seven one
 at a time in its slow sweep for exactly that reason.
 
