@@ -153,5 +153,60 @@ class CsmsViolationTest(unittest.TestCase):
         self.assertEqual(violations[0]["identity"], "CP001")
 
 
+class TwoOneMessageTypesTest(unittest.TestCase):
+    """The two message types OCPP 2.1 Part 4 section 4.1.3 adds.
+
+    A 2.1 station may answer a CALLRESULT with CALLRESULTERROR (type 5) and may send a
+    one-way SEND (type 6). The suite's frame layer knew only 2, 3 and 4, so a conformant
+    2.1 station using either one was read as a protocol error and the connection dropped.
+    """
+
+    def test_a_send_frame_is_read_and_never_answered(self) -> None:
+        async def main() -> tuple[rpc.RpcPeer, _FakeSocket]:
+            socket = _FakeSocket()
+            peer = rpc.RpcPeer(socket, name="test", call_timeout=0.2)
+            peer.start()
+            try:
+                await socket.inbox.put(
+                    json.dumps([6, "send-1", "NotifyPeriodicEventStream", {"id": 3}])
+                )
+                await _wait_for(lambda: bool(peer.sent), "the SEND to be recorded")
+                await asyncio.sleep(0.1)
+                return peer, socket
+            finally:
+                await peer.close()
+
+        peer, socket = asyncio.run(main())
+        self.assertEqual([], peer.violations, "a SEND is not a protocol violation")
+        self.assertEqual("NotifyPeriodicEventStream", peer.sent[0].action)
+        self.assertEqual({"id": 3}, peer.sent[0].payload)
+        self.assertEqual([], socket.sent, "a SEND is never answered")
+
+    def test_a_call_result_error_is_read_and_not_an_unsolicited_answer(self) -> None:
+        async def main() -> rpc.RpcPeer:
+            socket = _FakeSocket()
+            peer = rpc.RpcPeer(socket, name="test", call_timeout=0.2)
+            peer.start()
+            try:
+                await socket.inbox.put(
+                    json.dumps([5, "result-1", "NotSupported", "cannot read it", {}])
+                )
+                await _wait_for(lambda: bool(peer.result_errors), "the CALLRESULTERROR to be recorded")
+                return peer
+            finally:
+                await peer.close()
+
+        peer = asyncio.run(main())
+        self.assertEqual([], peer.violations)
+        self.assertEqual("NotSupported", peer.result_errors[0].code)
+        self.assertEqual("cannot read it", peer.result_errors[0].description)
+
+    def test_a_send_round_trips_through_encode_and_decode(self) -> None:
+        frame = rpc.Send("id-1", "NotifyPeriodicEventStream", {"id": 3})
+        self.assertEqual(frame, rpc.decode(rpc.encode(frame)))
+        error = rpc.CallResultError("id-2", "NotSupported", "no", {})
+        self.assertEqual(error, rpc.decode(rpc.encode(error)))
+
+
 if __name__ == "__main__":
     unittest.main()
