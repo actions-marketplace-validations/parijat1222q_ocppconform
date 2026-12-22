@@ -261,9 +261,12 @@ fault bends.
   EV suspending energy transfer, a firmware install and a reboot are all driven by
   the reference station's own state machine. Cases that would need hardware to
   behave differently are not written.
-- **Signed meter values are structural.** The reference station holds no signing
-  key: it emits a `signedMeterValue` block with the right shape and a placeholder
-  payload. Cases assert the structure, never a signature.
+- **Signed meter values are verified as OCMF records, within limits.** The reference
+  station signs a real OCMF record with the fixed test key in `ocmf_station`, and the
+  cases verify the signature over the payload bytes as transmitted against the public key
+  in the message. `ocmf.py` is checked against the published OCMF conformance suite in
+  `tests/fixtures/ocmf`; it implements P-256/SHA-256 and reports every other curve as
+  unverified. Pagination continuity and the out-of-band key register are not checked.
 - **Certificates are fixtures, not a PKI.** The PEM files in
   `src/ocppconform/certs` are generated test certificates. `x509.verify_chain`
   checks structure, validity window, CA flag and host name, and verifies every

@@ -733,9 +733,17 @@ others, stated with what was actually done.
 - **The reference charge point is not a product.** It implements the behaviour the
   cases need. Passing against it shows the cases work, not that any real station
   conforms.
-- **Signed meter values are structural.** The reference station emits a
-  `signedMeterValue` block with the right shape but no real signature: it holds no
-  signing key. Cases assert the structure, and the suite says so.
+- **Signed meter values are verified as OCMF records, with limits.** The reference
+  station signs a real OCMF record with a fixed test key, and the cases verify the
+  signature over the payload bytes exactly as transmitted, against the public key the
+  message carries. The verifier is checked against the published OCMF conformance suite
+  (`tests/fixtures/ocmf`, 150 of the 156 cases that carry a verdict; the other six are on
+  curves it does not implement and are reported as unverified, never as passing). It
+  implements ECDSA over P-256 with SHA-256, the curve OCPP's certificate profile names.
+  Two things it does not check: pagination continuity across records, and whether the
+  public key in the message really belongs to the station - the out-of-band key register
+  is the CSMS's business, so the cases prove the record is signed and self-consistent,
+  not that the station owns the key.
 - **Certificate chains are verified, signatures included, but only for the algorithms
   implemented here.** A chain is checked for structure, validity window, CA flag and
   host name, and every signature in it is verified: RSA PKCS#1 v1.5 with SHA-1,

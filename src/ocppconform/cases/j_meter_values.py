@@ -335,11 +335,11 @@ async def tc_j_04_cs(ctx: CaseContext) -> None:
         for value in meter.get("sampledValue") or []
         if value.get("signedMeterValue")
     ]
-    ctx.check(
-        "the sampled values carry a signedMeterValue block",
-        bool(signed) and all(key in signed[0]["signedMeterValue"] for key in ("encodingMethod", "publicKey", "signedMeterData", "signingMethod")),
-        f"signed={signed[0] if signed else None}",
-    )
+    ctx.check("the sampled values carry a signedMeterValue block", bool(signed), f"signed={len(signed)}")
+    for index, value in enumerate(signed, start=1):
+        common.check_signed_meter_value(
+            ctx, value, f"signed value {index} is an OCMF record whose signature holds"
+        )
     _check_measurands(ctx, "J04", event, "AlignedDataCtrlr", "TxEndedMeasurands")
     if ctx.part6_edition >= 4:
         # Edition 4's added post-scenario rule for this case, the same one TC_J_09_CS carries.
@@ -537,8 +537,8 @@ async def tc_j_11_cs(ctx: CaseContext) -> None:
         for value in meter.get("sampledValue") or []
         if value.get("signedMeterValue")
     ]
-    ctx.check(
-        "the sampled values carry a signedMeterValue block",
-        bool(signed) and all(key in signed[0]["signedMeterValue"] for key in ("encodingMethod", "publicKey", "signedMeterData", "signingMethod")),
-        f"signed={signed[0] if signed else None}",
-    )
+    ctx.check("the sampled values carry a signedMeterValue block", bool(signed), f"signed={len(signed)}")
+    for index, value in enumerate(signed, start=1):
+        common.check_signed_meter_value(
+            ctx, value, f"signed value {index} is an OCMF record whose signature holds"
+        )
