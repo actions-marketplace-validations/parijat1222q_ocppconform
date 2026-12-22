@@ -462,6 +462,11 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
                 "run.out": args.out,
                 "run.case_timeout": args.case_timeout,
                 "run.concurrency": args.concurrency,
+                # A pipeline that points the run at a station has to reach that station: without
+                # these two the config's run.external_url was loaded and then never read, and the
+                # job went green off the reference simulator without touching the real one.
+                "run.external_url": getattr(args, "external", None),
+                "run.external_wait": getattr(args, "wait", None),
             },
         )
     )
@@ -542,6 +547,10 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         from . import runner21
 
         runner = runner21.SuiteRunner21(
+            # The station and CSMS the config describes, as `run` passes them: a 2.1 ci run
+            # that dropped them tested a station nobody configured.
+            cp_config=runner21.station_config(cfg),
+            csms_config=runner21.csms_config(cfg),
             faults=faults,
             case_timeout=cfg.get("run", "case_timeout"),
             case_timeout_explicit=getattr(args, "case_timeout", None) is not None,
@@ -560,7 +569,20 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
             part6_edition=edition,
         )
     concurrency = cfg.get("run", "concurrency")
-    if concurrency > 1:
+    external_url = cfg.get("run", "external_url")
+    if external_url:
+        # A real station dials in; there is no station to run in parallel with it.
+        try:
+            result = await runner.run_external(
+                selected, external_url, connect_timeout=cfg.get("run", "external_wait")
+            )
+        except RuntimeError as exc:
+            # A pipeline needs a red line it can read, not a traceback: the station it was
+            # pointed at never arrived, and that is a failed job rather than a crash.
+            print(f"error: {exc}", file=sys.stderr)
+            print("result: red")
+            return 1
+    elif concurrency > 1:
         result = await runner.run_parallel(selected, concurrency)
     else:
         result = await runner.run(selected)
@@ -1175,6 +1197,10 @@ def build_parser() -> argparse.ArgumentParser:
     ci_parser.add_argument("--junit", default=None, metavar="PATH", help="JUnit XML path (default: <out>/junit.xml)")
     ci_parser.add_argument("--case-timeout", type=float, default=None)
     ci_parser.add_argument("--concurrency", type=int, default=None)
+    ci_parser.add_argument("--external", metavar="URL", default=None,
+                           help="run against a charge point that dials in, e.g. ws://0.0.0.0:9000/CP001")
+    ci_parser.add_argument("--wait", type=float, default=None,
+                           help="seconds to wait for the external charge point to connect")
     ci_parser.add_argument("--baseline", default=None, metavar="PATH", help="compare against an earlier suite.json")
     ci_parser.add_argument("--fail-on-regression", action="store_true",
                            help="exit 2 when the baseline comparison finds a regression")
