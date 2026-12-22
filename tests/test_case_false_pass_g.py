@@ -13,7 +13,10 @@ import unittest
 
 from ocppconform.cp import ReferenceChargePoint
 
-from case_false_pass_support import run_with
+try:  # `discover -s tests` puts tests/ on sys.path; `-m unittest tests.x` does not
+    from case_false_pass_support import run_with
+except ImportError:
+    from tests.case_false_pass_support import run_with
 
 
 class SilentStatusStation(ReferenceChargePoint):
