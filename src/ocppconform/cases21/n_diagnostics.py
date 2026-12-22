@@ -477,7 +477,9 @@ async def tc_n_109_cs_21(ctx: CaseContext) -> None:
     ctx.check(
         "TC_N_109: the stream messages carry the stream the station opened",
         all(
-            ((frame.payload or {}).get("data") or [{}])[0].get("id") == stream_id
+            # NotifyPeriodicEventStreamType names the stream at the top of the message;
+            # the elements under data are only t and v.
+            (frame.payload or {}).get("id") == stream_id
             for frame in ctx.cp_calls("NotifyPeriodicEventStream")
         ),
         f"stream id={stream_id}",

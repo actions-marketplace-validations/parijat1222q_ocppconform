@@ -598,7 +598,7 @@ async def tc_c_123_cs_21(ctx: CaseContext) -> None:
     )
     ctx.check_equal("TC_C_123: the default tariff is accepted", answer.get("status"), "Accepted")
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 50.0, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 50.0}})
     await common.ev_connected_pre_session(ctx)
     started = await ctx.csms.call(
         "RequestStartTransaction",
@@ -679,7 +679,7 @@ async def tc_c_124_cs_21(ctx: CaseContext) -> None:
         },
     )
     ctx.csms.set_default("Authorize", {"idTokenInfo": {"status": "Accepted"}})
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 50.0, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 50.0}})
     await common.ev_connected_pre_session(ctx)
     await ctx.csms.call(
         "RequestStartTransaction",
@@ -1103,7 +1103,7 @@ async def tc_e_107_cs_21(ctx: CaseContext) -> None:
     await common.ev_connected_pre_session(ctx)
     await common.energy_transfer_started(ctx)
     # The CSMS answers a TransactionEvent with the limit it wants.
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 3600, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 3600}})
     await ctx.cp.suspend_evse()
     await ctx.settle(0.6)
     first = [
@@ -1117,7 +1117,7 @@ async def tc_e_107_cs_21(ctx: CaseContext) -> None:
         bool(first),
         f"triggerReasons={[payload.get('triggerReason') for payload in ctx.payloads('TransactionEvent')]}",
     )
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 5, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 5}})
     await ctx.cp.resume_evse()
     await ctx.settle(0.6)
     second = [
@@ -1174,7 +1174,7 @@ async def tc_e_107_cs_21(ctx: CaseContext) -> None:
 )
 async def tc_e_105_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 3600, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 3600}})
     await common.ev_connected_pre_session(ctx)
     await common.energy_transfer_started(ctx)
     await ctx.settle(0.6)
@@ -1187,7 +1187,7 @@ async def tc_e_105_cs_21(ctx: CaseContext) -> None:
         any(abs(value - 3600) <= 0.01 for value in limits),
         f"limits={limits}",
     )
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 5, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxTime": 5}})
     await ctx.cp.suspend_evse()
     await ctx.settle(0.6)
     limits = [
@@ -1245,7 +1245,7 @@ async def tc_e_106_cs_21(ctx: CaseContext) -> None:
     ctx.cp.device_model.set_value("SampledDataCtrlr", "TxUpdatedInterval", "1")
     await common.ev_connected_pre_session(ctx)
     await common.energy_transfer_started(ctx)
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxEnergy": 20000, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxEnergy": 20000}})
     await ctx.cp.suspend_evse()
     await ctx.settle(0.8)
     limits = [
@@ -1257,7 +1257,7 @@ async def tc_e_106_cs_21(ctx: CaseContext) -> None:
         any(abs(value - 20000) <= 0.01 for value in limits),
         f"limits={limits}",
     )
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxEnergy": 30, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxEnergy": 30}})
     await ctx.cp.resume_evse()
     await ctx.settle(0.8)
     limits = [
@@ -1500,7 +1500,7 @@ async def tc_e_108_cs_21(ctx: CaseContext) -> None:
 async def tc_e_102_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
     ctx.csms.set_default(
-        "TransactionEvent", {"transactionLimit": {"maxEnergy": 20000, "maxTime": 3600, "currency": "EUR"}}
+        "TransactionEvent", {"transactionLimit": {"maxEnergy": 20000, "maxTime": 3600}}
     )
     await common.ev_connected_pre_session(ctx)
     await common.energy_transfer_started(ctx)
@@ -1567,7 +1567,7 @@ async def tc_e_102_cs_21(ctx: CaseContext) -> None:
 async def tc_e_104_cs_21(ctx: CaseContext) -> None:
     await common.booted(ctx)
     ctx.cp.device_model.set_value("TariffCostCtrlr", "Enabled", "false", instance="Cost")
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 99.13, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 99.13}})
     await common.ev_connected_pre_session(ctx)
     await common.energy_transfer_started(ctx)
     await ctx.settle(0.6)
@@ -1662,7 +1662,7 @@ async def tc_e_103_cs_21(ctx: CaseContext) -> None:
             },
         },
     )
-    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 0.20, "currency": "EUR"}})
+    ctx.csms.set_default("TransactionEvent", {"transactionLimit": {"maxCost": 0.20}})
     await common.ev_connected_pre_session(ctx)
     await common.energy_transfer_started(ctx)
     await ctx.settle(0.6)

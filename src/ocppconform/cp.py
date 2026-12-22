@@ -5004,17 +5004,18 @@ class ReferenceChargePoint:
                 entry = self.device_model.find(monitor.component, monitor.variable)
                 if entry is not None:
                     sample = entry.actual()
+            # NotifyPeriodicEventStreamType: the stream's id, how many samples are still
+            # queued, the time the offsets are measured from, and the elements themselves.
+            # Each element is a t (seconds after basetime) and a v, the value as a string.
+            # The old payload nested a per-monitor object under data and used baseline and
+            # timestamp, none of which the document has.
             await self._send(
                 "NotifyPeriodicEventStream",
                 {
-                    "data": [
-                        {
-                            "id": monitor_id,
-                            "pending": 0,
-                            "baseline": utc_now(),
-                            "data": [{"timestamp": utc_now(), "sample": {"value": sample}}],
-                        }
-                    ]
+                    "id": monitor_id,
+                    "pending": 0,
+                    "basetime": utc_now(),
+                    "data": [{"t": 0, "v": "" if sample is None else str(sample)}],
                 },
             )
 
@@ -5339,7 +5340,10 @@ class ReferenceChargePoint:
             if name in ceiling and not self.faults.on("limit_above_csms_limit_accepted"):
                 wanted = min(wanted, float(ceiling[name]))
             current[name] = wanted
-        current.setdefault("currency", currency or self.cfg.payment_currency)
+        # TransactionLimitType is maxCost/maxEnergy/maxTime/maxSoC, in 2.0.1 and in 2.1: a
+        # currency field here is rejected by both schemas. The currency belongs to the
+        # tariff, which is where the cost this limit is about is priced.
+        del currency
         transaction.transaction_limit = current
         self._spawn(self._report_transaction_limit(transaction), name="cp-tx-limit")
 
