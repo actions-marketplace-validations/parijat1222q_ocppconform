@@ -34,6 +34,7 @@ OID_CN = "2.5.4.3"
 OID_O = "2.5.4.10"
 OID_SAN = "2.5.29.17"
 OID_BASIC_CONSTRAINTS = "2.5.29.19"
+OID_KEY_USAGE = "2.5.29.15"
 OID_RSA = "1.2.840.113549.1.1.1"
 OID_EC = "1.2.840.10045.2.1"
 OID_EC_P256 = "1.2.840.10045.3.1.7"
@@ -221,6 +222,10 @@ class Certificate:
     key_type: str = ""
     key_bits: int = 0
     is_ca: bool = False
+    #: The keyUsage extension as its bit names, or None when the certificate carries none.
+    #: A CA certificate that names keyCertSign and leaves it out is not a CA, whatever
+    #: basicConstraints says (RFC 5280 section 4.2.1.3).
+    key_usage: list[str] | None = None
     san: list[str] = field(default_factory=list)
     #: The DER of the signed part, the signature itself, its algorithm OID, and the
     #: SubjectPublicKeyInfo, all kept so a chain can be verified rather than described.
@@ -228,6 +233,19 @@ class Certificate:
     signature: bytes = b""
     signature_oid: str = ""
     spki: bytes = b""
+
+    @property
+    def may_sign_certificates(self) -> bool:
+        """Whether this certificate may sign another one: a CA, and allowed to.
+
+        basicConstraints alone is not the answer. A certificate can be CA:TRUE and still
+        name a keyUsage that does not include keyCertSign, and an end-entity certificate
+        placed in the middle of a chain can claim the right issuer and still be no CA at
+        all - which is what a chain check that reads only the root's flag misses.
+        """
+        if not self.is_ca:
+            return False
+        return self.key_usage is None or "keyCertSign" in self.key_usage
 
     @property
     def common_name(self) -> str:
@@ -320,6 +338,8 @@ def parse_certificate(der: bytes) -> Certificate:
                             cert.is_ca = raw[cs:ce] != b"\x00"
                 except X509Error:
                     pass
+            if OID_KEY_USAGE in extensions:
+                cert.key_usage = _key_usage_names(extensions[OID_KEY_USAGE])
             if OID_SAN in extensions:
                 cert.san = _san_names(extensions[OID_SAN])
     if len(parts) >= 3:
@@ -337,6 +357,19 @@ class Csr:
     subject: dict[str, str] = field(default_factory=dict)
     key_type: str = ""
     key_bits: int = 0
+
+    @property
+    def may_sign_certificates(self) -> bool:
+        """Whether this certificate may sign another one: a CA, and allowed to.
+
+        basicConstraints alone is not the answer. A certificate can be CA:TRUE and still
+        name a keyUsage that does not include keyCertSign, and an end-entity certificate
+        placed in the middle of a chain can claim the right issuer and still be no CA at
+        all - which is what a chain check that reads only the root's flag misses.
+        """
+        if not self.is_ca:
+            return False
+        return self.key_usage is None or "keyCertSign" in self.key_usage
 
     @property
     def common_name(self) -> str:
@@ -575,6 +608,43 @@ def _signature_reason(child: Certificate, issuer: Certificate) -> str:
     )
 
 
+def _subject_key(name: dict[str, str]) -> tuple[tuple[str, str], ...]:
+    """A name as a comparable key: every attribute, in a fixed order."""
+    return tuple(sorted(name.items()))
+
+
+def _key_usage_names(raw: bytes) -> list[str]:
+    """The bit names of a keyUsage extension (RFC 5280 section 4.2.1.3)."""
+    names = (
+        "digitalSignature",
+        "contentCommitment",
+        "keyEncipherment",
+        "dataEncipherment",
+        "keyAgreement",
+        "keyCertSign",
+        "cRLSign",
+        "encipherOnly",
+        "decipherOnly",
+    )
+    try:
+        tag, start, end = _tlv(raw, 0)
+        if tag != 0x03 or start >= end:
+            return []
+        unused = raw[start]
+        bits = raw[start + 1 : end]
+    except X509Error:
+        return []
+    used: list[str] = []
+    for index, name in enumerate(names):
+        byte = index // 8
+        if byte >= len(bits):
+            break
+        if bits[byte] & (0x80 >> (index % 8)):
+            used.append(name)
+    del unused
+    return used
+
+
 def verify_chain(
     chain: list[Certificate],
     roots: list[Certificate],
@@ -594,7 +664,9 @@ def verify_chain(
     if not chain:
         return ChainCheck(False, "empty certificate chain")
     when = when or datetime.now(timezone.utc)
-    known = {cert.common_name: cert for cert in roots}
+    # Roots by their whole subject, not by commonName: two roots can share a name, and a
+    # chain signed by one of them was being checked against whichever was listed last.
+    known = {_subject_key(cert.subject): cert for cert in roots}
     leaf = chain[0]
     if not leaf.valid_at(when):
         return ChainCheck(False, f"leaf certificate is outside its validity window ({leaf.not_after})")
@@ -606,9 +678,11 @@ def verify_chain(
     current = leaf
     for _ in range(6):
         if current.issuer == current.subject:
-            root = known.get(current.common_name)
+            root = known.get(_subject_key(current.subject))
             if root is None:
                 return ChainCheck(False, f"self-signed certificate {current.common_name!r} is not an installed root")
+            if not root.may_sign_certificates:
+                return ChainCheck(False, f"installed root {root.common_name!r} is not a CA certificate")
             reason = _signature_reason(current, root)
             if reason:
                 return ChainCheck(False, reason)
@@ -622,7 +696,7 @@ def verify_chain(
                 return ChainCheck(
                     False, f"issuer {current.issuer_common_name!r} of {current.common_name!r} is not installed"
                 )
-            if not parent.is_ca:
+            if not parent.may_sign_certificates:
                 return ChainCheck(False, f"issuer {parent.common_name!r} is not a CA certificate")
             reason = _signature_reason(current, parent)
             if reason:
@@ -630,6 +704,10 @@ def verify_chain(
             if not parent.valid_at(when):
                 return ChainCheck(False, f"issuer certificate {parent.common_name!r} is expired")
             return ChainCheck(True)
+        if not parent.may_sign_certificates:
+            # The parent came from the chain itself, so nobody vetted it: an end-entity
+            # certificate with the right name was accepted as an issuer.
+            return ChainCheck(False, f"issuer {parent.common_name!r} in the chain is not a CA certificate")
         if not parent.valid_at(when):
             return ChainCheck(False, f"issuer certificate {parent.common_name!r} is expired")
         reason = _signature_reason(current, parent)

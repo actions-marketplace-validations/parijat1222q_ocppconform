@@ -8,6 +8,8 @@ and the exit code all keep "nothing ran" apart from "passed".
 
 from __future__ import annotations
 
+from free_port import free_port
+
 import asyncio
 import unittest
 
@@ -28,7 +30,7 @@ class NoResultTest(unittest.TestCase):
     def _run(self):
         async def main():
             runner = SuiteRunner(case_timeout=10)
-            url = "ws://127.0.0.1:9472/CP001"
+            url = f"ws://127.0.0.1:{free_port()}/CP001"
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
 
             async def station() -> None:

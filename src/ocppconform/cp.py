@@ -471,7 +471,8 @@ KEEP_RUNNING_FAULTS = (
 
 #: Per-connector state the reset clears, by attribute name. Every entry is keyed by
 #: (evse_id, connector_id): a transaction, the authorization the last session left standing,
-#: a reservation, a session's cost, a tariff the station refused.
+#: a reservation, a session's cost, a tariff the station refused, a plug retention lock that
+#: failed.
 RESET_PER_CONNECTOR: tuple[str, ...] = (
     "transactions",
     "auth_state",
@@ -482,6 +483,7 @@ RESET_PER_CONNECTOR: tuple[str, ...] = (
     "tariff_refused",
     "tariff_central_cost",
     "csms_cost",
+    "lock_problem",
 )
 
 #: Per-session side tables, keyed by idToken rather than by connector: the limits a scanned
@@ -491,7 +493,7 @@ RESET_PER_SESSION: tuple[str, ...] = ("qr_limits", "payments", "token_types")
 
 #: Latches a faulted or suspended session leaves set on the station, which would stop the
 #: next session from starting at all. Cleared to False.
-RESET_STATION_LATCHES: tuple[str, ...] = ("lock_problem", "evse_sleep")
+RESET_STATION_LATCHES: tuple[str, ...] = ("evse_sleep",)
 
 #: State the reset clears by name, because it is not a plain per-connector container: the EV
 #: connection timer is a task that has to be cancelled, the EVSE power is keyed by EVSE, and
@@ -758,8 +760,10 @@ class ReferenceChargePoint:
         self.station_state: str = "Available"
         #: The payment start the CSMS announced for a terminal session, when it announced one (C25).
         self.web_payment_started: dict | None = None
-        #: Whether the connector's plug retention lock has failed, which stops a charge starting (G05).
-        self.lock_problem: bool = False
+        #: The connectors whose plug retention lock has failed, which stops a charge starting on
+        #: that connector (G05). Per connector: a station with two of them keeps charging on the
+        #: one whose lock is fine.
+        self.lock_problem: set[tuple[int, int]] = set()
         #: The setpoint an external control system last asked for (Q05).
         self.external_setpoint: dict | None = None
         #: The charge and discharge limits an external system last applied (Q05).
@@ -1389,7 +1393,7 @@ class ReferenceChargePoint:
     async def connector_lock_failure(self, evse_id: int | None = None, connector_id: int | None = None) -> None:
         """The connector plug retention lock fails: the station says so and refuses to charge (G05)."""
         key = self._key(evse_id, connector_id)
-        self.lock_problem = True
+        self.lock_problem.add(key)
         if self.faults.on("lock_problem_not_reported"):
             return
         await self.notify_event(
@@ -1623,7 +1627,7 @@ class ReferenceChargePoint:
             if remote_start_id is None:
                 return
             trigger = "RemoteStart"
-        if self.lock_problem and not self.faults.on("lock_failure_charges_anyway"):
+        if key in self.lock_problem and not self.faults.on("lock_failure_charges_anyway"):
             # A connector whose retention lock has failed does not start a charge (G05.FR.01).
             return
         if self.faults.on("no_event_before_cable") and not self.evs[key].connected:
@@ -1994,7 +1998,8 @@ class ReferenceChargePoint:
         for name in RESET_PER_SESSION:
             getattr(self, name).clear()
         # A failed lock or a sleeping EVSE left set would stop the next session starting at
-        # all, on any connector.
+        # all. The lock is per connector and the per-connector list above clears it; the EVSE
+        # sleep is the station's own and is cleared here.
         for name in RESET_STATION_LATCHES:
             setattr(self, name, False)
         # The power a finished session was delivering is what a GetVariables for EVSE.Power
@@ -2430,7 +2435,9 @@ class ReferenceChargePoint:
             },
         }
         if (tariff.get("reservationTime") or {}).get("prices"):
-            details["totalUsage"]["reservationTime"] = round(state.get("reservation_minutes", 0.0), 2)
+            # CostDetailsType.totalUsage.reservationTime is an integer number of minutes; a
+            # float there is a schema violation the per-frame sweep found on TC_I_120_CS.
+            details["totalUsage"]["reservationTime"] = int(round(state.get("reservation_minutes", 0.0)))
         if final:
             periods = []
             for period in state.get("periods") or []:
@@ -2682,7 +2689,7 @@ class ReferenceChargePoint:
         ev.power_path_closed = False
         self._cancel_ev_connect_timeout(key)
         status = "Available" if self.faults.on("occupied_not_reported") else "Occupied"
-        if self.lock_problem and self.faults.on("lock_failure_reports_faulted"):
+        if key in self.lock_problem and self.faults.on("lock_failure_reports_faulted"):
             # Used by TC_G_20_CS's proof: with the plug retention lock failed the connector is
             # reported Faulted when the cable goes in, not Occupied.
             status = "Faulted"
@@ -4999,17 +5006,18 @@ class ReferenceChargePoint:
                 entry = self.device_model.find(monitor.component, monitor.variable)
                 if entry is not None:
                     sample = entry.actual()
+            # NotifyPeriodicEventStreamType: the stream's id, how many samples are still
+            # queued, the time the offsets are measured from, and the elements themselves.
+            # Each element is a t (seconds after basetime) and a v, the value as a string.
+            # The old payload nested a per-monitor object under data and used baseline and
+            # timestamp, none of which the document has.
             await self._send(
                 "NotifyPeriodicEventStream",
                 {
-                    "data": [
-                        {
-                            "id": monitor_id,
-                            "pending": 0,
-                            "baseline": utc_now(),
-                            "data": [{"timestamp": utc_now(), "sample": {"value": sample}}],
-                        }
-                    ]
+                    "id": monitor_id,
+                    "pending": 0,
+                    "basetime": utc_now(),
+                    "data": [{"t": 0, "v": "" if sample is None else str(sample)}],
                 },
             )
 
@@ -5334,7 +5342,10 @@ class ReferenceChargePoint:
             if name in ceiling and not self.faults.on("limit_above_csms_limit_accepted"):
                 wanted = min(wanted, float(ceiling[name]))
             current[name] = wanted
-        current.setdefault("currency", currency or self.cfg.payment_currency)
+        # TransactionLimitType is maxCost/maxEnergy/maxTime/maxSoC, in 2.0.1 and in 2.1: a
+        # currency field here is rejected by both schemas. The currency belongs to the
+        # tariff, which is where the cost this limit is about is priced.
+        del currency
         transaction.transaction_limit = current
         self._spawn(self._report_transaction_limit(transaction), name="cp-tx-limit")
 

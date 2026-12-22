@@ -18,8 +18,19 @@ from . import ws as wsmod
 CALL = 2
 CALL_RESULT = 3
 CALL_ERROR = 4
+#: OCPP 2.1 Part 4 section 4.1.3 adds two message types: an error answer to a CALLRESULT,
+#: and a one-way message that is never answered. A 2.1 station may use either, so a peer
+#: that only knows 2, 3 and 4 reads a conformant frame as a protocol error.
+CALL_RESULT_ERROR = 5
+SEND = 6
 
-MESSAGE_TYPE_NAMES = {CALL: "CALL", CALL_RESULT: "CALLRESULT", CALL_ERROR: "CALLERROR"}
+MESSAGE_TYPE_NAMES = {
+    CALL: "CALL",
+    CALL_RESULT: "CALLRESULT",
+    CALL_ERROR: "CALLERROR",
+    CALL_RESULT_ERROR: "CALLRESULTERROR",
+    SEND: "SEND",
+}
 
 # OCPP-J (Part 4) error codes.
 ERROR_CODES = (
@@ -117,7 +128,46 @@ class CallError:
         return [CALL_ERROR, self.unique_id, self.code, self.description, self.details if self.details_ok else {}]
 
 
-Message = Call | CallResult | CallError
+@dataclass
+class CallResultError:
+    """A CALLRESULTERROR (2.1): the sender could not process the response it was given."""
+
+    unique_id: str
+    code: str
+    description: str = ""
+    details: Any = None
+
+    @property
+    def message_type(self) -> int:
+        return CALL_RESULT_ERROR
+
+    def as_list(self) -> list:
+        return [
+            CALL_RESULT_ERROR,
+            self.unique_id,
+            self.code,
+            self.description,
+            self.details if isinstance(self.details, dict) else {},
+        ]
+
+
+@dataclass
+class Send:
+    """A SEND (2.1): a one-way message, never answered."""
+
+    unique_id: str
+    action: str
+    payload: dict
+
+    @property
+    def message_type(self) -> int:
+        return SEND
+
+    def as_list(self) -> list:
+        return [SEND, self.unique_id, self.action, self.payload]
+
+
+Message = Call | CallResult | CallError | CallResultError | Send
 
 
 def encode(message: Message) -> str:
@@ -171,6 +221,27 @@ def decode(text: str) -> Message:
                 f"CALLERROR errorDetails must be a JSON object, got {type(details).__name__}"
             )
         return CallError(unique_id, code, description, details)
+    if message_type == CALL_RESULT_ERROR:
+        if len(data) != 5:
+            raise FrameError(f"CALLRESULTERROR must have 5 elements, got {len(data)}")
+        code, description, details = data[2], data[3], data[4]
+        if not isinstance(code, str) or code not in ERROR_CODES:
+            raise FrameError(f"unknown CALLRESULTERROR code {code!r}")
+        if not isinstance(description, str):
+            raise FrameError("CALLRESULTERROR description must be a string")
+        if not isinstance(details, dict):
+            raise FrameError("CALLRESULTERROR errorDetails must be a JSON object")
+        return CallResultError(unique_id, code, description, details)
+    if message_type == SEND:
+        # A SEND carries a request-shaped body and never gets an answer.
+        if len(data) != 4:
+            raise FrameError(f"SEND must have 4 elements, got {len(data)}")
+        action, payload = data[2], data[3]
+        if not isinstance(action, str) or not action:
+            raise FrameError("SEND action must be a non-empty string")
+        if not isinstance(payload, dict):
+            raise FrameError("SEND payload must be a JSON object")
+        return Send(unique_id, action, payload)
     raise FrameError(f"unknown message type {message_type!r}")
 
 
@@ -259,6 +330,11 @@ class RpcPeer:
         self._handlers: dict[str, Handler] = {}
         self._any_handler: Handler | None = None
         self._pending: dict[str, asyncio.Future] = {}
+        #: SEND frames the peer sent, in arrival order. One-way messages carry no answer,
+        #: so a case reads them here rather than waiting on a future.
+        self.sent: list[Send] = []
+        #: CALLRESULTERROR frames the peer sent about responses this peer gave it.
+        self.result_errors: list[CallResultError] = []
         self._queues: dict[str, asyncio.Queue] = {}
         self._inbound: list[Call] = []
         self._tasks: set[asyncio.Task] = set()
@@ -371,6 +447,14 @@ class RpcPeer:
                     task = asyncio.create_task(self._dispatch(message))
                     self._tasks.add(task)
                     task.add_done_callback(self._tasks.discard)
+                elif isinstance(message, Send):
+                    # A SEND is one-way: record it for the cases, never answer it (Part 4
+                    # section 4.1.6: the receiver SHALL NOT respond to a SEND).
+                    self.sent.append(message)
+                elif isinstance(message, CallResultError):
+                    # It answers a CALLRESULT this peer sent, not a CALL: there is no pending
+                    # call to fail, and it is not a response nobody asked for.
+                    self.result_errors.append(message)
                 else:
                     future = self._pending.pop(message.unique_id, None)
                     if future is None or future.done():

@@ -9,6 +9,8 @@ different things, and the third must fail because the station sent it nothing.
 
 from __future__ import annotations
 
+from free_port import free_port
+
 import asyncio
 import unittest
 
@@ -25,7 +27,7 @@ class CumulativeFramesTest(unittest.TestCase):
     def test_a_frame_from_an_earlier_case_cannot_answer_a_later_one(self) -> None:
         async def main() -> dict[str, str]:
             runner = SuiteRunner(case_timeout=10)
-            url = "ws://127.0.0.1:9471/CP001"
+            url = f"ws://127.0.0.1:{free_port()}/CP001"
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
 
             async def first(ctx) -> None:

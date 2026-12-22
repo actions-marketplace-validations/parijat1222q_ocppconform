@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from free_port import free_port
+
 import asyncio
 import os
 import unittest
@@ -46,7 +48,7 @@ class ScopedRunTest(unittest.TestCase):
         env = dict(os.environ, PYTHONPATH=str(root / "src"))
         completed = subprocess.run(
             [sys.executable, "-m", "ocppconform", "run", "--protocol", "1.6", "--quiet",
-             "--out", str(out), "--case", "TC_019_CS", "--external", "ws://127.0.0.1:9001/CP001"],
+             "--out", str(out), "--case", "TC_019_CS", "--external", f"ws://127.0.0.1:{free_port()}/CP001"],
             cwd=root, env=env, capture_output=True, text=True, timeout=120,
         )
         self.assertEqual(completed.returncode, 2, completed.stderr)

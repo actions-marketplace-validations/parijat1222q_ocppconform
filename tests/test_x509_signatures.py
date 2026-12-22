@@ -126,5 +126,46 @@ class ChainSignatureTest(unittest.TestCase):
         self.assertIn("holds a EC key", reason)
 
 
+class ChainAuthorityTest(unittest.TestCase):
+    """Who may sign a certificate, and which installed root a chain is checked against.
+
+    basicConstraints is the flag a chain walk used to read, and only on the root: an
+    end-entity certificate placed in the middle of a chain was accepted as an issuer, a CA
+    whose keyUsage withheld keyCertSign was accepted, and roots were looked up by commonName,
+    so two roots that shared a name were one root.
+    """
+
+    def test_a_certificate_in_the_chain_that_is_not_a_ca_is_refused(self) -> None:
+        chain = _chain("chain-valid.pem")
+        chain[1].is_ca = False
+        check = x509.verify_chain(chain, _chain("root-ca-1.pem"))
+        self.assertFalse(check.ok)
+        self.assertIn("not a CA certificate", check.reason)
+
+    def test_a_ca_whose_key_usage_withholds_key_cert_sign_is_refused(self) -> None:
+        chain = _chain("chain-valid.pem")
+        chain[1].key_usage = ["digitalSignature", "keyEncipherment"]
+        check = x509.verify_chain(chain, _chain("root-ca-1.pem"))
+        self.assertFalse(check.ok)
+        self.assertIn("not a CA certificate", check.reason)
+
+    def test_two_roots_that_share_a_common_name_are_two_roots(self) -> None:
+        """The chain is signed by root 1; root 2 only has its name, and a different key."""
+        root = _chain("root-ca-1.pem")[0]
+        lookalike = _chain("root-ca-2.pem")[0]
+        lookalike.subject = dict(
+            lookalike.subject, **{x509.OID_CN: root.common_name, x509.OID_O: "Another Operator"}
+        )
+        check = x509.verify_chain(_chain("chain-valid.pem"), [root, lookalike])
+        self.assertTrue(check.ok, check.reason)
+
+    def test_an_installed_root_that_withholds_key_cert_sign_is_refused(self) -> None:
+        root = _chain("root-ca-1.pem")[0]
+        root.key_usage = ["digitalSignature"]
+        check = x509.verify_chain(_chain("chain-valid.pem"), [root])
+        self.assertFalse(check.ok)
+        self.assertIn("not a CA certificate", check.reason)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -399,13 +399,13 @@ async def tc_g_02_cs_21(ctx: CaseContext) -> None:
     requirements='G02.FR.01',
     assertions=(
         'ChangeAvailabilityResponse status is Accepted',
-        'every connector of that EVSE reports Unavailable',
+        'every connector of that EVSE ends Unavailable',
     ),
     fault=FaultSpec(
         name='evse_inoperative_not_reported_21',
         description='Leaves the connectors of the EVSE Available.',
         expected_case='TC_G_03_CS',
-        expected_check='every connector of that EVSE reports Unavailable',
+        expected_check='every connector of that EVSE ends Unavailable',
         station_switch='evse_inoperative_not_reported',
     ),
     configure=_TWINS['TC_G_03_CS'].configure,
@@ -537,13 +537,13 @@ async def tc_g_18_cs_21(ctx: CaseContext) -> None:
     requirements='G02.FR.01',
     assertions=(
         'ChangeAvailabilityResponse status is Accepted',
-        'every connector reports Unavailable',
+        'every connector ends Unavailable',
     ),
     fault=FaultSpec(
         name='station_inoperative_not_reported_21',
         description='Leaves connectors Available after the station was made inoperative.',
         expected_case='TC_G_05_CS',
-        expected_check='every connector reports Unavailable',
+        expected_check='every connector ends Unavailable',
         station_switch='station_inoperative_not_reported',
     ),
     configure=_TWINS['TC_G_05_CS'].configure,

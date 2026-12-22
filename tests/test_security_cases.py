@@ -11,6 +11,8 @@ are exercised here rather than in a lab.
 
 from __future__ import annotations
 
+from free_port import free_port
+
 import asyncio
 import contextlib
 import dataclasses
@@ -93,7 +95,7 @@ class FakeCSMS:
     async def add_listener(self, tls_options=None, **kwargs):
         """A second listener, as the CSMS serves one to the security-profile cases."""
         self.listeners = getattr(self, "listeners", [])
-        listener = types.SimpleNamespace(url="ws://127.0.0.1:9000", legacy=False)
+        listener = types.SimpleNamespace(url=f"ws://127.0.0.1:{free_port()}", legacy=False)
         self.listeners.append(listener)
         return listener
 

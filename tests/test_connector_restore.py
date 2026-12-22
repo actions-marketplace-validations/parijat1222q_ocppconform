@@ -8,6 +8,8 @@ did not cause.
 
 from __future__ import annotations
 
+from free_port import free_port
+
 import asyncio
 import unittest
 
@@ -55,7 +57,7 @@ class ConnectorRestoreTest(unittest.TestCase):
     def test_a_connector_left_inoperative_is_restored_for_the_next_case(self) -> None:
         async def main() -> dict[str, str]:
             runner = SuiteRunner(case_timeout=10)
-            url = "ws://127.0.0.1:9473/CP001"
+            url = f"ws://127.0.0.1:{free_port()}/CP001"
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
 
             async def station() -> None:
@@ -131,7 +133,7 @@ class TransactionRestoreTest(unittest.TestCase):
     def test_a_transaction_left_open_is_ended_before_the_next_case(self) -> None:
         async def main() -> dict[str, str]:
             runner = SuiteRunner(case_timeout=15)
-            url = "ws://127.0.0.1:9474/CP001"
+            url = f"ws://127.0.0.1:{free_port()}/CP001"
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
 
             async def station() -> None:

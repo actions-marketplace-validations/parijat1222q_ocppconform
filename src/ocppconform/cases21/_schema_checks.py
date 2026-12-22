@@ -21,18 +21,60 @@ def _message_name(frame) -> str | None:
     return None
 
 
+def _violations(ctx: CaseContext, direction: str) -> dict[str, list[str]]:
+    """Every frame in this case's window that direction sent, validated.
+
+    Every frame, not the first of each message type: a valid first TransactionEventRequest
+    says nothing about the second one, and the defects this finds sit behind valid first
+    frames. A response is named from the CALL it answers, because a CALLRESULT carries the
+    message id and no action.
+    """
+    version = ctx.schemas.version
+    known = set(ctx.schemas.names())
+    frames = ctx.frames()
+    action_of = {
+        frame.unique_id: frame.action for frame in frames if frame.kind == "CALL" and frame.action
+    }
+    found: dict[str, list[str]] = {}
+    for frame in frames:
+        if frame.direction != direction or frame.kind not in ("CALL", "CALLRESULT"):
+            continue
+        action = frame.action or action_of.get(frame.unique_id)
+        if not action:
+            if frame.kind == "CALL":
+                found.setdefault("a request with no action name", []).append(
+                    "OCPP-J names the action on every CALL"
+                )
+            continue
+        name = f"{action}Request" if frame.kind == "CALL" else f"{action}Response"
+        if name not in known and action in known:
+            # A message the document defines without a Request or Response suffix is a SEND
+            # (Part 4 section 4.1.3): NotifyPeriodicEventStream is one, and its payload is
+            # the schema that carries the action's own name.
+            name = action
+        errors = found.setdefault(name, [])
+        if name not in known:
+            # A name with no schema is a message the document does not have: the 2.1 set
+            # carries a schema for every action it defines.
+            message = f"the {version} document has no message called {name}"
+            if message not in errors:
+                errors.append(message)
+            continue
+        payload = frame.payload or {}
+        if (name, ctx.payload_fingerprint(payload)) in ctx.schema_checked:
+            # The case validated this exact payload itself, at the point it made it.
+            continue
+        for error in ctx.schemas.validate(name, payload):
+            if error not in errors:
+                errors.append(error)
+    return found
+
+
 def check_station_payloads(ctx: CaseContext, label: str) -> None:
     """Every message the station sent in this case, against the 2.1 schema."""
-    known = set(ctx.schemas.names())
-    seen: set[str] = set()
-    for frame in ctx.frames():
-        if frame.direction != "cp->csms":
-            continue
-        name = _message_name(frame)
-        if name is None or name in seen or name not in known:
-            continue
-        seen.add(name)
-        ctx.check_schema(name, frame.payload or {}, label=f"{label}: {name} matches the {ctx.schemas.version} schema")
+    version = ctx.schemas.version
+    for name, errors in _violations(ctx, "cp->csms").items():
+        ctx.check(f"{label}: {name} matches the {version} schema", not errors, "; ".join(errors[:4]))
 
 
 def check_csms_payloads(ctx: CaseContext, label: str) -> None:
@@ -41,13 +83,8 @@ def check_csms_payloads(ctx: CaseContext, label: str) -> None:
     The suite builds these payloads itself, so a failure here is the suite's own bug
     caught before it reaches a station team's report.
     """
-    known = set(ctx.schemas.names())
-    seen: set[str] = set()
-    for frame in ctx.frames():
-        if frame.direction != "csms->cp":
-            continue
-        name = _message_name(frame)
-        if name is None or name in seen or name not in known:
-            continue
-        seen.add(name)
-        ctx.check_schema(name, frame.payload or {}, label=f"{label}: {name} matches the {ctx.schemas.version} schema")
+    version = ctx.schemas.version
+    for name, errors in _violations(ctx, "csms->cp").items():
+        ctx.check(f"{label}: the CSMS's {name} matches the {version} schema", not errors, "; ".join(errors[:4]))
+        if errors:
+            ctx.suite_errors.append(f"{name}: {'; '.join(errors[:3])}")

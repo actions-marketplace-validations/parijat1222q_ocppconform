@@ -12,6 +12,8 @@ left changed.
 
 from __future__ import annotations
 
+from free_port import free_port
+
 import asyncio
 import types
 import unittest
@@ -139,7 +141,7 @@ class LocalListRestoreBetweenCasesTest(unittest.TestCase):
     def test_a_list_a_case_wrote_is_restored_when_the_case_raises(self):
         async def main():
             runner = SuiteRunner()
-            url = "ws://127.0.0.1:9480/CP001"
+            url = f"ws://127.0.0.1:{free_port()}/CP001"
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
             # A station that does not implement the list answers NotSupported and nothing lands.
             cp.auth.local_list.enabled = True
