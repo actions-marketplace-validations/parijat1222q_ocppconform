@@ -2426,7 +2426,10 @@ class ReferenceChargePoint:
                 "currency": total["currency"],
                 "typeOfCost": kind,
                 "fixed": entry,
-                "total": entry,
+                # `total` is a TotalPriceType, which is the amount and nothing else: the tax
+                # breakdown belongs on the price that was charged (`fixed`), and putting it
+                # here is a schema violation the 2.1 per-frame sweep catches (TC_I_121_CS).
+                "total": {"exclTax": entry["exclTax"], "inclTax": entry["inclTax"]},
             }
         if (tariff.get("reservationTime") or {}).get("prices"):
             total.setdefault("reservationTime", {"exclTax": 0.0, "inclTax": 0.0})
