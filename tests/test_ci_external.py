@@ -9,6 +9,8 @@ one, because nobody goes looking.
 
 from __future__ import annotations
 
+from free_port import free_port
+
 import asyncio
 import json
 import tempfile
@@ -29,16 +31,16 @@ class CiExternalTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "reports"
                 config = Path(tmp) / "station.toml"
+                url = f"ws://127.0.0.1:{free_port()}/CP001"
                 config.write_text(
-                    '[run]\nexternal_url = "ws://127.0.0.1:9471/CP001"\nexternal_wait = 10\n'
-                    f'out = "{out}"\n',
+                    f'[run]\nexternal_url = "{url}"\nexternal_wait = 10\nout = "{out}"\n',
                     encoding="utf-8",
                 )
                 station = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
 
                 async def dial_in() -> None:
                     await asyncio.sleep(0.5)
-                    await station.connect("ws://127.0.0.1:9471/CP001")
+                    await station.connect(url)
                     await station.boot()
 
                 task = asyncio.create_task(dial_in())
@@ -67,9 +69,9 @@ class CiExternalTest(unittest.TestCase):
                 config = Path(tmp) / "station.toml"
                 # Nothing listens here: the point is that a run pointed at a station which
                 # never arrives cannot report the simulator's pass as the station's.
+                url = f"ws://127.0.0.1:{free_port()}/CP001"
                 config.write_text(
-                    '[run]\nexternal_url = "ws://127.0.0.1:9472/CP001"\nexternal_wait = 1\n'
-                    f'out = "{out}"\n',
+                    f'[run]\nexternal_url = "{url}"\nexternal_wait = 1\nout = "{out}"\n',
                     encoding="utf-8",
                 )
                 code = await cli._cmd_ci(

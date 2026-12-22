@@ -8,6 +8,8 @@ will not tell it how long the timer is.
 
 from __future__ import annotations
 
+from free_port import free_port
+
 import asyncio
 import types
 import unittest
@@ -805,7 +807,7 @@ class WssDialPathTest(unittest.TestCase):
         runner.csms_class = _RecordingCSMS  # type: ignore[assignment]
         with self.assertRaises(RuntimeError):
             asyncio.run(
-                runner.run_external([], "wss://127.0.0.1:9000/CP001", connect_timeout=0.01)
+                runner.run_external([], f"wss://127.0.0.1:{free_port()}/CP001", connect_timeout=0.01)
             )
         self.assertIsNotNone(recorded.get("tls_options"), "a wss:// URL left the listener plain")
 
@@ -833,7 +835,7 @@ class WssDialPathTest(unittest.TestCase):
         runner.csms_class = _RecordingCSMS  # type: ignore[assignment]
         with self.assertRaises(RuntimeError):
             asyncio.run(
-                runner.run_external([], "ws://127.0.0.1:9000/CP001", connect_timeout=0.01)
+                runner.run_external([], f"ws://127.0.0.1:{free_port()}/CP001", connect_timeout=0.01)
             )
         self.assertIsNone(recorded.get("tls_options"), "a ws:// URL asked for TLS")
 
@@ -1244,7 +1246,7 @@ class FaultInjectionCaseTest(unittest.TestCase):
 
         async def main():
             runner = SuiteRunner(case_timeout=10)
-            url = "ws://127.0.0.1:9480/CP001"
+            url = f"ws://127.0.0.1:{free_port()}/CP001"
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
 
             async def station() -> None:
@@ -1292,7 +1294,7 @@ class InstalledCertificatesOnTheWireTest(unittest.TestCase):
 
         async def main():
             runner = SuiteRunner(case_timeout=20)
-            url = "ws://127.0.0.1:9481/CP001"
+            url = f"ws://127.0.0.1:{free_port()}/CP001"
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
 
             async def station() -> None:
@@ -1324,7 +1326,7 @@ class InstalledCertificatesOnTheWireTest(unittest.TestCase):
 
         async def main():
             runner = SuiteRunner(case_timeout=20)
-            url = "ws://127.0.0.1:9482/CP001"
+            url = f"ws://127.0.0.1:{free_port()}/CP001"
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
 
             async def station() -> None:

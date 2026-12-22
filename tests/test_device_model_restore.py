@@ -7,6 +7,8 @@ starts, and that case would run against a station somebody else configured.
 
 from __future__ import annotations
 
+from free_port import free_port
+
 import asyncio
 import unittest
 from dataclasses import replace
@@ -47,7 +49,7 @@ class DeviceModelRestoreTest(unittest.TestCase):
     def test_a_configured_value_is_put_back_between_cases(self) -> None:
         async def main() -> dict[str, str]:
             runner = SuiteRunner(case_timeout=10)
-            url = "ws://127.0.0.1:9474/CP001"
+            url = f"ws://127.0.0.1:{free_port()}/CP001"
             cp = ReferenceChargePoint(ChargePointConfig(identity="CP001"))
 
             async def station() -> None:

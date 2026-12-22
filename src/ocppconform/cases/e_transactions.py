@@ -931,6 +931,10 @@ async def tc_e_39_cs(ctx: CaseContext) -> None:
         later = _tx(ctx)[before_events:]
         ctx.check(
             "E39: any TransactionEvent after the cable is connected uses triggerReason CablePluggedIn",
+            # No event here is correct: the session this case ended was ended by an EV
+            # connection timeout, and a station does not resurrect it on the next cable plug
+            # (TC_E_05_CS and TC_E_39_CS are the two sides of that). The check is about the
+            # triggerReason of the events a station does send, not about sending one.
             all(event.get("triggerReason") == "CablePluggedIn" for event in later),
             f"triggerReasons={[event.get('triggerReason') for event in later]}",
         )
