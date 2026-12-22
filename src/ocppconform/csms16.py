@@ -55,6 +55,9 @@ class MockCSMS16:
         self.connected = asyncio.Event()
         #: Every CALL the station sent: action, payload, the answer we gave.
         self.calls: list[dict[str, Any]] = []
+        #: The requests this CSMS made to the station and the answers it got, so the schema
+        #: check sees both directions rather than only what the station volunteered.
+        self.requests: list[dict[str, Any]] = []
         #: Per-action overrides: a payload, a callable taking the payload, or an Exception.
         self.overrides: dict[str, Any] = {}
         #: Handlers for inbound CALLs from the station, replacing the defaults.
@@ -189,7 +192,12 @@ class MockCSMS16:
         if action == "StatusNotification":
             return {}
         if action == "Authorize":
-            return {"idTagInfo": {"status": self.cfg.id_tag_status, "parentIdTag": self.cfg.parent_id_tag}}
+            info: dict[str, Any] = {"status": self.cfg.id_tag_status}
+            # parentIdTag is optional, and null is not a value the 1.6 schema allows: a
+            # station reading the answer is entitled to see a string or nothing at all.
+            if self.cfg.parent_id_tag is not None:
+                info["parentIdTag"] = self.cfg.parent_id_tag
+            return {"idTagInfo": info}
         if action == "StartTransaction":
             status = self.cfg.id_tag_status
             return {"transactionId": 1 if status == "Accepted" else 0, "idTagInfo": {"status": status}}
@@ -205,7 +213,11 @@ class MockCSMS16:
     async def request(self, action: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         if self.session is None:
             raise RuntimeError("no charge point is connected")
-        return await self.session.peer.call(action, payload or {})
+        record: dict[str, Any] = {"action": action, "payload": payload or {}, "response": None}
+        self.requests.append(record)
+        response = await self.session.peer.call(action, payload or {})
+        record["response"] = response
+        return response
 
     async def wait_for_calls(self, action: str, count: int = 1, timeout: float = 5.0) -> list[dict[str, Any]]:
         """Wait until ``count`` calls of ``action`` have arrived, then return them."""

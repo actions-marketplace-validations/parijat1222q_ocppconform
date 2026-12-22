@@ -824,6 +824,16 @@ class ReferenceChargePoint16:
         if isinstance(profile, dict) and "chargingSchedule" not in profile:
             if not self.faults.on("accept_unusable_remote_profile"):
                 return {"status": "Rejected"}
+        if isinstance(profile, dict) and str(profile.get("chargingProfilePurpose") or "") == "TxProfile":
+            # A TxProfile belongs to one transaction. One that names a transaction this
+            # connector is not running cannot be used, and a remote start carrying it is a
+            # request the station cannot honour.
+            named = profile.get("transactionId")
+            running = self._transaction_on(connector)
+            current = running.get("transactionId") if isinstance(running, dict) else None
+            if named is not None and (current is None or int(named) != int(current)):
+                if not self.faults.on("accept_unusable_remote_profile"):
+                    return {"status": "Rejected"}
         if isinstance(profile, dict):
             if self.faults.on("remote_start_drops_profile"):
                 profile = None
@@ -1179,21 +1189,29 @@ class ReferenceChargePoint16:
         profiles = [p for p in self.charging_profiles if int(p.get("connectorId", 0)) in (0, connector)]
         if not profiles:
             return {"status": "Rejected"}
+        # GetCompositeScheduleResponse carries one ChargingSchedule, not a list of profiles:
+        # the point of the message is the schedule that results from all the profiles that
+        # apply, which is why it is called composite.
+        periods: list[dict[str, Any]] = []
+        unit = "A"
+        for profile in profiles:
+            inner = profile.get("chargingSchedule") or {}
+            unit = inner.get("chargingRateUnit", unit)
+            for period in inner.get("chargingSchedulePeriod") or []:
+                periods.append(dict(period))
         if self.faults.on("composite_schedule_ignores_profiles"):
-            return {"status": "Accepted", "connectorId": connector, "scheduleStart": _timestamp(), "chargingSchedule": []}
-        schedule = [
-            {
-                "chargingProfileId": profile.get("chargingProfileId", 1),
-                "chargingProfileKind": profile.get("chargingProfileKind", "Absolute"),
-                "chargingSchedule": profile.get("chargingSchedule", {}),
-            }
-            for profile in profiles
-        ]
+            # An answer that leaves the profiles out: a schedule that carries none of them.
+            periods = [{"startPeriod": 0, "limit": 6.0}]
+        periods.sort(key=lambda period: period.get("startPeriod", 0))
         return {
             "status": "Accepted",
             "connectorId": connector,
             "scheduleStart": _timestamp(),
-            "chargingSchedule": schedule,
+            "chargingSchedule": {
+                "startSchedule": _timestamp(),
+                "chargingRateUnit": unit,
+                "chargingSchedulePeriod": periods,
+            },
         }
 
     async def _on_send_local_list(self, call: rpc.Call) -> dict[str, Any]:

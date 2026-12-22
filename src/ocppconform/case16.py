@@ -15,6 +15,7 @@ from typing import Any, Awaitable, Callable
 
 from .case import Case, Check
 from .cp16 import ChargePoint16Config, ReferenceChargePoint16
+from .schema import SCHEMA16_DIR, SchemaStore
 from .csms16 import Csms16Config, MockCSMS16
 from .faults import FaultSpec, register
 
@@ -38,6 +39,8 @@ class Case16Context:
     case: Case
     checks: list[Check] = field(default_factory=list)
     started: float = field(default_factory=time.perf_counter)
+    #: The 1.6J message schemas every payload in this case is checked against.
+    schemas: SchemaStore = field(default_factory=lambda: SchemaStore(SCHEMA16_DIR))
 
     # ---------------------------------------------------------------- checks
     def check(self, name: str, ok: bool, detail: str = "") -> bool:

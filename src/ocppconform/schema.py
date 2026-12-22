@@ -19,6 +19,10 @@ SCHEMA_DIR = Path(__file__).parent / "schemas"
 #: types and added 26 actions, so a 2.1 payload checked against the 2.0.1 files is
 #: checked against the wrong document.
 SCHEMA21_DIR = Path(__file__).parent / "schemas21"
+#: The OCPP 1.6J message schemas, the 56 files the specification package ships (see
+#: ``schemas16/NOTICE.md``). 1.6 names them after the action, without a Request suffix:
+#: ``Authorize.json`` is the request payload and ``AuthorizeResponse.json`` the answer.
+SCHEMA16_DIR = Path(__file__).parent / "schemas16"
 
 _JSON_TYPES = {
     "object": dict,
@@ -155,7 +159,10 @@ class SchemaStore:
     def __init__(self, directory: Path | str | None = None, version: str | None = None) -> None:
         self.directory = Path(directory) if directory else SCHEMA_DIR
         #: Which document these schemas are, for the label a check prints.
-        self.version = version or ("2.1" if self.directory.name == "schemas21" else "2.0.1")
+        self.version = version or {
+            "schemas21": "2.1",
+            "schemas16": "1.6",
+        }.get(self.directory.name, "2.0.1")
         self._cache: dict[str, dict] = {}
 
     def names(self) -> list[str]:

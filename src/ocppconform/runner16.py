@@ -51,6 +51,12 @@ async def run_case16(case: Case, *, case_timeout: float = 60.0, faults: Faults |
             # the security cases are meant to catch, and its checks should say so.
             cp.connect_error = exc
         await asyncio.wait_for(case.run(ctx), timeout=case_timeout)
+        # Every payload the case carried, against the 1.6J schemas: a station that sends a
+        # message the document does not define should not pass because the case happened to
+        # check something else about it.
+        from .cases16.schema_checks import check_payloads
+
+        check_payloads(ctx)
     except asyncio.TimeoutError:
         status = "error"
         error = f"the case did not finish within {case_timeout:g}s"
