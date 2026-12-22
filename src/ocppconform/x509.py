@@ -232,6 +232,10 @@ class Certificate:
     tbs: bytes = b""
     signature: bytes = b""
     signature_oid: str = ""
+    #: The DER parameters of the signature algorithm. RSA-PSS carries its hash, mask
+    #: generation function and salt length here rather than in the OID, so a verifier that
+    #: drops them cannot check a PSS signature at all.
+    signature_params: bytes = b""
     spki: bytes = b""
 
     @property
@@ -346,6 +350,8 @@ def parse_certificate(der: bytes) -> Certificate:
         algorithm = list(_children(der, parts[1][1], parts[1][2]))
         if algorithm:
             cert.signature_oid = _oid(der[algorithm[0][1] : algorithm[0][2]])
+            if len(algorithm) > 1:
+                cert.signature_params = der[algorithm[1][1] : algorithm[1][2]]
         bits = der[parts[2][1] : parts[2][2]]
         cert.signature = bits[1:] if bits else b""
     return cert
@@ -534,6 +540,109 @@ def _rsa_pkcs1_verify(
     return True, ""
 
 
+#: RSASSA-PSS, whose hash, mask function and salt length live in the parameters
+#: (RFC 4055 section 3.1) rather than in the algorithm identifier.
+OID_RSA_PSS = "1.2.840.113549.1.1.10"
+OID_MGF1 = "1.2.840.113549.1.1.8"
+_HASH_OIDS = {
+    "1.3.14.3.2.26": "sha1",
+    "2.16.840.1.101.3.4.2.1": "sha256",
+    "2.16.840.1.101.3.4.2.2": "sha384",
+    "2.16.840.1.101.3.4.2.3": "sha512",
+}
+
+
+def _mgf1(seed: bytes, length: int, hash_name: str) -> bytes:
+    """MGF1 from RFC 8017 appendix B.2.1."""
+    out = b""
+    counter = 0
+    while len(out) < length:
+        out += hashlib.new(hash_name, seed + counter.to_bytes(4, "big")).digest()
+        counter += 1
+    return out[:length]
+
+
+def _pss_params(params: bytes) -> tuple[str, str, int]:
+    """(hash, mask hash, salt length) from RSASSA-PSS-params (RFC 4055 section 3.1).
+
+    The defaults are the ones the standard names: SHA-1 for both hashes and a salt of 20
+    bytes. A certificate that leaves the field out gets those, not a guess.
+    """
+    hash_name, mgf_hash, salt = "sha1", "sha1", 20
+    if not params:
+        return hash_name, mgf_hash, salt
+    tag, start, end = _tlv(params, 0)
+    # The caller may hand over the RSASSA-PSS-params SEQUENCE itself or its contents, since
+    # the certificate parser keeps the algorithm parameters without their outer tag.
+    fields = _children(params, start, end) if tag == 0x30 else _children(params, 0, len(params))
+    for field_tag, field_start, field_end in fields:
+        body = params[field_start:field_end]
+        number = field_tag & 0x1F
+        if number == 0:  # hashAlgorithm [0]
+            inner = list(_children(body, *_tlv(body, 0)[1:])) if body else []
+            if inner:
+                hash_name = _HASH_OIDS.get(_oid(body[inner[0][1] : inner[0][2]]), "")
+        elif number == 1:  # maskGenAlgorithm [1]
+            inner = list(_children(body, *_tlv(body, 0)[1:])) if body else []
+            if inner:
+                if _oid(body[inner[0][1] : inner[0][2]]) != OID_MGF1:
+                    mgf_hash = ""
+                elif len(inner) > 1:
+                    mgf = list(_children(body, inner[1][1], inner[1][2]))
+                    if mgf:
+                        mgf_hash = _HASH_OIDS.get(_oid(body[mgf[0][1] : mgf[0][2]]), "")
+        elif number == 2:  # saltLength [2], an INTEGER inside the explicit tag
+            _int_tag, int_start, int_end = _tlv(body, 0)
+            salt = int.from_bytes(body[int_start:int_end], "big")
+    return hash_name, mgf_hash, salt
+
+
+def _rsa_pss_verify(
+    modulus: int,
+    exponent: int,
+    message: bytes,
+    signature: bytes,
+    hash_name: str,
+    mgf_hash: str,
+    salt_length: int,
+) -> tuple[bool, str]:
+    """RSASSA-PSS verification (RFC 8017 section 9.1.2)."""
+    if not hash_name or not mgf_hash:
+        return False, "the certificate names a hash this suite does not implement"
+    size = (modulus.bit_length() + 7) // 8
+    if len(signature) != size:
+        return False, f"the signature is {len(signature)} bytes and the key is {size}"
+    value = int.from_bytes(signature, "big")
+    if value >= modulus:
+        return False, "the signature is larger than the modulus"
+    hash_length = hashlib.new(hash_name).digest_size
+    em_bits = modulus.bit_length() - 1
+    em_length = (em_bits + 7) // 8
+    if em_length < hash_length + salt_length + 2:
+        return False, "the key is too small for this digest and salt"
+    encoded = pow(value, exponent, modulus).to_bytes(size, "big")
+    if size > em_length:
+        # The leading byte is not part of EM when the modulus is one bit short of a byte.
+        encoded = encoded[-em_length:]
+    if encoded[-1] != 0xBC:
+        return False, "the encoded message does not end in the PSS trailer field"
+    masked = encoded[: em_length - hash_length - 1]
+    digest = encoded[len(masked) : em_length - 1]
+    if masked[0] & (0xFF << (8 - (8 * em_length - em_bits)) & 0xFF):
+        return False, "the encoded message has bits set above the modulus"
+    clear = bytes(a ^ b for a, b in zip(masked, _mgf1(digest, len(masked), mgf_hash)))
+    clear = bytes([clear[0] & (0xFF >> (8 * em_length - em_bits))]) + clear[1:]
+    padding = len(clear) - salt_length - 1
+    if padding < 0 or any(clear[index] for index in range(padding)) or clear[padding] != 0x01:
+        return False, "the encoded message does not carry the salt where it should"
+    salt = clear[padding + 1 :]
+    message_hash = hashlib.new(hash_name, message).digest()
+    check = hashlib.new(hash_name, b"\x00" * 8 + message_hash + salt).digest()
+    if check != digest:
+        return False, "the PSS digest does not match the certificate"
+    return True, ""
+
+
 def _ecdsa_p256_verify(
     point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
 ) -> tuple[bool, str]:
@@ -567,6 +676,27 @@ def _ecdsa_p256_verify(
 
 def _signature_reason(child: Certificate, issuer: Certificate) -> str:
     """Empty when ``issuer`` really signed ``child``, otherwise what went wrong."""
+    if child.signature_oid == OID_RSA_PSS:
+        if issuer.key_type != "RSA":
+            return (
+                f"{child.common_name!r} is signed with RSA-PSS but its issuer holds "
+                f"a {issuer.key_type or 'unknown'} key"
+            )
+        try:
+            modulus, exponent = _rsa_public_numbers(issuer.spki)
+        except X509Error as exc:
+            return f"the public key of {issuer.common_name!r} cannot be read: {exc}"
+        hash_name, mgf_hash, salt = _pss_params(child.signature_params)
+        ok, why = _rsa_pss_verify(
+            modulus, exponent, child.tbs, child.signature, hash_name, mgf_hash, salt
+        )
+        if ok:
+            return ""
+        detail = f": {why}" if why else ""
+        return (
+            f"the signature on {child.common_name!r} does not verify with the key in "
+            f"{issuer.common_name!r} (RSA-PSS with {hash_name}){detail}"
+        )
     spec = SIGNATURE_ALGORITHMS.get(child.signature_oid)
     if spec is None:
         named = child.signature_oid or "no algorithm"
