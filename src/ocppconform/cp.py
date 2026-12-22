@@ -2974,7 +2974,9 @@ class ReferenceChargePoint:
                 "tariffId": tariff.get("tariffId"),
                 "tariffKind": "DefaultTariff",
                 "evseIds": [evse_id],
-                "tariff": tariff,
+                # A TariffAssignmentType names the tariff, it does not carry it: the
+                # definition has tariffId, tariffKind, validFrom, evseIds and idTokens, and
+                # an extra "tariff" here is a schema violation (I100/I106/I109/I111).
             }
             if tariff.get("validFrom"):
                 assignment["validFrom"] = tariff["validFrom"]
@@ -2988,7 +2990,6 @@ class ReferenceChargePoint:
                     "tariffKind": "DriverTariff",
                     "idTokens": entry.get("idTokens") or [],
                     "evseIds": [evse_id],
-                    "tariff": entry.get("tariff") or {},
                 },
             )
         return {"status": "Accepted", "tariffAssignments": assignments}
