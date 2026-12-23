@@ -213,6 +213,7 @@ class ExternalChargePoint16:
 
     async def plug_in(self, connector_id: int = 1, meter_start: int = 0) -> dict[str, Any]:
         await self._flush_configuration()
+        await self.wait_until_online()
         rig = self._rig("plugging a cable into the charge point")
         seen = len(self.sent("StatusNotification"))
         await rig.plug_in(1, connector_id)
@@ -232,9 +233,35 @@ class ExternalChargePoint16:
 
     async def present_token(self, token: str | None = None, connector_id: int = 1) -> dict[str, Any]:
         await self._flush_configuration()
+        await self.wait_until_online()
         rig = self._rig("presenting a tag at the charge point")
         answer = await rig.present_token(token or self.cfg.id_tag)
         return answer if isinstance(answer, dict) else {}
+
+    async def wait_until_online(self, timeout: float = 5.0) -> None:
+        """Wait for a station that dropped the link to come back before asking it for more.
+
+        A case that dropped the connection leaves the station dialling in again; a rig action
+        sent into that gap lands on a station that is not listening, which reads as a fault
+        and is only the reconnect.
+        """
+        if self._rig_client is None:
+            return
+        deadline = asyncio.get_running_loop().time() + timeout
+        while not await self.station_online():
+            if asyncio.get_running_loop().time() >= deadline:
+                raise ActionUnavailable(f"the station did not reconnect within {timeout:g}s")
+            await asyncio.sleep(0.05)
+
+    async def station_online(self) -> bool:
+        """Whether the station's link is up, as far as the rig can say."""
+        if self._rig_client is None:
+            return True
+        try:
+            state = await self._rig_client.state()
+        except Exception:  # noqa: BLE001 - a rig that cannot say is not evidence of a drop
+            return True
+        return bool((state or {}).get("online", True))
 
     async def authorize(self, token: str | None = None) -> dict[str, Any]:
         """A tag read at the station is a physical act, so it goes through the rig."""
@@ -449,6 +476,7 @@ class ExternalChargePoint16:
                 current = payload
         if current is not None and str(current.get("status") or "") == status:
             return current
+        await self.wait_until_online()
         physical = RIG_STATUS.get(status)
         seen = len(self.sent("StatusNotification"))
         if physical is not None:
@@ -498,6 +526,10 @@ class ExternalChargePoint16:
         connector_id = transaction.connector_id if transaction is not None else 1
         seen = len(self.sent("StopTransaction"))
         await self.plug_out(connector_id)
+        if not await self.station_online():
+            # A station that has lost the link holds what it has to say until it is back:
+            # waiting here would wait for a message the station is right not to send yet.
+            return {"queued": True, "transactionId": transaction_id}
         return await self._wait_for(
             "StopTransaction",
             lambda call: int(call.get("transactionId") or 0) == int(transaction_id),
