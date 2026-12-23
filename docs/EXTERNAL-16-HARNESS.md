@@ -75,6 +75,26 @@ Four defects in the driver, each of which had been reported as a case that timed
 - a message a rig action produces (the StatusNotification a station sends as it accepts a
   cable) was waited for from after the action, by which time it had already gone by.
 
+## What the harness station does not do yet
+
+Measured, not guessed: the cases below fail against it for reasons that are the station's, and
+none of them is a defect in the suite.
+
+| Case | What the station is missing |
+| --- | --- |
+| TC_008_2_CS | it never reports Preparing in that case's flow |
+| TC_013_CS | it does not report Unavailable before booting again on a hard reset |
+| TC_017_2_CS | it answers Unlocked where a fixed-cable station must answer NotSupported |
+| TC_023_5_CS | it ignores the local authorization list on a remote start |
+| TC_034_CS | it does not boot again after a simulated power failure |
+| TC_042_2_CS | its list-version rules after a partial update |
+| TC_043_1_CS | it answers VersionMismatch where NotSupported is required |
+| TC_043_3_CS | it accepts a local list longer than LocalAuthListMaxLength |
+
+And three cases need an offline outbox it does not have: TC_036_CS, TC_037_*, TC_039_CS queue
+a message while the link is down and expect it after the reconnect. Until the station has one,
+those cases report an error from the rig rather than a result.
+
 ## What it does not prove
 
 A station written for this harness is still a station written here. A green case says the
