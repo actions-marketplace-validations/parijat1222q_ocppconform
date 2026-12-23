@@ -41,7 +41,7 @@ def check_payloads(ctx: CaseContext, label: str) -> None:
     station: dict[str, list[str]] = {}
     csms: dict[str, list[str]] = {}
     for frame in frames:
-        if frame.kind not in ("CALL", "CALLRESULT"):
+        if frame.kind not in ("CALL", "CALLRESULT", "SEND"):
             continue
         bucket = station if frame.direction == "cp->csms" else csms
         action = frame.action or action_of.get(frame.unique_id)
@@ -49,7 +49,12 @@ def check_payloads(ctx: CaseContext, label: str) -> None:
             if frame.kind == "CALL":
                 _add(bucket, "a request with no action name", "OCPP-J names the action on every CALL")
             continue
-        name = f"{action}Request" if frame.kind == "CALL" else f"{action}Response"
+        if frame.kind == "SEND":
+            # A SEND has no answer and no Request suffix: the action's own name is the
+            # schema, and a SEND whose payload the document does not allow is a finding.
+            name = action
+        else:
+            name = f"{action}Request" if frame.kind == "CALL" else f"{action}Response"
         if name not in known:
             # The 2.0.1 set has a schema for every action the document defines, so a name
             # with none is a message the document does not have.

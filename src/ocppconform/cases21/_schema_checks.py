@@ -37,7 +37,7 @@ def _violations(ctx: CaseContext, direction: str) -> dict[str, list[str]]:
     }
     found: dict[str, list[str]] = {}
     for frame in frames:
-        if frame.direction != direction or frame.kind not in ("CALL", "CALLRESULT"):
+        if frame.direction != direction or frame.kind not in ("CALL", "CALLRESULT", "SEND"):
             continue
         action = frame.action or action_of.get(frame.unique_id)
         if not action:
@@ -46,7 +46,7 @@ def _violations(ctx: CaseContext, direction: str) -> dict[str, list[str]]:
                     "OCPP-J names the action on every CALL"
                 )
             continue
-        name = f"{action}Request" if frame.kind == "CALL" else f"{action}Response"
+        name = action if frame.kind == "SEND" else (f"{action}Request" if frame.kind == "CALL" else f"{action}Response")
         if name not in known and action in known:
             # A message the document defines without a Request or Response suffix is a SEND
             # (Part 4 section 4.1.3): NotifyPeriodicEventStream is one, and its payload is

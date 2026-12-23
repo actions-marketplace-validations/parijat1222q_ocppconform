@@ -285,7 +285,10 @@ class CaseContext:
         is about a boot that happened before the case - reads it from
         ``self.cp.connection_calls()`` instead, which is what ``cases/_common._calls`` does.
         """
-        calls = [f for f in self.frames() if f.direction == "cp->csms" and f.kind == "CALL"]
+        # A 2.1 SEND is a message the station sent too, and a station that sends
+        # NotifyPeriodicEventStream the way Part 4 says is only visible here: filtering on
+        # CALL alone made the case read a conformant station as silent.
+        calls = [f for f in self.frames() if f.direction == "cp->csms" and f.kind in ("CALL", "SEND")]
         if action:
             calls = [f for f in calls if f.action == action]
         return calls

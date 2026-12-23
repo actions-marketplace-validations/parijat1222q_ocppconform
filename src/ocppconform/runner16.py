@@ -184,6 +184,11 @@ async def run_external16(
             # One CSMS serves the whole run, so a case sees only the frames from its own
             # start: otherwise stops[0] is an earlier case's stop.
             cp.case_start = len(getattr(csms, "calls", []) or [])
+            # The connection's boots are all older than this case. Start the count at the
+            # last one, so boot() answers with the station's most recent boot rather than
+            # the first of the run, and still waits for a new one when the case makes one.
+            boots = len([call for call in getattr(csms, "calls", []) or [] if call.get("action") == "BootNotification"])
+            cp._boots_read = max(0, boots - 1)
             # The station's own keys, and the setup this case asks for, go over the wire
             # before the case runs: a station that cannot be set up the way the case needs
             # is one the case cannot run against, and it says so as a skip.
