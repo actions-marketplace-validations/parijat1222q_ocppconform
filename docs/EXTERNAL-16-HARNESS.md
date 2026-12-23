@@ -75,25 +75,40 @@ Four defects in the driver, each of which had been reported as a case that timed
 - a message a rig action produces (the StatusNotification a station sends as it accepts a
   cable) was waited for from after the action, by which time it had already gone by.
 
+## What a full sweep measured
+
+All 107 1.6 cases run once against the station, sequentially, one batch at a time:
+
+| Result | Cases |
+| --- | --- |
+| pass | 33 |
+| fail | 25 |
+| skip | 42 |
+| error | 7 |
+
+The 33 passes are the point: those cases ran end to end against a 1.6J stack that is not this
+suite's own, and every one of them only got there after the driver defects below were fixed.
+
 ## What the harness station does not do yet
 
-Measured, not guessed: the cases below fail against it for reasons that are the station's, and
+Measured, not guessed: the cases below fail or error for reasons that are the station's, and
 none of them is a defect in the suite.
 
-| Case | What the station is missing |
+| Area | What the station is missing |
 | --- | --- |
-| TC_008_2_CS | it never reports Preparing in that case's flow |
-| TC_013_CS | it does not report Unavailable before booting again on a hard reset |
-| TC_017_2_CS | it answers Unlocked where a fixed-cable station must answer NotSupported |
-| TC_023_5_CS | it ignores the local authorization list on a remote start |
-| TC_034_CS | it does not boot again after a simulated power failure |
-| TC_042_2_CS | its list-version rules after a partial update |
-| TC_043_1_CS | it answers VersionMismatch where NotSupported is required |
-| TC_043_3_CS | it accepts a local list longer than LocalAuthListMaxLength |
+| smart charging (TC_056, 057, 058_1, 058_2, 059, 060, 067) | profiles are stored as a flat list: no per-connector or per-transaction identity, so a case that asks whether *that* profile is stored reads the whole list |
+| security extension (TC_074, 075_1, 075_2, 076, 079) | SignCertificate, SignedUpdateFirmware and the extended trigger are not implemented, so the CSMS gets NotImplemented |
+| basic authentication (TC_085) | it dials in with no Authorization header |
+| data transfer (TC_062) | it answers any vendor with Accepted instead of UnknownVendorId |
+| reservations (TC_049, 050_3, 050_4) | it has one connector, so a reservation for the whole station or for connector 2 cannot be exercised |
+| diagnostics (TC_045_2) | it never reports UploadFailed, because it has no way to learn that the transfer failed |
+| local list versions (TC_042_2, 043_1, 043_3) | the version rules after a partial update are not the document's |
+| power failure (TC_034), fixed cable (TC_017_2, 018_2) | rig actions the station does not model |
+| hard reset (TC_013), Preparing in TC_008_2, local list on a remote start (TC_023_5) | station state machine gaps |
 
-And three cases need an offline outbox it does not have: TC_036_CS, TC_037_*, TC_039_CS queue
-a message while the link is down and expect it after the reconnect. Until the station has one,
-those cases report an error from the rig rather than a result.
+Two things tried and reverted, so they are not tried again blindly: a two-connector station
+made TC_050_2 and TC_053_1 stop starting sessions, and answering -1 for an empty local list
+fixed TC_042_1 but broke TC_042_2 - that pair needs reading together, not guessing.
 
 ## What it does not prove
 
