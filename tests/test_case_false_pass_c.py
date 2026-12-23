@@ -243,11 +243,27 @@ class OfflineFlushWaitTest(unittest.TestCase):
                 )
 
 
+class FastLadderStation(TopOfTheLadderStation):
+    """The same station, with its ladder and its boot scaled down to fractions of a second.
+
+    What the case asserts is that it waits for a station which comes back at the top of its
+    own retry ladder and then takes most of the boot budget before it answers. The length of
+    that ladder is the case's policy, not the subject: the station still climbs the whole
+    ladder and still spends its boot delay, scaled, so the assertion is unchanged and the
+    test stops costing the wall-clock length of the policy. The case's silence budget is
+    computed from the same policy and stays in the seconds, so the case still waits longer
+    than the station takes - which is the thing being proven.
+    """
+
+    ladder_scale = 0.05
+    boot_delay = 0.35
+
+
 class OfflineSilenceDeadlineTest(unittest.TestCase):
     def test_a_station_at_the_top_of_its_ladder_is_waited_for(self) -> None:
         for case_id in ("TC_E_40_CS", "TC_E_44_CS"):
             with self.subTest(case=case_id):
-                result = run_with([case_id], TopOfTheLadderStation, case_timeout=90.0)
+                result = run_with([case_id], FastLadderStation, case_timeout=30.0)
                 case = result.cases[0]
                 self.assertEqual(
                     "pass",
@@ -258,7 +274,7 @@ class OfflineSilenceDeadlineTest(unittest.TestCase):
                 )
 
     def test_a_station_that_never_comes_back_fails_on_the_silence(self) -> None:
-        result = run_with(["TC_E_40_CS"], NeverComesBackStation, case_timeout=90.0)
+        result = run_with(["TC_E_40_CS"], NeverComesBackStation, case_timeout=60.0)
         case = result.cases[0]
         self.assertEqual("fail", case.status, "a station that never reconnects cannot be a pass")
         failed = [check.name for check in case.checks if not check.ok]

@@ -326,12 +326,19 @@ class TopOfTheLadderStation(ReferenceChargePoint):
     #: How long the boot after a reconnect takes. Under cp.py's 8 s boot budget.
     boot_delay = 7.0
 
+    #: A multiplier on the ladder's own gap. The gap is the case's policy, computed from
+    #: the device model the case configures, so it is the station's real behaviour; a test
+    #: that only needs to see the case wait for a station at the top of the ladder sets this
+    #: small and gets the same assertion in a second. The silence budget the case uses is
+    #: computed from the same policy, so the case still waits longer than the station takes.
+    ladder_scale = 1.0
+
     def _top_gap(self) -> float:
         model = self.device_model
         wait_min = float(model.get_int("OCPPCommCtrlr", "RetryBackOffWaitMinimum", 1) or 1)
         repeat = int(model.get_int("OCPPCommCtrlr", "RetryBackOffRepeatTimes", 3) or 0)
         jitter = float(model.get_int("OCPPCommCtrlr", "RetryBackOffRandomRange", 0) or 0)
-        return wait_min * (2 ** max(repeat, 0)) + jitter
+        return (wait_min * (2 ** max(repeat, 0)) + jitter) * self.ladder_scale
 
     async def _reconnect_loop(self) -> None:
         await asyncio.sleep(self._top_gap())

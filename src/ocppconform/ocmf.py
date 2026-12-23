@@ -39,8 +39,8 @@ SUPPORTED_ALGORITHMS: dict[str, tuple[str, str]] = {
     "ECDSA-secp256k1-SHA256": (x509.OID_EC_SECP256K1, "sha256"),
     # The spellings OCMF's own suite uses for the brainpool curves. The `brainpoolP256r1`
     # spelling, with the P, is marked there as an algorithm-identifier deviation whose verdict
-    # the suite leaves open, so it is deliberately absent: it stays unverified with the reason
-    # rather than being accepted under a name the suite does not accept.
+    # the suite leaves open, so it is deliberately absent: accepting it would pass a case the
+    # suite deliberately leaves open, which is a forced pass. Do not add it here.
     "ECDSA-brainpool256r1-SHA256": (x509.OID_EC_BRAINPOOL_P256R1, "sha256"),
     "ECDSA-brainpool384r1-SHA256": (x509.OID_EC_BRAINPOOL_P384R1, "sha256"),
 }
