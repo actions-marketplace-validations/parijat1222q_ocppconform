@@ -166,8 +166,20 @@ def plan(chunks: int) -> list[list[tuple[str, list[unittest.TestCase]]]]:
             index += 1
         buckets[index].append(group)
         counts[index] += weight(tests)
-    for name in sorted(slow_names):
-        buckets.append([group for group in slow if group[0].split(".")[0] == name])
+    # A slow module with many tests is split by test class: naming it slow means its tests
+    # wait on real time, and a module's worth of them is still more than a capped call allows
+    # (test_case_false_pass_c is 16 tests and over two minutes). A small one stays whole, so
+    # the chunk count does not explode into one call per class.
+    slow_by_module: dict[str, list] = {}
+    for group in slow:
+        slow_by_module.setdefault(group[0].split(".")[0], []).append(group)
+    for name in sorted(slow_by_module):
+        groups = slow_by_module[name]
+        count = sum(len(tests) for _group, tests in groups)
+        if count <= 8:
+            buckets.append(groups)
+        else:
+            buckets.extend([group] for group in groups)
     # A bucket can come out empty when the fast modules do not fill the room; an empty chunk
     # is a call that runs nothing and reports OK, which reads as a green chunk that tested
     # nothing at all.
@@ -180,6 +192,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", type=int, metavar="N", help="run chunk N (1-based)")
     parser.add_argument("--list", action="store_true", help="list the chunks and their counts")
     parser.add_argument("--total", action="store_true", help="print the suite's test count")
+    parser.add_argument(
+        "--budget",
+        type=float,
+        metavar="SECONDS",
+        help="run chunks from --run onwards until this many seconds are spent, then say which "
+        "chunk to start from next; the way to cover a long suite in a few capped calls",
+    )
     parser.add_argument(
         "--module",
         action="append",
@@ -228,6 +247,40 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give --run N, --module NAME, --list, or --total")
     if not 1 <= args.run <= len(buckets):
         parser.error(f"--run takes 1 to {len(buckets)}")
+
+    if args.budget:
+        started = time.perf_counter()
+        index = args.run or 1
+        ran: list[int] = []
+        failed: list[int] = []
+        durations = _load_cache()
+        while index <= len(buckets):
+            bucket = buckets[index - 1]
+            tests = [test for _name, module_tests in bucket for test in module_tests]
+            # Do not start a chunk that will not fit: the estimate is the measured time of
+            # these tests when the cache has it, and a guess of one second a test otherwise.
+            estimate = sum(durations.get(test.id(), 1.0) for test in tests)
+            if time.perf_counter() - started + estimate > args.budget and ran:
+                break
+            print(f"chunk {index}/{len(buckets)}: {len(tests)} tests", file=sys.stderr)
+            runner = unittest.TextTestRunner(verbosity=0, resultclass=_TimedResult)
+            result = runner.run(unittest.TestSuite(tests))
+            known = _load_cache()
+            known.update(getattr(result, "durations", {}))
+            _save_cache(known)
+            ran.append(index)
+            if not result.wasSuccessful():
+                failed.append(index)
+                for test, trace in result.failures + result.errors:
+                    print(f"FAILED {test.id()}: {trace.strip().splitlines()[-1]}", file=sys.stderr)
+            index += 1
+        print(
+            f"ran chunks {ran[0] if ran else '-'}..{ran[-1] if ran else '-'} "
+            f"({len(ran)} chunks, {time.perf_counter() - started:.1f}s); "
+            f"next: --run {index}" + (f"; failed: {failed}" if failed else ""),
+            file=sys.stderr,
+        )
+        return 1 if failed else 0
 
     bucket = buckets[args.run - 1]
     tests = [test for _name, module_tests in bucket for test in module_tests]
