@@ -231,6 +231,29 @@ class ExternalChargePoint16:
         """A tag read at the station is a physical act, so it goes through the rig."""
         return await self.present_token(token or self.cfg.id_tag)
 
+    async def ev_disconnected(self, connector_id: int = 1, meter_stop: int = 900) -> None:
+        """The cable is pulled at the EV side: a physical act, so the rig does it."""
+        await self.unplug(connector_id)
+
+    async def start_after_authorization(
+        self, connector_id: int = 1, id_tag: str | None = None, meter_start: int = 0
+    ) -> dict[str, Any]:
+        """The tag is authorized first and the cable goes in afterwards."""
+        seen = len(self.sent("StartTransaction"))
+        await self.present_token(id_tag or self.cfg.id_tag, connector_id)
+        await self.plug_in(connector_id)
+        payload = await self._wait_for(
+            "StartTransaction",
+            lambda call: int(call.get("connectorId") or 0) == int(connector_id),
+            what=f"a transaction on connector {connector_id}",
+            since=seen,
+        )
+        transaction_id = None
+        for transaction in self.transactions.values():
+            if transaction.connector_id == int(connector_id):
+                transaction_id = transaction.transaction_id
+        return {"transactionId": transaction_id, "payload": payload}
+
     async def disconnect_network(self) -> None:
         await self._flush_configuration()
         rig = self._rig("dropping the station's connection")

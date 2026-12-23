@@ -189,6 +189,11 @@ async def run_external16(
                 await cp.refresh_configuration()
             except ActionUnavailable as exc:
                 setup_error = str(exc)
+            except Exception as exc:  # noqa: BLE001 - a station that stops answering is a finding
+                # A station that has stopped answering is not a crash of the run: the case
+                # cannot be set up, so it is reported as not run, with the reason, and the
+                # sweep carries on to see whether the station comes back.
+                setup_error = f"the station did not answer the setup for this case: {type(exc).__name__}: {exc}" 
             ctx = Case16Context(cp=cp, csms=csms, case=case)
             status = "pass"
             error: str | None = None
