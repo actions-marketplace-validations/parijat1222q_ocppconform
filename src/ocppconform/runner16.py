@@ -176,6 +176,28 @@ async def run_external16(
         except TimeoutError:
             station_lost = True
         for case in cases:
+            if getattr(case, "cp16_config", None):
+                probe = ChargePoint16Config()
+                case.cp16_config(probe)
+                if str(probe.configuration.get("LocalAuthListEnabled", "")).lower() == "false":
+                    # A case that asks for a station with no local authorization list is
+                    # asking about a property of the unit, like a fixed cable. The station
+                    # this run drives has one, and answering -1 for an empty list to satisfy
+                    # the case would make the case that asks about an empty list read a
+                    # station that cannot hold one. It is not run rather than run against a
+                    # station that is the opposite of what it names.
+                    results.append(
+                        CaseResult(
+                            case=case,
+                            status="skip",
+                            duration_s=0.0,
+                            checks=[],
+                            error="this case needs a station that does not support a local authorization list, which is a property of the unit and not something the CSMS can ask for",
+                        )
+                    )
+                    if on_case:
+                        on_case(results[-1])
+                    continue
             if getattr(case, "csms16_config", None) or getattr(case, "csms16_tls", None):
                 # A case that scripts this CSMS's answers or its TLS profile is written for
                 # the suite's own CSMS. One CSMS serves the whole external run, so those

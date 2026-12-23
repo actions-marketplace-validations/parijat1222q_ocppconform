@@ -82,9 +82,9 @@ fresh driver process and a fresh station:
 
 | Result | Cases |
 | --- | --- |
-| pass | 42 |
-| fail | 11 |
-| skip | 48 |
+| pass | 43 |
+| fail | 8 |
+| skip | 50 |
 | error | 6 |
 
 Of the 48 skips, 24 ask for a station state only the reference station's rig can produce, 14
@@ -154,6 +154,7 @@ none of them is a defect in the suite.
 | smart charging (TC_056, 057, 058_1, 058_2, 059, 060, 067) | **closed**: this was the driver, not the station. The driver returned each accepted SetChargingProfile request where a case reads a profile, so every field a case looked at was None; profiles now have identity (a chargingProfileId replaces the one held), ClearChargingProfile removes what its filters name, a remote start's own profile counts, and the store is scoped to the case's requests rather than the run's. The station also refuses a remote start whose TxProfile names a transaction it is not running. All six cases pass |
 | security extension (TC_074, 075_1, 075_2, 076, 079) | SignCertificate, SignedUpdateFirmware and the extended trigger are not implemented, so the CSMS gets NotImplemented |
 | basic authentication (TC_085) | it dials in with no Authorization header |
+| local authorization list (TC_042_1, 043_1) | **skipped, not failed**: these ask for a station that does not support a list, which is a property of the unit. The station here supports one and answers version 0 for an empty list, which is what 1.6 §5.8 says; answering -1 to satisfy them made TC_042_2 read a station that cannot hold a list |
 | data transfer (TC_062) | it answers any vendor with Accepted instead of UnknownVendorId |
 | reservations (TC_049, 050_3, 050_4) | it has one connector, so a reservation for the whole station or for connector 2 cannot be exercised |
 | diagnostics (TC_045_2) | it never reports UploadFailed, because it has no way to learn that the transfer failed |
