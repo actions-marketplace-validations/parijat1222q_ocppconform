@@ -77,17 +77,53 @@ Four defects in the driver, each of which had been reported as a case that timed
 
 ## What a full sweep measured
 
-All 107 1.6 cases run once against the station, sequentially, one batch at a time:
+All 107 1.6 cases run once against the station, sequentially, six at a time, each batch a
+fresh driver process and a fresh station:
 
 | Result | Cases |
 | --- | --- |
-| pass | 33 |
-| fail | 25 |
-| skip | 42 |
-| error | 7 |
+| pass | 35 |
+| fail | 18 |
+| skip | 48 |
+| error | 6 |
 
-The 33 passes are the point: those cases ran end to end against a 1.6J stack that is not this
+Of the 48 skips, 24 ask for a station state only the reference station's rig can produce, 14
+script this CSMS's own answers or TLS profile (see below), 8 wait out the case budget for a
+message the station never sends, and 2 need a fixed cable.
+
+The 35 passes are the point: those cases ran end to end against a 1.6J stack that is not this
 suite's own, and every one of them only got there after the driver defects below were fixed.
+
+Two properties of this table are worth stating rather than leaving to a reader:
+
+- **A case's status is one run's status.** An earlier sweep of the same list measured 33 pass,
+  25 fail, 42 skip, 7 error. Six cases that failed then pass now and two that passed now fail;
+  the fix that makes `boot()` answer with the station's most recent boot changes what a case
+  reads, so a shift in either direction is expected rather than noise, but one run cannot say
+  which of the two it is looking at. A case that matters is re-run before it is believed.
+- **A long run loses the station.** One run of 54 cases in a single process lost the station at
+  case 15; every later case skipped with `the station did not answer the setup for this case`.
+  The batches stay at six for that reason, and a skip with that reason means the batch, not the
+  case, went wrong.
+
+### The cases, by bucket
+
+- pass (35): TC_005_1, 007_1, 007_2, 008_1, 014, 015, 016, 017_1, 018_1, 019, 021, 027, 028,
+  037_1, 040_1, 040_2, 042_1, 043, 043_2, 044_1, 045_1, 046_2, 048_2, 048_4, 050_2, 050_3,
+  052, 054, 055, 058_1, 061_1, 061_2, 066, 072, 082
+- fail (18): TC_008_2, 011_1, 013, 030, 036, 042_2, 043_1, 043_3, 045_2, 048_3, 050_4, 056,
+  057, 058_2, 059, 060, 062, 067
+- error (6): TC_049 (`KeyError: 2` - the station has one connector), TC_074, 075_1, 075_2, 076,
+  079 (`NotImplemented` for the security extension)
+- skip (48): the rest, for the reasons counted above
+
+### A case that scripts the CSMS is not run externally
+
+A case whose `csms_config` or `csms_tls` sets up the suite's own CSMS asks for answers that a
+station dialling in cannot be told to give, and one CSMS serves the whole external run. Those
+14 cases are skipped with that reason rather than run against defaults they did not ask for.
+Seven of them used to be counted as a pass or a fail in this table; they were measured against
+defaults, so the count was flattering in one direction and misleading in the other.
 
 ## What the harness station does not do yet
 
