@@ -60,6 +60,24 @@ class Case16Context:
         await asyncio.sleep(seconds)
 
     # -------------------------------------------------------------- plumbing
+    async def wait_for_cp_call(self, action: str, count: int = 1, timeout: float = 10.0) -> list[dict[str, Any]]:
+        """Wait until the station has sent at least ``count`` of ``action``.
+
+        A fixed settle is the reference station's timing, not a station's. A real one takes
+        as long as it takes to reboot, so a case that assumes 0.3s fails a station that is
+        merely slower than the one it was written against. This waits for the message the
+        case asserts on, and gives up after ``timeout`` so a station that never sends it
+        still reaches its checks and fails them honestly.
+        """
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            calls = self.cp_calls(action)
+            if len(calls) >= count:
+                return calls
+            if asyncio.get_running_loop().time() >= deadline:
+                return calls
+            await asyncio.sleep(0.05)
+
     async def send(self, action: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         """Send a CSMS-initiated request and return the station's answer."""
         return await self.csms.request(action, payload or {})

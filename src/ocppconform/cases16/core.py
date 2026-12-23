@@ -871,7 +871,10 @@ async def tc_014_cs(ctx: Case16Context) -> None:
     boots_before = len(ctx.cp_calls("BootNotification"))
     answer = await ctx.send("Reset", {"type": "Soft"})
     ctx.check_equal("the station accepts the Soft Reset", answer.get("status"), "Accepted")
-    await ctx.settle(0.3)
+    # The reboot is the station's to take: wait for the boot this case asserts on rather
+    # than for the reference station's fixed settle, which no real station meets.
+    await ctx.wait_for_cp_call("BootNotification", count=boots_before + 1, timeout=15)
+    await ctx.settle(0.2)
 
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("StatusNotification")]
     ctx.check("the connector reports Unavailable", "Unavailable" in statuses, f"statuses {statuses}")
@@ -908,7 +911,10 @@ async def tc_015_cs(ctx: Case16Context) -> None:
     boots_before = len(ctx.cp_calls("BootNotification"))
     answer = await ctx.send("Reset", {"type": "Hard"})
     ctx.check_equal("the station accepts the Reset", answer.get("status"), "Accepted")
-    await ctx.settle(0.4)
+    # A station takes as long as it takes to reboot; waiting for the boot is what the case
+    # asserts on, where a fixed settle is only the reference station's timing.
+    await ctx.wait_for_cp_call("BootNotification", count=boots_before + 1, timeout=15)
+    await ctx.settle(0.2)
 
     stops = ctx.cp_calls("StopTransaction")
     ctx.check("the station sends StopTransaction with reason HardReset",
@@ -945,9 +951,11 @@ async def tc_015_cs(ctx: Case16Context) -> None:
 async def tc_016_cs(ctx: Case16Context) -> None:
     await ctx.cp.boot()
     await ctx.cp.begin_session(1, meter_start=0)
+    boots_before = len(ctx.cp_calls("BootNotification"))
     answer = await ctx.send("Reset", {"type": "Soft"})
     ctx.check_equal("the station accepts the Soft Reset", answer.get("status"), "Accepted")
-    await ctx.settle(0.4)
+    await ctx.wait_for_cp_call("BootNotification", count=boots_before + 1, timeout=15)
+    await ctx.settle(0.2)
 
     stops = ctx.cp_calls("StopTransaction")
     ctx.check("the station sends StopTransaction with reason SoftReset",
