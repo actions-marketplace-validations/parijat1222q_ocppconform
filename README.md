@@ -45,7 +45,7 @@ Run against a real station, with a rig that can answer the physical actions:
 ocppconform run --external ws://0.0.0.0:9000/CP001 --wait 60 --actions http://127.0.0.1:9100
 ```
 
-The wheel for this release is `ocppconform-1.2.1-py3-none-any.whl` on the
+The wheel for this release is `ocppconform-1.3.0-py3-none-any.whl` on the
 [releases page](https://github.com/parijat1222q/ocppconform/releases), if you would
 rather install a fixed file.
 
@@ -689,9 +689,9 @@ others, stated with what was actually done.
 
 - **The install path was tested, both ways, in fresh virtual environments.** On
   Python 3.10.12 with `hatchling` 1.33.0: `python3 -m hatchling build` produced
-  `ocppconform-1.2.1-py3-none-any.whl` and `ocppconform-1.2.1.tar.gz`; `pip install`
+  `ocppconform-1.3.0-py3-none-any.whl` and `ocppconform-1.3.0.tar.gz`; `pip install`
   of that wheel into a clean venv imported the package, printed
-  `ocppconform 1.2.1 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
+  `ocppconform 1.3.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)` and listed the 1.6 and
   2.1 cases; `pip install` of the source tree into another clean venv imported the
   package and ran one case end to end (`TC_A_01_CS`, 15 of 15 assertions, PASS), which
   is what proves the certificates, schemas and inventories ship inside the package.
@@ -745,9 +745,11 @@ others, stated with what was actually done.
   station signs a real OCMF record with a fixed test key, and the cases verify the
   signature over the payload bytes exactly as transmitted, against the public key the
   message carries. The verifier is checked against the published OCMF conformance suite
-  (`tests/fixtures/ocmf`, 150 of the 156 cases that carry a verdict; the other six are on
-  curves it does not implement and are reported as unverified, never as passing). It
-  implements ECDSA over P-256 with SHA-256, the curve OCPP's certificate profile names.
+  (`tests/fixtures/ocmf`, 154 of the 156 cases that carry a verdict; the other two are on
+  secp192k1 and secp192r1, which it has no vectors for and reports as unverified, never as
+  passing). It implements ECDSA over P-256, P-384, secp256k1, brainpoolP256r1 and
+  brainpoolP384r1, the curves an Eichrecht meter keys a record with; the four beyond P-256
+  are checked against Project Wycheproof's vectors (`tests/fixtures/x509`).
   Two things it does not check: pagination continuity across records, and whether the
   public key in the message really belongs to the station - the out-of-band key register
   is the CSMS's business, so the cases prove the record is signed and self-consistent,

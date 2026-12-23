@@ -39,6 +39,12 @@ OID_RSA = "1.2.840.113549.1.1.1"
 OID_EC = "1.2.840.10045.2.1"
 OID_EC_P256 = "1.2.840.10045.3.1.7"
 OID_EC_P384 = "1.3.132.0.34"
+#: Curves OCMF names in its signature algorithm field and a meter may key a record with.
+#: They are not added to the X.509 signature table: an OCPP certificate chain on one of these
+#: is outside the certificate profile, and widening that is a separate decision.
+OID_EC_SECP256K1 = "1.3.132.0.10"
+OID_EC_BRAINPOOL_P256R1 = "1.3.36.3.3.2.8.1.1.7"
+OID_EC_BRAINPOOL_P384R1 = "1.3.36.3.3.2.8.1.1.11"
 
 #: Signature algorithms this module verifies: OID -> (name, key family, hash).
 SIGNATURE_ALGORITHMS: dict[str, tuple[str, str, str]] = {
@@ -506,6 +512,58 @@ _P384 = {
 }
 
 
+#: secp256k1, the curve most German Eichrecht meters key a signed record with.
+_SECP256K1 = {
+    "p": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F,
+    "a": 0,
+    "b": 7,
+    "n": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141,
+    "g": (
+        0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
+        0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8,
+    ),
+}
+
+
+#: brainpoolP256r1 (RFC 5639 section 3.4).
+_BRAINPOOL_P256R1 = {
+    "p": 0xA9FB57DBA1EEA9BC3E660A909D838D726E3BF623D52620282013481D1F6E5377,
+    "a": 0x7D5A0975FC2C3057EEF67530417AFFE7FB8055C126DC5C6CE94A4B44F330B5D9,
+    "b": 0x26DC5C6CE94A4B44F330B5D9BBD77CBF958416295CF7E1CE6BCCDC18FF8C07B6,
+    "n": 0xA9FB57DBA1EEA9BC3E660A909D838D718C397AA3B561A6F7901E0E82974856A7,
+    "g": (
+        0x8BD2AEB9CB7E57CB2C4B482FFC81B7AFB9DE27E1E3BD23C23A4453BD9ACE3262,
+        0x547EF835C3DAC4FD97F8461A14611DC9C27745132DED8E545C1D54C72F046997,
+    ),
+}
+
+
+#: brainpoolP384r1 (RFC 5639 section 3.6).
+_BRAINPOOL_P384R1 = {
+    "p": 0x8CB91E82A3386D280F5D6F7E50E641DF152F7109ED5456B412B1DA197FB71123ACD3A729901D1A71874700133107EC53,
+    "a": 0x7BC382C63D8C150C3C72080ACE05AFA0C2BEA28E4FB22787139165EFBA91F90F8AA5814A503AD4EB04A8C7DD22CE2826,
+    "b": 0x04A8C7DD22CE28268B39B55416F0447C2FB77DE107DCD2A62E880EA53EEB62D57CB4390295DBC9943AB78696FA504C11,
+    "n": 0x8CB91E82A3386D280F5D6F7E50E641DF152F7109ED5456B31F166E6CAC0425A7CF3AB6AF6B7FC3103B883202E9046565,
+    "g": (
+        0x1D1C64F068CF45FFA2A63A81B7C13F6B8847A3E77EF14FE3DB7FCAFE0CBD10E8E826E03436D646AAEF87B2E247D4AF1E,
+        0x8ABE1D7520F9C2A45CB1EB8E95CFD55262B70B29FEEC5864E19C054FF99129280E4646217791811142820341263C5315,
+    ),
+}
+
+
+#: Curves a signed meter record may be keyed with, by the OID its public key carries. Each
+#: one is checked against published vectors before it is used (tests/test_x509_ecdsa.py):
+#: a curve whose parameters are wrong still produces signatures that verify against
+#: themselves, so nothing but an outside vector proves them.
+METER_CURVES: dict[str, dict] = {
+    OID_EC_P256: _P256,
+    OID_EC_P384: _P384,
+    OID_EC_SECP256K1: _SECP256K1,
+    OID_EC_BRAINPOOL_P256R1: _BRAINPOOL_P256R1,
+    OID_EC_BRAINPOOL_P384R1: _BRAINPOOL_P384R1,
+}
+
+
 def _point_add(first, second, prime: int, a: int):
     """Affine point addition on y^2 = x^3 + ax + b over GF(prime)."""
     if first is None:
@@ -800,6 +858,32 @@ def _ecdsa_p384_verify(
 ) -> tuple[bool, str]:
     """ECDSA verification over P-384 (SEC 1 section 4.1.4)."""
     return _ecdsa_verify(point, message, signature, hash_name, _P384)
+
+
+def ecdsa_verify_on(
+    curve_oid: str,
+    point: tuple[int, int],
+    message: bytes,
+    signature: bytes,
+    hash_name: str,
+    *,
+    strict_der: bool,
+) -> tuple[bool, str]:
+    """ECDSA verification on a named curve, for a caller outside the X.509 profile.
+
+    OCMF names its curve in the record's signature algorithm and keys it with the curve the
+    public key carries, and its conformance suite records a non-canonical signature as a
+    deviation rather than a failure - so the caller chooses the DER rule, as it does for
+    P-256. A curve this module has no parameters for is unverified with the reason.
+    """
+    curve = METER_CURVES.get(curve_oid)
+    if curve is None:
+        return (
+            False,
+            f"the key is on curve {curve_oid or 'unknown'}, which this verifier has no "
+            "parameters for",
+        )
+    return _ecdsa_verify(point, message, signature, hash_name, curve, strict_der=strict_der)
 
 
 def _signature_reason(child: Certificate, issuer: Certificate) -> str:

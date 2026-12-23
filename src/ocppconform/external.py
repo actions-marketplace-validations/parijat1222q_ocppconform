@@ -169,6 +169,11 @@ class ExternalChargePoint:
             "connector_lock_failure",
             "generate_external_constraint",
             "set_station_state",
+            # Private members a case reaches for the station's own transaction state. They are
+            # listed here so the answer is the same named skip as every other internal read,
+            # rather than an AttributeError that reads like the suite falling over.
+            "_key",
+            "_tx_update",
         }
     )
 
@@ -176,6 +181,16 @@ class ExternalChargePoint:
     #: the reader to look for a substitute, and for some of these there is none: the message has
     #: to say that, or the next person spends an afternoon building one that cannot exist.
     STATION_INTERNAL_REASONS = {
+        "_key": (
+            "the case indexes the station's own transaction state by the station's key (EVSE, "
+            "connector), which a CSMS never sees: a real station reports the transaction, not "
+            "the key the case looks it up by"
+        ),
+        "_tx_update": (
+            "the case drives the station's own transaction state machine to make it report a "
+            "state, and a real station runs that machine itself: no message makes a station "
+            "report a state it is not in"
+        ),
         "installed": (
             "the case reads the station's installed certificates, and a CSMS can only ask for "
             "roots and V2G certificate chains: GetInstalledCertificateIds has no "
@@ -185,10 +200,9 @@ class ExternalChargePoint:
     }
 
     def __getattr__(self, name: str):
-        # Underscore names are the interpreter's and the libraries': a probe for one of
-        # those is not a case reading the station, so it stays an ordinary AttributeError.
-        if name.startswith("_"):
-            raise AttributeError(name)
+        # A member listed as station-internal answers with a skip, whether or not its name is
+        # private: `_key` and `_tx_update` are private members of the reference station, and a
+        # case that reaches one has met a limitation, not a crash.
         if name in type(self).STATION_INTERNAL:
             specific = type(self).STATION_INTERNAL_REASONS.get(name)
             if specific:
@@ -197,6 +211,10 @@ class ExternalChargePoint:
                 f"the case reads the station's own {name!r}, which lives inside the charge point "
                 "and is not visible to a CSMS"
             )
+        # Other underscore names are the interpreter's and the libraries': a probe for one of
+        # those is not a case reading the station, so it stays an ordinary AttributeError.
+        if name.startswith("_"):
+            raise AttributeError(name)
         raise StationInternal(
             f"the case reaches the station's own {name!r}, which only the suite's reference station "
             "has; a real charge point does not expose it to a CSMS, so the case cannot run here"

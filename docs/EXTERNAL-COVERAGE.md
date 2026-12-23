@@ -26,10 +26,9 @@ counts do not add up to the union.
 | Group | Cases |
 | --- | --- |
 | 1. Wire-derived substitute available | 35 |
-| 2. Partly visible - a decision per case | 79 |
+| 2. Partly visible - a decision per case | 84 |
 | 3. Rig action only - an omission, not a limitation | 69 |
 | 4. Wire substitute and a rig action together | 3 |
-| error. Errors instead of skipping (a private member raises AttributeError, not StationInternal) | 5 |
 
 A case that cannot run against a real station is a limitation, not a defect. The cases below
 are not asserting the wrong thing; they are asserting something a CSMS cannot see or do. The
@@ -83,8 +82,9 @@ once per case id. For each case the script reads `case.run`, collects every `ctx
 touches, and follows the call graph into every function it calls that this package defines,
 four calls deep - so a read inside a shared helper counts, because the case skips on it just
 the same. Names `ExternalChargePoint` does not define are the ones that stop the case. Names
-starting with an underscore raise a plain `AttributeError` rather than `StationInternal`, so
-those cases error instead of skipping and are marked as such.
+starting with an underscore are listed as station-internal by the driver (`_key` and
+`_tx_update`), so those cases stop with a named skip like any other internal read instead of
+raising an `AttributeError` that reads like the suite falling over.
 
 The count is static: it does not subtract cases skipped earlier for a physical action or an
 edition gate, so it is an upper bound on skips and a lower bound on reads.
@@ -206,7 +206,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_I_02_CS | Show EV Driver Final Total Cost After Charging | I | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 | external |
 | TC_I_07_CS | Show EV Driver running total cost during charging - transactionEventResponse | I | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 | external |
 | TC_I_106_CS | Tariff - structure validation and persistence | I | `evs` | not on the wire: the station's own EV state | 2 |  |
-| TC_I_108_CS | Receive Driver Tariff - CS cannot process tariff - Deauthorize | I | `_key`, `evs` | `_key` is private on the station, so the case errors rather than skips; not on the wire: the station's own EV state | error |  |
+| TC_I_108_CS | Receive Driver Tariff - CS cannot process tariff - Deauthorize | I | `_key`, `evs` | `_key` is private on the station, so the case stops with a named skip: it indexes the station's own transaction state by a key a CSMS never sees; not on the wire: the station's own EV state | 2 |  |
 | TC_K_02_CS | Set Charging Profile - TxProfile without ongoing transaction on the EVSE | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 |  |
 | TC_K_04_CS | Replace charging profile - With chargingProfileId | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 |  |
 | TC_K_06_CS | Clear Charging Profile - With stackLevel/purpose combination | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 |  |
@@ -219,7 +219,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_K_11_CS | Set Charging Profile - Unable to set TxProfile on all EVSE at once | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 | external |
 | TC_K_124_CS | EMS Control - External Charging Limit in report | K | `apply_external_limit` | rig action `external.py` does not mirror | 3 |  |
 | TC_K_125_CS | EMS Control - Dynamic charging profiles in report | K | `charging_profiles`, `faults` | GetChargingProfiles, or the SetChargingProfile calls the run sent; partly: the fault set is the suite's own injection state, not something a CSMS reads | 2 |  |
-| TC_K_135_CS | Set Charging Profile - Unsupported feature - EvseSleep | K | `_tx_update`, `evse_sleep` | `_tx_update` is private on the station, so the case errors rather than skips; rig action `external.py` does not mirror | error | external |
+| TC_K_135_CS | Set Charging Profile - Unsupported feature - EvseSleep | K | `_tx_update`, `evse_sleep` | `_tx_update` is private on the station, so the case stops with a named skip: it drives the station's own transaction state machine, which no message can do; rig action `external.py` does not mirror | 2 | external |
 | TC_K_14_CS | Set Charging Profile - Unexisting EVSEid | K | `evs` | not on the wire: the station's own EV state | 2 |  |
 | TC_K_19_CS | Set Charging Profile - ChargingProfileKind is Recurring | K | `charging_profiles` | GetChargingProfiles, or the SetChargingProfile calls the run sent | 1 |  |
 | TC_K_47_CS | Get Composite Schedule - Unknown EVSEId | K | `evs` | not on the wire: the station's own EV state | 2 |  |
@@ -260,7 +260,7 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_N_56_CS | Alert Event - Delta value NOT numeric exceeded | N | `monitors` | GetMonitoringReport | 1 |  |
 | TC_N_63_CS | Clear Customer Information - Clear and report - customerCertificate | N | `contract_certificate_hash_data`, `install_contract_certificate` | not on the wire: the contract certificate the station holds; rig action `external.py` does not mirror | 2 |  |
 | TC_O_06_CS | Set Display Message - Specific transaction - Success | O | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 | external |
-| TC_O_101_CS | Set Display Message - Language preference of the EV Driver | O | `_key`, `driver_language` | `_key` is private on the station, so the case errors rather than skips; not on the wire: the language the station shows | error | external |
+| TC_O_101_CS | Set Display Message - Language preference of the EV Driver | O | `_key`, `driver_language` | `_key` is private on the station, so the case stops with a named skip: it indexes the station's own transaction state by a key a CSMS never sees; not on the wire: the language the station shows | 2 | external |
 | TC_O_13_CS | Set Display Message - Display message at StartTime | O | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |  |
 | TC_O_14_CS | Set Display Message - Remove message after EndTime | O | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 | external |
 | TC_O_22_CS | Set Display Message - Multiple In front priority | O | `driver_display` | partly: messages the CSMS set can be mirrored; text the station shows on its own is not on the wire | 2 |  |
@@ -285,8 +285,8 @@ attribute's judgement without anybody filling a blank by hand.
 | TC_Q_114_CS | External V2X control - with a charging profile from an External System - dynamic external limits | Q | `apply_single_external_limit` | rig action `external.py` does not mirror | 3 |  |
 | TC_Q_115_CS | External V2X control - with a charging profile from an External System - dynamic setpoint | Q | `apply_single_external_limit` | rig action `external.py` does not mirror | 3 |  |
 | TC_Q_116_CS | External V2X control - with a charging profile from an External System - scheduled limits | Q | `apply_external_limit_schedule` | rig action `external.py` does not mirror | 3 |  |
-| TC_Q_125_CS | EVSE sleep - supported | Q | `_tx_update`, `evse_sleep`, `notify_ev_charging_needs` | `_tx_update` is private on the station, so the case errors rather than skips; rig action `external.py` does not mirror | error | external |
-| TC_Q_126_CS | EVSE sleep - not supported | Q | `_tx_update`, `evse_sleep`, `notify_ev_charging_needs` | `_tx_update` is private on the station, so the case errors rather than skips; rig action `external.py` does not mirror | error | external |
+| TC_Q_125_CS | EVSE sleep - supported | Q | `_tx_update`, `evse_sleep`, `notify_ev_charging_needs` | `_tx_update` is private on the station, so the case stops with a named skip: it drives the station's own transaction state machine, which no message can do; rig action `external.py` does not mirror | 2 | external |
+| TC_Q_126_CS | EVSE sleep - not supported | Q | `_tx_update`, `evse_sleep`, `notify_ev_charging_needs` | `_tx_update` is private on the station, so the case stops with a named skip: it drives the station's own transaction state machine, which no message can do; rig action `external.py` does not mirror | 2 | external |
 | TC_Q_127_CS | Set Charging Profile - Idle period values | Q | `notify_ev_charging_needs` | rig action `external.py` does not mirror | 3 | external |
 | TC_R_105_CS | Configure DER control - Superseding active DER control | R | `der_controls` | rig action `external.py` does not mirror | 3 |  |
 | TC_S_105_CS | Battery Swap - Charging - Battery Swap Charging | S | `charge_battery` | rig action `external.py` does not mirror | 3 | external |
