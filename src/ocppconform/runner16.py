@@ -336,6 +336,8 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
     written that the CSMS cannot rewrite. Every step is best effort; what fails is named on
     the run rather than failing the case.
     """
+    from .external import ActionUnavailable  # noqa: PLC0415 - imported here, as the runner does
+
     failures: list[str] = []
     # A cable a case plugged in stays plugged in, and a station with a cable in connector 1
     # does not report Preparing when a remote start arrives: the next case then reads a
