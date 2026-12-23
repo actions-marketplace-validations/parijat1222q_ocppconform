@@ -101,6 +101,10 @@ Two properties of this table are worth stating rather than leaving to a reader:
   the fix that makes `boot()` answer with the station's most recent boot changes what a case
   reads, so a shift in either direction is expected rather than noise, but one run cannot say
   which of the two it is looking at. A case that matters is re-run before it is believed.
+  The whole list was then swept again at a later head, after the schema check was scoped to the
+  case's own frames and the restore began recording a status other than `Accepted`: 35 pass,
+  18 fail, 48 skip, 6 error again, with not one case moving. Those two changes tighten what a
+  run reports; in this list they had nothing to catch.
 - **A long run loses the station.** One run of 54 cases in a single process lost the station at
   case 15; every later case skipped with `the station did not answer the setup for this case`.
   The batches stay at six for that reason, and a skip with that reason means the batch, not the
