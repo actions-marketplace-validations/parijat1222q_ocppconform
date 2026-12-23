@@ -180,11 +180,21 @@ async def run_external16(
             if getattr(case, "cp16_config", None):
                 case.cp16_config(cp_config)
             cp = ExternalChargePoint16(cp_config, csms, rig=rig)
+            # The station's own keys, and the setup this case asks for, go over the wire
+            # before the case runs: a station that cannot be set up the way the case needs
+            # is one the case cannot run against, and it says so as a skip.
+            setup_error: str | None = None
+            try:
+                await cp.refresh_configuration()
+            except ActionUnavailable as exc:
+                setup_error = str(exc)
             ctx = Case16Context(cp=cp, csms=csms, case=case)
             status = "pass"
             error: str | None = None
             case_started = time.perf_counter()
             try:
+                if setup_error is not None:
+                    raise ActionUnavailable(setup_error)
                 await asyncio.wait_for(case.run(ctx), timeout=case_timeout)
                 from .cases16.schema_checks import check_payloads
 
