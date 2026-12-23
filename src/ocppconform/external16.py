@@ -42,6 +42,42 @@ RIG_STATUS: dict[str, str] = {
 }
 
 
+class Transaction16:
+    """An open transaction, in the shape a case reads one on the reference station.
+
+    A case does ``transaction.transaction_id``, so a plain dict here would be an
+    AttributeError from the driver instead of an answer.
+    """
+
+    def __init__(self, payload: dict[str, Any], response: dict[str, Any]) -> None:
+        self.connector_id = int(payload.get("connectorId") or 1)
+        self.id_tag = payload.get("idTag")
+        self.meter_start = payload.get("meterStart")
+        self.transaction_id = int(response.get("transactionId") or 0)
+        self.timestamp = payload.get("timestamp")
+
+    # The reference station spells them the way a case reaches for them, which in Python
+    # is the same name; the aliases below cover the payload's own spelling too.
+    @property
+    def connectorId(self) -> int:
+        return self.connector_id
+
+    @property
+    def idTag(self):
+        return self.id_tag
+
+    @property
+    def meterStart(self):
+        return self.meter_start
+
+    @property
+    def transactionId(self) -> int:
+        return self.transaction_id
+
+    def __repr__(self) -> str:
+        return f"Transaction16({self.transaction_id} on connector {self.connector_id})"
+
+
 class _Configuration16:
     """The station's configuration keys, read and changed over the wire.
 
@@ -211,30 +247,30 @@ class ExternalChargePoint16:
 
     # ------------------------------------------------------ what it told us
     def sent(self, action: str) -> list[dict[str, Any]]:
-        """The payloads of every ``action`` the station sent on this connection."""
+        """Every ``action`` the station sent on this connection, as the reference station
+        reports them: the whole call, with the payload under ``payload``.
+
+        A case reads ``call["payload"]`` off this list, so returning bare payloads here made
+        every case that looked at what the station said fail with a KeyError from the driver.
+        """
         if self.csms is None:
             return []
-        return [call["payload"] for call in self.csms.calls_of(action)]
+        return list(self.csms.calls_of(action))
 
     @property
     def calls(self) -> list[dict[str, Any]]:
         return list(getattr(self.csms, "calls", []) or [])
 
     @property
-    def transactions(self) -> dict[int, dict[str, Any]]:
+    def transactions(self) -> dict[int, Transaction16]:
         """Open transactions, read from the frames rather than from station memory."""
-        open_transactions: dict[int, dict[str, Any]] = {}
+        open_transactions: dict[int, Transaction16] = {}
         for call in self.calls:
             payload = call.get("payload") or {}
             response = call.get("response") or {}
-            connector = int(payload.get("connectorId") or 1)
             if call["action"] == "StartTransaction":
-                open_transactions[int(response.get("transactionId") or 0)] = {
-                    "connectorId": connector,
-                    "idTag": payload.get("idTag"),
-                    "meterStart": payload.get("meterStart"),
-                    "transactionId": response.get("transactionId"),
-                }
+                transaction = Transaction16(payload, response)
+                open_transactions[transaction.transaction_id] = transaction
             elif call["action"] == "StopTransaction":
                 open_transactions.pop(int(payload.get("transactionId") or 0), None)
         return open_transactions
@@ -243,7 +279,8 @@ class ExternalChargePoint16:
     def connector_status(self) -> dict[int, str]:
         """The last status each connector reported."""
         status: dict[int, str] = {}
-        for payload in self.sent("StatusNotification"):
+        for call in self.sent("StatusNotification"):
+            payload = call.get("payload") or {}
             status[int(payload.get("connectorId") or 0)] = str(payload.get("status") or "")
         return status
 
@@ -307,8 +344,8 @@ class ExternalChargePoint16:
         seen = len(self.sent(action)) if since is None else since
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
-            payloads = self.sent(action)
-            for payload in payloads[seen:]:
+            for call in self.sent(action)[seen:]:
+                payload = call.get("payload") or {}
                 if matches(payload):
                     return payload
             if asyncio.get_running_loop().time() >= deadline:
@@ -356,31 +393,47 @@ class ExternalChargePoint16:
             since=seen,
         )
 
-    async def begin_session(self, connector_id: int = 1, meter_start: int = 0, id_tag: str | None = None) -> dict[str, Any]:
+    async def begin_session(
+        self, connector_id: int = 1, meter_start: int = 0, id_tag: str | None = None
+    ) -> dict[str, Any]:
         """A session starts the way a real one does: a cable, then a tag."""
         await self.plug_in(connector_id)
         seen = len(self.sent("StartTransaction"))
         await self.present_token(id_tag or self.cfg.id_tag, connector_id)
-        start = await self._wait_for(
+        payload = await self._wait_for(
             "StartTransaction",
             lambda call: int(call.get("connectorId") or 0) == int(connector_id),
             what=f"a transaction on connector {connector_id}",
             since=seen,
         )
+        # The answer names the transaction, and that is what a case stops it with.
         transaction_id = None
-        for call in self.calls:
-            if call["action"] == "StartTransaction" and (call.get("payload") or {}) is start:
-                transaction_id = (call.get("response") or {}).get("transactionId")
-        return {"transactionId": transaction_id, "payload": start}
+        for transaction in self.transactions.values():
+            if transaction.connector_id == int(connector_id):
+                transaction_id = transaction.transaction_id
+        return {"transactionId": transaction_id, "payload": payload}
 
-    async def stop_transaction(self, connector_id: int = 1, reason: str = "Local") -> dict[str, Any]:
-        """A session stops the way a real one does: the cable comes out."""
+    async def stop_transaction(
+        self,
+        transaction_id: int,
+        meter_stop: int = 1000,
+        id_tag: str | None = None,
+        reason: str = "Local",
+    ) -> dict[str, Any]:
+        """A session stops the way a real one does: the cable comes out.
+
+        The reference station takes the transaction id; the connector is whichever one the
+        frames say is running it, so a case written against the reference station reads the
+        same here.
+        """
+        transaction = self.transactions.get(int(transaction_id))
+        connector_id = transaction.connector_id if transaction is not None else 1
         seen = len(self.sent("StopTransaction"))
         await self.plug_out(connector_id)
         return await self._wait_for(
             "StopTransaction",
-            lambda call: int(call.get("connectorId") or connector_id) == int(connector_id),
-            what=f"the transaction on connector {connector_id} to stop",
+            lambda call: int(call.get("transactionId") or 0) == int(transaction_id),
+            what=f"transaction {transaction_id} to stop",
             since=seen,
         )
 
