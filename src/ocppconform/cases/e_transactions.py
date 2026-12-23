@@ -253,15 +253,11 @@ async def tc_e_11_cs(ctx: CaseContext) -> None:
         for value in meter.get("sampledValue") or []
         if value.get("signedMeterValue")
     ]
-    ctx.check(
-        "it carries a signed meter value",
-        bool(signed)
-        and all(
-            key in signed[0]["signedMeterValue"]
-            for key in ("encodingMethod", "publicKey", "signedMeterData", "signingMethod")
-        ),
-        f"signedMeterValue={signed[0]['signedMeterValue'] if signed else None}",
-    )
+    ctx.check("it carries a signed meter value", bool(signed), f"signed={len(signed)}")
+    for index, value in enumerate(signed, start=1):
+        common.check_signed_meter_value(
+            ctx, value, f"signed meter value {index} is an OCMF record whose signature holds"
+        )
 
 
 @_e(

@@ -105,7 +105,8 @@ Out of scope, deliberately:
    action or a cold boot.
 3. `ocppconform fault-matrix` exits 0 only when every injected fault is caught by
    the check written for it.
-4. `python -m unittest discover -s tests` passes, including an interop test
+4. `python -m unittest discover -s tests` passes (`scripts/suite_chunks.py` runs the same
+   discovery in chunks where one command is capped), including an interop test
    against a third-party WebSocket implementation and an external-mode test where
    the charge point dials in over a real socket.
 

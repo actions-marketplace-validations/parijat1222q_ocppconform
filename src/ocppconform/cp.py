@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import faults as faults_mod
+from . import ocmf, ocmf_station
 from . import pnc, rpc, tls, ws, x509
 from .authstore import AuthCache, AuthEntry, AuthStore, LocalAuthList
 from .device_model import Component, DeviceModel, normalise, now_iso
@@ -2116,19 +2117,22 @@ class ReferenceChargePoint:
         return [{"timestamp": stamp or utc_now(), "sampledValue": values}]
 
     def _signed_meter_value(self, reading: str) -> dict:
-        """A structurally valid signedMeterValue block.
+        """A signed OCMF record for one reading.
 
-        The reference charge point does not hold a signing key: it emits a
-        deterministic placeholder payload so the *shape* of the message can be
-        asserted.  The reports say so; nothing here is a signature.
+        The station signs a real record with the fixed test key in :mod:`ocppconform.ocmf_station`
+        and puts the matching public key in the message, so a case can verify the signature
+        instead of counting four keys. The record's payload is serialised once, and the same
+        bytes are signed and sent: re-serialising after signing would break the signature.
         """
-        blob = base64.b64encode(f"ocppconform-not-a-signature:{reading}".encode()).decode()
-        public_key = base64.b64encode(b"ocppconform-test-public-key-placeholder").decode()
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S,000+0000")
+        record = ocmf_station.record(
+            reading, timestamp=stamp, station=self.cfg.identity
+        )
         return {
-            "signedMeterData": blob,
-            "signingMethod": "ocppconform-test",
+            "signedMeterData": base64.b64encode(record.encode("utf-8")).decode(),
+            "signingMethod": ocmf.DEFAULT_ALGORITHM,
             "encodingMethod": "OCMF",
-            "publicKey": public_key,
+            "publicKey": ocmf_station.public_key_b64(),
         }
 
     # ------------------------------------------------------- local cost (I07/I12)
@@ -2422,7 +2426,10 @@ class ReferenceChargePoint:
                 "currency": total["currency"],
                 "typeOfCost": kind,
                 "fixed": entry,
-                "total": entry,
+                # `total` is a TotalPriceType, which is the amount and nothing else: the tax
+                # breakdown belongs on the price that was charged (`fixed`), and putting it
+                # here is a schema violation the 2.1 per-frame sweep catches (TC_I_121_CS).
+                "total": {"exclTax": entry["exclTax"], "inclTax": entry["inclTax"]},
             }
         if (tariff.get("reservationTime") or {}).get("prices"):
             total.setdefault("reservationTime", {"exclTax": 0.0, "inclTax": 0.0})
@@ -2967,7 +2974,9 @@ class ReferenceChargePoint:
                 "tariffId": tariff.get("tariffId"),
                 "tariffKind": "DefaultTariff",
                 "evseIds": [evse_id],
-                "tariff": tariff,
+                # A TariffAssignmentType names the tariff, it does not carry it: the
+                # definition has tariffId, tariffKind, validFrom, evseIds and idTokens, and
+                # an extra "tariff" here is a schema violation (I100/I106/I109/I111).
             }
             if tariff.get("validFrom"):
                 assignment["validFrom"] = tariff["validFrom"]
@@ -2981,7 +2990,6 @@ class ReferenceChargePoint:
                     "tariffKind": "DriverTariff",
                     "idTokens": entry.get("idTokens") or [],
                     "evseIds": [evse_id],
-                    "tariff": entry.get("tariff") or {},
                 },
             )
         return {"status": "Accepted", "tariffAssignments": assignments}

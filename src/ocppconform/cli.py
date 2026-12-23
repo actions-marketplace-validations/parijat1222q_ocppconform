@@ -324,18 +324,6 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    if protocol == "1.6" and cfg.get("run", "external_url"):
-        # Refused rather than ignored: a 1.6 run that quietly fell back to the suite's own
-        # station would report "passed" for a station it never spoke to.
-        print(
-            "error: OCPP 1.6 external mode is not implemented. --external points the 2.0.1 and 2.1 "
-            "cases at a charge point that dials in to the suite's mock CSMS; the 1.6 cases have no "
-            "such path and run only against the suite's own 1.6 reference station. Nothing was run. "
-            "Drop --external to run the 1.6 cases in simulated mode, or use --protocol 2.0.1 or "
-            "--protocol 2.1 against a real station.",
-            file=sys.stderr,
-        )
-        return 2
     print(config_mod.header(cfg))
     cases, not_run, declaration = _apply_pics(
         cases,
@@ -379,9 +367,22 @@ async def _cmd_run(args: argparse.Namespace) -> int:
             import random as _random
 
             _random.Random(shuffle_seed).shuffle(cases16)
-        result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
-                                    on_case=None if args.quiet else _print_case, faults=faults,
-                                    shuffle_seed=shuffle_seed)
+        external_url_16 = cfg.get("run", "external_url")
+        if external_url_16:
+            # A 1.6 station that dials in: the suite is the CSMS, and the driver answers from
+            # the rig and the frames it saw. A case that needs the reference station's own
+            # state is reported as skipped with the reason, never as passed.
+            result = await runner16.run_external16(
+                cases16, external_url_16,
+                connect_timeout=cfg.get("run", "external_wait"),
+                case_timeout=cfg.get("run", "case_timeout"),
+                actions_url=getattr(args, "actions", None) or cfg.get("run", "actions_url"),
+                on_case=None if args.quiet else _print_case,
+            )
+        else:
+            result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
+                                        on_case=None if args.quiet else _print_case, faults=faults,
+                                        shuffle_seed=shuffle_seed)
         summary = result.summary
         print(f"\nmode: {result.mode} ({result.target})")
         print(f"{summary['passed']}/{summary['total']} cases passed, "

@@ -127,8 +127,10 @@ project, including the failures it exists to catch, is in
   stretch of 118 cases, 35 skipped for it - 19 read the station's own `auth`, 6 its
   transaction store, 4 its installed certificates, 2 its root certificates and 4 other
   internals.
-- **External mode is 2.0.1 and 2.1 only.** OCPP 1.6 is simulated only and the CLI refuses
-  `--protocol 1.6 --external`. A 2.1 external run checks the messages the station sends;
+- **External mode covers 2.0.1, 2.1 and 1.6, with 1.6 unproven against hardware.** The 1.6
+  driver skips every case that needs the reference station's own state and names the reason;
+  it has been run against a station that dials in over a socket, not against a lab unit. A
+  2.1 external run checks the messages the station sends;
   it does not carry the coverage a 2.0.1 external run gives, for the reasons under
   [External mode](#external-mode).
 
@@ -351,14 +353,20 @@ own mock CSMS. Cases come from the OCPP 1.6 Test case document OCTT (2026-02);
 `docs/COVERAGE-16.md` reconciles that document's 107 charge-point cases against the
 ones implemented, so the state of the 1.6 work is a table rather than a claim. All
 three protocols share the report, the JUnit output, the configuration and the
-fault-per-case rule. The 1.6 side is simulated only: there is no external path for it.
+fault-per-case rule. The 1.6 side now has an external path too, described under [External mode](#external-mode).
 
 ### External mode
 
-External mode covers OCPP 2.0.1 and 2.1. It does not cover OCPP 1.6: the 1.6 cases run
-only against the suite's own 1.6 reference station, and `--protocol 1.6 --external` is
-refused with an error rather than quietly running the simulated suite and reporting a
-pass.
+External mode covers OCPP 2.0.1, 2.1 and 1.6. The 1.6 driver (`ocppconform/external16.py`)
+answers a case from three sources a real station allows: the rig for physical actions, the
+CSMS's own record of the connection for what the station told it, and the messages a CSMS
+can send for configuration and certificates. Anything else - the fault injection the matrix
+uses, the outbox, the socket, the station's security and unlock events - is reference-station
+state that a dialled-in station does not expose, so those cases are reported as skipped with
+the reason named, never as passed. **1.6 external mode has not yet been run against a station
+in a lab**: it is tested against a station that dials in over a real socket, which is not the
+same thing as somebody else's hardware, and the report of a first lab run is what would
+change this sentence. `docs/EXTERNAL-16.md` records the mapping and the limits.
 
 OCPP 2.1 in external mode carries fewer guarantees than 2.0.1. The 2.1 cases run
 through the same mock CSMS as 2.0.1, and the blocks wired to the vendored 2.1 schema
@@ -733,9 +741,17 @@ others, stated with what was actually done.
 - **The reference charge point is not a product.** It implements the behaviour the
   cases need. Passing against it shows the cases work, not that any real station
   conforms.
-- **Signed meter values are structural.** The reference station emits a
-  `signedMeterValue` block with the right shape but no real signature: it holds no
-  signing key. Cases assert the structure, and the suite says so.
+- **Signed meter values are verified as OCMF records, with limits.** The reference
+  station signs a real OCMF record with a fixed test key, and the cases verify the
+  signature over the payload bytes exactly as transmitted, against the public key the
+  message carries. The verifier is checked against the published OCMF conformance suite
+  (`tests/fixtures/ocmf`, 150 of the 156 cases that carry a verdict; the other six are on
+  curves it does not implement and are reported as unverified, never as passing). It
+  implements ECDSA over P-256 with SHA-256, the curve OCPP's certificate profile names.
+  Two things it does not check: pagination continuity across records, and whether the
+  public key in the message really belongs to the station - the out-of-band key register
+  is the CSMS's business, so the cases prove the record is signed and self-consistent,
+  not that the station owns the key.
 - **Certificate chains are verified, signatures included, but only for the algorithms
   implemented here.** A chain is checked for structure, validity window, CA flag and
   host name, and every signature in it is verified: RSA PKCS#1 v1.5 with SHA-1,
@@ -773,10 +789,22 @@ Please do not paste text from the OCA test-case document into the repository: ca
 and table numbers are references, the descriptions and assertions here are written for
 this project.
 
-Two notes for a local run. The unit tests take about two and a half minutes, longer than
-some tooling allows one command to run: `python3 -m unittest discover -s tests -q` works
-from a shell, and splitting `tests/test_*.py` into two halves works where a command is
-capped. Seven 2.1 cases watch minutes of real clock time and declare timeouts of 180 to
+Two notes for a local run. The unit tests take about five to twelve minutes, longer than
+some tooling allows one command to run. `python3 -m unittest discover -s tests -q` is the
+whole thing, and `scripts/suite_chunks.py` runs the same suite in pieces small enough for a
+capped shell:
+
+    python3 scripts/suite_chunks.py --list        # what each chunk covers, and the counts
+    python3 scripts/suite_chunks.py --run 3       # run chunk 3 of 12
+    python3 scripts/suite_chunks.py --module test_21   # one module, still under the CI's
+                                                       # own discovery and import root
+
+The chunker matters more than it looks. `python -m unittest tests.test_16` is not the same
+test environment as `python -m unittest discover -s tests`: the first puts the repository
+root on `sys.path` and the second puts `tests/` there, so a test module that imports a
+helper beside it resolves under one and not the other. That difference kept the 1.6 sweeps
+red for two dispatch runs while the suite job stayed green. Run the CI's command, or this
+script, and not a module path. Seven 2.1 cases watch minutes of real clock time and declare timeouts of 180 to
 240 seconds, so a full 2.1 run needs a budget above four minutes; CI runs those seven one
 at a time in its slow sweep for exactly that reason.
 

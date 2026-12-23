@@ -51,6 +51,12 @@ async def run_case16(case: Case, *, case_timeout: float = 60.0, faults: Faults |
             # the security cases are meant to catch, and its checks should say so.
             cp.connect_error = exc
         await asyncio.wait_for(case.run(ctx), timeout=case_timeout)
+        # Every payload the case carried, against the 1.6J schemas: a station that sends a
+        # message the document does not define should not pass because the case happened to
+        # check something else about it.
+        from .cases16.schema_checks import check_payloads
+
+        check_payloads(ctx)
     except asyncio.TimeoutError:
         status = "error"
         error = f"the case did not finish within {case_timeout:g}s"
@@ -111,3 +117,138 @@ def find16(patterns: list[str] | None) -> list[Case]:
 
 def _noop(*_args: Any, **_kwargs: Any) -> None:  # pragma: no cover - placeholder
     return None
+
+async def run_external16(
+    cases: list[Case],
+    url: str,
+    *,
+    connect_timeout: float = 120.0,
+    case_timeout: float = 60.0,
+    actions_url: str | None = None,
+    on_case=None,
+) -> SuiteResult:
+    """Run 1.6 cases against a station that dials in to this suite's CSMS.
+
+    The suite is the CSMS here, as it is for 2.x: it listens on the URL the station was
+    given, waits for it to boot, and then runs each case through
+    :class:`~ocppconform.external16.ExternalChargePoint16`, which answers only from what the
+    rig can do and what the station said on the wire. A case that needs the reference
+    station's own state raises, and is reported as skipped with the reason rather than as a
+    pass - that is the whole point of the driver being honest about its limits.
+    """
+    import asyncio
+    import time
+    from urllib.parse import urlsplit
+
+    from . import tls
+    from .case16 import DOCUMENT16
+    from .coverage16 import build as coverage16
+    from .external import ActionUnavailable
+    from .external16 import ExternalChargePoint16
+    from .runner import CaseResult, SuiteResult, _now
+
+    parsed = urlsplit(url)
+    scheme = parsed.scheme or "ws"
+    if scheme not in ("ws", "wss"):
+        raise RuntimeError(f"external mode takes a ws:// or wss:// URL, got {url!r}")
+    tls_options = tls.ServerOptions() if scheme == "wss" else None
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 9000
+
+    rig = None
+    if actions_url:
+        from .actions import ActionClient
+
+        rig = ActionClient(actions_url)
+
+    csms_config = Csms16Config()
+    csms = MockCSMS16(csms_config, host=host, port=port, tls_options=tls_options)
+    started_at = _now()
+    started = time.perf_counter()
+    results: list[CaseResult] = []
+    restore_failures: list[str] = []
+    station_lost = False
+    await csms.start()
+    try:
+        # The station dials in on its own schedule; the run waits rather than telling it to.
+        try:
+            await csms.wait_for_calls("BootNotification", count=1, timeout=connect_timeout)
+        except TimeoutError:
+            station_lost = True
+        for case in cases:
+            cp_config = ChargePoint16Config()
+            if getattr(case, "cp16_config", None):
+                case.cp16_config(cp_config)
+            cp = ExternalChargePoint16(cp_config, csms, rig=rig)
+            ctx = Case16Context(cp=cp, csms=csms, case=case)
+            status = "pass"
+            error: str | None = None
+            case_started = time.perf_counter()
+            try:
+                await asyncio.wait_for(case.run(ctx), timeout=case_timeout)
+                from .cases16.schema_checks import check_payloads
+
+                check_payloads(ctx)
+            except asyncio.TimeoutError:
+                status = "error"
+                error = f"the case did not finish within {case_timeout:g}s"
+            except Case16Failed as exc:
+                status = "error"
+                error = f"precondition not met: {exc}"
+            except ActionUnavailable as exc:
+                # The station cannot be asked for this: report it as not run, with the reason.
+                status = "skip"
+                error = str(exc)
+            except Exception as exc:  # noqa: BLE001 - a case failure is data, not a crash
+                status = "error"
+                error = f"{type(exc).__name__}: {exc}"
+            duration = time.perf_counter() - case_started
+            if status == "pass" and any(not check.ok for check in ctx.checks):
+                status = "fail"
+            result = CaseResult(case=case, status=status, duration_s=duration, checks=ctx.checks, error=error)
+            results.append(result)
+            if on_case:
+                on_case(result)
+            restore_failures.extend(await _restore_station16(cp))
+    finally:
+        await csms.stop()
+    return SuiteResult(
+        cases=results,
+        started_at=started_at,
+        finished_at=_now(),
+        duration_s=time.perf_counter() - started,
+        target=f"external charge point at {url}",
+        faults=[],
+        case_timeout_s=case_timeout,
+        mode="external",
+        station_lost=station_lost,
+        restore_failures=list(restore_failures),
+        coverage=coverage16([result.case.id for result in results]),
+        ocpp_version="1.6",
+        part6_document=DOCUMENT16,
+        part6_edition=None,
+    )
+
+
+async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
+    """Put the station back between cases, and say what would not go back.
+
+    A 1.6 station has less to put back than a 2.x one: an open transaction is stopped with
+    RemoteStopTransaction, a connector a case left locked is unlocked, and nothing else is
+    written that the CSMS cannot rewrite. Every step is best effort; what fails is named on
+    the run rather than failing the case.
+    """
+    failures: list[str] = []
+    for transaction_id in list(cp.transactions):
+        try:
+            await cp.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            failures.append(f"could not stop transaction {transaction_id}: {type(exc).__name__}: {exc}")
+    for connector_id in sorted(cp.connector_status):
+        if connector_id == 0:
+            continue
+        try:
+            await cp.csms.request("UnlockConnector", {"connectorId": int(connector_id)})
+        except Exception as exc:  # noqa: BLE001
+            failures.append(f"could not unlock connector {connector_id}: {type(exc).__name__}: {exc}")
+    return failures

@@ -1,0 +1,110 @@
+"""The 1.6 external driver, against a station that really dials in.
+
+The station here is the suite's reference station, but the driver does not know that: it
+only has a CSMS with a live socket and, in these tests, no rig. That is enough to pin the
+two things that matter most about external mode - what the driver reads from the frames it
+saw, and what it refuses to pretend it can do.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+import asyncio
+
+from ocppconform.cp16 import ChargePoint16Config, ReferenceChargePoint16
+from ocppconform.csms16 import Csms16Config, MockCSMS16
+from ocppconform.external import ActionUnavailable, StationInternal
+from ocppconform.external16 import ExternalChargePoint16
+from ocppconform.runner16 import run_external16
+
+
+class External16DriverTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.csms = MockCSMS16(Csms16Config())
+        await self.csms.start()
+        self.station = ReferenceChargePoint16(ChargePoint16Config())
+        await self.station.connect(self.csms.url)
+        self.driver = ExternalChargePoint16(ChargePoint16Config(), self.csms)
+
+    async def asyncTearDown(self) -> None:
+        await self.station.close()
+        await self.csms.stop()
+
+    async def test_a_case_waits_for_the_boot_the_station_sent(self) -> None:
+        self.assertIsNone(self.driver.connect_error)
+        self.assertIsInstance(self.driver, ExternalChargePoint16)
+        self.driver.boot  # the attribute exists, so a case can await it
+        # The station boots on its own; the driver reports what arrived.
+        boot = await self.station.boot()
+        self.assertEqual(boot.get("status"), "Accepted")
+        self.assertEqual(len(self.driver.sent("BootNotification")), 1)
+
+    async def test_transactions_and_connector_status_are_read_from_the_frames(self) -> None:
+        await self.station.boot()
+        await self.station.plug_in(connector_id=1)
+        started = await self.station.begin_session(connector_id=1, meter_start=0)
+        self.assertIn(int(started.get("transactionId") or 0), self.driver.transactions)
+        self.assertEqual(self.driver.connector_status.get(1), "Charging")
+        await self.station.stop_transaction(int(started.get("transactionId") or 0), reason="Local")
+        self.assertEqual(self.driver.transactions, {})
+
+    async def test_a_physical_action_without_a_rig_is_refused_not_faked(self) -> None:
+        with self.assertRaises(ActionUnavailable) as caught:
+            await self.driver.begin_session(connector_id=1)
+        self.assertIn("action API", str(caught.exception))
+
+    async def test_the_station_s_own_state_is_reported_as_unavailable(self) -> None:
+        for name in ("outbox", "security_events", "unlock_events", "socket"):
+            with self.assertRaises(StationInternal):
+                getattr(self.driver, name)
+        self.assertFalse(self.driver.faults.on("any_fault_at_all"))
+
+
+class External16RunTest(unittest.IsolatedAsyncioTestCase):
+    """A whole external run, with the reference station standing in for somebody else's."""
+
+    async def test_a_run_against_a_dialled_in_station_completes(self) -> None:
+        import socket
+
+        from ocppconform.runner16 import register_all
+        from ocppconform.cp16 import ReferenceChargePoint16 as Station
+
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        url = f"ws://127.0.0.1:{port}/CP001"
+        picked = [case for case in register_all() if case.id in ("TC_001_CS", "TC_002_CS")]
+        self.assertEqual(len(picked), 2, "the two cases this test drives")
+
+        run = asyncio.create_task(run_external16(picked, url, connect_timeout=20, case_timeout=20))
+        station = Station(ChargePoint16Config())
+        for _ in range(200):
+            try:
+                await station.connect(url)
+                break
+            except OSError:
+                await asyncio.sleep(0.05)
+        result = await asyncio.wait_for(run, timeout=60)
+        await station.close()
+        self.assertEqual(result.mode, "external")
+        self.assertEqual(result.ocpp_version, "1.6")
+        self.assertEqual(len(result.cases), 2)
+        # Without a rig, a case that needs a cable or a tag cannot be run: it must say so.
+        statuses = {case.case.id: case.status for case in result.cases}
+        self.assertEqual(set(statuses), {"TC_001_CS", "TC_002_CS"})
+        self.assertTrue(
+            all(status in ("pass", "skip", "fail", "error") for status in statuses.values()),
+            statuses,
+        )
+        for case in result.cases:
+            if case.status == "skip":
+                # Whatever the reason, it must name the thing that could not be asked for.
+                self.assertTrue(
+                    "action API" in (case.error or "") or "does not expose" in (case.error or ""),
+                    case.error,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

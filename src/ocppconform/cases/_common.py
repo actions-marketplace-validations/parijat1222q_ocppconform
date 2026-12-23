@@ -10,6 +10,7 @@ and the setup assertions are recorded in the report under the state's name.
 from __future__ import annotations
 
 import asyncio
+import base64
 from datetime import datetime, timezone
 
 from ..case import CaseAborted, CaseContext
@@ -786,3 +787,49 @@ async def wait_for_tx_end(ctx: CaseContext, timeout: float = 3.0) -> None:
 
 def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def check_signed_meter_value(ctx: CaseContext, sampled: dict, label: str) -> bool:
+    """Verify one sampled value's signedMeterValue as a real OCMF record.
+
+    The document asks for a *signed* meter value, so the check is the signature: the record
+    is decoded, its payload is hashed exactly as transmitted, and the ECDSA signature is
+    verified against the public key the message carries. A block with the four expected keys
+    but a signature that does not hold is a defect and is reported as one.
+    """
+    from .. import ocmf
+
+    block = sampled.get("signedMeterValue")
+    if not isinstance(block, dict):
+        ctx.check(label, False, f"no signedMeterValue block: {sampled!r}")
+        return False
+    encoding = block.get("encodingMethod")
+    if encoding != "OCMF":
+        ctx.check(label, False, f"encodingMethod={encoding!r}, not OCMF")
+        return False
+    try:
+        record_text = base64.b64decode(str(block.get("signedMeterData") or ""), validate=True).decode("utf-8")
+        public_key = base64.b64decode(str(block.get("publicKey") or ""), validate=True)
+    except (ValueError, UnicodeDecodeError) as exc:
+        ctx.check(label, False, f"signedMeterData or publicKey is not base64: {exc}")
+        return False
+    outcome = ocmf.verify(record_text, public_key)
+    if not outcome.verified:
+        ctx.check(label, False, f"the OCMF signature does not hold: {outcome.reason}")
+        return False
+    record = outcome.record
+    readings = (record.payload.get("RD") if record else None) or []
+    wanted = sampled.get("value")
+    carried = readings[0].get("RV") if readings and isinstance(readings[0], dict) else None
+    matches = True
+    if wanted is not None and carried is not None:
+        try:
+            matches = float(carried) == float(wanted)
+        except (TypeError, ValueError):
+            matches = str(carried) == str(wanted)
+    ctx.check(
+        label,
+        bool(readings) and matches,
+        f"record={record_text} readings={readings} sampled value={wanted!r}",
+    )
+    return bool(readings) and matches

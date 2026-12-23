@@ -47,6 +47,7 @@ SIGNATURE_ALGORITHMS: dict[str, tuple[str, str, str]] = {
     "1.2.840.113549.1.1.12": ("RSA PKCS#1 v1.5 with SHA-384", "rsa", "sha384"),
     "1.2.840.113549.1.1.13": ("RSA PKCS#1 v1.5 with SHA-512", "rsa", "sha512"),
     "1.2.840.10045.4.3.2": ("ECDSA P-256 with SHA-256", "ecdsa", "sha256"),
+    "1.2.840.10045.4.3.3": ("ECDSA P-384 with SHA-384", "ecdsa", "sha384"),
 }
 
 #: The DER DigestInfo prefix each hash needs inside an RSA PKCS#1 v1.5 signature
@@ -232,6 +233,10 @@ class Certificate:
     tbs: bytes = b""
     signature: bytes = b""
     signature_oid: str = ""
+    #: The DER parameters of the signature algorithm. RSA-PSS carries its hash, mask
+    #: generation function and salt length here rather than in the OID, so a verifier that
+    #: drops them cannot check a PSS signature at all.
+    signature_params: bytes = b""
     spki: bytes = b""
 
     @property
@@ -346,6 +351,8 @@ def parse_certificate(der: bytes) -> Certificate:
         algorithm = list(_children(der, parts[1][1], parts[1][2]))
         if algorithm:
             cert.signature_oid = _oid(der[algorithm[0][1] : algorithm[0][2]])
+            if len(algorithm) > 1:
+                cert.signature_params = der[algorithm[1][1] : algorithm[1][2]]
         bits = der[parts[2][1] : parts[2][2]]
         cert.signature = bits[1:] if bits else b""
     return cert
@@ -486,6 +493,19 @@ _P256 = {
 }
 
 
+#: NIST P-384, the curve OCPP's certificate profile names for a 384-bit key.
+_P384 = {
+    "p": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFF0000000000000000FFFFFFFF,
+    "a": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFF0000000000000000FFFFFFFC,
+    "b": 0xB3312FA7E23EE7E4988E056BE3F82D19181D9C6EFE8141120314088F5013875AC656398D8A2ED19D2A85C8EDD3EC2AEF,
+    "n": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973,
+    "g": (
+        0xAA87CA22BE8B05378EB1C71EF320AD746E1D3B628BA79B9859F741E082542A385502F25DBF55296C3A545E3872760AB7,
+        0x3617DE4A96262C6F5D9E98BF9292DC29F8F41DBD289A147CE9DA3113B5F0B8C00A60B1CE1D7E819D7A431D7C90EA0E5F,
+    ),
+}
+
+
 def _point_add(first, second, prime: int, a: int):
     """Affine point addition on y^2 = x^3 + ax + b over GF(prime)."""
     if first is None:
@@ -534,16 +554,212 @@ def _rsa_pkcs1_verify(
     return True, ""
 
 
-def _ecdsa_p256_verify(
-    point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
+#: RSASSA-PSS, whose hash, mask function and salt length live in the parameters
+#: (RFC 4055 section 3.1) rather than in the algorithm identifier.
+OID_RSA_PSS = "1.2.840.113549.1.1.10"
+OID_MGF1 = "1.2.840.113549.1.1.8"
+_HASH_OIDS = {
+    "1.3.14.3.2.26": "sha1",
+    "2.16.840.1.101.3.4.2.1": "sha256",
+    "2.16.840.1.101.3.4.2.2": "sha384",
+    "2.16.840.1.101.3.4.2.3": "sha512",
+}
+
+
+def _mgf1(seed: bytes, length: int, hash_name: str) -> bytes:
+    """MGF1 from RFC 8017 appendix B.2.1."""
+    out = b""
+    counter = 0
+    while len(out) < length:
+        out += hashlib.new(hash_name, seed + counter.to_bytes(4, "big")).digest()
+        counter += 1
+    return out[:length]
+
+
+def _pss_params(params: bytes) -> tuple[str, str, int]:
+    """(hash, mask hash, salt length) from RSASSA-PSS-params (RFC 4055 section 3.1).
+
+    The defaults are the ones the standard names: SHA-1 for both hashes and a salt of 20
+    bytes. A certificate that leaves the field out gets those, not a guess.
+    """
+    hash_name, mgf_hash, salt = "sha1", "sha1", 20
+    if not params:
+        return hash_name, mgf_hash, salt
+    tag, start, end = _tlv(params, 0)
+    # The caller may hand over the RSASSA-PSS-params SEQUENCE itself or its contents, since
+    # the certificate parser keeps the algorithm parameters without their outer tag.
+    fields = _children(params, start, end) if tag == 0x30 else _children(params, 0, len(params))
+    for field_tag, field_start, field_end in fields:
+        body = params[field_start:field_end]
+        number = field_tag & 0x1F
+        if number == 0:  # hashAlgorithm [0]
+            inner = list(_children(body, *_tlv(body, 0)[1:])) if body else []
+            if inner:
+                hash_name = _HASH_OIDS.get(_oid(body[inner[0][1] : inner[0][2]]), "")
+        elif number == 1:  # maskGenAlgorithm [1]
+            inner = list(_children(body, *_tlv(body, 0)[1:])) if body else []
+            if inner:
+                if _oid(body[inner[0][1] : inner[0][2]]) != OID_MGF1:
+                    mgf_hash = ""
+                elif len(inner) > 1:
+                    mgf = list(_children(body, inner[1][1], inner[1][2]))
+                    if mgf:
+                        mgf_hash = _HASH_OIDS.get(_oid(body[mgf[0][1] : mgf[0][2]]), "")
+        elif number == 2:  # saltLength [2], an INTEGER inside the explicit tag
+            _int_tag, int_start, int_end = _tlv(body, 0)
+            salt = int.from_bytes(body[int_start:int_end], "big")
+    return hash_name, mgf_hash, salt
+
+
+def _rsa_pss_verify(
+    modulus: int,
+    exponent: int,
+    message: bytes,
+    signature: bytes,
+    hash_name: str,
+    mgf_hash: str,
+    salt_length: int,
 ) -> tuple[bool, str]:
-    """ECDSA verification over P-256 (SEC 1 section 4.1.4)."""
-    prime, a, order, generator = _P256["p"], _P256["a"], _P256["n"], _P256["g"]
+    """RSASSA-PSS verification (RFC 8017 section 9.1.2)."""
+    if not hash_name or not mgf_hash:
+        return False, "the certificate names a hash this suite does not implement"
+    size = (modulus.bit_length() + 7) // 8
+    if len(signature) != size:
+        return False, f"the signature is {len(signature)} bytes and the key is {size}"
+    value = int.from_bytes(signature, "big")
+    if value >= modulus:
+        return False, "the signature is larger than the modulus"
+    hash_length = hashlib.new(hash_name).digest_size
+    em_bits = modulus.bit_length() - 1
+    em_length = (em_bits + 7) // 8
+    if em_length < hash_length + salt_length + 2:
+        return False, "the key is too small for this digest and salt"
+    encoded = pow(value, exponent, modulus).to_bytes(size, "big")
+    if size > em_length:
+        # The leading byte is not part of EM when the modulus is one bit short of a byte.
+        encoded = encoded[-em_length:]
+    if encoded[-1] != 0xBC:
+        return False, "the encoded message does not end in the PSS trailer field"
+    masked = encoded[: em_length - hash_length - 1]
+    digest = encoded[len(masked) : em_length - 1]
+    if masked[0] & (0xFF << (8 - (8 * em_length - em_bits)) & 0xFF):
+        return False, "the encoded message has bits set above the modulus"
+    clear = bytes(a ^ b for a, b in zip(masked, _mgf1(digest, len(masked), mgf_hash)))
+    clear = bytes([clear[0] & (0xFF >> (8 * em_length - em_bits))]) + clear[1:]
+    padding = len(clear) - salt_length - 1
+    if padding < 0 or any(clear[index] for index in range(padding)) or clear[padding] != 0x01:
+        return False, "the encoded message does not carry the salt where it should"
+    salt = clear[padding + 1 :]
+    message_hash = hashlib.new(hash_name, message).digest()
+    check = hashlib.new(hash_name, b"\x00" * 8 + message_hash + salt).digest()
+    if check != digest:
+        return False, "the PSS digest does not match the certificate"
+    return True, ""
+
+
+def _strict_tlv(data: bytes, offset: int) -> tuple[int, int, int]:
+    """A TLV that is DER, not merely something a lenient reader accepts.
+
+    Wycheproof's invalid vectors are mostly encodings a permissive parser takes: a length
+    written in one byte too many, a SEQUENCE tag changed to something else, padding after
+    the values. DER forbids all of them (X.690 10.1, 8.1.2), and a verifier that accepts a
+    non-DER signature accepts a signature no other implementation would have produced.
+    """
+    if offset + 2 > len(data):
+        raise X509Error("truncated DER")
+    tag = data[offset]
+    first = data[offset + 1]
+    index = offset + 2
+    if first < 0x80:
+        length = first
+    else:
+        count = first & 0x7F
+        if count == 0:
+            raise X509Error("indefinite lengths are not DER")
+        if index + count > len(data):
+            raise X509Error("truncated DER length")
+        raw = data[index : index + count]
+        if raw[0] == 0:
+            raise X509Error("a DER length is not padded with leading zeros")
+        length = int.from_bytes(raw, "big")
+        if length < 0x80:
+            raise X509Error("a DER length that fits in the short form must use it")
+        index += count
+    end = index + length
+    if end > len(data):
+        raise X509Error("truncated DER value")
+    return tag, index, end
+
+
+def _ecdsa_signature_parts(signature: bytes) -> tuple[int, int]:
+    """(r, s) from a DER ECDSA signature, rejecting anything that is not DER."""
+    tag, start, end = _strict_tlv(signature, 0)
+    if tag != 0x30:
+        raise X509Error("an ECDSA signature is a DER SEQUENCE")
+    if end != len(signature):
+        raise X509Error("the ECDSA signature carries data after its SEQUENCE")
+    values: list[int] = []
+    offset = start
+    while offset < end:
+        inner_tag, inner_start, inner_end = _strict_tlv(signature, offset)
+        if inner_tag != 0x02:
+            raise X509Error("an ECDSA signature holds two DER INTEGERs")
+        raw = signature[inner_start:inner_end]
+        if not raw:
+            raise X509Error("an ECDSA signature integer is empty")
+        if raw[0] & 0x80:
+            raise X509Error("an ECDSA signature integer is negative")
+        if len(raw) > 1 and raw[0] == 0x00 and raw[1] < 0x80:
+            raise X509Error("an ECDSA signature integer is not minimally encoded")
+        values.append(int.from_bytes(raw, "big"))
+        offset = inner_end
+    if len(values) != 2:
+        raise X509Error("an ECDSA signature holds exactly two integers")
+    return values[0], values[1]
+
+
+def _ecdsa_signature_parts_lenient(signature: bytes) -> tuple[int, int]:
+    """(r, s) from a signature that is DER *in effect*, without insisting on DER in form.
+
+    This is the parser for a standard whose own conformance suite treats a non-canonical
+    encoding as a recorded deviation rather than a failure - OCMF does exactly that. X.509
+    must not use it: a certificate chain that accepts a non-canonical encoding accepts a
+    signature no other implementation would have produced, which is why
+    :func:`_ecdsa_signature_parts` is strict and this one exists separately.
+    """
+    tag, start, end = _tlv(signature, 0)
+    parts = list(_children(signature, start, end))
+    if len(parts) != 2:
+        raise X509Error("an ECDSA signature holds exactly two integers")
+    return (
+        int.from_bytes(signature[parts[0][1] : parts[0][2]], "big"),
+        int.from_bytes(signature[parts[1][1] : parts[1][2]], "big"),
+    )
+
+
+def _ecdsa_verify(
+    point: tuple[int, int],
+    message: bytes,
+    signature: bytes,
+    hash_name: str,
+    curve: dict = _P256,
+    *,
+    strict_der: bool = True,
+) -> tuple[bool, str]:
+    """ECDSA verification over a short Weierstrass curve (SEC 1 section 4.1.4).
+
+    ``strict_der`` is for the caller to choose, because two standards disagree: X.509
+    requires DER and a chain that accepts anything else is a forgery hole, while OCMF's
+    conformance suite records a non-canonical signature as a deviation and still expects it
+    to verify. The default is strict; only a caller with a standard that says otherwise
+    passes False, and it should say so where it calls.
+    """
+    prime, a, order, generator = curve["p"], curve["a"], curve["n"], curve["g"]
     try:
-        tag, start, end = _tlv(signature, 0)
-        parts = list(_children(signature, start, end))
-        r = _der_int(signature[parts[0][1] : parts[0][2]])
-        s = _der_int(signature[parts[1][1] : parts[1][2]])
+        if strict_der:
+            r, s = _ecdsa_signature_parts(signature)
+        else:
+            r, s = _ecdsa_signature_parts_lenient(signature)
     except (X509Error, IndexError):
         return False, "the ECDSA signature is not a DER SEQUENCE of two integers"
     if not (1 <= r < order and 1 <= s < order):
@@ -565,8 +781,50 @@ def _ecdsa_p256_verify(
     return True, ""
 
 
+def _ecdsa_p256_verify(
+    point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
+) -> tuple[bool, str]:
+    """ECDSA verification over P-256 (SEC 1 section 4.1.4)."""
+    return _ecdsa_verify(point, message, signature, hash_name, _P256)
+
+
+def _ecdsa_p256_verify_lenient(
+    point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
+) -> tuple[bool, str]:
+    """ECDSA over P-256, parsing the signature the way OCMF's suite expects (see above)."""
+    return _ecdsa_verify(point, message, signature, hash_name, _P256, strict_der=False)
+
+
+def _ecdsa_p384_verify(
+    point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
+) -> tuple[bool, str]:
+    """ECDSA verification over P-384 (SEC 1 section 4.1.4)."""
+    return _ecdsa_verify(point, message, signature, hash_name, _P384)
+
+
 def _signature_reason(child: Certificate, issuer: Certificate) -> str:
     """Empty when ``issuer`` really signed ``child``, otherwise what went wrong."""
+    if child.signature_oid == OID_RSA_PSS:
+        if issuer.key_type != "RSA":
+            return (
+                f"{child.common_name!r} is signed with RSA-PSS but its issuer holds "
+                f"a {issuer.key_type or 'unknown'} key"
+            )
+        try:
+            modulus, exponent = _rsa_public_numbers(issuer.spki)
+        except X509Error as exc:
+            return f"the public key of {issuer.common_name!r} cannot be read: {exc}"
+        hash_name, mgf_hash, salt = _pss_params(child.signature_params)
+        ok, why = _rsa_pss_verify(
+            modulus, exponent, child.tbs, child.signature, hash_name, mgf_hash, salt
+        )
+        if ok:
+            return ""
+        detail = f": {why}" if why else ""
+        return (
+            f"the signature on {child.common_name!r} does not verify with the key in "
+            f"{issuer.common_name!r} (RSA-PSS with {hash_name}){detail}"
+        )
     spec = SIGNATURE_ALGORITHMS.get(child.signature_oid)
     if spec is None:
         named = child.signature_oid or "no algorithm"
@@ -593,12 +851,17 @@ def _signature_reason(child: Certificate, issuer: Certificate) -> str:
             curve, point = _ec_public_point(issuer.spki)
         except X509Error as exc:
             return f"the public key of {issuer.common_name!r} cannot be read: {exc}"
-        if curve != OID_EC_P256:
+        curves = {
+            OID_EC_P256: (_P256, _ecdsa_p256_verify),
+            OID_EC_P384: (_P384, _ecdsa_p384_verify),
+        }
+        chosen = curves.get(curve)
+        if chosen is None:
             return (
                 f"{child.common_name!r} is signed with {name} on curve "
                 f"{curve or 'unknown'}, which this suite cannot verify"
             )
-        ok, why = _ecdsa_p256_verify(point, child.tbs, child.signature, hash_name)
+        ok, why = chosen[1](point, child.tbs, child.signature, hash_name)
     if ok:
         return ""
     detail = f": {why}" if why else ""

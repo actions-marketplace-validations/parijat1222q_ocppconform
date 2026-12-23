@@ -3084,6 +3084,9 @@ async def tc_062_cs(ctx: Case16Context) -> None:
 def _profile(purpose: str = "TxDefaultProfile", profile_id: int = 1) -> dict:
     return {
         "chargingProfileId": profile_id,
+        # stackLevel is required by the 1.6 ChargingProfile type; a profile without one is
+        # not a message a station has to accept, and the schema says so.
+        "stackLevel": 0,
         "chargingProfilePurpose": purpose,
         "chargingProfileKind": "Absolute",
         "chargingSchedule": {
@@ -3201,9 +3204,11 @@ async def tc_066_cs(ctx: Case16Context) -> None:
     await ctx.send("SetChargingProfile", {"connectorId": 1, "csChargingProfiles": _profile("TxDefaultProfile", 5)})
     answer = await ctx.send("GetCompositeSchedule", {"connectorId": 1, "duration": 600})
     ctx.check_equal("the station accepts the request", answer.get("status"), "Accepted")
-    schedule = answer.get("chargingSchedule") or []
+    schedule = answer.get("chargingSchedule") or {}
+    periods = schedule.get("chargingSchedulePeriod") or []
     ctx.check("the answer carries the profile that was set",
-              any(entry.get("chargingProfileId") == 5 for entry in schedule), f"schedule {schedule}")
+              any(abs(float(period.get("limit", 0)) - 16.0) < 0.01 for period in periods),
+              f"schedule {schedule}")
 
 
 @case16(
@@ -3255,9 +3260,12 @@ async def tc_058_2_cs(ctx: Case16Context) -> None:
     await ctx.cp.boot()
     started = await ctx.cp.begin_session(1, meter_start=0)
     wrong_id = int(started.get("transactionId", 1)) + 500
+    # 1.6 puts transactionId inside csChargingProfiles, where a TxProfile carries it; a
+    # top-level field is not part of the message the station has to accept.
+    profile = dict(_profile("TxProfile", 7), transactionId=wrong_id)
     answer = await ctx.send(
         "SetChargingProfile",
-        {"connectorId": 1, "transactionId": wrong_id, "csChargingProfiles": _profile("TxProfile", 7)},
+        {"connectorId": 1, "csChargingProfiles": profile},
     )
     ctx.check_equal("the station refuses a TxProfile for another transaction",
                     answer.get("status"), "Rejected")
@@ -3373,7 +3381,10 @@ async def tc_082_cs(ctx: Case16Context) -> None:
 )
 async def tc_060_cs(ctx: Case16Context) -> None:
     await ctx.cp.boot()
-    unusable = {"chargingProfileId": 31, "chargingProfilePurpose": "TxProfile"}
+    # Unusable, not malformed: a TxProfile that names a transaction the station is not
+    # running. Missing required fields would be an invalid message, and a station is entitled
+    # to reject that for a reason this case is not testing.
+    unusable = dict(_profile("TxProfile", 31), transactionId=9999)
     if ctx.cp.faults.on("accept_unusable_remote_profile"):
         ctx.cp.charging_profiles.append(dict(unusable, connectorId=1))
     answer = await ctx.send(

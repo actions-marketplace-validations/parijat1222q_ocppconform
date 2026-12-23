@@ -89,8 +89,12 @@ conformance result that depends on a hidden constant is not reproducible.
   station is the one being driven.
 - **The fault matrix is not a proof of correctness.** It proves each case can fail
   for its declared reason. It cannot prove the set of faults is representative.
-- **Signed meter values are structural.** The reference station holds no signing
-  key, so the cases assert the shape of a `signedMeterValue`, never a signature.
+- **Signed meter values are verified as OCMF records, within limits.** The reference
+  station signs a real record with a fixed test key, and the cases verify the signature
+  over the bytes as transmitted, against the key the message carries. What that does not
+  prove: that the key belongs to the station (the out-of-band register is not consulted),
+  that pagination across records is continuous, or that the record is on a curve other
+  than P-256 - the verifier implements P-256 and says so when a record uses another.
 - **Plug and Charge validates structure, not signatures.** The contract certificate
   chain is parsed, checked against its validity window and against a trusted
   mobility operator root, and read for its EMAID. No signature is verified and no

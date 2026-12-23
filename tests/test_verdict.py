@@ -8,7 +8,7 @@ and the exit code all keep "nothing ran" apart from "passed".
 
 from __future__ import annotations
 
-from free_port import free_port
+from ocppconform.ports import free_port
 
 import asyncio
 import unittest

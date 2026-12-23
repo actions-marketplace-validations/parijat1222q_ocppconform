@@ -7,7 +7,7 @@ starts, and that case would run against a station somebody else configured.
 
 from __future__ import annotations
 
-from free_port import free_port
+from ocppconform.ports import free_port
 
 import asyncio
 import unittest
