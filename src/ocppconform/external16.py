@@ -142,6 +142,8 @@ class ExternalChargePoint16:
         self.configuration = _Configuration16(self)
         #: How many of the station's boots this case has already read.
         self._boots_read = 0
+        #: Where this case's own frames start in the CSMS's record of the run.
+        self.case_start = 0
         #: The budget the runner gave this case. A wait inside the case has to end before
         #: the budget does, or the case is reported as one that hung rather than as one that
         #: asked for something the station never did.
@@ -270,15 +272,29 @@ class ExternalChargePoint16:
 
     # ------------------------------------------------------ what it told us
     def sent(self, action: str) -> list[dict[str, Any]]:
-        """Every ``action`` the station sent on this connection, as the reference station
+        """Every ``action`` the station sent **in this case**, as the reference station
         reports them: the whole call, with the payload under ``payload``.
 
-        A case reads ``call["payload"]`` off this list, so returning bare payloads here made
-        every case that looked at what the station said fail with a KeyError from the driver.
+        Two things matter here. A case reads ``call["payload"]`` off this list, so returning
+        bare payloads made every case that looked at what the station said fail with a
+        KeyError from the driver. And the CSMS is one for the whole run, so without a scope a
+        case reads the frames of the cases before it - a case that looks at ``stops[0]``
+        finds an earlier case's stop and passes or fails for the wrong reason.
         """
+        return [call for call in self._all_sent(action) if self._index_of(call) >= self.case_start]
+
+    def _all_sent(self, action: str) -> list[dict[str, Any]]:
+        """Every ``action`` the station sent on this connection, whatever the case."""
         if self.csms is None:
             return []
         return list(self.csms.calls_of(action))
+
+    def _index_of(self, call: dict[str, Any]) -> int:
+        calls = list(getattr(self.csms, "calls", []) or [])
+        for position, candidate in enumerate(calls):
+            if candidate is call:
+                return position
+        return 0
 
     @property
     def calls(self) -> list[dict[str, Any]]:
@@ -352,7 +368,14 @@ class ExternalChargePoint16:
 
     # ------------------------------------------------------------ waiting
     async def _wait_for(
-        self, action: str, matches, *, what: str = "", timeout: float = DEFAULT_WAIT_S, since: int | None = None
+        self,
+        action: str,
+        matches,
+        *,
+        what: str = "",
+        timeout: float = DEFAULT_WAIT_S,
+        since: int | None = None,
+        whole_connection: bool = False,
     ) -> dict[str, Any]:
         """Wait for a message the station has not sent yet.
 
@@ -364,10 +387,11 @@ class ExternalChargePoint16:
         """
         if self.case_budget is not None:
             timeout = min(timeout, max(1.0, self.case_budget - 1.0))
-        seen = len(self.sent(action)) if since is None else since
+        view = self._all_sent if whole_connection else self.sent
+        seen = len(view(action)) if since is None else since
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
-            for call in self.sent(action)[seen:]:
+            for call in view(action)[seen:]:
                 payload = call.get("payload") or {}
                 if matches(payload):
                     return payload
@@ -391,13 +415,15 @@ class ExternalChargePoint16:
         yet, and a case that power cycles the unit gets the new boot the rig produced.
         """
         await self._flush_configuration()
-        boots = self.sent("BootNotification")
+        boots = self._all_sent("BootNotification")
         if len(boots) > self._boots_read:
             payload = boots[self._boots_read]
             self._boots_read += 1
         else:
-            payload = await self._wait_for("BootNotification", lambda call: True, what="the station's boot")
-            self._boots_read = len(self.sent("BootNotification"))
+            payload = await self._wait_for(
+                "BootNotification", lambda call: True, what="the station's boot", whole_connection=True
+            )
+            self._boots_read = len(self._all_sent("BootNotification"))
         self.inbound.append({"action": "BootNotification", "payload": payload})
         return payload
     async def status_notification(self, connector_id: int, status: str, error_code: str = "NoError") -> dict[str, Any]:

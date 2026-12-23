@@ -181,6 +181,9 @@ async def run_external16(
                 case.cp16_config(cp_config)
             cp = ExternalChargePoint16(cp_config, csms, rig=rig)
             cp.case_budget = case_timeout
+            # One CSMS serves the whole run, so a case sees only the frames from its own
+            # start: otherwise stops[0] is an earlier case's stop.
+            cp.case_start = len(getattr(csms, "calls", []) or [])
             # The station's own keys, and the setup this case asks for, go over the wire
             # before the case runs: a station that cannot be set up the way the case needs
             # is one the case cannot run against, and it says so as a skip.
