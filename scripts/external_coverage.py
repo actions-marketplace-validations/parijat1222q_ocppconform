@@ -20,9 +20,10 @@ change in the rule:
    just as it skips on its own.
 3. Keep the names ``ExternalChargePoint`` does not define. Those are the reads that make the
    case stop.
-4. A name starting with an underscore is reported separately: ``__getattr__`` raises a plain
-   ``AttributeError`` for those, not ``StationInternal``, so the case errors instead of
-   skipping.
+4. A name starting with an underscore that the driver lists as station-internal (``_key``,
+   ``_tx_update``) stops the case with the same named skip as any other internal read. An
+   underscore name the driver does not list stays an ordinary ``AttributeError``, which is the
+   interpreter's and the libraries' business rather than a case reading the station.
 5. The count is static. It does not subtract cases that are skipped earlier for a physical
    action or an edition gate, so it is an upper bound on skips and a lower bound on reads.
 
@@ -467,8 +468,11 @@ def derive() -> list[dict]:
 
 
 def _kind(name: str) -> str:
+    # A private member is not a different kind of limitation, only a differently named one:
+    # ExternalChargePoint lists `_key` and `_tx_update` as station-internal, so the case that
+    # reaches one stops with the same named skip as any other internal read.
     if name.startswith("_"):
-        return "error"
+        return "partly"
     return ATTRIBUTES.get(name, ("", "partly"))[1]
 
 
@@ -489,13 +493,30 @@ def group_for(row: dict) -> str:
     return "1"
 
 
+#: Why a private member stops a case, per member: the two the driver lists are not the same
+#: limitation, and one sentence for both would describe one of them wrongly.
+PRIVATE_MEMBER_TEXT = {
+    "_key": (
+        "`_key` is private on the station, so the case stops with a named skip: it indexes the "
+        "station's own transaction state by a key a CSMS never sees"
+    ),
+    "_tx_update": (
+        "`_tx_update` is private on the station, so the case stops with a named skip: it drives "
+        "the station's own transaction state machine, which no message can do"
+    ),
+}
+
+
 def substitute_for(row: dict) -> str:
     if row["id"] in OVERRIDES:
         return OVERRIDES[row["id"]][0]
     seen: list[str] = []
     for name in row["reads"]:
         if name.startswith("_"):
-            text = f"`{name}` is private on the station, so the case errors rather than skips"
+            text = PRIVATE_MEMBER_TEXT.get(
+                name,
+                f"`{name}` is private on the station, so the case stops with a named skip",
+            )
         else:
             text = ATTRIBUTES.get(name, ("", "partly"))[0] or f"no substitute recorded for `{name}`"
         if text not in seen:
@@ -635,8 +656,9 @@ once per case id. For each case the script reads `case.run`, collects every `ctx
 touches, and follows the call graph into every function it calls that this package defines,
 four calls deep - so a read inside a shared helper counts, because the case skips on it just
 the same. Names `ExternalChargePoint` does not define are the ones that stop the case. Names
-starting with an underscore raise a plain `AttributeError` rather than `StationInternal`, so
-those cases error instead of skipping and are marked as such.
+starting with an underscore are listed as station-internal by the driver (`_key` and
+`_tx_update`), so those cases stop with a named skip like any other internal read instead of
+raising an `AttributeError` that reads like the suite falling over.
 
 The count is static: it does not subtract cases skipped earlier for a physical action or an
 edition gate, so it is an upper bound on skips and a lower bound on reads.
