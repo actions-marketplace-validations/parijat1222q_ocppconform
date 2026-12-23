@@ -161,6 +161,13 @@ class ExternalChargePoint16:
         """
         if self.csms is None:
             raise ActionUnavailable("no CSMS connection to ask the station for its configuration")
+        if getattr(self.cfg, "fixed_cable", False):
+            # Whether the cable is fixed is a property of the hardware in front of the case,
+            # and no CSMS message sets or reads it. A case that needs one cannot be run here.
+            raise ActionUnavailable(
+                "this case needs a station with a fixed cable, which is a property of the "
+                "unit and not something a CSMS can set on a station that dials in"
+            )
         answer = await self.csms.request("GetConfiguration", {})
         self.configuration._values = {
             str(entry.get("key")): str(entry.get("value"))
@@ -318,7 +325,9 @@ class ExternalChargePoint16:
     def connector_status(self) -> dict[int, str]:
         """The last status each connector reported."""
         status: dict[int, str] = {}
-        for call in self.sent("StatusNotification"):
+        # The station's state, not this case's traffic: a case that reads it after a quiet
+        # step would otherwise find nothing and call the station's silence a wrong state.
+        for call in self._all_sent("StatusNotification"):
             payload = call.get("payload") or {}
             status[int(payload.get("connectorId") or 0)] = str(payload.get("status") or "")
         return status
@@ -430,6 +439,16 @@ class ExternalChargePoint16:
         # A connector only reaches these states when a cable, an EV or a fault makes it. With
         # no rig the case is unanswerable, and saying that now is the honest answer; with one,
         # the wait below is for the status the rig action produced.
+        # A connector that is already in the state the case asks for has answered: waiting
+        # for a second notification of the same state waits for something a station has no
+        # reason to send again.
+        current = None
+        for call in self._all_sent("StatusNotification"):
+            payload = call.get("payload") or {}
+            if int(payload.get("connectorId") or 0) == int(connector_id):
+                current = payload
+        if current is not None and str(current.get("status") or "") == status:
+            return current
         physical = RIG_STATUS.get(status)
         seen = len(self.sent("StatusNotification"))
         if physical is not None:
