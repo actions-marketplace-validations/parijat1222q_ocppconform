@@ -17,6 +17,12 @@ from ..case16 import Case16Context
 
 def _validate(store, name: str, payload, found: dict[str, list[str]]) -> None:
     if name not in set(store.names()):
+        # A message name the 1.6 document does not define is a finding, not something to
+        # pass over: a station that misspells an action used to be checked against nothing
+        # and its case stayed green. 2.0.1 and 2.1 already record this.
+        found.setdefault(name, []).append(
+            f"{name} is not a message the 1.6 document defines"
+        )
         return
     errors = found.setdefault(name, [])
     for error in store.validate(name, payload):
@@ -28,7 +34,12 @@ def violations(ctx: Case16Context) -> dict[str, list[str]]:
     """Every message this case carried, validated, keyed by the schema it was checked against."""
     store = ctx.schemas
     found: dict[str, list[str]] = {}
-    for call in list(ctx.cp.calls):
+    # A station that dials in shares one CSMS with the whole run, so only this case's own
+    # frames are its own. The in-process station's calls are already just this case's.
+    station_calls = getattr(ctx.cp, "case_calls", None)
+    if station_calls is None:
+        station_calls = ctx.cp.calls
+    for call in list(station_calls):
         action = call.get("action") or ""
         _validate(store, action, call.get("payload") or {}, found)
         if call.get("response") is not None:

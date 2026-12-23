@@ -416,6 +416,18 @@ class RpcPeer:
         """Send arbitrary text; used by negative transport tests."""
         await self.ws.send(text)
 
+    async def send(self, action: str, payload: dict | None = None) -> None:
+        """Send a SEND (2.1): a message that is never answered.
+
+        It goes on the wire as message type 6 with a uniqueId that no answer is expected
+        for, which is what the document says and what a CSMS reads it as. Sending the same
+        payload as a CALL would make it a request the CSMS may refuse or ignore, and the
+        station's own reading of the run would never show the difference.
+        """
+        message = Send(uuid.uuid4().hex, action, payload or {})
+        self._issued[message.unique_id] = action
+        await self._send(message)
+
     async def _send(self, message: Message) -> None:
         text = encode(message)
         await self.ws.send(text)

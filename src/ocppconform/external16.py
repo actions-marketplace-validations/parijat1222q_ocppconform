@@ -335,6 +335,16 @@ class ExternalChargePoint16:
         return list(getattr(self.csms, "calls", []) or [])
 
     @property
+    def case_calls(self) -> list[dict[str, Any]]:
+        """The frames the station sent during this case, and none of the ones before it.
+
+        The CSMS serves the whole run, so a check that reads ``calls`` validates every
+        earlier case's frames again: one bad frame at connection start then fails every
+        case after it, and a case that passes is passing on someone else's message.
+        """
+        return [call for call in self.calls if self._index_of(call) >= self.case_start]
+
+    @property
     def transactions(self) -> dict[int, Transaction16]:
         """Open transactions, read from the frames rather than from station memory."""
         open_transactions: dict[int, Transaction16] = {}

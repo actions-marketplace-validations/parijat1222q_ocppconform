@@ -125,6 +125,22 @@ station dialling in cannot be told to give, and one CSMS serves the whole extern
 Seven of them used to be counted as a pass or a fail in this table; they were measured against
 defaults, so the count was flattering in one direction and misleading in the other.
 
+The guard reads those two fields, and that is all it reads. A case that writes the shared CSMS
+in place instead - `cases16/core.py:3550` sets `ctx.csms.cfg.basic_auth_password` directly -
+would leak its change into every later case, because nothing resets `csms.cfg` between cases.
+That case is TC_073, one of the 14 the guard skips, so nothing leaks today. A new case that
+mutates the shared CSMS without setting `csms_config` would leak, and the guard would not see
+it.
+
+### What the driver puts back between cases, and what it does not
+
+`_restore_station16` stops an open transaction with RemoteStopTransaction and unlocks a
+connector a case left locked, and it now records a status other than `Accepted` on the run
+rather than passing over it. It does not wait for the StopTransaction that follows a
+RemoteStopTransaction before the next case starts, and it puts back no configuration,
+availability, reservation or charging profile. Those are stated limits of external mode, not
+things a green case has checked.
+
 ## What the harness station does not do yet
 
 Measured, not guessed: the cases below fail or error for reasons that are the station's, and

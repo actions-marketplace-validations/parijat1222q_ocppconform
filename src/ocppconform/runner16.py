@@ -282,14 +282,28 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
     failures: list[str] = []
     for transaction_id in list(cp.transactions):
         try:
-            await cp.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
+            answer = await cp.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
         except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
             failures.append(f"could not stop transaction {transaction_id}: {type(exc).__name__}: {exc}")
+        else:
+            status = (answer or {}).get("status")
+            if status != "Accepted":
+                # A Rejected that nobody records is the same as no restore at all: the next
+                # case then starts on a transaction the run believes it closed.
+                failures.append(
+                    f"could not stop transaction {transaction_id}: the station answered {status!r}"
+                )
     for connector_id in sorted(cp.connector_status):
         if connector_id == 0:
             continue
         try:
-            await cp.csms.request("UnlockConnector", {"connectorId": int(connector_id)})
+            answer = await cp.csms.request("UnlockConnector", {"connectorId": int(connector_id)})
         except Exception as exc:  # noqa: BLE001
             failures.append(f"could not unlock connector {connector_id}: {type(exc).__name__}: {exc}")
+        else:
+            status = (answer or {}).get("status")
+            if status != "Accepted":
+                failures.append(
+                    f"could not unlock connector {connector_id}: the station answered {status!r}"
+                )
     return failures
