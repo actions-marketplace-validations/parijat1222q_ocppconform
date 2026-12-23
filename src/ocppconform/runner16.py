@@ -176,6 +176,23 @@ async def run_external16(
         except TimeoutError:
             station_lost = True
         for case in cases:
+            if getattr(case, "csms16_config", None) or getattr(case, "csms16_tls", None):
+                # A case that scripts this CSMS's answers or its TLS profile is written for
+                # the suite's own CSMS. One CSMS serves the whole external run, so those
+                # answers cannot be changed per case: the case is not run rather than run
+                # against defaults it did not ask for.
+                results.append(
+                    CaseResult(
+                        case=case,
+                        status="skip",
+                        duration_s=0.0,
+                        checks=[],
+                        error="this case scripts the CSMS's own answers or TLS profile, which one CSMS for the whole run cannot change between cases",
+                    )
+                )
+                if on_case:
+                    on_case(results[-1])
+                continue
             cp_config = ChargePoint16Config()
             if getattr(case, "cp16_config", None):
                 case.cp16_config(cp_config)
