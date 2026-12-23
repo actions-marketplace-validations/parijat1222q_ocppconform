@@ -127,8 +127,10 @@ project, including the failures it exists to catch, is in
   stretch of 118 cases, 35 skipped for it - 19 read the station's own `auth`, 6 its
   transaction store, 4 its installed certificates, 2 its root certificates and 4 other
   internals.
-- **External mode is 2.0.1 and 2.1 only.** OCPP 1.6 is simulated only and the CLI refuses
-  `--protocol 1.6 --external`. A 2.1 external run checks the messages the station sends;
+- **External mode covers 2.0.1, 2.1 and 1.6, with 1.6 unproven against hardware.** The 1.6
+  driver skips every case that needs the reference station's own state and names the reason;
+  it has been run against a station that dials in over a socket, not against a lab unit. A
+  2.1 external run checks the messages the station sends;
   it does not carry the coverage a 2.0.1 external run gives, for the reasons under
   [External mode](#external-mode).
 
@@ -351,14 +353,20 @@ own mock CSMS. Cases come from the OCPP 1.6 Test case document OCTT (2026-02);
 `docs/COVERAGE-16.md` reconciles that document's 107 charge-point cases against the
 ones implemented, so the state of the 1.6 work is a table rather than a claim. All
 three protocols share the report, the JUnit output, the configuration and the
-fault-per-case rule. The 1.6 side is simulated only: there is no external path for it.
+fault-per-case rule. The 1.6 side now has an external path too, described under [External mode](#external-mode).
 
 ### External mode
 
-External mode covers OCPP 2.0.1 and 2.1. It does not cover OCPP 1.6: the 1.6 cases run
-only against the suite's own 1.6 reference station, and `--protocol 1.6 --external` is
-refused with an error rather than quietly running the simulated suite and reporting a
-pass.
+External mode covers OCPP 2.0.1, 2.1 and 1.6. The 1.6 driver (`ocppconform/external16.py`)
+answers a case from three sources a real station allows: the rig for physical actions, the
+CSMS's own record of the connection for what the station told it, and the messages a CSMS
+can send for configuration and certificates. Anything else - the fault injection the matrix
+uses, the outbox, the socket, the station's security and unlock events - is reference-station
+state that a dialled-in station does not expose, so those cases are reported as skipped with
+the reason named, never as passed. **1.6 external mode has not yet been run against a station
+in a lab**: it is tested against a station that dials in over a real socket, which is not the
+same thing as somebody else's hardware, and the report of a first lab run is what would
+change this sentence. `docs/EXTERNAL-16.md` records the mapping and the limits.
 
 OCPP 2.1 in external mode carries fewer guarantees than 2.0.1. The 2.1 cases run
 through the same mock CSMS as 2.0.1, and the blocks wired to the vendored 2.1 schema
