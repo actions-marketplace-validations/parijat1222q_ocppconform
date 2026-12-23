@@ -113,8 +113,13 @@ class External16RunTest(unittest.IsolatedAsyncioTestCase):
         for case in result.cases:
             if case.status == "skip":
                 # Whatever the reason, it must name the thing that could not be asked for.
+                # Whatever the reason, it has to name what could not be asked for. A case
+                # that scripts the CSMS's own answers is one of those: one CSMS serves the
+                # whole external run, so its answers cannot change between cases.
                 self.assertTrue(
-                    "action API" in (case.error or "") or "does not expose" in (case.error or ""),
+                    "action API" in (case.error or "")
+                    or "does not expose" in (case.error or "")
+                    or "scripts the CSMS" in (case.error or ""),
                     case.error,
                 )
 
