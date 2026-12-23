@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 - 23 December 2026
+
+### Part 6 Edition 4, and an edition selector
 
 A 2.0.1 run now says which edition of Part 6 it tested against, and can test against
 either. `--part6-edition 3|4` (or `run.part6_edition`) selects the document: Edition 3
@@ -32,6 +34,78 @@ conformance testing, with no transition window.
   Updated event with `SuspendedEV`. The reference station does not meet that, so an
   Edition 4 run is red on this one case until it does. Nothing else in the case set
   changed: the remaining Edition 4 assertion changes are not encoded yet.
+
+### External mode for all three protocols
+
+A run can be pointed at a station that dials in, instead of the suite's own station, and it
+now covers 2.0.1, 2.1 and 1.6. The driver answers a case from what a CSMS can see - the wire,
+the rig through the action API, the station's own record of the connection - and anything
+that needs the station's internal state is a named skip, never a pass. `docs/EXTERNAL-COVERAGE.md`
+is generated from the cases by `scripts/external_coverage.py` and says, for every case that
+cannot run against real hardware, which substitute would let it and which limitation stops it.
+
+- 1.6 external mode is new (`src/ocppconform/external16.py`). It has not been run against a
+  station made by somebody else: the only station it has driven is the reference station
+  dialling in over a real socket.
+- A private member of the reference station reached in an external run is a named skip, not
+  an `AttributeError`.
+- The restore between cases frees a locked connector, puts the reserved network profile slot
+  back, and records every step it could not undo so the run exits non-zero.
+- The rig can suspend and resume a connector, reset one, power-cycle the station, and carry
+  unplug, disconnect and the EMS limits.
+
+### Signed meter values are verified
+
+Meter values that carry an OCMF record are verified as records: the signature over the
+payload bytes exactly as transmitted, against the public key the message carries.
+
+- Curves: P-256, P-384, secp256k1, brainpoolP256r1 and brainpoolP384r1. Every one is held to
+  published vectors - the OCMF conformance suite for P-256 (154 of the 156 cases that carry a
+  verdict; the two left are secp192k1 and secp192r1, reported as unverified with the reason),
+  and Project Wycheproof for the rest (1477 signatures, valid and invalid alike).
+- Not checked, and said so in the README: pagination continuity across records, and whether
+  the public key in a message really belongs to the station.
+
+### Certificate chains
+
+A chain is checked for structure, validity window, CA flag and host name, and every signature
+in it is verified: RSA PKCS#1 v1.5 (SHA-1/256/384/512), RSA-PSS with the parameters read from
+the certificate, and ECDSA over P-256 and P-384. The DER parser is strict for X.509 - a chain
+that accepts a non-canonical signature is a forgery hole - and lenient for OCMF, whose
+conformance suite records a non-canonical signature as a deviation and still expects it to
+verify.
+
+### Schema validation
+
+Every payload in every 2.1 case is checked against the vendored 2.1 schemas, per frame and in
+both directions, and every 1.6 payload against the 56 vendored 1.6J schemas. Both sweeps found
+real defects in the suite's own payloads: a tax breakdown inside `totalCost.total`, a tariff
+object inside `tariffAssignments`, a reservation time sent as a float, a null `parentIdTag`, a
+missing `stackLevel`, a composite schedule returned as a list, a transaction id at the wrong
+level.
+
+### Running the suite
+
+- `scripts/suite_chunks.py` runs the suite job's own command - the same discovery, the same
+  import root - in chunks that each fit one shell call, with a time budget and a record of
+  which tests are slow.
+- `ocppconform.ports.free_port` asks the kernel for a port instead of naming one, so a run
+  does not collide with another run's listener.
+- The offline-silence deadline tests climb a scaled retry ladder, so they prove the same
+  thing in seconds instead of waiting out the policy.
+
+### Fixes since 1.2.1
+
+177 fixes, 95 test changes and 21 documentation changes. The ones that changed behaviour:
+
+- `ocppconform ci` now runs where the configuration points it: `run.external_url` is read, and
+  a 2.1 run keeps the station and CSMS the config describes.
+- The RPC layer reads the two message types OCPP 2.1 adds, `CALLRESULTERROR` and `SEND`.
+- A failed plug retention lock stops its own connector rather than the station.
+- A clamped cost reports `total` as a total, not a copy of the fixed price.
+- A tariff assignment names its tariff instead of carrying it.
+- The reservation usage is whole minutes, as the schema says.
+- 2.0.1 cases no longer declare a fault against a check they do not make.
 
 ## 1.2.1 - 19 December 2026
 
