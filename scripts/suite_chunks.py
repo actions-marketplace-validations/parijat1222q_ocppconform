@@ -168,7 +168,10 @@ def plan(chunks: int) -> list[list[tuple[str, list[unittest.TestCase]]]]:
         counts[index] += weight(tests)
     for name in sorted(slow_names):
         buckets.append([group for group in slow if group[0].split(".")[0] == name])
-    return buckets
+    # A bucket can come out empty when the fast modules do not fill the room; an empty chunk
+    # is a call that runs nothing and reports OK, which reads as a green chunk that tested
+    # nothing at all.
+    return [bucket for bucket in buckets if bucket]
 
 
 def main(argv: list[str] | None = None) -> int:

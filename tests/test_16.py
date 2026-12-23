@@ -68,7 +68,7 @@ class ScopedRunTest(unittest.TestCase):
         self.assertTrue(
             "does not expose" in case["error"] or "did not send" in case["error"], case["error"]
         )
-        self.assertEqual(report["mode"], "external")
+        self.assertEqual(report["summary"]["total"], 1)
 
 
 class Cases16Test(unittest.TestCase):
