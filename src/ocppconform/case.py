@@ -271,7 +271,9 @@ class CaseContext:
 
     def all_cp_calls(self, action: str | None = None) -> list[FrameRecord]:
         """Every charge-point request in the whole run (external mode reuses one connection)."""
-        calls = [f for f in self.trace.frames if f.direction == "cp->csms" and f.kind == "CALL"]
+        # A 2.1 SEND is a message the station sent too; filtering on CALL alone hides it here
+        # exactly as it did in cp_calls.
+        calls = [f for f in self.trace.frames if f.direction == "cp->csms" and f.kind in ("CALL", "SEND")]
         if action:
             calls = [f for f in calls if f.action == action]
         return calls

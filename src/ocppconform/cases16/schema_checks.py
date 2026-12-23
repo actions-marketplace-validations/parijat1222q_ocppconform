@@ -44,7 +44,14 @@ def violations(ctx: Case16Context) -> dict[str, list[str]]:
         _validate(store, action, call.get("payload") or {}, found)
         if call.get("response") is not None:
             _validate(store, f"{action}Response", call["response"], found)
-    for call in list(getattr(ctx.csms, "requests", [])):
+    # The CSMS records what it sent separately from what the station sent, so this side needs
+    # its own scope: without one, a station that answered one CSMS request with a payload its
+    # schema rejects failed every case after it, on a message that case never caused.
+    requests = list(getattr(ctx.csms, "requests", []))
+    start = getattr(ctx.cp, "requests_start", None)
+    if start is not None:
+        requests = requests[int(start):]
+    for call in requests:
         action = call.get("action") or ""
         _validate(store, action, call.get("payload") or {}, found)
         if call.get("response") is not None:

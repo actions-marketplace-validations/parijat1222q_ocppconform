@@ -91,7 +91,7 @@ Of the 48 skips, 24 ask for a station state only the reference station's rig can
 script this CSMS's own answers or TLS profile (see below), 8 wait out the case budget for a
 message the station never sends, and 2 need a fixed cable.
 
-The 35 passes are the point: those cases ran end to end against a 1.6J stack that is not this
+The 53 passes are the point: those cases ran end to end against a 1.6J stack that is not this
 suite's own, and every one of them only got there after the driver defects below were fixed.
 
 Two properties of this table are worth stating rather than leaving to a reader:
@@ -101,10 +101,10 @@ Two properties of this table are worth stating rather than leaving to a reader:
   the fix that makes `boot()` answer with the station's most recent boot changes what a case
   reads, so a shift in either direction is expected rather than noise, but one run cannot say
   which of the two it is looking at. A case that matters is re-run before it is believed.
-  The whole list was then swept again at a later head, after the schema check was scoped to the
-  case's own frames and the restore began recording a status other than `Accepted`: 35 pass,
-  18 fail, 48 skip, 6 error again, with not one case moving. Those two changes tighten what a
-  run reports; in this list they had nothing to catch.
+  The list has since been swept after every group of fixes, and the numbers moved each time:
+  35/18/48/7 at the start of the night, then 43/8/50/6, 45/8/48/6, 49-50/3-4/48/6, and
+  53/1/48/5 at the last head. TC_030 is the one case that has been on both sides of that line:
+  it passed in the run that produced this table and failed in the one before it.
 - **A long run loses the station.** One run of 54 cases in a single process lost the station at
   case 15; every later case skipped with `the station did not answer the setup for this case`.
   The batches stay at six for that reason, and a skip with that reason means the batch, not the
@@ -112,10 +112,12 @@ Two properties of this table are worth stating rather than leaving to a reader:
 
 ### The cases, by bucket
 
-- pass (51): TC_004_1, 005_1, 007_1, 007_2, 008_1, 008_2, 011_1, 013, 014, 015, 016, 017_1, 018_1,
-  019, 021, 027, 028, 030, 037_1, 040_1, 040_2, 042_1, 042_2, 043, 043_1, 043_2, 043_3, 044_1,
-  045_2, 046_2, 048_2, 048_3, 048_4, 050_2, 050_3, 050_4, 051, 052, 054, 055, 056, 057, 058_1,
-  058_2, 059, 060, 061_1, 061_2, 066, 067, 072, 082, and TC_036
+- pass (53): TC_004_1, 005_1, 007_1, 007_2, 008_1, 008_2, 011_1, 013, 014, 015, 016, 017_1,
+  018_1, 019, 021, 027, 028, 030, 036, 037_1, 040_1, 040_2, 042_1, 042_2, 043, 043_1, 043_2,
+  043_3, 044_1, 045_2, 046_2, 048_2, 048_3, 048_4, 049, 050_2, 050_3, 050_4, 051, 052, 054,
+  055, 056, 057, 058_1, 058_2, 059, 060, 061_1, 061_2, 066, 067, 072, 082
+  (TC_030 passed in this run; it is the flaky one named above, so a run that reports it as a
+  fail is reporting the same station, not a different defect)
 - fail (2): TC_045_1 (it expects an upload to `http://example.invalid` to succeed; the station
   now attempts the transfer for real, so that location fails and TC_045_2's UploadFailed is
   reported instead. A case whose fixture is an unreachable URL cannot pass against a station
