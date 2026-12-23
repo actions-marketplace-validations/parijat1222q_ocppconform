@@ -1,0 +1,240 @@
+"""Driving a real OCPP 1.6 charge point that dials in to the mock CSMS.
+
+In external mode the station is somebody else's. The suite can send it messages and, where
+the lab has a rig, ask for physical actions; it cannot read the station's memory. So this
+driver answers a case from three sources, and says so plainly when a case asks for
+something none of them can give:
+
+- the rig, for physical actions: a cable in or out, a tag presented, the connection
+  dropped, a connector reset;
+- this CSMS's own record of the connection, for everything the station *told* us:
+  transactions, connector status, and the reservations and charging profiles we sent;
+- messages the CSMS can send, for configuration and installed certificates.
+
+What is left - the fault injection the matrix uses, the outbox, the socket, the station's
+own security and unlock events - exists only in the reference station. A case that needs
+one raises :class:`StationInternal`, which the runner reports as a skip with the reason,
+never as a pass: a case that could not check what it is named for must not go green.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from .cp16 import ChargePoint16Config
+from .csms16 import MockCSMS16
+from .external import ActionUnavailable, StationInternal
+from .faults import Faults
+
+#: How long a case waits for the station to do something the rig asked for.
+DEFAULT_WAIT_S = 15.0
+
+
+class ExternalChargePoint16:
+    """The 1.6 station interface, over a station that is not ours."""
+
+    external = True
+
+    def __init__(
+        self,
+        config: ChargePoint16Config | None = None,
+        csms: MockCSMS16 | None = None,
+        rig: Any = None,
+        faults: Faults | None = None,
+    ) -> None:
+        self.cfg = config or ChargePoint16Config()
+        self.csms = csms
+        self._rig_client = rig
+        # The matrix injects faults into the reference station; there is nothing to inject
+        # into here, so every fault reads as off and no case silently believes one is on.
+        self.faults = faults or Faults()
+        self.errors: list[str] = []
+        self.notes: list[str] = []
+        self.connect_error: Exception | None = None
+        self.inbound: list[dict[str, Any]] = []
+
+    # ------------------------------------------------------------- the rig
+    def _rig(self, what: str) -> Any:
+        if self._rig_client is None:
+            raise ActionUnavailable(
+                f"{what} is a physical action, and this run has no action API to perform it: "
+                "start the station's rig and pass --actions URL"
+            )
+        return self._rig_client
+
+    async def plug_in(self, connector_id: int = 1, meter_start: int = 0) -> dict[str, Any]:
+        rig = self._rig("plugging a cable into the charge point")
+        await rig.plug_in(1, connector_id)
+        return await self._wait_for("StatusNotification", lambda call: True, what="the connector to report its status")
+
+    async def plug_out(self, connector_id: int = 1) -> None:
+        rig = self._rig("removing a cable from the charge point")
+        await rig.plug_out(1, connector_id)
+
+    async def unplug(self, connector_id: int = 1) -> None:
+        rig = self._rig("removing a cable from the charge point")
+        await rig.unplug(1, connector_id)
+
+    async def present_token(self, token: str | None = None, connector_id: int = 1) -> dict[str, Any]:
+        rig = self._rig("presenting a tag at the charge point")
+        answer = await rig.present_token(token or self.cfg.id_tag)
+        return answer if isinstance(answer, dict) else {}
+
+    async def disconnect_network(self) -> None:
+        rig = self._rig("dropping the station's connection")
+        await rig.disconnect()
+
+    async def reconnect(self, *, boot: bool = True) -> None:
+        # The station reconnects on its own; the run waits for it rather than telling it to.
+        await self.wait_for_connection()
+
+    async def reset_connector(self, evse_id: int, connector_id: int) -> None:
+        rig = self._rig("resetting a connector between cases")
+        await rig.reset_connector(evse_id, connector_id)
+
+    # ------------------------------------------------------ what it told us
+    def sent(self, action: str) -> list[dict[str, Any]]:
+        """The payloads of every ``action`` the station sent on this connection."""
+        if self.csms is None:
+            return []
+        return [call["payload"] for call in self.csms.calls_of(action)]
+
+    @property
+    def calls(self) -> list[dict[str, Any]]:
+        return list(getattr(self.csms, "calls", []) or [])
+
+    @property
+    def transactions(self) -> dict[int, dict[str, Any]]:
+        """Open transactions, read from the frames rather than from station memory."""
+        open_transactions: dict[int, dict[str, Any]] = {}
+        for call in self.calls:
+            payload = call.get("payload") or {}
+            response = call.get("response") or {}
+            connector = int(payload.get("connectorId") or 1)
+            if call["action"] == "StartTransaction":
+                open_transactions[int(response.get("transactionId") or 0)] = {
+                    "connectorId": connector,
+                    "idTag": payload.get("idTag"),
+                    "meterStart": payload.get("meterStart"),
+                    "transactionId": response.get("transactionId"),
+                }
+            elif call["action"] == "StopTransaction":
+                open_transactions.pop(int(payload.get("transactionId") or 0), None)
+        return open_transactions
+
+    @property
+    def connector_status(self) -> dict[int, str]:
+        """The last status each connector reported."""
+        status: dict[int, str] = {}
+        for payload in self.sent("StatusNotification"):
+            status[int(payload.get("connectorId") or 0)] = str(payload.get("status") or "")
+        return status
+
+    @property
+    def charging_profiles(self) -> list[dict[str, Any]]:
+        """The profiles this run sent, which is all a CSMS can know about a station's own."""
+        if self.csms is None:
+            return []
+        return [
+            dict(call.get("payload") or {})
+            for call in getattr(self.csms, "requests", [])
+            if call.get("action") == "SetChargingProfile" and (call.get("response") or {}).get("status") == "Accepted"
+        ]
+
+    @property
+    def reservations(self) -> dict[int, dict[str, Any]]:
+        held: dict[int, dict[str, Any]] = {}
+        if self.csms is None:
+            return held
+        for call in getattr(self.csms, "requests", []):
+            payload = call.get("payload") or {}
+            if call.get("action") == "ReserveNow" and (call.get("response") or {}).get("status") == "Accepted":
+                held[int(payload.get("reservationId") or 0)] = dict(payload)
+            elif call.get("action") == "CancelReservation":
+                held.pop(int(payload.get("reservationId") or 0), None)
+        return held
+
+    # ----------------------------------------------------- what we can send
+    async def configuration(self) -> dict[str, str]:
+        """The station's configuration, from GetConfiguration."""
+        if self.csms is None:
+            raise ActionUnavailable("no CSMS connection to ask the station for its configuration")
+        answer = await self.csms.request("GetConfiguration", {})
+        found: dict[str, str] = {}
+        for entry in (answer or {}).get("configurationKey") or []:
+            found[str(entry.get("key"))] = str(entry.get("value"))
+        return found
+
+    async def certificates(self) -> list[dict[str, Any]]:
+        if self.csms is None:
+            raise ActionUnavailable("no CSMS connection to ask the station for its certificates")
+        answer = await self.csms.request("GetInstalledCertificateIds", {})
+        return list((answer or {}).get("certificateHashData") or [])
+
+    # ------------------------------------------------------------ waiting
+    async def _wait_for(self, action: str, matches, *, what: str = "", timeout: float = DEFAULT_WAIT_S) -> dict[str, Any]:
+        """Wait for a message the station has not sent yet."""
+        seen = len(self.sent(action))
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            payloads = self.sent(action)
+            for payload in payloads[seen:]:
+                if matches(payload):
+                    return payload
+            if asyncio.get_running_loop().time() >= deadline:
+                raise ActionUnavailable(
+                    f"the station did not send {action} within {timeout:g}s"
+                    + (f" ({what})" if what else "")
+                )
+            await asyncio.sleep(0.05)
+
+    async def wait_for_connection(self, timeout: float = 60.0) -> None:
+        if self.csms is None:
+            raise ActionUnavailable("this run has no CSMS to wait on")
+        await self.csms.wait_for_calls("BootNotification", count=1, timeout=timeout)
+
+    async def boot(self) -> dict[str, Any]:
+        """The station boots itself; a case waits for the boot it sent."""
+        payload = await self._wait_for("BootNotification", lambda call: True, what="the station's boot")
+        self.inbound.append({"action": "BootNotification", "payload": payload})
+        return payload
+
+    async def status_notification(self, connector_id: int, status: str, error_code: str = "NoError") -> dict[str, Any]:
+        return await self._wait_for(
+            "StatusNotification",
+            lambda call: int(call.get("connectorId") or 0) == int(connector_id)
+            and str(call.get("status") or "") == status,
+            what=f"connector {connector_id} to report {status}",
+        )
+
+    async def begin_session(self, connector_id: int = 1, meter_start: int = 0, id_tag: str | None = None) -> dict[str, Any]:
+        """A session starts the way a real one does: a cable, then a tag."""
+        await self.plug_in(connector_id)
+        await self.present_token(id_tag or self.cfg.id_tag, connector_id)
+        start = await self._wait_for(
+            "StartTransaction",
+            lambda call: int(call.get("connectorId") or 0) == int(connector_id),
+            what=f"a transaction on connector {connector_id}",
+        )
+        transaction_id = None
+        for call in self.calls:
+            if call["action"] == "StartTransaction" and (call.get("payload") or {}) is start:
+                transaction_id = (call.get("response") or {}).get("transactionId")
+        return {"transactionId": transaction_id, "payload": start}
+
+    async def stop_transaction(self, connector_id: int = 1, reason: str = "Local") -> dict[str, Any]:
+        """A session stops the way a real one does: the cable comes out."""
+        await self.plug_out(connector_id)
+        return await self._wait_for(
+            "StopTransaction",
+            lambda call: int(call.get("connectorId") or connector_id) == int(connector_id),
+            what=f"the transaction on connector {connector_id} to stop",
+        )
+
+    # ------------------------------------------------------------ missing
+    def __getattr__(self, name: str) -> Any:
+        raise StationInternal(
+            f"{name!r} is part of the reference station's own state, which a station that "
+            "dials in does not expose: this case cannot check what it is named for here"
+        )
