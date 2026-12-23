@@ -109,6 +109,7 @@ step if you want to keep both.
 | 1 | A case failed or errored. |
 | 2 | A regression against the baseline (only with `fail-on-regression`). |
 | 3 | The document has charge-point cases this suite does not implement (only with `require-coverage`). |
+| 4 | The run finished but is not evidence about the station: the station was lost mid-run and did not come back, or a restore step raised so later cases started from a state the suite did not put back. The report prints the reason and refuses PASS. `fail-on: none` does not zero this code. |
 | 64 | The action could not start the run: a `config`, `pics` or `baseline` path that does not exist, or `fail-on-regression` without a baseline. The message names the file. |
 
 ## Two things to know before you rely on it

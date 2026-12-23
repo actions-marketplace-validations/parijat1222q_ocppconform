@@ -227,15 +227,43 @@ class SuiteResult:
 
     @property
     def verdict(self) -> str:
-        """pass, fail, or no-result when no case actually ran.
+        """pass, fail, no-result, or untrusted.
 
         A run whose every case skipped has not tested anything: it is not a pass, and the
         reports and the exit code say so rather than printing PASS over zero executed cases.
+        The same refusal covers the two ways a run stops being evidence about the station: a
+        station that was lost mid-run, and a restore step that raised, because every case after
+        it was measured from a state the suite did not put back. Those runs are "untrusted",
+        which no report renders as PASS and no exit status turns into 0.
         """
         summary = self.summary
         if summary["total"] == 0 or summary["ran"] == 0:
             return "no-result"
+        if self.station_lost or self.restore_failures:
+            return "untrusted"
         return "pass" if summary["failed"] == 0 and summary["errors"] == 0 else "fail"
+
+    @property
+    def untrusted_reasons(self) -> list[str]:
+        """Why this run cannot be read as a pass about the station, if it cannot.
+
+        Empty means the run is evidence about the station. Anything here means the run is
+        still reported, with its cases, but its verdict is not a pass and its exit status is
+        not 0: the report says which of the two things went wrong rather than leaving a
+        reader to infer it from a missing case.
+        """
+        reasons: list[str] = []
+        if self.station_lost:
+            reasons.append(
+                "the station was lost during the run and did not come back, so the cases after "
+                "that point are not evidence about it"
+            )
+        if self.restore_failures:
+            reasons.append(
+                f"{len(self.restore_failures)} restore step(s) raised, so cases after them were "
+                "measured from a state the suite did not put back"
+            )
+        return reasons
 
     def blocks(self) -> dict[str, dict]:
         out: dict[str, dict] = {}

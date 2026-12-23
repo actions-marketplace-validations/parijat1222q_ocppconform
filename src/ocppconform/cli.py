@@ -146,6 +146,21 @@ def _report_restore_failures(result) -> int:
     return 4
 
 
+def _trust_exit(result, exit_code: int, fail_on: str) -> tuple[int, list[str]]:
+    """The exit code once the trust axis has had its say, plus the reasons it fired.
+
+    A run that is not evidence about the station - a station lost mid-run, or a restore step
+    that raised - keeps a non-zero status even under --fail-on none. That flag is about which
+    case findings gate a pipeline; it is not permission for a lost station or a broken restore
+    to leave as success. A run with nothing wrong is left to fail_on: none zeroes it, anything
+    else keeps the code the cases earned.
+    """
+    untrusted = list(getattr(result, "untrusted_reasons", []))
+    if not untrusted:
+        return (0 if fail_on == "none" else exit_code), []
+    return (exit_code or EXIT_UNTRUSTED), untrusted
+
+
 def _report_authorization_fallbacks(result) -> None:
     """Say which cases decided an authorization question from the connection, not the station.
 
@@ -233,14 +248,23 @@ def _sign_reports(result: SuiteResult, out_dir: Path, stem: str, key_path: str) 
 
 
 # --------------------------------------------------------------------- run
-#: Exit codes: 0 passed, 1 failed, 2 refused (nothing was run on purpose), 3 no result.
+#: Exit codes: 0 passed, 1 failed, 2 refused (nothing was run on purpose), 3 no result,
+#: 4 the run is not evidence about the station (station lost, or a restore that raised).
 EXIT_NO_RESULT = 3
+#: The run finished but is not evidence about the station (station lost, or a restore failed).
+EXIT_UNTRUSTED = 4
 
 
 def _exit_for(result) -> int:
-    """The exit code a finished run deserves, with "nothing ran" kept apart from "passed"."""
+    """The exit code a finished run deserves, with "nothing ran" kept apart from "passed".
+
+    An untrusted run (station lost, or a restore that raised) is not a pass either, so it
+    exits non-zero here as well as printing the reason.
+    """
     if result.verdict == "no-result":
         return EXIT_NO_RESULT
+    if result.verdict == "untrusted":
+        return EXIT_UNTRUSTED
     return 0 if result.verdict == "pass" else 1
 
 
@@ -653,14 +677,14 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         print(ci_mod.render_comparison(comparison), end="")
         if not comparison.ok and args.fail_on_regression:
             exit_code = 2
+    exit_code, untrusted = _trust_exit(result, exit_code, args.fail_on)
     verdict = "green" if exit_code == 0 else ("regression" if exit_code == 2 else "red")
     if args.fail_on_mandatory_red and red and not mandatory_red:
         verdict = "green on mandatory cases"
-    suppressed = args.fail_on == "none" and verdict != "green"
-    if args.fail_on == "none":
-        # The exit status is the pipeline's business; the line still says what the run found,
-        # or a CI log would read "green" over a report with a failed case in it.
-        exit_code = 0
+    if untrusted:
+        print("")
+        print("trust: this run is not a pass - " + "; ".join(untrusted) + ".")
+    suppressed = args.fail_on == "none" and verdict != "green" and not untrusted
     print("")
     gate_note = ""
     if args.fail_on_mandatory_red and red and not mandatory_red:

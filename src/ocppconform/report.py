@@ -196,6 +196,8 @@ def render_markdown(result: SuiteResult) -> str:
         verdict = "EMPTY"
     elif result.verdict == "no-result":
         verdict = "NO RESULT"
+    elif result.verdict == "untrusted":
+        verdict = "FAIL (untrusted)"
     elif summary["failed"] == 0 and summary["errors"] == 0:
         verdict = "PASS"
     else:
@@ -209,6 +211,9 @@ def render_markdown(result: SuiteResult) -> str:
     else:
         lines.append(f"**Verdict: {verdict}** - {summary['passed']}/{summary['total'] - summary.get('skipped', 0)} run cases passed{skipped}, "
                      f"{summary['checks'] - summary['checks_failed']}/{summary['checks']} assertions held.")
+    for reason in getattr(result, "untrusted_reasons", []):
+        lines.append("")
+        lines.append(f"**This run is not a pass:** {reason}.")
     obligation_line = red_by_obligation(result)
     if obligation_line:
         lines.append("")
@@ -505,6 +510,8 @@ def render_html(result: SuiteResult) -> str:
     # verdict a conformance report must never print.
     if summary["total"] == 0 or result.verdict == "no-result":
         verdict = "fail"
+    elif result.verdict == "untrusted":
+        verdict = "fail"
     elif summary["failed"] == 0 and summary["errors"] == 0:
         verdict = "pass"
     else:
@@ -518,6 +525,8 @@ def render_html(result: SuiteResult) -> str:
             f"NO RESULT - no case ran: all {summary['total']} case(s) skipped, so nothing was tested "
             "and nothing passed."
         )
+    elif result.verdict == "untrusted":
+        verdict_text = "FAIL - this run is not a pass: " + "; ".join(getattr(result, "untrusted_reasons", [])) + "."
     elif verdict == "pass":
         verdict_text = (
             f"PASS - {summary['passed']}/{ran} run cases passed{skipped_note}, "
