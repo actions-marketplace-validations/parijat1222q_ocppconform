@@ -39,6 +39,13 @@ DEFAULT_CHUNKS = 20
 #: Modules that hold a sweep: one test that runs every case of a protocol, which takes a
 #: minute or more on its own. Balancing by test count cannot see that, so each of these gets
 #: a chunk to itself and the rest are balanced around them.
+#:
+#: A caveat learned by running them: the four false-pass modules run whole cases with a fault
+#: injected, and several of their *individual* tests take over two minutes (CableLockCaseTest
+#: and DeauthorizedEventTypeTest each exceeded a 108-second call on their own). No chunking
+#: fixes that - those tests need an uncapped shell, or the CI suite job, which runs the whole
+#: 716-test suite in about twelve minutes. This script covers everything else in a few
+#: budgeted calls.
 SLOW_MODULES = (
     "test_16",
     "test_21",
