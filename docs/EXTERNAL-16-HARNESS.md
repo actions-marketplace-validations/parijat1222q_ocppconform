@@ -82,8 +82,8 @@ fresh driver process and a fresh station:
 
 | Result | Cases |
 | --- | --- |
-| pass | 50 |
-| fail | 3 |
+| pass | 51 |
+| fail | 2 |
 | skip | 48 |
 | error | 6 |
 
@@ -112,15 +112,17 @@ Two properties of this table are worth stating rather than leaving to a reader:
 
 ### The cases, by bucket
 
-- pass (50): TC_005_1, 007_1, 007_2, 008_1, 008_2, 011_1, 013, 014, 015, 016, 017_1, 018_1,
+- pass (51): TC_004_1, 005_1, 007_1, 007_2, 008_1, 008_2, 011_1, 013, 014, 015, 016, 017_1, 018_1,
   019, 021, 027, 028, 030, 037_1, 040_1, 040_2, 042_1, 042_2, 043, 043_1, 043_2, 043_3, 044_1,
   045_2, 046_2, 048_2, 048_3, 048_4, 050_2, 050_3, 050_4, 051, 052, 054, 055, 056, 057, 058_1,
-  058_2, 059, 060, 061_1, 061_2, 066, 067, 072, 082
-- fail (3): TC_004_1 (the driver's own Authorize comes back with no idTagInfo), TC_036 (a
-  StopTransaction queued while the link is down is never sent after the reconnect), TC_045_1
-  (it expects an upload to `http://example.invalid` to succeed; the station now attempts the
-  transfer for real, so that location fails and TC_045_2's UploadFailed is reported instead.
-  A case whose fixture is an unreachable URL cannot pass against a station that transfers)
+  058_2, 059, 060, 061_1, 061_2, 066, 067, 072, 082, and TC_036
+- fail (2): TC_045_1 (it expects an upload to `http://example.invalid` to succeed; the station
+  now attempts the transfer for real, so that location fails and TC_045_2's UploadFailed is
+  reported instead. A case whose fixture is an unreachable URL cannot pass against a station
+  that transfers) and TC_030 (it expects UnlockConnector to answer UnlockFailed on a connector
+  with nothing in it, where TC_017_1 expects Unlocked for the same state. Both cannot hold on
+  one station; the station answers Unlocked, which is the normal path, and TC_030 needs a lock
+  that physically fails - a unit condition this harness cannot produce)
 - error (6): TC_049 (`KeyError: 2` - the station has one connector), TC_074, 075_1, 075_2, 076,
   079 (`NotImplemented` for the security extension)
 - skip (48): the rest, for the reasons counted above

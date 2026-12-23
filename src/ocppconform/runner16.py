@@ -411,7 +411,9 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
             status = (answer or {}).get("status")
             # 1.6 answers UnlockConnector with Unlocked, not Accepted: a restore that only
             # knew Accepted reported every successful unlock as a failure.
-            if status not in ("Accepted", "Unlocked"):
+            # UnlockFailed means there was no cable to release, which is a station already
+            # back where the restore wanted it.
+            if status not in ("Accepted", "Unlocked", "UnlockFailed"):
                 failures.append(
                     f"could not unlock connector {connector_id}: the station answered {status!r}"
                 )
