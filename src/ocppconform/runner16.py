@@ -180,6 +180,7 @@ async def run_external16(
             if getattr(case, "cp16_config", None):
                 case.cp16_config(cp_config)
             cp = ExternalChargePoint16(cp_config, csms, rig=rig)
+            cp.case_budget = case_timeout
             # The station's own keys, and the setup this case asks for, go over the wire
             # before the case runs: a station that cannot be set up the way the case needs
             # is one the case cannot run against, and it says so as a skip.

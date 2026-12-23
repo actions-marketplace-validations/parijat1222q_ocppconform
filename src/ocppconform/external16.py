@@ -106,6 +106,10 @@ class ExternalChargePoint16:
         self.configuration = _Configuration16(self)
         #: How many of the station's boots this case has already read.
         self._boots_read = 0
+        #: The budget the runner gave this case. A wait inside the case has to end before
+        #: the budget does, or the case is reported as one that hung rather than as one that
+        #: asked for something the station never did.
+        self.case_budget: float | None = None
 
     # -------------------------------------------------------- configuration
     async def refresh_configuration(self) -> None:
@@ -298,6 +302,8 @@ class ExternalChargePoint16:
         answered by the time the action returns, so counting from after the call waits for
         a message that has already gone by.
         """
+        if self.case_budget is not None:
+            timeout = min(timeout, max(1.0, self.case_budget - 1.0))
         seen = len(self.sent(action)) if since is None else since
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
