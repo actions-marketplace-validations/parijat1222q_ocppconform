@@ -337,6 +337,25 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
     the run rather than failing the case.
     """
     failures: list[str] = []
+    # A cable a case plugged in stays plugged in, and a station with a cable in connector 1
+    # does not report Preparing when a remote start arrives: the next case then reads a
+    # station the previous one left behind. The rig puts the cable back out.
+    try:
+        rig = cp._rig("reading the station's state")
+        state = await rig.state()
+        plugged = any(
+            bool(connector.get("cable"))
+            for connector in state.get("connectors") or []
+            if int(connector.get("connector_id") or 0) == 1
+        )
+        # Only a cable that is actually in is taken out: unplugging a connector that is
+        # already empty makes the station report a status the next case reads as its own.
+        if plugged:
+            await cp.unplug(1)
+    except ActionUnavailable:
+        pass  # no rig: nothing was plugged in by this run either
+    except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+        failures.append(f"could not unplug connector 1: {type(exc).__name__}: {exc}")
     for transaction_id in list(cp.transactions):
         try:
             answer = await cp.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
@@ -356,12 +375,29 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
         held = await cp.csms.request("GetLocalListVersion", {})
         version = int((held or {}).get("listVersion") or 0)
         if version > 0:
+            # Cleared at version 0: a station holding no list reports 0, and the next case
+            # that sends version 1 must not meet a VersionMismatch from this one's list.
             await cp.csms.request(
                 "SendLocalList",
-                {"listVersion": version + 1, "updateType": "Full", "localAuthorizationList": []},
+                {"listVersion": 0, "updateType": "Full", "localAuthorizationList": []},
             )
     except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
         failures.append(f"could not clear the local authorization list: {type(exc).__name__}: {exc}")
+    # A reservation a case placed holds its connector against the next case's reservation.
+    for reservation_id in list(cp.reservations):
+        try:
+            await cp.csms.request("CancelReservation", {"reservationId": int(reservation_id)})
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            failures.append(
+                f"could not cancel reservation {reservation_id}: {type(exc).__name__}: {exc}"
+            )
+    # A case that took the station out of service leaves it out of service: the next case's
+    # reservation or remote start is then refused for a reason that belongs to the case
+    # before it. Putting the whole station back in service is part of putting it back.
+    try:
+        await cp.csms.request("ChangeAvailability", {"connectorId": 0, "type": "Operative"})
+    except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+        failures.append(f"could not put the station back in service: {type(exc).__name__}: {exc}")
     for connector_id in sorted(cp.connector_status):
         if connector_id == 0:
             continue

@@ -82,8 +82,8 @@ fresh driver process and a fresh station:
 
 | Result | Cases |
 | --- | --- |
-| pass | 45 |
-| fail | 8 |
+| pass | 50 |
+| fail | 3 |
 | skip | 48 |
 | error | 6 |
 
@@ -112,13 +112,15 @@ Two properties of this table are worth stating rather than leaving to a reader:
 
 ### The cases, by bucket
 
-- pass (42): TC_005_1, 007_1, 007_2, 008_1, 014, 015, 016, 017_1, 018_1, 019, 021, 027, 028,
-  037_1, 040_1, 040_2, 042_1, 043, 043_2, 044_1, 045_1, 046_2, 048_2, 048_4, 050_2, 050_3,
-  052, 054, 055, 056, 057, 058_1, 058_2, 059, 060, 061_1, 061_2, 066, 067, 072, 082
-- fail (8): TC_008_2, 011_1, 013, 030, 036, 045_2, 048_3, 050_4 - and TC_048_3 is
-  intermittent: it passes in its own batch and failed in the sweep, which is the station's
-  asynchronous behaviour rather than a case defect, so it is named here as flaky rather than
-  counted either way
+- pass (50): TC_005_1, 007_1, 007_2, 008_1, 008_2, 011_1, 013, 014, 015, 016, 017_1, 018_1,
+  019, 021, 027, 028, 030, 037_1, 040_1, 040_2, 042_1, 042_2, 043, 043_1, 043_2, 043_3, 044_1,
+  045_2, 046_2, 048_2, 048_3, 048_4, 050_2, 050_3, 050_4, 051, 052, 054, 055, 056, 057, 058_1,
+  058_2, 059, 060, 061_1, 061_2, 066, 067, 072, 082
+- fail (3): TC_004_1 (the driver's own Authorize comes back with no idTagInfo), TC_036 (a
+  StopTransaction queued while the link is down is never sent after the reconnect), TC_045_1
+  (it expects an upload to `http://example.invalid` to succeed; the station now attempts the
+  transfer for real, so that location fails and TC_045_2's UploadFailed is reported instead.
+  A case whose fixture is an unreachable URL cannot pass against a station that transfers)
 - error (6): TC_049 (`KeyError: 2` - the station has one connector), TC_074, 075_1, 075_2, 076,
   079 (`NotImplemented` for the security extension)
 - skip (48): the rest, for the reasons counted above
