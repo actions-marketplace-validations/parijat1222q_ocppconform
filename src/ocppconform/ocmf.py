@@ -24,9 +24,26 @@ from dataclasses import dataclass
 
 from . import x509
 
-#: The signature algorithms this verifier implements. OCMF's default when SA is omitted.
+#: OCMF's default algorithm when the record's SA field is omitted.
 DEFAULT_ALGORITHM = "ECDSA-secp256r1-SHA256"
-SUPPORTED_ALGORITHMS = (DEFAULT_ALGORITHM,)
+
+#: The signature algorithms this verifier implements: the OCMF name -> the curve its key is
+#: on and the hash the name says. The name carries both, so both are read from it rather than
+#: assumed from the key: a record that says secp384r1 and is keyed on P-256 is not one this
+#: verifier should quietly accept. Every curve here is checked against published vectors
+#: (tests/test_x509_ecdsa.py); one that is not stays out of this table and comes back
+#: unverified with the reason.
+SUPPORTED_ALGORITHMS: dict[str, tuple[str, str]] = {
+    "ECDSA-secp256r1-SHA256": (x509.OID_EC_P256, "sha256"),
+    "ECDSA-secp384r1-SHA256": (x509.OID_EC_P384, "sha256"),
+    "ECDSA-secp256k1-SHA256": (x509.OID_EC_SECP256K1, "sha256"),
+    # The spellings OCMF's own suite uses for the brainpool curves. The `brainpoolP256r1`
+    # spelling, with the P, is marked there as an algorithm-identifier deviation whose verdict
+    # the suite leaves open, so it is deliberately absent: it stays unverified with the reason
+    # rather than being accepted under a name the suite does not accept.
+    "ECDSA-brainpool256r1-SHA256": (x509.OID_EC_BRAINPOOL_P256R1, "sha256"),
+    "ECDSA-brainpool384r1-SHA256": (x509.OID_EC_BRAINPOOL_P384R1, "sha256"),
+}
 
 
 class OcmfError(ValueError):
@@ -168,8 +185,10 @@ def verify(text: str, public_key_der: bytes) -> OcmfCheck:
     try:
         record = parse(text)
         algorithm = str(record.signature.get("SA") or DEFAULT_ALGORITHM)
-        if algorithm not in SUPPORTED_ALGORITHMS:
+        spec = SUPPORTED_ALGORITHMS.get(algorithm)
+        if spec is None:
             return OcmfCheck(False, f"signature algorithm {algorithm!r} is not one this verifier implements", record)
+        curve_oid, hash_name = spec
         mime = str(record.signature.get("SM") or "application/x-der").lower()
         if mime != "application/x-der":
             return OcmfCheck(False, f"signature mime type {mime!r} is not one this verifier implements", record)
@@ -178,14 +197,21 @@ def verify(text: str, public_key_der: bytes) -> OcmfCheck:
             curve, point = x509._ec_public_point(public_key_der)
         except x509.X509Error as exc:
             return OcmfCheck(False, f"the public key cannot be read: {exc}", record)
-        if curve != x509.OID_EC_P256:
-            return OcmfCheck(False, f"the public key is on curve {curve or 'unknown'}, not P-256", record)
+        if curve != curve_oid:
+            return OcmfCheck(
+                False,
+                f"the public key is on curve {curve or 'unknown'}, and {algorithm!r} is the "
+                f"algorithm for {curve_oid}",
+                record,
+            )
         # Lenient on purpose. The OCMF conformance suite records a non-canonical DER
         # signature as a deviation and still expects the record to verify, so the strict DER
         # rule that X.509 needs (and that Wycheproof's vectors police) is wrong here: it
         # would reject records the format says are valid. Do not tighten this without
         # reading the deviation cases in tests/test_ocmf_conformance.py.
-        ok, why = x509._ecdsa_p256_verify_lenient(point, record.payload_bytes, signature, "sha256")
+        ok, why = x509.ecdsa_verify_on(
+            curve_oid, point, record.payload_bytes, signature, hash_name, strict_der=False
+        )
         return OcmfCheck(ok, "" if ok else (why or "the signature does not verify"), record)
     except OcmfError as exc:
         return OcmfCheck(False, str(exc))

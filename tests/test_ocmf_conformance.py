@@ -18,16 +18,13 @@ from ocppconform import ocmf, ocmf_station
 
 SUITE = pathlib.Path(__file__).parent / "fixtures" / "ocmf" / "conformance-suite.json"
 
-#: Cases on a curve other than P-256. OCPP 2.1's certificate profile is P-256, so this
-#: verifier implements that curve only and reports the rest as unverified with the reason,
-#: rather than guessing at arithmetic it has no vectors to check.
+#: Cases on a curve this verifier has no parameters and no vectors for. The five curves it
+#: does implement (P-256, P-384, secp256k1, brainpoolP256r1, brainpoolP384r1) are held to the
+#: suite's own verdict like any other case; these two are reported as unverified with the
+#: reason, never as a pass, rather than guessing at arithmetic nothing outside checks.
 OTHER_CURVE_CASES = {
     "curve/secp192k1",
-    "curve/secp256k1",
     "curve/secp192r1",
-    "curve/brainpoolP256r1",
-    "curve/secp384r1",
-    "curve/brainpoolP384r1",
 }
 
 
@@ -61,11 +58,23 @@ class OcmfConformanceTest(unittest.TestCase):
         self.assertEqual(checked, 156)
         self.assertEqual(mismatched, [])
 
-    def test_a_record_on_another_curve_is_reported_as_unchecked(self) -> None:
-        case = next(case for case in self.cases if case["id"] == "curve/secp256k1")
+    def test_the_curves_with_vectors_verify_and_the_rest_say_so(self) -> None:
+        # secp256k1 and the two brainpool curves were unverified until they had parameters and
+        # published vectors; they now verify like P-256. secp192k1 has neither, and the honest
+        # answer for it is the reason, not a pass.
+        for case_id in (
+            "curve/secp256k1",
+            "curve/secp384r1",
+            "curve/brainpoolP256r1",
+            "curve/brainpoolP384r1",
+        ):
+            case = next(case for case in self.cases if case["id"] == case_id)
+            outcome = ocmf.verify(case["record"], bytes.fromhex(case["key"]))
+            self.assertTrue(outcome.verified, f"{case_id}: {outcome.reason}")
+        case = next(case for case in self.cases if case["id"] == "curve/secp192k1")
         outcome = ocmf.verify(case["record"], bytes.fromhex(case["key"]))
         self.assertFalse(outcome.verified)
-        self.assertIn("secp256k1", outcome.reason)
+        self.assertIn("not one this verifier implements", outcome.reason)
 
     def test_the_deviations_the_suite_marks_still_verify(self) -> None:
         # A record can carry a deviation (a control character, a raw R||S signature) and

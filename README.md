@@ -745,9 +745,11 @@ others, stated with what was actually done.
   station signs a real OCMF record with a fixed test key, and the cases verify the
   signature over the payload bytes exactly as transmitted, against the public key the
   message carries. The verifier is checked against the published OCMF conformance suite
-  (`tests/fixtures/ocmf`, 150 of the 156 cases that carry a verdict; the other six are on
-  curves it does not implement and are reported as unverified, never as passing). It
-  implements ECDSA over P-256 with SHA-256, the curve OCPP's certificate profile names.
+  (`tests/fixtures/ocmf`, 154 of the 156 cases that carry a verdict; the other two are on
+  secp192k1 and secp192r1, which it has no vectors for and reports as unverified, never as
+  passing). It implements ECDSA over P-256, P-384, secp256k1, brainpoolP256r1 and
+  brainpoolP384r1, the curves an Eichrecht meter keys a record with; the four beyond P-256
+  are checked against Project Wycheproof's vectors (`tests/fixtures/x509`).
   Two things it does not check: pagination continuity across records, and whether the
   public key in the message really belongs to the station - the out-of-band key register
   is the CSMS's business, so the cases prove the record is signed and self-consistent,
