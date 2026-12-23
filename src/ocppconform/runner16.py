@@ -201,6 +201,7 @@ async def run_external16(
             # One CSMS serves the whole run, so a case sees only the frames from its own
             # start: otherwise stops[0] is an earlier case's stop.
             cp.case_start = len(getattr(csms, "calls", []) or [])
+            cp.requests_start = len(getattr(csms, "requests", []) or [])
             # The connection's boots are all older than this case. Start the count at the
             # last one, so boot() answers with the station's most recent boot rather than
             # the first of the run, and still waits for a new one when the case makes one.

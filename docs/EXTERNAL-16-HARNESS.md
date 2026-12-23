@@ -82,8 +82,8 @@ fresh driver process and a fresh station:
 
 | Result | Cases |
 | --- | --- |
-| pass | 35 |
-| fail | 18 |
+| pass | 42 |
+| fail | 11 |
 | skip | 48 |
 | error | 6 |
 
@@ -112,11 +112,10 @@ Two properties of this table are worth stating rather than leaving to a reader:
 
 ### The cases, by bucket
 
-- pass (35): TC_005_1, 007_1, 007_2, 008_1, 014, 015, 016, 017_1, 018_1, 019, 021, 027, 028,
+- pass (42): TC_005_1, 007_1, 007_2, 008_1, 014, 015, 016, 017_1, 018_1, 019, 021, 027, 028,
   037_1, 040_1, 040_2, 042_1, 043, 043_2, 044_1, 045_1, 046_2, 048_2, 048_4, 050_2, 050_3,
-  052, 054, 055, 058_1, 061_1, 061_2, 066, 072, 082
-- fail (18): TC_008_2, 011_1, 013, 030, 036, 042_2, 043_1, 043_3, 045_2, 048_3, 050_4, 056,
-  057, 058_2, 059, 060, 062, 067
+  052, 054, 055, 056, 057, 058_1, 058_2, 059, 060, 061_1, 061_2, 066, 067, 072, 082
+- fail (11): TC_008_2, 011_1, 013, 030, 036, 042_2, 043_1, 043_3, 045_2, 050_4, 062
 - error (6): TC_049 (`KeyError: 2` - the station has one connector), TC_074, 075_1, 075_2, 076,
   079 (`NotImplemented` for the security extension)
 - skip (48): the rest, for the reasons counted above
@@ -152,7 +151,7 @@ none of them is a defect in the suite.
 
 | Area | What the station is missing |
 | --- | --- |
-| smart charging (TC_056, 057, 058_1, 058_2, 059, 060, 067) | profiles are stored as a flat list: no per-connector or per-transaction identity, so a case that asks whether *that* profile is stored reads the whole list |
+| smart charging (TC_056, 057, 058_1, 058_2, 059, 060, 067) | **closed**: this was the driver, not the station. The driver returned each accepted SetChargingProfile request where a case reads a profile, so every field a case looked at was None; profiles now have identity (a chargingProfileId replaces the one held), ClearChargingProfile removes what its filters name, a remote start's own profile counts, and the store is scoped to the case's requests rather than the run's. The station also refuses a remote start whose TxProfile names a transaction it is not running. All six cases pass |
 | security extension (TC_074, 075_1, 075_2, 076, 079) | SignCertificate, SignedUpdateFirmware and the extended trigger are not implemented, so the CSMS gets NotImplemented |
 | basic authentication (TC_085) | it dials in with no Authorization header |
 | data transfer (TC_062) | it answers any vendor with Accepted instead of UnknownVendorId |

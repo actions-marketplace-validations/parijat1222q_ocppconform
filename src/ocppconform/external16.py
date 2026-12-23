@@ -144,6 +144,9 @@ class ExternalChargePoint16:
         self._boots_read = 0
         #: Where this case's own frames start in the CSMS's record of the run.
         self.case_start = 0
+        #: Where this case's own requests start: the CSMS records what it sent separately
+        #: from what the station sent, so one index cannot scope both.
+        self.requests_start = 0
         #: The budget the runner gave this case. A wait inside the case has to end before
         #: the budget does, or the case is reported as one that hung rather than as one that
         #: asked for something the station never did.
@@ -371,21 +374,78 @@ class ExternalChargePoint16:
 
     @property
     def charging_profiles(self) -> list[dict[str, Any]]:
-        """The profiles this run sent, which is all a CSMS can know about a station's own."""
+        """The profiles this case set and the station accepted, as the profiles themselves.
+
+        A case reads a profile's own fields - its purpose, its id, its stack level - so what
+        comes back is the ``csChargingProfiles`` the CSMS sent, not the request that carried
+        it: returning the request left every field the cases look at as None, and five
+        smart-charging cases failed on a driver shape rather than on the station.
+
+        A profile has an identity: setting one with a chargingProfileId the station already
+        holds replaces it, and ClearChargingProfile removes the ones its filters name. The
+        store is this case's own, for the same reason the frames are: one CSMS serves the
+        whole run, and a profile an earlier case left behind is not this case's profile.
+        """
         if self.csms is None:
             return []
-        return [
-            dict(call.get("payload") or {})
-            for call in getattr(self.csms, "requests", [])
-            if call.get("action") == "SetChargingProfile" and (call.get("response") or {}).get("status") == "Accepted"
-        ]
+        held: dict[int, dict[str, Any]] = {}
+        connectors: dict[int, int] = {}
+        for position, call in enumerate(getattr(self.csms, "requests", [])):
+            if position < self.requests_start:
+                continue
+            action = call.get("action")
+            payload = call.get("payload") or {}
+            answer = call.get("response") or {}
+            if answer.get("status") != "Accepted":
+                continue
+            if action == "SetChargingProfile":
+                profile = payload.get("csChargingProfiles") or payload.get("cs_charging_profiles")
+                if not isinstance(profile, dict):
+                    continue
+                profile_id = profile.get("chargingProfileId") or profile.get("charging_profile_id")
+                if profile_id is None:
+                    continue
+                held[int(profile_id)] = dict(profile)
+                connectors[int(profile_id)] = int(payload.get("connectorId") or payload.get("connector_id") or 0)
+            elif action == "RemoteStartTransaction":
+                # A remote start may carry the profile for the transaction it asks for; an
+                # accepted start is the station taking that profile too.
+                profile = payload.get("chargingProfile") or payload.get("charging_profile")
+                if not isinstance(profile, dict):
+                    continue
+                profile_id = profile.get("chargingProfileId") or profile.get("charging_profile_id")
+                if profile_id is None:
+                    continue
+                held[int(profile_id)] = dict(profile)
+                connectors[int(profile_id)] = int(payload.get("connectorId") or payload.get("connector_id") or 0)
+            elif action == "ClearChargingProfile":
+                wanted_id = payload.get("id")
+                wanted_connector = payload.get("connectorId") or payload.get("connector_id")
+                wanted_purpose = payload.get("chargingProfilePurpose") or payload.get("charging_profile_purpose")
+                wanted_stack = payload.get("stackLevel") or payload.get("stack_level")
+                for profile_id in list(held):
+                    profile = held[profile_id]
+                    if wanted_id is not None and int(profile_id) != int(wanted_id):
+                        continue
+                    if wanted_connector is not None and connectors.get(profile_id) != int(wanted_connector):
+                        continue
+                    if wanted_purpose is not None and profile.get("chargingProfilePurpose") != wanted_purpose:
+                        continue
+                    if wanted_stack is not None and int(profile.get("stackLevel") or 0) != int(wanted_stack):
+                        continue
+                    held.pop(profile_id, None)
+                    connectors.pop(profile_id, None)
+        # A station applies the lowest stack level first, so that is the order a case reads.
+        return sorted(held.values(), key=lambda profile: int(profile.get("stackLevel") or 0))
 
     @property
     def reservations(self) -> dict[int, dict[str, Any]]:
         held: dict[int, dict[str, Any]] = {}
         if self.csms is None:
             return held
-        for call in getattr(self.csms, "requests", []):
+        for position, call in enumerate(getattr(self.csms, "requests", [])):
+            if position < self.requests_start:
+                continue
             payload = call.get("payload") or {}
             if call.get("action") == "ReserveNow" and (call.get("response") or {}).get("status") == "Accepted":
                 held[int(payload.get("reservationId") or 0)] = dict(payload)
