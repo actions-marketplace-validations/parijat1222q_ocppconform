@@ -238,7 +238,7 @@ class ExternalChargePoint16:
         await self._flush_configuration()
         await self.wait_until_online()
         rig = self._rig("presenting a tag at the charge point")
-        answer = await rig.present_token(token or self.cfg.id_tag)
+        answer = await rig.present_token(token or self.cfg.id_tag, connector_id)
         return answer if isinstance(answer, dict) else {}
 
     async def wait_until_online(self, timeout: float = 5.0) -> None:
@@ -451,6 +451,13 @@ class ExternalChargePoint16:
                 held[int(payload.get("reservationId") or 0)] = dict(payload)
             elif call.get("action") == "CancelReservation":
                 held.pop(int(payload.get("reservationId") or 0), None)
+        # A reservation a session carried is used up by that session: the station reports it
+        # in the StartTransaction, and the CSMS's own view has to follow or it keeps a
+        # reservation the station no longer holds.
+        for call in self.sent("StartTransaction"):
+            used = (call.get("payload") or {}).get("reservationId")
+            if used is not None:
+                held.pop(int(used), None)
         return held
 
     # ----------------------------------------------------- what we can send

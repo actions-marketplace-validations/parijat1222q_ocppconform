@@ -113,8 +113,10 @@ class ActionClient:
     async def external_constraint(self, limit: float) -> dict:
         return await self._call("POST", "/external-constraint", {"limit": limit})
 
-    async def present_token(self, token: str) -> dict:
-        return await self._call("POST", "/tokens", {"token": token})
+    async def present_token(self, token: str, connector_id: int = 1) -> dict:
+        # Which connector the tag was presented at matters: a tag at a connector with a cable
+        # in starts that connector's session, and a station with two of them cannot guess.
+        return await self._call("POST", "/tokens", {"token": token, "connectorId": int(connector_id)})
 
     async def reset_connector(self, evse_id: int, connector_id: int) -> dict:
         return await self._call("POST", f"/connectors/{evse_id}/{connector_id}/reset")

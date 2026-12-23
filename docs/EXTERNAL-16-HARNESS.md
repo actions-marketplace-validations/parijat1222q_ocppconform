@@ -82,10 +82,10 @@ fresh driver process and a fresh station:
 
 | Result | Cases |
 | --- | --- |
-| pass | 51 |
-| fail | 2 |
+| pass | 53 |
+| fail | 1 |
 | skip | 48 |
-| error | 6 |
+| error | 5 |
 
 Of the 48 skips, 24 ask for a station state only the reference station's rig can produce, 14
 script this CSMS's own answers or TLS profile (see below), 8 wait out the case budget for a
@@ -123,8 +123,8 @@ Two properties of this table are worth stating rather than leaving to a reader:
   with nothing in it, where TC_017_1 expects Unlocked for the same state. Both cannot hold on
   one station; the station answers Unlocked, which is the normal path, and TC_030 needs a lock
   that physically fails - a unit condition this harness cannot produce)
-- error (6): TC_049 (`KeyError: 2` - the station has one connector), TC_074, 075_1, 075_2, 076,
-  079 (`NotImplemented` for the security extension)
+- error (5): TC_074, 075_1, 075_2, 076, 079 (`NotImplemented` for the security extension, which
+  the station does not implement)
 - skip (48): the rest, for the reasons counted above
 
 ### A case that scripts the CSMS is not run externally
@@ -163,7 +163,7 @@ none of them is a defect in the suite.
 | basic authentication (TC_085) | it dials in with no Authorization header |
 | local authorization list (TC_042_1, 042_2, 043_1, 043_3) | **closed**: the station never declared `LocalAuthListEnabled` or `LocalAuthListMaxLength` in its configuration, so a case that asks for a station without a list, or with room for two entries, could not be honoured. Both keys are now declared, a case's `cp16_config` is pushed to the station before it runs and put back afterwards, the list is cleared between cases, and an empty list reports version 0 while a station with `LocalAuthListEnabled=false` reports -1 |
 | data transfer (TC_062) | it answers any vendor with Accepted instead of UnknownVendorId |
-| reservations (TC_049, 050_3, 050_4) | it has one connector, so a reservation for the whole station or for connector 2 cannot be exercised |
+| reservations (TC_049, 050_3, 050_4) | **closed**: the station has two connectors now, a tag presented at a connector names that connector to the rig, a reservation on connector 0 is used up by the session that carries it, and the CSMS's own view drops a reservation once a StartTransaction names it. The second connector was tried once before and broke TC_050_2 and TC_053_1; this time the sweep moved up and nothing regressed |
 | diagnostics (TC_045_2) | it never reports UploadFailed, because it has no way to learn that the transfer failed |
 | local list versions (TC_042_2, 043_1, 043_3) | the version rules after a partial update are not the document's |
 | power failure (TC_034), fixed cable (TC_017_2, 018_2) | rig actions the station does not model |
