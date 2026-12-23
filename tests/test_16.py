@@ -65,8 +65,14 @@ class ScopedRunTest(unittest.TestCase):
         report = json.loads((out / "suite.json").read_text())
         case = report["cases"][0]
         self.assertEqual(case["status"], "skip", case)
+        # Any of these is the same finding said differently: the station was not there to
+        # be asked. The setup pass names the missing connection; a case that got as far as
+        # asking names the message that never arrived.
         self.assertTrue(
-            "does not expose" in case["error"] or "did not send" in case["error"], case["error"]
+            "does not expose" in case["error"]
+            or "did not send" in case["error"]
+            or "no charge point is connected" in case["error"],
+            case["error"],
         )
         self.assertEqual(report["summary"]["total"], 1)
 
