@@ -175,29 +175,12 @@ async def run_external16(
             await csms.wait_for_calls("BootNotification", count=1, timeout=connect_timeout)
         except TimeoutError:
             station_lost = True
+        # A case's cp16_config describes the station it wants to talk to, and in external
+        # mode the station is the one that dialled in. What a case changes there is pushed to
+        # the station before it runs and put back afterwards, so a case reads the station it
+        # names rather than one still carrying the last case's settings.
+        baseline = await _read_configuration16(csms)
         for case in cases:
-            if getattr(case, "cp16_config", None):
-                probe = ChargePoint16Config()
-                case.cp16_config(probe)
-                if str(probe.configuration.get("LocalAuthListEnabled", "")).lower() == "false":
-                    # A case that asks for a station with no local authorization list is
-                    # asking about a property of the unit, like a fixed cable. The station
-                    # this run drives has one, and answering -1 for an empty list to satisfy
-                    # the case would make the case that asks about an empty list read a
-                    # station that cannot hold one. It is not run rather than run against a
-                    # station that is the opposite of what it names.
-                    results.append(
-                        CaseResult(
-                            case=case,
-                            status="skip",
-                            duration_s=0.0,
-                            checks=[],
-                            error="this case needs a station that does not support a local authorization list, which is a property of the unit and not something the CSMS can ask for",
-                        )
-                    )
-                    if on_case:
-                        on_case(results[-1])
-                    continue
             if getattr(case, "csms16_config", None) or getattr(case, "csms16_tls", None):
                 # A case that scripts this CSMS's answers or its TLS profile is written for
                 # the suite's own CSMS. One CSMS serves the whole external run, so those
@@ -215,6 +198,7 @@ async def run_external16(
                 if on_case:
                     on_case(results[-1])
                 continue
+            pushed = await _push_configuration16(csms, baseline, case)
             cp_config = ChargePoint16Config()
             if getattr(case, "cp16_config", None):
                 case.cp16_config(cp_config)
@@ -274,6 +258,13 @@ async def run_external16(
             if on_case:
                 on_case(result)
             restore_failures.extend(await _restore_station16(cp))
+            for key in pushed:
+                try:
+                    await csms.request("ChangeConfiguration", {"key": key, "value": baseline[key]})
+                except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                    restore_failures.append(
+                        f"could not put {key} back to {baseline[key]!r}: {type(exc).__name__}: {exc}"
+                    )
     finally:
         await csms.stop()
     return SuiteResult(
@@ -292,6 +283,49 @@ async def run_external16(
         part6_document=DOCUMENT16,
         part6_edition=None,
     )
+
+
+async def _read_configuration16(csms) -> dict[str, str]:
+    """The station's own configuration, read once so it can be put back after a case."""
+    try:
+        answer = await csms.request("GetConfiguration", {})
+    except Exception:  # noqa: BLE001 - a station that will not list its configuration
+        return {}
+    held: dict[str, str] = {}
+    for entry in (answer or {}).get("configurationKey") or []:
+        key = entry.get("key")
+        if key:
+            held[str(key)] = str(entry.get("value"))
+    return held
+
+
+def _case_configuration16(case) -> dict[str, str]:
+    """What a case's cp16_config changes from the suite's own defaults."""
+    if not getattr(case, "cp16_config", None):
+        return {}
+    probe = ChargePoint16Config()
+    case.cp16_config(probe)
+    default = ChargePoint16Config()
+    return {
+        key: str(value)
+        for key, value in probe.configuration.items()
+        if str(default.configuration.get(key)) != str(value)
+    }
+
+
+async def _push_configuration16(csms, baseline: dict[str, str], case) -> list[str]:
+    """Give the station the settings this case asks for, and say which ones were pushed."""
+    pushed: list[str] = []
+    for key, value in _case_configuration16(case).items():
+        if baseline.get(key) == value:
+            continue
+        try:
+            answer = await csms.request("ChangeConfiguration", {"key": key, "value": value})
+        except Exception:  # noqa: BLE001 - a setting the station will not take is not a crash
+            continue
+        if (answer or {}).get("status") == "Accepted":
+            pushed.append(key)
+    return pushed
 
 
 async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
@@ -316,6 +350,18 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
                 failures.append(
                     f"could not stop transaction {transaction_id}: the station answered {status!r}"
                 )
+    # A local authorization list a case stored is state the next case inherits: a full update
+    # with no entries clears it, at a version above the one the station holds.
+    try:
+        held = await cp.csms.request("GetLocalListVersion", {})
+        version = int((held or {}).get("listVersion") or 0)
+        if version > 0:
+            await cp.csms.request(
+                "SendLocalList",
+                {"listVersion": version + 1, "updateType": "Full", "localAuthorizationList": []},
+            )
+    except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+        failures.append(f"could not clear the local authorization list: {type(exc).__name__}: {exc}")
     for connector_id in sorted(cp.connector_status):
         if connector_id == 0:
             continue
@@ -325,7 +371,9 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
             failures.append(f"could not unlock connector {connector_id}: {type(exc).__name__}: {exc}")
         else:
             status = (answer or {}).get("status")
-            if status != "Accepted":
+            # 1.6 answers UnlockConnector with Unlocked, not Accepted: a restore that only
+            # knew Accepted reported every successful unlock as a failure.
+            if status not in ("Accepted", "Unlocked"):
                 failures.append(
                     f"could not unlock connector {connector_id}: the station answered {status!r}"
                 )
