@@ -718,17 +718,48 @@ def _ecdsa_signature_parts(signature: bytes) -> tuple[int, int]:
     return values[0], values[1]
 
 
+def _ecdsa_signature_parts_lenient(signature: bytes) -> tuple[int, int]:
+    """(r, s) from a signature that is DER *in effect*, without insisting on DER in form.
+
+    This is the parser for a standard whose own conformance suite treats a non-canonical
+    encoding as a recorded deviation rather than a failure - OCMF does exactly that. X.509
+    must not use it: a certificate chain that accepts a non-canonical encoding accepts a
+    signature no other implementation would have produced, which is why
+    :func:`_ecdsa_signature_parts` is strict and this one exists separately.
+    """
+    tag, start, end = _tlv(signature, 0)
+    parts = list(_children(signature, start, end))
+    if len(parts) != 2:
+        raise X509Error("an ECDSA signature holds exactly two integers")
+    return (
+        int.from_bytes(signature[parts[0][1] : parts[0][2]], "big"),
+        int.from_bytes(signature[parts[1][1] : parts[1][2]], "big"),
+    )
+
+
 def _ecdsa_verify(
     point: tuple[int, int],
     message: bytes,
     signature: bytes,
     hash_name: str,
     curve: dict = _P256,
+    *,
+    strict_der: bool = True,
 ) -> tuple[bool, str]:
-    """ECDSA verification over a short Weierstrass curve (SEC 1 section 4.1.4)."""
+    """ECDSA verification over a short Weierstrass curve (SEC 1 section 4.1.4).
+
+    ``strict_der`` is for the caller to choose, because two standards disagree: X.509
+    requires DER and a chain that accepts anything else is a forgery hole, while OCMF's
+    conformance suite records a non-canonical signature as a deviation and still expects it
+    to verify. The default is strict; only a caller with a standard that says otherwise
+    passes False, and it should say so where it calls.
+    """
     prime, a, order, generator = curve["p"], curve["a"], curve["n"], curve["g"]
     try:
-        r, s = _ecdsa_signature_parts(signature)
+        if strict_der:
+            r, s = _ecdsa_signature_parts(signature)
+        else:
+            r, s = _ecdsa_signature_parts_lenient(signature)
     except (X509Error, IndexError):
         return False, "the ECDSA signature is not a DER SEQUENCE of two integers"
     if not (1 <= r < order and 1 <= s < order):
@@ -755,6 +786,13 @@ def _ecdsa_p256_verify(
 ) -> tuple[bool, str]:
     """ECDSA verification over P-256 (SEC 1 section 4.1.4)."""
     return _ecdsa_verify(point, message, signature, hash_name, _P256)
+
+
+def _ecdsa_p256_verify_lenient(
+    point: tuple[int, int], message: bytes, signature: bytes, hash_name: str
+) -> tuple[bool, str]:
+    """ECDSA over P-256, parsing the signature the way OCMF's suite expects (see above)."""
+    return _ecdsa_verify(point, message, signature, hash_name, _P256, strict_der=False)
 
 
 def _ecdsa_p384_verify(

@@ -19,6 +19,8 @@ class ScopedRunTest(unittest.TestCase):
     def test_a_scoped_run_runs_only_the_requested_ids(self) -> None:
         import json
         import os
+        import json
+        import json
         import subprocess
         import sys
         import tempfile
@@ -36,8 +38,15 @@ class ScopedRunTest(unittest.TestCase):
         report = json.loads((out / "suite.json").read_text())
         self.assertEqual([case["id"] for case in report["cases"]], ["TC_019_CS"])
 
-    def test_external_mode_is_refused_instead_of_simulated(self) -> None:
-        """A 1.6 run pointed at a station must fail loudly, not test the suite's own one."""
+    def test_external_mode_never_falls_back_to_the_suites_own_station(self) -> None:
+        """A 1.6 run pointed at a station must not quietly test the suite's own one.
+
+        The run listens for the station that was promised. Nothing dials in here, so every
+        case is reported as skipped with the reason it could not be checked, and the report
+        says the mode was external - which is the difference between "we could not check
+        this" and "we checked our own station and it passed".
+        """
+        import json
         import subprocess
         import sys
         import tempfile
@@ -48,12 +57,18 @@ class ScopedRunTest(unittest.TestCase):
         env = dict(os.environ, PYTHONPATH=str(root / "src"))
         completed = subprocess.run(
             [sys.executable, "-m", "ocppconform", "run", "--protocol", "1.6", "--quiet",
-             "--out", str(out), "--case", "TC_019_CS", "--external", f"ws://127.0.0.1:{free_port()}/CP001"],
+             "--out", str(out), "--case", "TC_019_CS", "--wait", "2",
+             "--external", f"ws://127.0.0.1:{free_port()}/CP001"],
             cwd=root, env=env, capture_output=True, text=True, timeout=120,
         )
-        self.assertEqual(completed.returncode, 2, completed.stderr)
-        self.assertIn("1.6 external mode is not implemented", completed.stderr)
-        self.assertFalse((out / "suite.json").exists(), "a refused run wrote a report")
+        self.assertIn("mode: external", completed.stdout, completed.stderr)
+        report = json.loads((out / "suite.json").read_text())
+        case = report["cases"][0]
+        self.assertEqual(case["status"], "skip", case)
+        self.assertTrue(
+            "does not expose" in case["error"] or "did not send" in case["error"], case["error"]
+        )
+        self.assertEqual(report["mode"], "external")
 
 
 class Cases16Test(unittest.TestCase):

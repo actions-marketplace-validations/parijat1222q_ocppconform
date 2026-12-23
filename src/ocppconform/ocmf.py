@@ -180,7 +180,12 @@ def verify(text: str, public_key_der: bytes) -> OcmfCheck:
             return OcmfCheck(False, f"the public key cannot be read: {exc}", record)
         if curve != x509.OID_EC_P256:
             return OcmfCheck(False, f"the public key is on curve {curve or 'unknown'}, not P-256", record)
-        ok, why = x509._ecdsa_p256_verify(point, record.payload_bytes, signature, "sha256")
+        # Lenient on purpose. The OCMF conformance suite records a non-canonical DER
+        # signature as a deviation and still expects the record to verify, so the strict DER
+        # rule that X.509 needs (and that Wycheproof's vectors police) is wrong here: it
+        # would reject records the format says are valid. Do not tighten this without
+        # reading the deviation cases in tests/test_ocmf_conformance.py.
+        ok, why = x509._ecdsa_p256_verify_lenient(point, record.payload_bytes, signature, "sha256")
         return OcmfCheck(ok, "" if ok else (why or "the signature does not verify"), record)
     except OcmfError as exc:
         return OcmfCheck(False, str(exc))

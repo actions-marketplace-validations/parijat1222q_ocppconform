@@ -156,7 +156,7 @@ class ExternalChargePoint16:
         return held
 
     # ----------------------------------------------------- what we can send
-    async def configuration(self) -> dict[str, str]:
+    async def read_configuration(self) -> dict[str, str]:
         """The station's configuration, from GetConfiguration."""
         if self.csms is None:
             raise ActionUnavailable("no CSMS connection to ask the station for its configuration")
@@ -166,7 +166,7 @@ class ExternalChargePoint16:
             found[str(entry.get("key"))] = str(entry.get("value"))
         return found
 
-    async def certificates(self) -> list[dict[str, Any]]:
+    async def read_certificates(self) -> list[dict[str, Any]]:
         if self.csms is None:
             raise ActionUnavailable("no CSMS connection to ask the station for its certificates")
         answer = await self.csms.request("GetInstalledCertificateIds", {})
@@ -231,6 +231,13 @@ class ExternalChargePoint16:
             lambda call: int(call.get("connectorId") or connector_id) == int(connector_id),
             what=f"the transaction on connector {connector_id} to stop",
         )
+
+    # The names a case reads on the reference station as plain state stay plain state here:
+    # `configuration` and `certificates` are dicts and lists on the reference station, so a
+    # method with those names would be silently wrong - a case that assigns into one would
+    # fail with a TypeError from the driver instead of being told it cannot be asked. They
+    # are read through read_configuration() and read_certificates(), and the bare names fall
+    # through to StationInternal like every other internal.
 
     # ------------------------------------------------------------ missing
     def __getattr__(self, name: str) -> Any:
