@@ -117,10 +117,12 @@ Two properties of this table are worth stating rather than leaving to a reader:
   run of one batch died with `KeyError: 'StopTransactionOnPowerLoss'`: a case asked for a key the
   station never reported, and the restore loop read `baseline[key]` for it. The keys a run puts
   back are now the ones the station reported and the case changed, and a test pins it.
-- **A long run loses the station.** One run of 54 cases in a single process lost the station at
-  case 15; every later case skipped with `the station did not answer the setup for this case`.
-  The batches stay at six for that reason, and a skip with that reason means the batch, not the
-  case, went wrong.
+- **A long run is no longer known to lose the station.** One run of 54 cases in a single
+  process lost the station at case 15 at the head this bullet was written at, before the
+  reconnect path was fixed; a 54-case single process at the head this table is taken at ran all
+  54 cases in 94 s with the station up throughout, and so did the other 53 in a second process.
+  The batches stay at six because a batch that dies takes six cases with it, not because a long
+  run is known to lose the station.
 
 ### The cases, by bucket
 
