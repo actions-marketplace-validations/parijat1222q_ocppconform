@@ -146,12 +146,16 @@ it.
 
 ### What the driver puts back between cases, and what it does not
 
-`_restore_station16` stops an open transaction with RemoteStopTransaction and unlocks a
-connector a case left locked, and it now records a status other than `Accepted` on the run
-rather than passing over it. It does not wait for the StopTransaction that follows a
-RemoteStopTransaction before the next case starts, and it puts back no configuration,
-availability, reservation or charging profile. Those are stated limits of external mode, not
-things a green case has checked.
+`_restore_station16` stops an open transaction with RemoteStopTransaction and waits for the
+StopTransaction that proves the station carried it out, unplugs every connector a cable is in
+(not just connector 1), clears the local authorization list and the authorization cache
+(ClearCache), cancels the reservations a case placed, clears charging profiles
+(ClearChargingProfile with no filter), and puts the station back in service. A status other
+than an acceptance on any of those steps is recorded on the run as a restore failure rather
+than passed over, and a restore failure makes the run untrusted rather than a pass. What is
+still not put back: the station's own configuration keys beyond the ones a case pushed (each
+of those is restored from the baseline read at the start of the run), and anything only the
+rig can reach.
 
 ## What the harness station does not do yet
 
