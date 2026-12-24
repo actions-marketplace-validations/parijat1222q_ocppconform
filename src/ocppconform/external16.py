@@ -300,10 +300,6 @@ class ExternalChargePoint16:
         """A tag read at the station is a physical act, so it goes through the rig."""
         return await self.present_token(token or self.cfg.id_tag)
 
-    async def ev_disconnected(self, connector_id: int = 1, meter_stop: int = 900) -> None:
-        """The cable is pulled at the EV side: a physical act, so the rig does it."""
-        await self.unplug(connector_id)
-
     async def start_after_authorization(
         self, connector_id: int = 1, id_tag: str | None = None, meter_start: int = 0
     ) -> dict[str, Any]:
