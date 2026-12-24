@@ -41,10 +41,11 @@ class ScopedRunTest(unittest.TestCase):
     def test_external_mode_never_falls_back_to_the_suites_own_station(self) -> None:
         """A 1.6 run pointed at a station must not quietly test the suite's own one.
 
-        The run listens for the station that was promised. Nothing dials in here, so every
-        case is reported as skipped with the reason it could not be checked, and the report
-        says the mode was external - which is the difference between "we could not check
-        this" and "we checked our own station and it passed".
+        The run listens for the station that was promised. Nothing dials in here, so the run
+        stops before it drives the sweep: every case is reported as an error naming the missing
+        station - not a skip, which would say the case does not apply - and the report says the
+        mode was external, which is the difference between "we could not check this" and "we
+        checked our own station and it passed".
         """
         import json
         import subprocess
@@ -64,10 +65,12 @@ class ScopedRunTest(unittest.TestCase):
         self.assertIn("mode: external", completed.stdout, completed.stderr)
         report = json.loads((out / "suite.json").read_text())
         case = report["cases"][0]
-        self.assertEqual(case["status"], "skip", case)
-        self.assertTrue(
-            "does not expose" in case["error"] or "did not send" in case["error"], case["error"]
-        )
+        self.assertEqual(case["status"], "error", case)
+        # The station was not there to be asked, and the run says so once rather than running
+        # a hundred cases into a CSMS nobody is connected to.
+        self.assertIn("never dialled in", case["error"], case["error"])
+        # A run like this is not evidence about a station: the verdict refuses to call it a pass.
+        self.assertEqual(report["verdict"], "untrusted", report["verdict"])
         self.assertEqual(report["summary"]["total"], 1)
 
 

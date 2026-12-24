@@ -70,6 +70,20 @@ class ConnectionClosed(WebSocketError):
         self.reason = reason
 
 
+def close_code_allowed(code: int) -> bool:
+    """Whether a peer may put this close code on the wire (RFC 6455 7.4.1 and 7.4.2).
+
+    1004 is reserved, 1005 and 1006 exist so a local endpoint can say what happened when no
+    code arrived, and 1015 is the same for a TLS failure: none of them may be sent. Codes
+    below 1000, the unassigned 1016-2999 range, and anything above 4999 are invalid too.
+    """
+    if code in (1004, 1005, 1006, 1015):
+        return False
+    if 1000 <= code <= 1003 or 1007 <= code <= 1014:
+        return True
+    return 3000 <= code <= 4999
+
+
 def _apply_mask(payload: bytes, mask: bytes) -> bytes:
     return bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
 
@@ -288,6 +302,16 @@ class WebSocket:
         if len(payload) >= 2:
             code = struct.unpack("!H", payload[:2])[0]
             reason = payload[2:].decode("utf-8", "replace")
+        if not close_code_allowed(code):
+            # A close code the standard forbids on the wire is a protocol error, not a
+            # normal close: accepting it let a station end a connection with 1006 or 1015
+            # and have the run read that as an ordinary shutdown.
+            self.close_code = code
+            self.close_reason = reason
+            if not self._close_sent:
+                self._close_sent = True
+                await self._write_close(CLOSE_PROTOCOL_ERROR, "close code not allowed on the wire")
+            raise ProtocolError(f"close frame carried code {code}, which RFC 6455 7.4.1 does not allow")
         self.close_code = code
         self.close_reason = reason
         if not self._close_sent:

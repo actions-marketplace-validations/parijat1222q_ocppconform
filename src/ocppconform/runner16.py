@@ -175,16 +175,90 @@ async def run_external16(
             await csms.wait_for_calls("BootNotification", count=1, timeout=connect_timeout)
         except TimeoutError:
             station_lost = True
+        if station_lost:
+            # No station dialled in. Running the sweep anyway turns one fact - the station is
+            # not there - into a hundred setup failures against a CSMS nobody is connected to,
+            # and a reader cannot tell that apart from a station that answered badly. The run
+            # says it once, marks every case with the reason, and stops before reading the
+            # station's configuration or pushing anything at it.
+            reason = (
+                f"the station never dialled in: no BootNotification arrived within "
+                f"{connect_timeout:g}s, so this case was not run against it"
+            )
+            for case in cases:
+                results.append(
+                    CaseResult(case=case, status="error", duration_s=0.0, checks=[], error=reason)
+                )
+                if on_case:
+                    on_case(results[-1])
+            cases = []
+        # A case's cp16_config describes the station it wants to talk to, and in external
+        # mode the station is the one that dialled in. What a case changes there is pushed to
+        # the station before it runs and put back afterwards, so a case reads the station it
+        # names rather than one still carrying the last case's settings.
+        baseline = await _read_configuration16(csms) if cases else {}
         for case in cases:
+            if getattr(case, "csms16_config", None) or getattr(case, "csms16_tls", None):
+                # A case that scripts this CSMS's answers or its TLS profile is written for
+                # the suite's own CSMS. One CSMS serves the whole external run, so those
+                # answers cannot be changed per case: the case is not run rather than run
+                # against defaults it did not ask for.
+                results.append(
+                    CaseResult(
+                        case=case,
+                        status="skip",
+                        duration_s=0.0,
+                        checks=[],
+                        error="this case scripts the CSMS's own answers or TLS profile, which one CSMS for the whole run cannot change between cases",
+                    )
+                )
+                if on_case:
+                    on_case(results[-1])
+                continue
+            pushed: list[str] = []
             cp_config = ChargePoint16Config()
             if getattr(case, "cp16_config", None):
                 case.cp16_config(cp_config)
             cp = ExternalChargePoint16(cp_config, csms, rig=rig)
+            cp.case_budget = case_timeout
+            # One CSMS serves the whole run, so a case sees only the frames from its own
+            # start: otherwise stops[0] is an earlier case's stop.
+            cp.case_start = len(getattr(csms, "calls", []) or [])
+            cp.requests_start = len(getattr(csms, "requests", []) or [])
+            # The connection's boots are all older than this case. Start the count at the
+            # last one, so boot() answers with the station's most recent boot rather than
+            # the first of the run, and still waits for a new one when the case makes one.
+            boots = len([call for call in getattr(csms, "calls", []) or [] if call.get("action") == "BootNotification"])
+            cp._boots_read = max(0, boots - 1)
+            # The station's own keys, and the setup this case asks for, go over the wire
+            # before the case runs: a station that cannot be set up the way the case needs
+            # is one the case cannot run against, and it says so as a skip.
+            setup_error: str | None = None
+            # The keys this case changes from the suite's defaults are the keys the run has to
+            # put back afterwards. They are pushed once, by refresh_configuration below, which
+            # names the station's answer when it refuses one; pushing them here as well sent
+            # every key over the wire twice.
+            pushed = [
+                key
+                for key, value in _case_configuration16(case).items()
+                if baseline.get(key) != value
+            ]
+            try:
+                await cp.refresh_configuration()
+            except ActionUnavailable as exc:
+                setup_error = str(exc)
+            except Exception as exc:  # noqa: BLE001 - a station that stops answering is a finding
+                # A station that has stopped answering is not a crash of the run: the case
+                # cannot be set up, so it is reported as not run, with the reason, and the
+                # sweep carries on to see whether the station comes back.
+                setup_error = f"the station did not answer the setup for this case: {type(exc).__name__}: {exc}" 
             ctx = Case16Context(cp=cp, csms=csms, case=case)
             status = "pass"
             error: str | None = None
             case_started = time.perf_counter()
             try:
+                if setup_error is not None:
+                    raise ActionUnavailable(setup_error)
                 await asyncio.wait_for(case.run(ctx), timeout=case_timeout)
                 from .cases16.schema_checks import check_payloads
 
@@ -210,6 +284,25 @@ async def run_external16(
             if on_case:
                 on_case(result)
             restore_failures.extend(await _restore_station16(cp))
+            for key in pushed:
+                try:
+                    answer = await csms.request(
+                        "ChangeConfiguration", {"key": key, "value": baseline[key]}
+                    )
+                except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                    restore_failures.append(
+                        f"could not put {key} back to {baseline[key]!r}: {type(exc).__name__}: {exc}"
+                    )
+                else:
+                    status = (answer or {}).get("status")
+                    if status != "Accepted":
+                        # Rejected or RebootRequired is the station saying it kept the case's
+                        # value. Silence here left the next case on state this run did not
+                        # put back, with an empty restore_failures list saying all was well.
+                        restore_failures.append(
+                            f"could not put {key} back to {baseline[key]!r}: the station "
+                            f"answered {status!r}"
+                        )
     finally:
         await csms.stop()
     return SuiteResult(
@@ -230,6 +323,34 @@ async def run_external16(
     )
 
 
+async def _read_configuration16(csms) -> dict[str, str]:
+    """The station's own configuration, read once so it can be put back after a case."""
+    try:
+        answer = await csms.request("GetConfiguration", {})
+    except Exception:  # noqa: BLE001 - a station that will not list its configuration
+        return {}
+    held: dict[str, str] = {}
+    for entry in (answer or {}).get("configurationKey") or []:
+        key = entry.get("key")
+        if key:
+            held[str(key)] = str(entry.get("value"))
+    return held
+
+
+def _case_configuration16(case) -> dict[str, str]:
+    """What a case's cp16_config changes from the suite's own defaults."""
+    if not getattr(case, "cp16_config", None):
+        return {}
+    probe = ChargePoint16Config()
+    case.cp16_config(probe)
+    default = ChargePoint16Config()
+    return {
+        key: str(value)
+        for key, value in probe.configuration.items()
+        if str(default.configuration.get(key)) != str(value)
+    }
+
+
 async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
     """Put the station back between cases, and say what would not go back.
 
@@ -238,17 +359,139 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
     written that the CSMS cannot rewrite. Every step is best effort; what fails is named on
     the run rather than failing the case.
     """
+    from .external import ActionUnavailable  # noqa: PLC0415 - imported here, as the runner does
+
     failures: list[str] = []
+    # A cable a case plugged in stays plugged in, and a station with a cable in connector 1
+    # does not report Preparing when a remote start arrives: the next case then reads a
+    # station the previous one left behind. The rig puts the cable back out.
+    try:
+        rig = cp._rig("reading the station's state")
+        state = await rig.state()
+        plugged = [
+            int(connector.get("connector_id") or 0)
+            for connector in state.get("connectors") or []
+            if bool(connector.get("cable"))
+        ]
+        # Only a cable that is actually in is taken out: unplugging a connector that is
+        # already empty makes the station report a status the next case reads as its own.
+        # Every connector is put back, not just the first: a two-connector station left with a
+        # cable in connector 2 handed the next case a station that was not the one it wanted.
+        for connector_id in sorted({cid for cid in plugged if cid}):
+            await cp.unplug(connector_id)
+    except ActionUnavailable:
+        pass  # no rig: nothing was plugged in by this run either
+    except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+        failures.append(f"could not unplug connector 1: {type(exc).__name__}: {exc}")
     for transaction_id in list(cp.transactions):
         try:
-            await cp.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
+            answer = await cp.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
         except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
             failures.append(f"could not stop transaction {transaction_id}: {type(exc).__name__}: {exc}")
+        else:
+            status = (answer or {}).get("status")
+            if status != "Accepted":
+                # A Rejected that nobody records is the same as no restore at all: the next
+                # case then starts on a transaction the run believes it closed.
+                failures.append(
+                    f"could not stop transaction {transaction_id}: the station answered {status!r}"
+                )
+            else:
+                # Accepted says the station took the request, not that the transaction ended:
+                # the stop is done when the station sends StopTransaction.
+                seen = len(cp.csms.calls_of("StopTransaction"))
+                try:
+                    await cp.csms.wait_for_calls("StopTransaction", count=seen + 1, timeout=10.0)
+                except TimeoutError:
+                    failures.append(
+                        f"transaction {transaction_id}: RemoteStopTransaction was accepted but the "
+                        "station sent no StopTransaction within 10s"
+                    )
+    # A local authorization list a case stored is state the next case inherits: a full update
+    # with no entries clears it, at a version above the one the station holds.
+    try:
+        held = await cp.csms.request("GetLocalListVersion", {})
+        version = int((held or {}).get("listVersion") or 0)
+        if version > 0:
+            # Cleared at version 0: a station holding no list reports 0, and the next case
+            # that sends version 1 must not meet a VersionMismatch from this one's list.
+            answer = await cp.csms.request(
+                "SendLocalList",
+                {"listVersion": 0, "updateType": "Full", "localAuthorizationList": []},
+            )
+            status = (answer or {}).get("status")
+            if status != "Accepted":
+                failures.append(
+                    f"could not clear the local authorization list: the station answered {status!r}"
+                )
+    except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+        failures.append(f"could not clear the local authorization list: {type(exc).__name__}: {exc}")
+    # A reservation a case placed holds its connector against the next case's reservation.
+    for reservation_id in list(cp.reservations):
+        try:
+            answer = await cp.csms.request("CancelReservation", {"reservationId": int(reservation_id)})
+        except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+            failures.append(
+                f"could not cancel reservation {reservation_id}: {type(exc).__name__}: {exc}"
+            )
+        else:
+            status = (answer or {}).get("status")
+            if status != "Accepted":
+                failures.append(
+                    f"could not cancel reservation {reservation_id}: the station answered {status!r}"
+                )
+    # A case that took the station out of service leaves it out of service: the next case's
+    # reservation or remote start is then refused for a reason that belongs to the case
+    # before it. Putting the whole station back in service is part of putting it back.
+    try:
+        answer = await cp.csms.request("ChangeAvailability", {"connectorId": 0, "type": "Operative"})
+    except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+        failures.append(f"could not put the station back in service: {type(exc).__name__}: {exc}")
+    else:
+        status = (answer or {}).get("status")
+        if status not in ("Accepted", "Scheduled"):
+            failures.append(
+                f"could not put the station back in service: the station answered {status!r}"
+            )
+    # A charging profile a case installed outlives it: the next case's own profile then meets
+    # a station already carrying one, and a station that refuses the second profile fails a
+    # case for the first case's sake. No filter clears every profile on the station.
+    try:
+        answer = await cp.csms.request("ClearChargingProfile", {})
+    except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+        failures.append(f"could not clear charging profiles: {type(exc).__name__}: {exc}")
+    else:
+        status = (answer or {}).get("status")
+        if status not in ("Accepted", "Unknown"):
+            # Unknown is a station holding no profile: already where the restore wanted it.
+            failures.append(f"could not clear charging profiles: the station answered {status!r}")
+    # The authorization cache is the other list a case fills: a cached idTag is an authorization
+    # the next case did not grant, so it is cleared the way a lab clears it between runs.
+    try:
+        answer = await cp.csms.request("ClearCache", {})
+    except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+        failures.append(f"could not clear the authorization cache: {type(exc).__name__}: {exc}")
+    else:
+        status = (answer or {}).get("status")
+        if status != "Accepted":
+            failures.append(
+                f"could not clear the authorization cache: the station answered {status!r}"
+            )
     for connector_id in sorted(cp.connector_status):
         if connector_id == 0:
             continue
         try:
-            await cp.csms.request("UnlockConnector", {"connectorId": int(connector_id)})
+            answer = await cp.csms.request("UnlockConnector", {"connectorId": int(connector_id)})
         except Exception as exc:  # noqa: BLE001
             failures.append(f"could not unlock connector {connector_id}: {type(exc).__name__}: {exc}")
+        else:
+            status = (answer or {}).get("status")
+            # 1.6 answers UnlockConnector with Unlocked, not Accepted: a restore that only
+            # knew Accepted reported every successful unlock as a failure.
+            # UnlockFailed means there was no cable to release, which is a station already
+            # back where the restore wanted it.
+            if status not in ("Accepted", "Unlocked", "UnlockFailed"):
+                failures.append(
+                    f"could not unlock connector {connector_id}: the station answered {status!r}"
+                )
     return failures

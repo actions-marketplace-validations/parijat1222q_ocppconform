@@ -30,6 +30,89 @@ from .faults import Faults
 #: How long a case waits for the station to do something the rig asked for.
 DEFAULT_WAIT_S = 15.0
 
+#: Connector states that only something physical at the station can produce, and the action
+#: that produces each. A case that waits for one of these is asking the rig for it: without
+#: a rig it has to be told so at once, because waiting out the case timeout reports a case
+#: that could not be asked as a broken one.
+RIG_STATUS: dict[str, str] = {
+    "Preparing": "plugging a cable into the charge point",
+    "SuspendedEV": "the EV pausing the charge",
+    "SuspendedEVSE": "the station suspending the connector itself",
+    "Faulted": "a fault at the connector",
+}
+
+
+class Transaction16:
+    """An open transaction, in the shape a case reads one on the reference station.
+
+    A case does ``transaction.transaction_id``, so a plain dict here would be an
+    AttributeError from the driver instead of an answer.
+    """
+
+    def __init__(self, payload: dict[str, Any], response: dict[str, Any]) -> None:
+        self.connector_id = int(payload.get("connectorId") or 1)
+        self.id_tag = payload.get("idTag")
+        self.meter_start = payload.get("meterStart")
+        self.transaction_id = int(response.get("transactionId") or 0)
+        self.timestamp = payload.get("timestamp")
+
+    # The reference station spells them the way a case reaches for them, which in Python
+    # is the same name; the aliases below cover the payload's own spelling too.
+    @property
+    def connectorId(self) -> int:
+        return self.connector_id
+
+    @property
+    def idTag(self):
+        return self.id_tag
+
+    @property
+    def meterStart(self):
+        return self.meter_start
+
+    @property
+    def transactionId(self) -> int:
+        return self.transaction_id
+
+    def __repr__(self) -> str:
+        return f"Transaction16({self.transaction_id} on connector {self.connector_id})"
+
+
+class _Configuration16:
+    """The station's configuration keys, read and changed over the wire.
+
+    A case sets a key as if the station were the suite's own. A station that dials in is
+    changed the way 1.6 changes one - ChangeConfiguration - so a write is queued and sent
+    before the next thing the driver asks the station to do. Reads come from the last
+    GetConfiguration, which the run refreshes at the start of every case.
+    """
+
+    def __init__(self, driver: "ExternalChargePoint16") -> None:
+        self._driver = driver
+        self._values: dict[str, str] = {}
+
+    def __getitem__(self, key: str) -> str:
+        return self._values[key]
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self._values.get(key, default)
+
+    def __contains__(self, key: str) -> bool:
+        return key in self._values
+
+    def items(self):
+        return self._values.items()
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self._values[key] = str(value)
+        self._driver._pending_config[key] = str(value)
+
+    def __delitem__(self, key: str) -> None:
+        raise StationInternal(
+            f"removing the configuration key {key!r} is not something a CSMS can ask a "
+            "station for in 1.6, so this case cannot be run here"
+        )
+
 
 class ExternalChargePoint16:
     """The 1.6 station interface, over a station that is not ours."""
@@ -53,6 +136,74 @@ class ExternalChargePoint16:
         self.notes: list[str] = []
         self.connect_error: Exception | None = None
         self.inbound: list[dict[str, Any]] = []
+        #: Keys a case set that the station has not been told about yet.
+        self._pending_config: dict[str, str] = {}
+        #: What the station answered GetConfiguration with, plus what the case set.
+        self.configuration = _Configuration16(self)
+        #: How many of the station's boots this case has already read.
+        self._boots_read = 0
+        #: Where this case's own frames start in the CSMS's record of the run.
+        self.case_start = 0
+        #: Where this case's own requests start: the CSMS records what it sent separately
+        #: from what the station sent, so one index cannot scope both.
+        self.requests_start = 0
+        #: The budget the runner gave this case. A wait inside the case has to end before
+        #: the budget does, or the case is reported as one that hung rather than as one that
+        #: asked for something the station never did.
+        self.case_budget: float | None = None
+
+    # -------------------------------------------------------- configuration
+    async def refresh_configuration(self) -> None:
+        """Read the station's keys, then set up the ones this case asks for.
+
+        A case's own ``cp16_config`` carries the station setup it needs - the authorization
+        cache on, a short ConnectionTimeOut. On a station that dials in, that setup is
+        ChangeConfiguration, and a station that refuses it has not been set up at all: the
+        case skips with the key named rather than running against a station it did not ask
+        for.
+        """
+        if self.csms is None:
+            raise ActionUnavailable("no CSMS connection to ask the station for its configuration")
+        if getattr(self.cfg, "fixed_cable", False):
+            # Whether the cable is fixed is a property of the hardware in front of the case,
+            # and no CSMS message sets or reads it. A case that needs one cannot be run here.
+            raise ActionUnavailable(
+                "this case needs a station with a fixed cable, which is a property of the "
+                "unit and not something a CSMS can set on a station that dials in"
+            )
+        answer = await self.csms.request("GetConfiguration", {})
+        self.configuration._values = {
+            str(entry.get("key")): str(entry.get("value"))
+            for entry in (answer or {}).get("configurationKey") or []
+        }
+        # The setup this case asks for, where the station has the key at all. A key it does
+        # not report cannot be set on it, and that is noted rather than pretended. Only what
+        # the case changed is pushed: the rest is the reference station's own defaults, which
+        # say nothing about a station that dials in.
+        baseline = ChargePoint16Config().configuration
+        for key, value in (self.cfg.configuration or {}).items():
+            if baseline.get(key) == value:
+                continue
+            if key not in self.configuration._values:
+                self.notes.append(f"the station reports no {key} key, so the case's {value} could not be set")
+                continue
+            if self.configuration._values[key] != str(value):
+                self.configuration[key] = value
+        await self._flush_configuration()
+
+    async def _flush_configuration(self) -> None:
+        while self._pending_config:
+            key, value = next(iter(self._pending_config.items()))
+            if self.csms is None:
+                raise ActionUnavailable(f"no CSMS connection to set {key} on the station")
+            answer = await self.csms.request("ChangeConfiguration", {"key": key, "value": value})
+            status = (answer or {}).get("status")
+            if status != "Accepted":
+                raise ActionUnavailable(
+                    f"the station answered {status!r} to ChangeConfiguration {key}={value}, "
+                    "so this case cannot run against it as it is configured"
+                )
+            self._pending_config.pop(key)
 
     # ------------------------------------------------------------- the rig
     def _rig(self, what: str) -> Any:
@@ -64,24 +215,86 @@ class ExternalChargePoint16:
         return self._rig_client
 
     async def plug_in(self, connector_id: int = 1, meter_start: int = 0) -> dict[str, Any]:
+        await self._flush_configuration()
+        await self.wait_until_online()
         rig = self._rig("plugging a cable into the charge point")
+        seen = len(self.sent("StatusNotification"))
         await rig.plug_in(1, connector_id)
-        return await self._wait_for("StatusNotification", lambda call: True, what="the connector to report its status")
+        return await self._wait_for(
+            "StatusNotification", lambda call: True, what="the connector to report its status", since=seen
+        )
 
     async def plug_out(self, connector_id: int = 1) -> None:
+        await self._flush_configuration()
         rig = self._rig("removing a cable from the charge point")
         await rig.plug_out(1, connector_id)
 
     async def unplug(self, connector_id: int = 1) -> None:
+        await self._flush_configuration()
         rig = self._rig("removing a cable from the charge point")
         await rig.unplug(1, connector_id)
 
     async def present_token(self, token: str | None = None, connector_id: int = 1) -> dict[str, Any]:
+        await self._flush_configuration()
+        await self.wait_until_online()
         rig = self._rig("presenting a tag at the charge point")
-        answer = await rig.present_token(token or self.cfg.id_tag)
+        answer = await rig.present_token(token or self.cfg.id_tag, connector_id)
         return answer if isinstance(answer, dict) else {}
 
+    async def wait_until_online(self, timeout: float = 5.0) -> None:
+        """Wait for a station that dropped the link to come back before asking it for more.
+
+        A case that dropped the connection leaves the station dialling in again; a rig action
+        sent into that gap lands on a station that is not listening, which reads as a fault
+        and is only the reconnect.
+        """
+        if self._rig_client is None:
+            return
+        deadline = asyncio.get_running_loop().time() + timeout
+        while not await self.station_online():
+            if asyncio.get_running_loop().time() >= deadline:
+                raise ActionUnavailable(f"the station did not reconnect within {timeout:g}s")
+            await asyncio.sleep(0.05)
+
+    async def station_online(self) -> bool:
+        """Whether the station's link is up, as far as the rig can say."""
+        if self._rig_client is None:
+            return True
+        try:
+            state = await self._rig_client.state()
+        except Exception:  # noqa: BLE001 - a rig that cannot say is not evidence of a drop
+            return True
+        return bool((state or {}).get("online", True))
+
+    async def authorize(self, token: str | None = None) -> dict[str, Any]:
+        """A tag read at the station is a physical act, so it goes through the rig."""
+        return await self.present_token(token or self.cfg.id_tag)
+
+    async def ev_disconnected(self, connector_id: int = 1, meter_stop: int = 900) -> None:
+        """The cable is pulled at the EV side: a physical act, so the rig does it."""
+        await self.unplug(connector_id)
+
+    async def start_after_authorization(
+        self, connector_id: int = 1, id_tag: str | None = None, meter_start: int = 0
+    ) -> dict[str, Any]:
+        """The tag is authorized first and the cable goes in afterwards."""
+        seen = len(self.sent("StartTransaction"))
+        await self.present_token(id_tag or self.cfg.id_tag, connector_id)
+        await self.plug_in(connector_id)
+        payload = await self._wait_for(
+            "StartTransaction",
+            lambda call: int(call.get("connectorId") or 0) == int(connector_id),
+            what=f"a transaction on connector {connector_id}",
+            since=seen,
+        )
+        transaction_id = None
+        for transaction in self.transactions.values():
+            if transaction.connector_id == int(connector_id):
+                transaction_id = transaction.transaction_id
+        return {"transactionId": transaction_id, "payload": payload}
+
     async def disconnect_network(self) -> None:
+        await self._flush_configuration()
         rig = self._rig("dropping the station's connection")
         await rig.disconnect()
 
@@ -90,35 +303,60 @@ class ExternalChargePoint16:
         await self.wait_for_connection()
 
     async def reset_connector(self, evse_id: int, connector_id: int) -> None:
+        await self._flush_configuration()
         rig = self._rig("resetting a connector between cases")
         await rig.reset_connector(evse_id, connector_id)
 
     # ------------------------------------------------------ what it told us
     def sent(self, action: str) -> list[dict[str, Any]]:
-        """The payloads of every ``action`` the station sent on this connection."""
+        """Every ``action`` the station sent **in this case**, as the reference station
+        reports them: the whole call, with the payload under ``payload``.
+
+        Two things matter here. A case reads ``call["payload"]`` off this list, so returning
+        bare payloads made every case that looked at what the station said fail with a
+        KeyError from the driver. And the CSMS is one for the whole run, so without a scope a
+        case reads the frames of the cases before it - a case that looks at ``stops[0]``
+        finds an earlier case's stop and passes or fails for the wrong reason.
+        """
+        return [call for call in self._all_sent(action) if self._index_of(call) >= self.case_start]
+
+    def _all_sent(self, action: str) -> list[dict[str, Any]]:
+        """Every ``action`` the station sent on this connection, whatever the case."""
         if self.csms is None:
             return []
-        return [call["payload"] for call in self.csms.calls_of(action)]
+        return list(self.csms.calls_of(action))
+
+    def _index_of(self, call: dict[str, Any]) -> int:
+        calls = list(getattr(self.csms, "calls", []) or [])
+        for position, candidate in enumerate(calls):
+            if candidate is call:
+                return position
+        return 0
 
     @property
     def calls(self) -> list[dict[str, Any]]:
         return list(getattr(self.csms, "calls", []) or [])
 
     @property
-    def transactions(self) -> dict[int, dict[str, Any]]:
+    def case_calls(self) -> list[dict[str, Any]]:
+        """The frames the station sent during this case, and none of the ones before it.
+
+        The CSMS serves the whole run, so a check that reads ``calls`` validates every
+        earlier case's frames again: one bad frame at connection start then fails every
+        case after it, and a case that passes is passing on someone else's message.
+        """
+        return [call for call in self.calls if self._index_of(call) >= self.case_start]
+
+    @property
+    def transactions(self) -> dict[int, Transaction16]:
         """Open transactions, read from the frames rather than from station memory."""
-        open_transactions: dict[int, dict[str, Any]] = {}
+        open_transactions: dict[int, Transaction16] = {}
         for call in self.calls:
             payload = call.get("payload") or {}
             response = call.get("response") or {}
-            connector = int(payload.get("connectorId") or 1)
             if call["action"] == "StartTransaction":
-                open_transactions[int(response.get("transactionId") or 0)] = {
-                    "connectorId": connector,
-                    "idTag": payload.get("idTag"),
-                    "meterStart": payload.get("meterStart"),
-                    "transactionId": response.get("transactionId"),
-                }
+                transaction = Transaction16(payload, response)
+                open_transactions[transaction.transaction_id] = transaction
             elif call["action"] == "StopTransaction":
                 open_transactions.pop(int(payload.get("transactionId") or 0), None)
         return open_transactions
@@ -127,36 +365,104 @@ class ExternalChargePoint16:
     def connector_status(self) -> dict[int, str]:
         """The last status each connector reported."""
         status: dict[int, str] = {}
-        for payload in self.sent("StatusNotification"):
+        # The station's state, not this case's traffic: a case that reads it after a quiet
+        # step would otherwise find nothing and call the station's silence a wrong state.
+        for call in self._all_sent("StatusNotification"):
+            payload = call.get("payload") or {}
             status[int(payload.get("connectorId") or 0)] = str(payload.get("status") or "")
         return status
 
     @property
     def charging_profiles(self) -> list[dict[str, Any]]:
-        """The profiles this run sent, which is all a CSMS can know about a station's own."""
+        """The profiles this case set and the station accepted, as the profiles themselves.
+
+        A case reads a profile's own fields - its purpose, its id, its stack level - so what
+        comes back is the ``csChargingProfiles`` the CSMS sent, not the request that carried
+        it: returning the request left every field the cases look at as None, and five
+        smart-charging cases failed on a driver shape rather than on the station.
+
+        A profile has an identity: setting one with a chargingProfileId the station already
+        holds replaces it, and ClearChargingProfile removes the ones its filters name. The
+        store is this case's own, for the same reason the frames are: one CSMS serves the
+        whole run, and a profile an earlier case left behind is not this case's profile.
+        """
         if self.csms is None:
             return []
-        return [
-            dict(call.get("payload") or {})
-            for call in getattr(self.csms, "requests", [])
-            if call.get("action") == "SetChargingProfile" and (call.get("response") or {}).get("status") == "Accepted"
-        ]
+        held: dict[int, dict[str, Any]] = {}
+        connectors: dict[int, int] = {}
+        for position, call in enumerate(getattr(self.csms, "requests", [])):
+            if position < self.requests_start:
+                continue
+            action = call.get("action")
+            payload = call.get("payload") or {}
+            answer = call.get("response") or {}
+            if answer.get("status") != "Accepted":
+                continue
+            if action == "SetChargingProfile":
+                profile = payload.get("csChargingProfiles") or payload.get("cs_charging_profiles")
+                if not isinstance(profile, dict):
+                    continue
+                profile_id = profile.get("chargingProfileId") or profile.get("charging_profile_id")
+                if profile_id is None:
+                    continue
+                held[int(profile_id)] = dict(profile)
+                connectors[int(profile_id)] = int(payload.get("connectorId") or payload.get("connector_id") or 0)
+            elif action == "RemoteStartTransaction":
+                # A remote start may carry the profile for the transaction it asks for; an
+                # accepted start is the station taking that profile too.
+                profile = payload.get("chargingProfile") or payload.get("charging_profile")
+                if not isinstance(profile, dict):
+                    continue
+                profile_id = profile.get("chargingProfileId") or profile.get("charging_profile_id")
+                if profile_id is None:
+                    continue
+                held[int(profile_id)] = dict(profile)
+                connectors[int(profile_id)] = int(payload.get("connectorId") or payload.get("connector_id") or 0)
+            elif action == "ClearChargingProfile":
+                wanted_id = payload.get("id")
+                wanted_connector = payload.get("connectorId") or payload.get("connector_id")
+                wanted_purpose = payload.get("chargingProfilePurpose") or payload.get("charging_profile_purpose")
+                wanted_stack = payload.get("stackLevel") or payload.get("stack_level")
+                for profile_id in list(held):
+                    profile = held[profile_id]
+                    if wanted_id is not None and int(profile_id) != int(wanted_id):
+                        continue
+                    if wanted_connector is not None and connectors.get(profile_id) != int(wanted_connector):
+                        continue
+                    if wanted_purpose is not None and profile.get("chargingProfilePurpose") != wanted_purpose:
+                        continue
+                    if wanted_stack is not None and int(profile.get("stackLevel") or 0) != int(wanted_stack):
+                        continue
+                    held.pop(profile_id, None)
+                    connectors.pop(profile_id, None)
+        # A station applies the lowest stack level first, so that is the order a case reads.
+        return sorted(held.values(), key=lambda profile: int(profile.get("stackLevel") or 0))
 
     @property
     def reservations(self) -> dict[int, dict[str, Any]]:
         held: dict[int, dict[str, Any]] = {}
         if self.csms is None:
             return held
-        for call in getattr(self.csms, "requests", []):
+        for position, call in enumerate(getattr(self.csms, "requests", [])):
+            if position < self.requests_start:
+                continue
             payload = call.get("payload") or {}
             if call.get("action") == "ReserveNow" and (call.get("response") or {}).get("status") == "Accepted":
                 held[int(payload.get("reservationId") or 0)] = dict(payload)
             elif call.get("action") == "CancelReservation":
                 held.pop(int(payload.get("reservationId") or 0), None)
+        # A reservation a session carried is used up by that session: the station reports it
+        # in the StartTransaction, and the CSMS's own view has to follow or it keeps a
+        # reservation the station no longer holds.
+        for call in self.sent("StartTransaction"):
+            used = (call.get("payload") or {}).get("reservationId")
+            if used is not None:
+                held.pop(int(used), None)
         return held
 
     # ----------------------------------------------------- what we can send
     async def read_configuration(self) -> dict[str, str]:
+        await self._flush_configuration()
         """The station's configuration, from GetConfiguration."""
         if self.csms is None:
             raise ActionUnavailable("no CSMS connection to ask the station for its configuration")
@@ -167,19 +473,39 @@ class ExternalChargePoint16:
         return found
 
     async def read_certificates(self) -> list[dict[str, Any]]:
+        await self._flush_configuration()
         if self.csms is None:
             raise ActionUnavailable("no CSMS connection to ask the station for its certificates")
         answer = await self.csms.request("GetInstalledCertificateIds", {})
         return list((answer or {}).get("certificateHashData") or [])
 
     # ------------------------------------------------------------ waiting
-    async def _wait_for(self, action: str, matches, *, what: str = "", timeout: float = DEFAULT_WAIT_S) -> dict[str, Any]:
-        """Wait for a message the station has not sent yet."""
-        seen = len(self.sent(action))
+    async def _wait_for(
+        self,
+        action: str,
+        matches,
+        *,
+        what: str = "",
+        timeout: float = DEFAULT_WAIT_S,
+        since: int | None = None,
+        whole_connection: bool = False,
+    ) -> dict[str, Any]:
+        """Wait for a message the station has not sent yet.
+
+        ``since`` is the count of that message already on the wire before the action that
+        makes the station send it. A rig action that reports its own result - plugging a
+        cable in is reported by a StatusNotification the station sends as it does it - has
+        answered by the time the action returns, so counting from after the call waits for
+        a message that has already gone by.
+        """
+        if self.case_budget is not None:
+            timeout = min(timeout, max(1.0, self.case_budget - 1.0))
+        view = self._all_sent if whole_connection else self.sent
+        seen = len(view(action)) if since is None else since
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
-            payloads = self.sent(action)
-            for payload in payloads[seen:]:
+            for call in view(action)[seen:]:
+                payload = call.get("payload") or {}
                 if matches(payload):
                     return payload
             if asyncio.get_running_loop().time() >= deadline:
@@ -195,41 +521,97 @@ class ExternalChargePoint16:
         await self.csms.wait_for_calls("BootNotification", count=1, timeout=timeout)
 
     async def boot(self) -> dict[str, Any]:
-        """The station boots itself; a case waits for the boot it sent."""
-        payload = await self._wait_for("BootNotification", lambda call: True, what="the station's boot")
+        """The station boots itself; a case gets the boot it sent, in order.
+
+        The connection's own boot arrives before the first case runs, so waiting for the
+        next one would wait for ever. Each call takes the next boot that has not been read
+        yet, and a case that power cycles the unit gets the new boot the rig produced.
+        """
+        await self._flush_configuration()
+        boots = self._all_sent("BootNotification")
+        if len(boots) > self._boots_read:
+            payload = boots[self._boots_read]
+            self._boots_read += 1
+        else:
+            payload = await self._wait_for(
+                "BootNotification", lambda call: True, what="the station's boot", whole_connection=True
+            )
+            self._boots_read = len(self._all_sent("BootNotification"))
         self.inbound.append({"action": "BootNotification", "payload": payload})
         return payload
-
     async def status_notification(self, connector_id: int, status: str, error_code: str = "NoError") -> dict[str, Any]:
+        # A connector only reaches these states when a cable, an EV or a fault makes it. With
+        # no rig the case is unanswerable, and saying that now is the honest answer; with one,
+        # the wait below is for the status the rig action produced.
+        # A connector that is already in the state the case asks for has answered: waiting
+        # for a second notification of the same state waits for something a station has no
+        # reason to send again.
+        current = None
+        for call in self._all_sent("StatusNotification"):
+            payload = call.get("payload") or {}
+            if int(payload.get("connectorId") or 0) == int(connector_id):
+                current = payload
+        if current is not None and str(current.get("status") or "") == status:
+            return current
+        await self.wait_until_online()
+        physical = RIG_STATUS.get(status)
+        seen = len(self.sent("StatusNotification"))
+        if physical is not None:
+            self._rig(physical)
         return await self._wait_for(
             "StatusNotification",
             lambda call: int(call.get("connectorId") or 0) == int(connector_id)
             and str(call.get("status") or "") == status,
             what=f"connector {connector_id} to report {status}",
+            since=seen,
         )
 
-    async def begin_session(self, connector_id: int = 1, meter_start: int = 0, id_tag: str | None = None) -> dict[str, Any]:
+    async def begin_session(
+        self, connector_id: int = 1, meter_start: int = 0, id_tag: str | None = None
+    ) -> dict[str, Any]:
         """A session starts the way a real one does: a cable, then a tag."""
         await self.plug_in(connector_id)
+        seen = len(self.sent("StartTransaction"))
         await self.present_token(id_tag or self.cfg.id_tag, connector_id)
-        start = await self._wait_for(
+        payload = await self._wait_for(
             "StartTransaction",
             lambda call: int(call.get("connectorId") or 0) == int(connector_id),
             what=f"a transaction on connector {connector_id}",
+            since=seen,
         )
+        # The answer names the transaction, and that is what a case stops it with.
         transaction_id = None
-        for call in self.calls:
-            if call["action"] == "StartTransaction" and (call.get("payload") or {}) is start:
-                transaction_id = (call.get("response") or {}).get("transactionId")
-        return {"transactionId": transaction_id, "payload": start}
+        for transaction in self.transactions.values():
+            if transaction.connector_id == int(connector_id):
+                transaction_id = transaction.transaction_id
+        return {"transactionId": transaction_id, "payload": payload}
 
-    async def stop_transaction(self, connector_id: int = 1, reason: str = "Local") -> dict[str, Any]:
-        """A session stops the way a real one does: the cable comes out."""
+    async def stop_transaction(
+        self,
+        transaction_id: int,
+        meter_stop: int = 1000,
+        id_tag: str | None = None,
+        reason: str = "Local",
+    ) -> dict[str, Any]:
+        """A session stops the way a real one does: the cable comes out.
+
+        The reference station takes the transaction id; the connector is whichever one the
+        frames say is running it, so a case written against the reference station reads the
+        same here.
+        """
+        transaction = self.transactions.get(int(transaction_id))
+        connector_id = transaction.connector_id if transaction is not None else 1
+        seen = len(self.sent("StopTransaction"))
         await self.plug_out(connector_id)
+        if not await self.station_online():
+            # A station that has lost the link holds what it has to say until it is back:
+            # waiting here would wait for a message the station is right not to send yet.
+            return {"queued": True, "transactionId": transaction_id}
         return await self._wait_for(
             "StopTransaction",
-            lambda call: int(call.get("connectorId") or connector_id) == int(connector_id),
-            what=f"the transaction on connector {connector_id} to stop",
+            lambda call: int(call.get("transactionId") or 0) == int(transaction_id),
+            what=f"transaction {transaction_id} to stop",
+            since=seen,
         )
 
     # The names a case reads on the reference station as plain state stay plain state here:

@@ -168,6 +168,23 @@ class SchemaStore:
     def names(self) -> list[str]:
         return sorted(p.stem for p in self.directory.glob("*.json"))
 
+    def one_way_actions(self) -> set[str]:
+        """Actions the document defines as a SEND: a message with no Request and no Response.
+
+        OCPP 2.1 sends a few messages one way (Part 4 section 4.1.6), and a schema file
+        named for the action alone - ``NotifyPeriodicEventStream.json``, not
+        ``...Request.json`` - is how the document says so. Deriving the set from the
+        schemas rather than typing it out keeps a protocol that adds one from being missed.
+        """
+        names = set(self.names())
+        return {
+            name
+            for name in names
+            if not name.endswith(("Request", "Response"))
+            and f"{name}Request" not in names
+            and f"{name}Response" not in names
+        }
+
     def schema(self, message_name: str) -> dict:
         if message_name not in self._cache:
             path = self.directory / f"{message_name}.json"

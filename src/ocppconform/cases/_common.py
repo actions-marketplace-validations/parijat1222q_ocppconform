@@ -817,6 +817,15 @@ def check_signed_meter_value(ctx: CaseContext, sampled: dict, label: str) -> boo
     if not outcome.verified:
         ctx.check(label, False, f"the OCMF signature does not hold: {outcome.reason}")
         return False
+    # The signature is checked against the key the message itself carries, so a station that
+    # signed with a throwaway key passes this check. Binding that key to the station (the
+    # out-of-band register OCMF assumes) is a check on the run, not on one record, and this
+    # case does not make it: the report says so rather than letting the green check read as
+    # more than it is.
+    ctx.note(
+        "the OCMF signature was verified against the public key carried in the meter value; "
+        "this case does not bind that key to the station"
+    )
     record = outcome.record
     readings = (record.payload.get("RD") if record else None) or []
     wanted = sampled.get("value")

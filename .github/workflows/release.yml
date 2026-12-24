@@ -27,6 +27,10 @@ jobs:
     permissions:
       # gh release create writes to this repository's releases and uploads assets.
       contents: write
+      # The publish workflow is asked for explicitly at the end of this job: GitHub does not
+      # start a workflow run for an event created with the job's own token, and
+      # workflow_dispatch is the documented exception to that rule.
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -111,6 +115,32 @@ jobs:
       # so no release depends on someone remembering to move it by hand. A failed
       # publish never reaches this step, so v1 cannot point at a release that is not
       # there.
+      # The release this job just created does not start the publish workflow: GitHub does
+      # not fire workflow runs for events caused by GITHUB_TOKEN, so `release: published`
+      # never arrived and nothing was ever uploaded to PyPI. workflow_dispatch is the
+      # documented exception, so the run is asked for here, with the same ephemeral token
+      # and no stored secret. It is dispatched at the tag, so the workflow that runs is the
+      # one that was released, and it waits for the release's files just as a reader would.
+      - name: Ask the publish workflow to run for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          gh workflow run publish-pypi.yml --ref "$TAG" -f tag="$TAG"
+          # A dispatch that was accepted is not a run that started: the run is looked up
+          # before this job says the release is out, so a silent failure here is visible.
+          for attempt in 1 2 3 4 5 6; do
+            sleep 5
+            if gh run list --workflow publish-pypi.yml --event workflow_dispatch --limit 5 \
+                --json databaseId,headBranch,status,url --jq ".[] | select(.headBranch==\"$TAG\") | .url" | grep -q .; then
+              echo "publish workflow dispatched for $TAG"
+              exit 0
+            fi
+          done
+          echo "the publish workflow was dispatched for $TAG but no run appeared" >&2
+          exit 1
+
       - name: Move the major tag to this release
         env:
           TAG: ${{ inputs.tag || github.ref_name }}

@@ -62,6 +62,7 @@ nav:
       - Portability of the 2.0.1 registry: PORTABILITY-201.md
       - What external mode can test: EXTERNAL-COVERAGE.md
       - What 1.6 external mode needs: EXTERNAL-16.md
+      - Running the 1.6 harness yourself: EXTERNAL-16-HARNESS.md
   - Why this exists: WHY.md
   - What is different: DIFFERENTIATORS.md
   - Design: DESIGN.md

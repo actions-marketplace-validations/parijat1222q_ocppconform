@@ -54,6 +54,19 @@ class External16DriverTest(unittest.IsolatedAsyncioTestCase):
             await self.driver.begin_session(connector_id=1)
         self.assertIn("action API", str(caught.exception))
 
+    async def test_a_connector_state_only_a_rig_can_produce_is_refused_at_once(self) -> None:
+        # Before this, the wait sat out the whole case timeout and the case was reported as
+        # an error rather than as a case that could not be asked here.
+        import time
+
+        for status in ("Preparing", "SuspendedEV", "SuspendedEVSE", "Faulted"):
+            started = time.perf_counter()
+            with self.assertRaises(ActionUnavailable) as caught:
+                await self.driver.status_notification(1, status)
+            elapsed = time.perf_counter() - started
+            self.assertIn("action API", str(caught.exception), status)
+            self.assertLess(elapsed, 1.0, f"{status} waited {elapsed:.1f}s instead of refusing")
+
     async def test_the_station_s_own_state_is_reported_as_unavailable(self) -> None:
         for name in ("outbox", "security_events", "unlock_events", "socket"):
             with self.assertRaises(StationInternal):
@@ -100,8 +113,13 @@ class External16RunTest(unittest.IsolatedAsyncioTestCase):
         for case in result.cases:
             if case.status == "skip":
                 # Whatever the reason, it must name the thing that could not be asked for.
+                # Whatever the reason, it has to name what could not be asked for. A case
+                # that scripts the CSMS's own answers is one of those: one CSMS serves the
+                # whole external run, so its answers cannot change between cases.
                 self.assertTrue(
-                    "action API" in (case.error or "") or "does not expose" in (case.error or ""),
+                    "action API" in (case.error or "")
+                    or "does not expose" in (case.error or "")
+                    or "scripts the CSMS" in (case.error or ""),
                     case.error,
                 )
 

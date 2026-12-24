@@ -1118,10 +1118,21 @@ class ReferenceChargePoint:
     async def _send(self, action: str, payload: dict) -> dict:
         """Send and absorb framework errors: used for messages whose loss is not fatal.
 
+        An action the document defines without a Request or a Response is a SEND: it goes
+        out as message type 6 and is never answered (Part 4 section 4.1.6). Everything else
+        is a CALL that waits for its answer.
+
         A send that fails because the connection died is queued instead of dropped:
         the station believed it was online when it started, so this is the one case
         where the message would otherwise vanish. It goes out with the next flush.
         """
+        if action in self.schemas.one_way_actions():
+            # Nothing waits on a SEND, so one that cannot go out now is not queued: a sample
+            # that arrives after the fact would be a worse record than one not sent.
+            if not self.online or self.peer is None:
+                return {}
+            await self.peer.send(action, self.faults.mutate(action, payload))
+            return {}
         try:
             return await self._call(action, payload)
         except rpc.RpcError:
