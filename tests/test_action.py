@@ -115,6 +115,25 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("--verify-tag", text, "a release must not create the tag it is publishing")
         self.assertIn("contents: write", text)
 
+    def test_the_release_asks_the_publish_workflow_to_run_with_its_own_token(self) -> None:
+        """The publish workflow has to be asked for, and the ask has to be able to work.
+
+        GitHub does not start a workflow run for an event created with a job's own
+        GITHUB_TOKEN, so `release: published` never fired and every release up to 1.3.0
+        needed a hand-run dispatch. workflow_dispatch is the documented exception to that
+        rule, which is why the release job asks for the publish itself, with its own token
+        and `actions: write` rather than a fine-grained PAT secret that would put a
+        long-lived credential on someone's account for one call.
+        """
+        text = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("gh workflow run publish-pypi.yml", text, "the release must ask the publish workflow to run")
+        self.assertIn("actions: write", text, "a dispatch needs actions: write on the job's own token")
+        self.assertIn("GH_TOKEN: ${{ github.token }}", text, "the dispatch must use the job's own token")
+        self.assertNotIn("secrets.", text, "a release must not depend on a stored secret to dispatch")
+        # The step has to be in the job that creates the release, after it, or the tag it
+        # names does not exist yet when the dispatch goes out.
+        self.assertLess(text.index("gh release create"), text.index("gh workflow run publish-pypi.yml"))
+
     def test_there_are_release_notes_for_the_version_in_the_package(self) -> None:
         notes = ROOT / "docs" / "releases" / f"v{ocppconform.__version__}.md"
         self.assertTrue(
