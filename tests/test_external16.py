@@ -103,6 +103,23 @@ class _RecordingRig:
         return {"done": True}
 
 
+class _RefusingRig:
+    """A rig that plugs the cable in and refuses every tag."""
+
+    def __init__(self, station) -> None:
+        self.station = station
+        self.calls: list[str] = []
+
+    async def plug_in(self, evse_id: int, connector_id: int) -> dict:
+        self.calls.append("plug_in")
+        await self.station.status_notification(connector_id, "Preparing")
+        return {"done": True}
+
+    async def present_token(self, token: str, connector_id: int = 1) -> dict:
+        self.calls.append("present_token")
+        return {"done": False, "authorized": False}
+
+
 class External16RigTest(unittest.IsolatedAsyncioTestCase):
     """A case that waits for a connector state is asking the rig for it, not just for a rig."""
 
@@ -136,6 +153,16 @@ class External16RigTest(unittest.IsolatedAsyncioTestCase):
                 await self.driver.status_notification(1, status)
             self.assertIn("action API", str(caught.exception), status)
         self.assertEqual(self.rig.calls, [], "nothing was asked for that the rig cannot do")
+
+    async def test_a_tag_the_station_refuses_does_not_wait_for_a_transaction(self) -> None:
+        # A case that checks no transaction started reads an empty answer. Waiting for a
+        # StartTransaction the station has already refused turned that case into a timeout.
+        rig = _RefusingRig(self.station)
+        driver = ExternalChargePoint16(ChargePoint16Config(), self.csms, rig=rig)
+        driver.case_budget = 2.0
+        answer = await driver.begin_session(1)
+        self.assertEqual(answer, {}, "a refused tag has no transaction to report")
+        self.assertEqual(rig.calls, ["plug_in", "present_token"])
 
     async def test_a_connector_already_in_the_state_answers_without_a_rig_call(self) -> None:
         await self.station.boot()

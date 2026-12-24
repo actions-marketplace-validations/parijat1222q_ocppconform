@@ -332,6 +332,32 @@ class ExternalChargePoint16:
         # The station reconnects on its own; the run waits for it rather than telling it to.
         await self.wait_for_connection()
 
+    async def ev_disconnected(self, connector_id: int = 1, meter_stop: int = 900) -> None:
+        """The EV side stops taking energy with the cable still in.
+
+        What the station does next is configuration: StopTransactionOnEVSideDisconnect decides
+        whether the transaction ends. The rig's pause is the EV side stopping, and the
+        station's own answer to it is what the case reads.
+        """
+        await self._flush_configuration()
+        await self.wait_until_online()
+        rig = self._rig("the EV side disconnecting")
+        await rig.suspend_charging(1, connector_id)
+
+    async def remote_stop(self, transaction_id: int, meter_stop: int = 950) -> dict[str, Any]:
+        """The CSMS stops the transaction; the station reports Finishing and then Available.
+
+        The reference station does this in process. Here the stop has to go over the wire, so
+        the driver asks the CSMS to send it and waits for the StopTransaction the station sends
+        back, which is the same thing a case is reading.
+        """
+        await self._flush_configuration()
+        seen = len(self.sent("StopTransaction"))
+        await self.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
+        return await self._wait_for(
+            "StopTransaction", lambda call: True, what="the StopTransaction for a remote stop", since=seen
+        )
+
     async def reset_connector(self, evse_id: int, connector_id: int) -> None:
         await self._flush_configuration()
         rig = self._rig("resetting a connector between cases")
@@ -678,7 +704,21 @@ class ExternalChargePoint16:
         """A session starts the way a real one does: a cable, then a tag."""
         await self.plug_in(connector_id)
         seen = len(self.sent("StartTransaction"))
-        await self.present_token(id_tag or self.cfg.id_tag, connector_id)
+        answer = await self.present_token(id_tag or self.cfg.id_tag, connector_id)
+        if answer.get("already"):
+            # A session was already running on this connector: the case gets that transaction
+            # rather than an empty answer, because there is one and a case that reads its id
+            # is reading the right one.
+            for transaction in self.transactions.values():
+                if int(transaction.connector_id) == int(connector_id):
+                    return {"transactionId": transaction.transaction_id, "payload": {}}
+            return {}
+        if answer.get("done") is False:
+            # The station did not start a session: a tag it refused, or one that does not
+            # belong at this connector. A case that checks no transaction started reads an
+            # empty answer, and waiting for a StartTransaction that is never coming turned
+            # that case into a timeout instead of an answer.
+            return {}
         payload = await self._wait_for(
             "StartTransaction",
             lambda call: int(call.get("connectorId") or 0) == int(connector_id),
