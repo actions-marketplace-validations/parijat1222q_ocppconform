@@ -156,9 +156,14 @@ def _trust_exit(result, exit_code: int, fail_on: str) -> tuple[int, list[str]]:
     else keeps the code the cases earned.
     """
     untrusted = list(getattr(result, "untrusted_reasons", []))
-    if not untrusted:
-        return (0 if fail_on == "none" else exit_code), []
-    return (exit_code or EXIT_UNTRUSTED), untrusted
+    if untrusted:
+        return (exit_code or EXIT_UNTRUSTED), untrusted
+    if getattr(result, "verdict", "") == "no-result":
+        # Nothing ran, so nothing passed: a run whose every case skipped kept exit 0 and printed
+        # "green" here, which is the one verdict a conformance run must never print over zero
+        # executed cases. It exits 3, the code the run command already uses for that.
+        return EXIT_NO_RESULT, ["no case ran, so nothing was tested"]
+    return (0 if fail_on == "none" else exit_code), []
 
 
 def _report_authorization_fallbacks(result) -> None:
@@ -679,7 +684,10 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
             exit_code = 2
     exit_code, untrusted = _trust_exit(result, exit_code, args.fail_on)
     verdict = "green" if exit_code == 0 else ("regression" if exit_code == 2 else "red")
-    if args.fail_on_mandatory_red and red and not mandatory_red:
+    if args.fail_on_mandatory_red and red and not mandatory_red and not untrusted:
+        # Only when the run is evidence at all: this line used to overwrite the verdict string
+        # on a run the trust axis had already made non-zero, so the last line of the log said
+        # "green on mandatory cases" over exit 4.
         verdict = "green on mandatory cases"
     if untrusted:
         print("")

@@ -397,12 +397,21 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
         # Every connector is put back, not just the first: a two-connector station left with a
         # cable in connector 2 handed the next case a station that was not the one it wanted.
         for connector_id in sorted({cid for cid in plugged if cid}):
-            await cp.unplug(connector_id)
+            try:
+                await cp.unplug(connector_id)
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                failures.append(
+                    f"could not unplug connector {connector_id}: {type(exc).__name__}: {exc}"
+                )
     except ActionUnavailable:
         pass  # no rig: nothing was plugged in by this run either
     except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
-        failures.append(f"could not unplug connector 1: {type(exc).__name__}: {exc}")
+        failures.append(f"could not read the station's connectors: {type(exc).__name__}: {exc}")
     for transaction_id in list(cp.transactions):
+        # Counted before the request goes out: a station can send StopTransaction before its
+        # RemoteStopTransactionResponse reaches us, and counting afterwards made that stop
+        # invisible, so the wait below timed out on a station that had already stopped.
+        seen = len(cp.csms.calls_of("StopTransaction"))
         try:
             answer = await cp.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
         except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
@@ -418,7 +427,6 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
             else:
                 # Accepted says the station took the request, not that the transaction ended:
                 # the stop is done when the station sends StopTransaction.
-                seen = len(cp.csms.calls_of("StopTransaction"))
                 try:
                     await cp.csms.wait_for_calls("StopTransaction", count=seen + 1, timeout=10.0)
                 except TimeoutError:
@@ -492,7 +500,10 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
         failures.append(f"could not clear the authorization cache: {type(exc).__name__}: {exc}")
     else:
         status = (answer or {}).get("status")
-        if status != "Accepted":
+        # 1.6 defines ClearCache.conf as Accepted or Rejected, and a station with no
+        # authorization cache answers Rejected. Treating that as a restore failure marked a
+        # conformant station untrusted on every case of a run.
+        if status not in ("Accepted", "Rejected"):
             failures.append(
                 f"could not clear the authorization cache: the station answered {status!r}"
             )

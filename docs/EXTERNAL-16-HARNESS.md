@@ -127,13 +127,13 @@ Two properties of this table are worth stating rather than leaving to a reader:
   055, 056, 057, 058_1, 058_2, 059, 060, 061_1, 061_2, 066, 067, 072, 082
   (TC_030 passed in this run; it is the flaky one named above, so a run that reports it as a
   fail is reporting the same station, not a different defect)
-- fail (2): TC_045_1 (it expects an upload to `http://example.invalid` to succeed; the station
-  now attempts the transfer for real, so that location fails and TC_045_2's UploadFailed is
-  reported instead. A case whose fixture is an unreachable URL cannot pass against a station
-  that transfers) and TC_030 (it expects UnlockConnector to answer UnlockFailed on a connector
-  with nothing in it, where TC_017_1 expects Unlocked for the same state. Both cannot hold on
-  one station; the station answers Unlocked, which is the normal path, and TC_030 needs a lock
-  that physically fails - a unit condition this harness cannot produce)
+- fail (1): TC_045_1 (it hands the station a location for its diagnostics upload; at the head
+  this table was taken at, that location was `http://example.invalid/diag.log`, the station
+  attempted the transfer for real, and the case saw UploadFailed. The case now hands the station
+  a URL this run's own file server serves, so whether it passes is for the next sweep to measure,
+  not something this table can claim. TC_030 is in the pass bucket above and is the flaky one:
+  it expects UnlockConnector to answer UnlockFailed on a connector with nothing in it, where
+  TC_017_1 expects Unlocked for the same state, so it has been on both sides of the line)
 - error (5): TC_074, 075_1, 075_2, 076, 079 (`NotImplemented` for the security extension, which
   the station does not implement)
 - skip (48): the rest, for the reasons counted above

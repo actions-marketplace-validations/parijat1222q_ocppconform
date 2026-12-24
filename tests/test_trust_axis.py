@@ -92,6 +92,18 @@ class TrustAxisTest(unittest.TestCase):
         code, _ = cli._trust_exit(_result(restore_failures=["boom"]), 1, "all")
         self.assertEqual(code, 1)
 
+    def test_a_run_where_nothing_ran_is_not_green(self) -> None:
+        # Every case skipped: no untrusted reason fires, so this used to keep exit 0 and print
+        # "result: green" over zero executed cases.
+        result = _result()
+        result.cases = [type(result.cases[0])(case=result.cases[0].case, status="skip", duration_s=0.0)]
+        self.assertEqual(result.verdict, "no-result")
+        code, reasons = cli._trust_exit(result, 0, "all")
+        self.assertEqual(code, cli.EXIT_NO_RESULT)
+        self.assertTrue(reasons)
+        code, _ = cli._trust_exit(result, 0, "none")
+        self.assertEqual(code, cli.EXIT_NO_RESULT, "fail-on none cannot make a no-result run green")
+
 
 if __name__ == "__main__":
     unittest.main()

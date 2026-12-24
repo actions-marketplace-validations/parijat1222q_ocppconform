@@ -83,6 +83,12 @@ class SetupPushTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(pushes), 1, pushes)
 
 
+def await_restore(station) -> list[str]:
+    import asyncio
+
+    return asyncio.run(_restore_station16(station))
+
+
 class _StubStation:
     """A driver with the state a restore reads, and a CSMS that answers as the test says."""
 
@@ -123,7 +129,7 @@ class RestoreTest(unittest.IsolatedAsyncioTestCase):
                 "SendLocalList": {"status": "Rejected"},
                 "ChangeAvailability": {"status": "Rejected"},
                 "ClearChargingProfile": {"status": "Rejected"},
-                "ClearCache": {"status": "Rejected"},
+                "ClearCache": {"status": "NotSupported"},
             }
         )
         failures = await _restore_station16(station)
