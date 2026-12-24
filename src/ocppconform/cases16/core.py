@@ -2400,7 +2400,11 @@ async def tc_041_cs(ctx: Case16Context) -> None:
 )
 async def tc_044_1_cs(ctx: Case16Context) -> None:
     await ctx.cp.boot()
-    await ctx.send("UpdateFirmware", {"location": "http://example.invalid/fw.bin", "retrieveDate": _now()})
+    # The image is served by this run's own file server, so the location the station is given
+    # is one it can really fetch; with no server the placeholder stands in and the case can
+    # only speak for the statuses it reports.
+    location = ctx.firmware_url(b"ocppconform firmware image\n", "tc_044_1_fw.bin")
+    await ctx.send("UpdateFirmware", {"location": location, "retrieveDate": _now()})
     await ctx.settle(0.4)
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("FirmwareStatusNotification")]
     for expected in ("Downloading", "Downloaded", "Installing", "Installed"):
