@@ -338,8 +338,28 @@ def _note_files_host(host: str) -> None:
     )
 
 
+def _refuse_files_host_where_it_does_nothing(args: argparse.Namespace, protocol: str) -> int | None:
+    """A flag that is accepted and then ignored is worse than one that is refused.
+
+    Only the 1.6 cases serve files: the firmware image a station fetches and the log it
+    uploads. The 2.0.1 and 2.1 runs start no file server, so --files-host there would do
+    nothing at all.
+    """
+    if not getattr(args, "files_host", None) or protocol == "1.6":
+        return None
+    print(
+        f"error: --files-host only applies to the 1.6 cases, and this run is {protocol}: the "
+        "2.0.1 and 2.1 runs serve no files for a station to fetch or upload. Nothing was run.",
+        file=sys.stderr,
+    )
+    return 2
+
+
 async def _cmd_run(args: argparse.Namespace) -> int:
     protocol = getattr(args, "protocol", "2.0.1")
+    refused = _refuse_files_host_where_it_does_nothing(args, protocol)
+    if refused is not None:
+        return refused
     faults = build(args.fault)
     cfg = config_mod.set_active(
         config_mod.load(
@@ -526,6 +546,9 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         )
     )
     protocol = getattr(args, "protocol", "2.0.1")
+    refused = _refuse_files_host_where_it_does_nothing(args, protocol)
+    if refused is not None:
+        return refused
     edition = cfg.get("run", "part6_edition")
     if edition not in coverage_mod.EDITIONS:
         print(
@@ -1201,9 +1224,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="ADDR",
         help=(
-            "the address this run's file server listens on, for a station on another machine "
-            "that has to fetch the firmware image or upload a log (default: 127.0.0.1, this "
-            "machine only)"
+            "the IPv4 address this 1.6 run's file server listens on, for a station on another "
+            "machine that has to fetch the firmware image or upload a log (default: 127.0.0.1, "
+            "this machine only). The 2.0.1 and 2.1 runs serve no files and refuse this flag"
         ),
     )
     run.add_argument(
@@ -1273,7 +1296,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--files-host",
         default=None,
         metavar="ADDR",
-        help="the address this run's file server listens on (default: 127.0.0.1, this machine only)",
+        help=(
+            "the IPv4 address this 1.6 run's file server listens on (default: 127.0.0.1, this "
+            "machine only). The 2.0.1 and 2.1 runs serve no files and refuse this flag"
+        ),
     )
     ci_parser.add_argument("--wait", type=float, default=None,
                            help="seconds to wait for the external charge point to connect")

@@ -366,11 +366,16 @@ state that a dialled-in station does not expose, so those cases are reported as 
 the reason named, never as passed. **1.6 external mode has not yet been run against a station
 in a lab**: it is tested against a station that dials in over a real socket, which is not the
 same thing as somebody else's hardware, and the report of a first lab run is what would
-change this sentence. `docs/EXTERNAL-16.md` records the mapping and the limits.
+change this sentence. `docs/EXTERNAL-16.md` records the mapping and the limits. Measured on
+2026-12-24 against a station that is not this suite's own: 66 pass, 0 fail, 0 error, 41 skip
+over the 107 1.6 cases, every skip naming why it cannot be checked against a station that
+dials in.
 
 **A station on another machine needs an address it can reach.** The firmware and log cases
 hand the station a URL on the suite's own file server, which listens on `127.0.0.1` by default:
-that is this machine only, and nothing is opened on the network unless you ask. A real charger
+that is this machine only, and nothing is opened on the network unless you ask. The server
+speaks IPv4 only, and the flag belongs to the 1.6 cases: a 2.0.1 or 2.1 run serves no files and
+refuses `--files-host` rather than accepting it and doing nothing. A real charger
 on the LAN cannot fetch `127.0.0.1` on your laptop, so pass the address of the interface it can
 reach, for example `--files-host 192.168.1.10`. The run prints one line when the file server is
 not on loopback, so a port opened on a LAN is never silent.

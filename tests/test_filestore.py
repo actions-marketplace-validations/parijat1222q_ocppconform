@@ -121,6 +121,34 @@ class FileServerAddressTest(unittest.TestCase):
             server.stop()
 
 
+    def test_an_ipv6_address_is_refused_with_a_message_not_a_socket_error(self) -> None:
+        for host in ("::", "::1", "fe80::1"):
+            with self.assertRaises(ValueError) as caught:
+                FileServer(host=host)
+            self.assertIn("IPv4 only", str(caught.exception), host)
+
+
+class FilesHostScopeTest(unittest.TestCase):
+    """A flag that is accepted and then ignored is worse than one that is refused."""
+
+    def _args(self, files_host, protocol):
+        import argparse
+
+        return argparse.Namespace(files_host=files_host, protocol=protocol)
+
+    def test_the_flag_is_refused_on_a_run_that_serves_no_files(self) -> None:
+        from ocppconform.cli import _refuse_files_host_where_it_does_nothing
+
+        for protocol in ("2.0.1", "2.1"):
+            self.assertEqual(
+                _refuse_files_host_where_it_does_nothing(self._args("192.168.1.10", protocol), protocol),
+                2,
+                protocol,
+            )
+        self.assertIsNone(_refuse_files_host_where_it_does_nothing(self._args("192.168.1.10", "1.6"), "1.6"))
+        self.assertIsNone(_refuse_files_host_where_it_does_nothing(self._args(None, "2.0.1"), "2.0.1"))
+
+
 class RunnerFilesHostTest(unittest.TestCase):
     """The run command's address reaches the server the cases get."""
 

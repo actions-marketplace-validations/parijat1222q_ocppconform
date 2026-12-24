@@ -86,6 +86,13 @@ class FileServer:
     """
 
     def __init__(self, host: str = "127.0.0.1", port: int = 0, advertise: str | None = None) -> None:
+        if ":" in str(host) or ":" in str(advertise or ""):
+            # The server underneath is IPv4 only, and a host it cannot bind surfaces as a
+            # socket error from three layers down. Say what this is instead.
+            raise ValueError(
+                f"the file server speaks IPv4 only: {host!r} is an IPv6 address. Bind an IPv4 "
+                "address, or 0.0.0.0 to listen on every IPv4 interface."
+            )
         #: The address this server listens on. Loopback unless a run asks for more.
         self.host = host
         #: The address a station is told to fetch from, when that is not the one we bind.
