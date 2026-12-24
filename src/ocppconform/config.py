@@ -250,6 +250,14 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     Setting(
         "run",
+        "files_host",
+        "127.0.0.1",
+        "Address this run's file server listens on. The default keeps it on this machine; a "
+        "station on another machine has to be able to reach the firmware image and the upload "
+        "target, so a run against one names the address it can reach.",
+    ),
+    Setting(
+        "run",
         "signing_key",
         "",
         "Ed25519 private key (32-byte hex) that signs the report into <name>.sig.json. Empty "

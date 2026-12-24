@@ -7,13 +7,17 @@ an upload case had nowhere to send its file. This is the missing end of both: a 
 localhost that serves the image the case names, records the fetch the station made, and accepts
 the uploads a case asks for.
 
-It is deliberately small and local. It binds to loopback, it serves only what a test registered,
-and it records every request so a case can assert on what arrived rather than on a status alone.
+It is deliberately small and local. It binds to loopback unless a run asks otherwise, it serves
+only what a test registered, and it records every request so a case can assert on what arrived
+rather than on a status alone. A run against a station on another machine sets the address it
+listens on, because a station on the LAN cannot reach 127.0.0.1 on this host.
 """
 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
+import socket
 import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -61,8 +65,28 @@ class Fetch:
     bytes_sent: int = 0
 
 
+def _is_ipv6(value: str) -> bool:
+    """Whether a string is an IPv6 address, rather than something else with a colon in it."""
+    try:
+        return isinstance(ipaddress.ip_address(value.strip("[]")), ipaddress.IPv6Address)
+    except ValueError:
+        return False
+
+
+def _primary_address() -> str:
+    """This machine's address on the network, for a server bound to every interface."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            # TEST-NET-1: a route lookup, not a packet. Nothing is sent, and a machine with no
+            # route answers with an error rather than hanging.
+            probe.connect(("192.0.2.1", 9))
+            return probe.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
 class FileServer:
-    """A loopback HTTP server that serves registered files and records what arrives.
+    """A local HTTP server that serves registered files and records what arrives.
 
     ``url(name)`` is the location a case hands the station; ``fetches`` and ``uploads`` are what
     the station did with it. Every path the server did not register answers 404, so a case that
@@ -70,7 +94,25 @@ class FileServer:
     asked at all".
     """
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 0) -> None:
+    def __init__(self, host: str = "127.0.0.1", port: int = 0, advertise: str | None = None) -> None:
+        for value in (host, advertise):
+            if not value or ":" not in str(value):
+                continue
+            if _is_ipv6(str(value)):
+                # The server underneath is IPv4 only, and a host it cannot bind surfaces as a
+                # socket error from three layers down. Say what this is instead.
+                raise ValueError(
+                    f"the file server speaks IPv4 only: {value!r} is an IPv6 address. Bind an "
+                    "IPv4 address, or 0.0.0.0 to listen on every IPv4 interface."
+                )
+            raise ValueError(
+                f"{value!r} is not an address this server takes: it is the bind address, and "
+                "the port is chosen by the server. Pass the address only, such as 192.168.1.10."
+            )
+        #: The address this server listens on. Loopback unless a run asks for more.
+        self.host = host
+        #: The address a station is told to fetch from, when that is not the one we bind.
+        self.advertise = advertise
         self._files: dict[str, ServedFile] = {}
         self.fetches: list[Fetch] = []
         self.uploads: list[Upload] = []
@@ -149,8 +191,27 @@ class FileServer:
 
     @property
     def base(self) -> str:
-        host, port = self._server.server_address[:2]
-        return f"http://{host}:{port}"
+        port = self._server.server_address[1]
+        return f"http://{self.advertised_host}:{port}"
+
+    @property
+    def advertised_host(self) -> str:
+        """The host a station is told to fetch from, which is not always the one we bind.
+
+        Binding to 0.0.0.0 listens on every interface, and "0.0.0.0" in a URL is not an
+        address a charger can fetch: a run that listens that widely has to name the address
+        the station can actually reach. Any other bind address is its own advertised one.
+        """
+        if self.advertise:
+            return self.advertise
+        if self.host in ("", "0.0.0.0", "::"):
+            return _primary_address()
+        return self.host
+
+    @property
+    def on_loopback(self) -> bool:
+        """Whether this server can only be reached from this machine."""
+        return self.advertised_host in ("127.0.0.1", "localhost", "::1")
 
     def fetches_of(self, name: str) -> list[Fetch]:
         return [fetch for fetch in self.fetches if fetch.path.endswith(name)]

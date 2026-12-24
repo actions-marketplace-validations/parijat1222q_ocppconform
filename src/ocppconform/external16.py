@@ -300,10 +300,6 @@ class ExternalChargePoint16:
         """A tag read at the station is a physical act, so it goes through the rig."""
         return await self.present_token(token or self.cfg.id_tag)
 
-    async def ev_disconnected(self, connector_id: int = 1, meter_stop: int = 900) -> None:
-        """The cable is pulled at the EV side: a physical act, so the rig does it."""
-        await self.unplug(connector_id)
-
     async def start_after_authorization(
         self, connector_id: int = 1, id_tag: str | None = None, meter_start: int = 0
     ) -> dict[str, Any]:
@@ -331,6 +327,52 @@ class ExternalChargePoint16:
     async def reconnect(self, *, boot: bool = True) -> None:
         # The station reconnects on its own; the run waits for it rather than telling it to.
         await self.wait_for_connection()
+
+    async def ev_disconnected(self, connector_id: int = 1, meter_stop: int = 900) -> None:
+        """The EV side stops taking energy with the cable still in.
+
+        What the station does next is configuration: StopTransactionOnEVSideDisconnect decides
+        whether the transaction ends. The rig's pause is the EV side stopping, and the
+        station's own answer to it is what the case reads.
+        """
+        await self._flush_configuration()
+        await self.wait_until_online()
+        rig = self._rig("the EV side disconnecting")
+        await rig.suspend_charging(1, connector_id)
+
+    async def remote_stop(self, transaction_id: int, meter_stop: int = 950) -> dict[str, Any]:
+        """The CSMS stops the transaction; the station reports Finishing and then Available.
+
+        The reference station does this in process. Here the stop has to go over the wire, so
+        the driver asks the CSMS to send it and waits for the StopTransaction the station sends
+        back, which is the same thing a case is reading.
+        """
+        await self._flush_configuration()
+        seen = len(self.sent("StopTransaction"))
+        await self.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
+        return await self._wait_for(
+            "StopTransaction", lambda call: True, what="the StopTransaction for a remote stop", since=seen
+        )
+
+    async def lock_failure(self, connector_id: int = 1) -> None:
+        """Make the connector's lock physically fail, and wait for the station to say so.
+
+        The lock is a unit condition, so it is set on the rig; the station then tries to lock
+        the connector it is about to use and reports Faulted with ConnectorLockFailure, which
+        is the state the case reads.
+        """
+        await self._flush_configuration()
+        await self.wait_until_online()
+        rig = self._rig("a connector lock that cannot be released")
+        seen = len(self.sent("StatusNotification"))
+        await rig.stuck_lock([int(connector_id)])
+        await self._wait_for(
+            "StatusNotification",
+            lambda call: int(call.get("connectorId") or 0) == int(connector_id)
+            and str(call.get("status") or "") == "Faulted",
+            what=f"connector {connector_id} to report Faulted when its lock fails",
+            since=seen,
+        )
 
     async def reset_connector(self, evse_id: int, connector_id: int) -> None:
         await self._flush_configuration()
@@ -546,9 +588,32 @@ class ExternalChargePoint16:
             await asyncio.sleep(0.05)
 
     async def wait_for_connection(self, timeout: float = 60.0) -> None:
+        """Wait for the station to be on the wire again.
+
+        The station's first BootNotification is on this run from the start, so waiting for
+        one of them returned at once and a case carried on against a station that was still
+        offline. What a reconnect means is a live link, and the CSMS knows when it has one:
+        it clears its event when the socket goes and sets it when a station dials back in.
+        """
         if self.csms is None:
             raise ActionUnavailable("this run has no CSMS to wait on")
-        await self.csms.wait_for_calls("BootNotification", count=1, timeout=timeout)
+        connected = getattr(self.csms, "connected", None)
+        if connected is None:
+            # A CSMS that does not report its link: the best it can say is that a boot
+            # arrived, which is what this used to wait for.
+            await self.csms.wait_for_calls("BootNotification", count=1, timeout=timeout)
+            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        # The drop reaches the CSMS on its own read loop, so give it a moment to notice
+        # before deciding the link never went away at all.
+        notice = loop.time() + min(2.0, timeout)
+        while connected.is_set() and loop.time() < notice:
+            await asyncio.sleep(0.02)
+        while not connected.is_set():
+            if loop.time() >= deadline:
+                raise ActionUnavailable(f"the station did not reconnect within {timeout:g}s")
+            await asyncio.sleep(0.02)
 
     async def boot(self) -> dict[str, Any]:
         """The station boots itself; a case gets the boot it sent, in order.
@@ -576,6 +641,10 @@ class ExternalChargePoint16:
         # A connector that is already in the state the case asks for has answered: waiting
         # for a second notification of the same state waits for something a station has no
         # reason to send again.
+        # The count is taken before the scan, not after it: a notification that arrives between
+        # the two would be counted as already seen and then never read, and the wait sat out
+        # its budget for a message the station had already sent.
+        seen = len(self.sent("StatusNotification"))
         current = None
         for call in self._all_sent("StatusNotification"):
             payload = call.get("payload") or {}
@@ -585,9 +654,11 @@ class ExternalChargePoint16:
             return current
         await self.wait_until_online()
         physical = RIG_STATUS.get(status)
-        seen = len(self.sent("StatusNotification"))
         if physical is not None:
-            self._rig(physical)
+            # Getting the rig client and asking it nothing left every case that needs a
+            # cable, a pause or a fault waiting out its budget for a notification nobody had
+            # caused. The rig is what puts the connector in the state; ask it.
+            await self._make_status(self._rig(physical), connector_id, status)
         return await self._wait_for(
             "StatusNotification",
             lambda call: int(call.get("connectorId") or 0) == int(connector_id)
@@ -596,13 +667,77 @@ class ExternalChargePoint16:
             since=seen,
         )
 
+    async def connection_timeout(self, connector_id: int = 1, seconds: float = 0.2) -> None:
+        """The connector frees itself when ConnectionTimeOut passes with no session.
+
+        The timer belongs to the station: nothing a CSMS can send makes a connector leave
+        Preparing, so the driver waits for the notification instead of causing one. A station
+        that never frees the connector is one this case cannot run against, and the wait says
+        so with the state it last reported.
+        """
+        try:
+            await self._wait_for(
+                "StatusNotification",
+                lambda call: int(call.get("connectorId") or 0) == int(connector_id)
+                and str(call.get("status") or "") == "Available",
+                what=f"connector {connector_id} to report Available once ConnectionTimeOut ({seconds:g}s) passed",
+                timeout=max(5.0, seconds + 5.0),
+            )
+        except ActionUnavailable as exc:
+            # The station's own last word is what makes this readable: a connector that went
+            # to Charging instead never reached the timeout, and that is a different thing
+            # from a station that sat in Preparing and ignored it.
+            last = None
+            for call in self.sent("StatusNotification"):
+                payload = call.get("payload") or {}
+                if int(payload.get("connectorId") or 0) == int(connector_id):
+                    last = str(payload.get("status") or "")
+            raise ActionUnavailable(
+                f"{exc}: the connector last reported {last or 'nothing'}, so the timeout this "
+                "case configures never applied"
+            ) from None
+
+    async def _make_status(self, rig: Any, connector_id: int, status: str) -> None:
+        """Ask the rig for the physical thing that puts this connector in this state.
+
+        A connector reaches a state because something happened to it, so a case that waits
+        for one is asking the rig for that thing. Where the action API has no way to cause
+        it, the case is told at once: waiting out its budget would report a case that could
+        not be asked as one that misbehaved.
+        """
+        if status == "Preparing":
+            await rig.plug_in(1, connector_id)
+            return
+        if status == "SuspendedEV":
+            await rig.suspend_charging(1, connector_id)
+            return
+        raise ActionUnavailable(
+            f"a connector reporting {status} is not something this run's action API can cause: "
+            "it can plug a cable in, pull it out and pause the charge, and nothing else puts a "
+            "connector in that state"
+        )
+
     async def begin_session(
         self, connector_id: int = 1, meter_start: int = 0, id_tag: str | None = None
     ) -> dict[str, Any]:
         """A session starts the way a real one does: a cable, then a tag."""
         await self.plug_in(connector_id)
         seen = len(self.sent("StartTransaction"))
-        await self.present_token(id_tag or self.cfg.id_tag, connector_id)
+        answer = await self.present_token(id_tag or self.cfg.id_tag, connector_id)
+        if answer.get("already"):
+            # A session was already running on this connector: the case gets that transaction
+            # rather than an empty answer, because there is one and a case that reads its id
+            # is reading the right one.
+            for transaction in self.transactions.values():
+                if int(transaction.connector_id) == int(connector_id):
+                    return {"transactionId": transaction.transaction_id, "payload": {}}
+            return {}
+        if answer.get("done") is False:
+            # The station did not start a session: a tag it refused, or one that does not
+            # belong at this connector. A case that checks no transaction started reads an
+            # empty answer, and waiting for a StartTransaction that is never coming turned
+            # that case into a timeout instead of an answer.
+            return {}
         payload = await self._wait_for(
             "StartTransaction",
             lambda call: int(call.get("connectorId") or 0) == int(connector_id),

@@ -82,19 +82,27 @@ fresh driver process and a fresh station:
 
 | Result | Cases |
 | --- | --- |
-| pass | 58 |
+| pass | 66 |
 | fail | 0 |
-| skip | 49 |
+| skip | 41 |
 | error | 0 |
 
-Of the 49 skips, 25 ask for a station state only the reference station's rig can produce, 14
-script this CSMS's own answers or TLS profile (see below), 8 wait out the case budget for a
+Of the 41 skips, 23 ask for a station state only the reference station's rig can produce, 14
+script this CSMS's own answers or TLS profile (see below), 2 wait out the case budget for a
 message the station never sends, and 2 need a fixed cable.
 
-The 58 passes are the point: those cases ran end to end against a 1.6J stack that is not this
+The 66 passes are the point: those cases ran end to end against a 1.6J stack that is not this
 suite's own, and every one of them only got there after the driver defects below were fixed.
 
 Two properties of this table are worth stating rather than leaving to a reader:
+
+- **This table is one sweep, not a guarantee.** The numbers above are what one run measured on
+  2026-12-24. TC_024_CS is intermittent: it fails in some runs with "the connector reports
+  Preparing before the lock is attempted: statuses []", because the case reads the station's
+  status the moment the RemoteStartTransaction is answered and the station sends Preparing from
+  its own task, so the notification is not always on the wire yet. A repeat sweep can therefore
+  come back 65 pass, 1 fail, 41 skip. The case is not being relaxed to hide this, and the number
+  will not be quoted as stable until the sweep has been repeated clean.
 
 - **A case's status is one run's status.** An earlier sweep of the same list measured 33 pass,
   25 fail, 42 skip, 7 error. Six cases that failed then pass now and two that passed now fail;
@@ -103,7 +111,14 @@ Two properties of this table are worth stating rather than leaving to a reader:
   which of the two it is looking at. A case that matters is re-run before it is believed.
   The list has since been swept after every group of fixes, and the numbers moved each time:
   35/18/48/7 at the start of the night, then 43/8/50/6, 45/8/48/6, 49-50/3-4/48/6, 53/1/48/5
-  at bef5ab8, and 58/0/49/0 at the head this table is taken at. The last move is the security
+  at bef5ab8, 58/0/49/0 at v1.4.0, and 66/0/41/0 at the head this table is taken at. The move
+  from 58 to 66 is driver and station work after v1.4.0: the driver asks the rig for a
+  connector state instead of only reading it, a reconnect waits for the link, the transfer
+  checks in TC_044_1, TC_045_1 and TC_079 are required of a station that dials in, and the
+  driver gained ev_disconnected, remote_stop and lock_failure; the station in turn holds a
+  reservation for its own tag, reports SuspendedEV, honours ConnectionTimeOut, fetches the
+  firmware image, posts the log and reports ConnectorLockFailure. The last move before that is
+  the security
   extension: the station now implements `InstallCertificate`, `DeleteCertificate`,
   `GetInstalledCertificateIds`, `CertificateSigned` and `GetLog` with the `LogStatusNotification`
   sequence, so TC_075_1, TC_075_2, TC_076 and TC_079 pass where they used to error with
@@ -127,18 +142,18 @@ Two properties of this table are worth stating rather than leaving to a reader:
 
 ### The cases, by bucket
 
-- pass (58): TC_004_1, 007_1, 007_2, 008_1, 008_2, 011_1, 013, 014, 015, 016, 017_1, 018_1,
-  019, 021, 027, 028, 030, 036, 037_1, 040_1, 040_2, 042_1, 042_2, 043, 043_1, 043_2, 043_3,
-  044_1, 045_1, 045_2, 046_2, 048_2, 048_3, 048_4, 049, 050_2, 050_3, 050_4, 052, 054, 055,
-  056, 057, 058_1, 058_2, 059, 060, 061_1, 061_2, 062, 066, 067, 072, 075_1, 075_2, 076, 079,
-  082
+- pass (66): TC_004_1, 005_1, 005_3, 007_1, 007_2, 008_1, 008_2, 010, 011_1, 012, 013, 014,
+  015, 016, 017_1, 018_1, 019, 021, 024, 026, 027, 028, 030, 036, 037_1, 040_1, 040_2, 042_1,
+  042_2, 043, 043_1, 043_2, 043_3, 044_1, 045_1, 045_2, 046_1, 046_2, 048_2, 048_3, 048_4, 049,
+  050_2, 050_3, 050_4, 051, 052, 054, 055, 056, 057, 058_1, 058_2, 059, 060, 061_1, 061_2, 062,
+  066, 067, 072, 075_1, 075_2, 076, 079, 082
 - fail (0): none. TC_030 is in the pass bucket because the station can now be given a connector
   whose lock cannot be released, through a rig action, and it answers `UnlockFailed` and reports
   `Faulted`. The answer TC_017_1 needs for an empty connector (`Unlocked`) is unchanged: the two
   cases ask about different connectors' locks, so the pair no longer pull against each other.
 - error (0): none. The security-extension cases that used to answer `NotImplemented` are in the
   pass bucket above, except TC_074, which reads state the wire does not carry and is a skip.
-- skip (49): the rest, for the reasons counted above
+- skip (41): the rest, for the reasons counted above
 
 ### A case that scripts the CSMS is not run externally
 

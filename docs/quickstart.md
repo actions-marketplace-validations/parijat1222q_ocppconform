@@ -11,19 +11,19 @@ transport, message layer and schema validator.
 ## 1. Install it (about a minute)
 
 ```bash
-pip install https://github.com/parijat1222q/ocppconform/releases/download/v1.3.0/ocppconform-1.3.0-py3-none-any.whl
+pip install https://github.com/parijat1222q/ocppconform/releases/download/v1.4.0/ocppconform-1.4.0-py3-none-any.whl
 ocppconform --version
 ```
 
 ```
-ocppconform 1.3.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)
+ocppconform 1.4.0 (OCPP 2.0.1, 2.1, 1.6; default 2.0.1)
 ```
 
 If that release is not published yet, install from the tag instead, which builds the
 same code:
 
 ```bash
-pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.3.0"
+pip install "ocppconform @ git+https://github.com/parijat1222q/ocppconform@v1.4.0"
 ```
 
 ## 2. Run one case (a few seconds)
@@ -76,7 +76,7 @@ ocppconform ci --concurrency 8 --out reports/ci --quiet
 ```
 
 ```
-ocppconform 1.3.0 - 423 cases, 423 passed, 0 failed, 0 errors, 0 skipped, 8375/8375 assertions, 38.1s
+ocppconform 1.4.0 - 423 cases, 423 passed, 0 failed, 0 errors, 0 skipped, 8375/8375 assertions, 38.1s
 junit: reports/ci/junit.xml
 json:  reports/ci/suite.json
 profiles: 163/163 mandatory cases passed
