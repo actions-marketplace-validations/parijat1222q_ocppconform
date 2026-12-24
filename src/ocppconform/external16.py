@@ -24,6 +24,7 @@ from typing import Any
 
 from .cp16 import ChargePoint16Config
 from .csms16 import MockCSMS16
+from .actions import ActionNotSupported
 from .external import ActionUnavailable, StationInternal
 from .faults import Faults
 
@@ -190,6 +191,35 @@ class ExternalChargePoint16:
             if self.configuration._values[key] != str(value):
                 self.configuration[key] = value
         await self._flush_configuration()
+        await self._set_stuck_locks()
+
+    async def _set_stuck_locks(self) -> None:
+        """Tell the station which of its connector locks cannot be released.
+
+        A stuck lock is a unit condition, not a configuration key, so it goes to the rig rather
+        than over the wire. It is pushed for every case, including the empty set, because the
+        rig keeps it: a case that wants a working lock must not inherit the last case's stuck
+        one.
+        """
+        stuck = getattr(self.cfg, "stuck_connector", None)
+        wanted = [] if stuck is None else ([stuck] if isinstance(stuck, int) else list(stuck))
+        if self._rig_client is None:
+            if wanted:
+                raise ActionUnavailable(
+                    "this case needs a connector whose lock cannot be released, which is a "
+                    "unit condition the rig has to set, and this run has no action API"
+                )
+            return
+        try:
+            await self._rig_client.stuck_lock(wanted)
+        except ActionNotSupported:
+            # A rig that has no such action is a station whose locks all work: there is
+            # nothing to set, and only a case that needs a stuck lock is not run.
+            if wanted:
+                raise ActionUnavailable(
+                    "this case needs a connector whose lock cannot be released, and this "
+                    "station's rig has no way to make one stuck"
+                ) from None
 
     async def _flush_configuration(self) -> None:
         while self._pending_config:

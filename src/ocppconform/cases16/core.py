@@ -3633,8 +3633,14 @@ async def tc_077_cs(ctx: Case16Context) -> None:
 )
 async def tc_079_cs(ctx: Case16Context) -> None:
     await ctx.cp.boot()
-    answer = await ctx.send("GetLog", {"logType": "SecurityLog", "requestId": 1})
-    await ctx.settle(0.3)
+    # GetLog names where the log goes: `log` with a remoteLocation is required by the security
+    # extension, and a request without it is incomplete, not a request a station must answer.
+    # The target is this run's own server when there is one, as the diagnostics case does.
+    location = ctx.files.upload_url("security.log") if ctx.files is not None else "http://example.invalid/security.log"
+    answer = await ctx.send(
+        "GetLog", {"logType": "SecurityLog", "requestId": 1, "log": {"remoteLocation": location}}
+    )
+    await ctx.settle(0.5)
     ctx.check("the station accepts the request and names the file", bool(answer.get("filename")),
               f"answer {answer}")
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("LogStatusNotification")]

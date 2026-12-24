@@ -82,16 +82,16 @@ fresh driver process and a fresh station:
 
 | Result | Cases |
 | --- | --- |
-| pass | 53 |
-| fail | 1 |
-| skip | 48 |
-| error | 5 |
+| pass | 58 |
+| fail | 0 |
+| skip | 49 |
+| error | 0 |
 
-Of the 48 skips, 24 ask for a station state only the reference station's rig can produce, 14
+Of the 49 skips, 25 ask for a station state only the reference station's rig can produce, 14
 script this CSMS's own answers or TLS profile (see below), 8 wait out the case budget for a
 message the station never sends, and 2 need a fixed cable.
 
-The 53 passes are the point: those cases ran end to end against a 1.6J stack that is not this
+The 58 passes are the point: those cases ran end to end against a 1.6J stack that is not this
 suite's own, and every one of them only got there after the driver defects below were fixed.
 
 Two properties of this table are worth stating rather than leaving to a reader:
@@ -102,14 +102,17 @@ Two properties of this table are worth stating rather than leaving to a reader:
   reads, so a shift in either direction is expected rather than noise, but one run cannot say
   which of the two it is looking at. A case that matters is re-run before it is believed.
   The list has since been swept after every group of fixes, and the numbers moved each time:
-  35/18/48/7 at the start of the night, then 43/8/50/6, 45/8/48/6, 49-50/3-4/48/6, and
-  53/1/48/5 at the head this table was first taken at, and 53/1/48/5 again at bef5ab8, where the
-  same single fail (TC_045_1) and the same five errors (the security-extension cases TC_074,
-  075_1, 075_2, 076, 079, all `NotImplemented` from the station) came back unchanged: the trust
-  axis, the 1.6 external fixes, the filestore, the ocmf items and the schema items moved no case
-  in either direction. TC_030 is the one case that has been on both sides of that line: it
-  passed in the run that produced this table and failed in the one before it, and it passed in
-  the bef5ab8 sweep.
+  35/18/48/7 at the start of the night, then 43/8/50/6, 45/8/48/6, 49-50/3-4/48/6, 53/1/48/5
+  at bef5ab8, and 58/0/49/0 at the head this table is taken at. The last move is the security
+  extension: the station now implements `InstallCertificate`, `DeleteCertificate`,
+  `GetInstalledCertificateIds`, `CertificateSigned` and `GetLog` with the `LogStatusNotification`
+  sequence, so TC_075_1, TC_075_2, TC_076 and TC_079 pass where they used to error with
+  `NotImplemented`; TC_045_1 passes because the case hands the station a location this run's own
+  file server serves; and TC_030 passes because a stuck lock is now something the rig can set
+  rather than a state the case could only ask for and not get. TC_062 also passed here for the
+  first time. TC_074 is the one case that moved the other way, from error to skip: it reads the
+  station's certificate store directly, which is the reference station's own state and not
+  something the wire reports, so it is reported as not run rather than as a pass.
 - **The sweep found a break in the restore before it found anything else.** At bef5ab8 the first
   run of one batch died with `KeyError: 'StopTransactionOnPowerLoss'`: a case asked for a key the
   station never reported, and the restore loop read `baseline[key]` for it. The keys a run puts
@@ -121,22 +124,18 @@ Two properties of this table are worth stating rather than leaving to a reader:
 
 ### The cases, by bucket
 
-- pass (53): TC_004_1, 005_1, 007_1, 007_2, 008_1, 008_2, 011_1, 013, 014, 015, 016, 017_1,
-  018_1, 019, 021, 027, 028, 030, 036, 037_1, 040_1, 040_2, 042_1, 042_2, 043, 043_1, 043_2,
-  043_3, 044_1, 045_2, 046_2, 048_2, 048_3, 048_4, 049, 050_2, 050_3, 050_4, 051, 052, 054,
-  055, 056, 057, 058_1, 058_2, 059, 060, 061_1, 061_2, 066, 067, 072, 082
-  (TC_030 passed in this run; it is the flaky one named above, so a run that reports it as a
-  fail is reporting the same station, not a different defect)
-- fail (1): TC_045_1 (it hands the station a location for its diagnostics upload; at the head
-  this table was taken at, that location was `http://example.invalid/diag.log`, the station
-  attempted the transfer for real, and the case saw UploadFailed. The case now hands the station
-  a URL this run's own file server serves, so whether it passes is for the next sweep to measure,
-  not something this table can claim. TC_030 is in the pass bucket above and is the flaky one:
-  it expects UnlockConnector to answer UnlockFailed on a connector with nothing in it, where
-  TC_017_1 expects Unlocked for the same state, so it has been on both sides of the line)
-- error (5): TC_074, 075_1, 075_2, 076, 079 (`NotImplemented` for the security extension, which
-  the station does not implement)
-- skip (48): the rest, for the reasons counted above
+- pass (58): TC_004_1, 007_1, 007_2, 008_1, 008_2, 011_1, 013, 014, 015, 016, 017_1, 018_1,
+  019, 021, 027, 028, 030, 036, 037_1, 040_1, 040_2, 042_1, 042_2, 043, 043_1, 043_2, 043_3,
+  044_1, 045_1, 045_2, 046_2, 048_2, 048_3, 048_4, 049, 050_2, 050_3, 050_4, 052, 054, 055,
+  056, 057, 058_1, 058_2, 059, 060, 061_1, 061_2, 062, 066, 067, 072, 075_1, 075_2, 076, 079,
+  082
+- fail (0): none. TC_030 is in the pass bucket because the station can now be given a connector
+  whose lock cannot be released, through a rig action, and it answers `UnlockFailed` and reports
+  `Faulted`. The answer TC_017_1 needs for an empty connector (`Unlocked`) is unchanged: the two
+  cases ask about different connectors' locks, so the pair no longer pull against each other.
+- error (0): none. The security-extension cases that used to answer `NotImplemented` are in the
+  pass bucket above, except TC_074, which reads state the wire does not carry and is a skip.
+- skip (49): the rest, for the reasons counted above
 
 ### A case that scripts the CSMS is not run externally
 
@@ -174,7 +173,7 @@ none of them is a defect in the suite.
 | Area | What the station is missing |
 | --- | --- |
 | smart charging (TC_056, 057, 058_1, 058_2, 059, 060, 067) | **closed**: this was the driver, not the station. The driver returned each accepted SetChargingProfile request where a case reads a profile, so every field a case looked at was None; profiles now have identity (a chargingProfileId replaces the one held), ClearChargingProfile removes what its filters name, a remote start's own profile counts, and the store is scoped to the case's requests rather than the run's. The station also refuses a remote start whose TxProfile names a transaction it is not running. All six cases pass |
-| security extension (TC_074, 075_1, 075_2, 076, 079) | SignCertificate, SignedUpdateFirmware and the extended trigger are not implemented, so the CSMS gets NotImplemented |
+| security extension (TC_074, 075_1, 075_2, 076, 079) | **closed for four of the five**: the station now installs, reports and deletes the root certificates, takes a signed chain as its station certificate, and uploads its log with the Idle/Uploading/Uploaded sequence, so TC_075_1, TC_075_2, TC_076 and TC_079 pass. The extension's message schemas were added for this (`schemas16/`, not vendored - see `NOTICE.md`), and `GetLog.req` was corrected to carry `log.remoteLocation`, which the extension requires. TC_074 still cannot pass here: it reads the station's certificate store directly, which no message reports, so it is a skip. SignCertificate, SignedUpdateFirmware and the extended trigger remain unimplemented |
 | basic authentication (TC_085) | it dials in with no Authorization header |
 | local authorization list (TC_042_1, 042_2, 043_1, 043_3) | **closed**: the station never declared `LocalAuthListEnabled` or `LocalAuthListMaxLength` in its configuration, so a case that asks for a station without a list, or with room for two entries, could not be honoured. Both keys are now declared, a case's `cp16_config` is pushed to the station before it runs and put back afterwards, the list is cleared between cases, and an empty list reports version 0 while a station with `LocalAuthListEnabled=false` reports -1 |
 | data transfer (TC_062) | it answers any vendor with Accepted instead of UnknownVendorId |

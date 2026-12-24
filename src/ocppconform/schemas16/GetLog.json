@@ -3,13 +3,42 @@
     "id": "urn:ocppconform:1.6security:2020:12:GetLog",
     "title": "GetLog",
     "type": "object",
-    "properties": {
-        "logType": {
+    "definitions": {
+        "LogEnumType": {
             "type": "string",
             "enum": [
                 "DiagnosticsLog",
                 "SecurityLog"
             ]
+        },
+        "LogParametersType": {
+            "type": "object",
+            "properties": {
+                "remoteLocation": {
+                    "type": "string",
+                    "maxLength": 512
+                },
+                "oldestTimestamp": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "latestTimestamp": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            },
+            "required": [
+                "remoteLocation"
+            ],
+            "additionalProperties": false
+        }
+    },
+    "properties": {
+        "log": {
+            "$ref": "#/definitions/LogParametersType"
+        },
+        "logType": {
+            "$ref": "#/definitions/LogEnumType"
         },
         "requestId": {
             "type": "integer"
@@ -19,19 +48,12 @@
         },
         "retryInterval": {
             "type": "integer"
-        },
-        "oldestTimestamp": {
-            "type": "string",
-            "format": "date-time"
-        },
-        "latestTimestamp": {
-            "type": "string",
-            "format": "date-time"
         }
     },
-    "additionalProperties": false,
     "required": [
         "logType",
-        "requestId"
-    ]
+        "requestId",
+        "log"
+    ],
+    "additionalProperties": false
 }
