@@ -26,7 +26,7 @@ Counted from `cases16/core.py` (occurrences of `ctx.cp.<name>`):
 | `reservations` | 6 | the `ReserveNow` frames this CSMS sent |
 | `connector_status` | 6 | the last `StatusNotification` per connector |
 | `authorize()`, `swipe_tag()` | 7 | rig: present the tag, read the `Authorize` the station sends |
-| `certificates` | 2 | `GetInstalledCertificateIds` |
+| `certificates` | 2 | not on the wire: the driver does not expose the bare name, and the store is read through `read_certificates()` (`external16.py:648-651`), which asks `GetInstalledCertificateIds` (`external16.py:505-510`); the two cases that read the store directly are skipped for that reason, which is why TC_074 is a skip rather than a pass |
 | `local_auth_supported`, `registration_status`, `firmware_update`, `power_loss` | 8 | mixed: rig where physical, else unavailable |
 
 ## The shape of the driver
