@@ -19,3 +19,15 @@ network call or a schema-registry dependency.
 it uses for 2.0.1 and 2.1: `type`, `required`, `properties`, `additionalProperties`,
 `items`, `minItems`, `maxItems`, `enum`, `minLength`, `maxLength`, `minimum`, `maximum`,
 the combinators and local `$ref`.
+
+## The security extension's messages are not in that package
+
+The 56 vendored files are the base 1.6J document. The OCPP 1.6 security extension (the
+whitepaper) defines messages the base document does not: CertificateSigned,
+InstallCertificate, GetInstalledCertificateIds, DeleteCertificate, GetLog, LogStatusNotification
+and their responses. The package above carries no 1.6 schemas for them - its GetLog and
+CertificateSigned files are the 2.0.1 ones - so twelve files here are **not vendored**: they were
+written for this suite from the whitepaper's message definitions, and their `id` says
+`urn:ocppconform:1.6security:2020:12:` rather than the OCA's `urn:OCPP:` to make that plain.
+They validate the payload shapes those five cases send and receive; they are not a copy of any
+published file, and the base 56 are still byte-for-byte the package's.

@@ -1,0 +1,37 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "id": "urn:ocppconform:1.6security:2020:12:GetLog",
+    "title": "GetLog",
+    "type": "object",
+    "properties": {
+        "logType": {
+            "type": "string",
+            "enum": [
+                "DiagnosticsLog",
+                "SecurityLog"
+            ]
+        },
+        "requestId": {
+            "type": "integer"
+        },
+        "retries": {
+            "type": "integer"
+        },
+        "retryInterval": {
+            "type": "integer"
+        },
+        "oldestTimestamp": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "latestTimestamp": {
+            "type": "string",
+            "format": "date-time"
+        }
+    },
+    "additionalProperties": false,
+    "required": [
+        "logType",
+        "requestId"
+    ]
+}

@@ -74,6 +74,27 @@ class ScopedRunTest(unittest.TestCase):
         self.assertEqual(report["summary"]["total"], 1)
 
 
+class SecurityExtensionSchemaTest(unittest.IsolatedAsyncioTestCase):
+    """The five security-extension cases are checked against schemas, and they pass clean.
+
+    The 1.6 schema store is the base 1.6J document, which does not define GetLog,
+    LogStatusNotification, InstallCertificate, GetInstalledCertificateIds, DeleteCertificate or
+    CertificateSigned. Without those schemas the schema check failed all five cases for a message
+    the document does not name, and the slow 1.6 job - the only place the whole sweep runs - was
+    red for it. The schemas are in the store now, and this pins that the cases pass clean.
+    """
+
+    async def test_the_security_extension_cases_pass_their_schema_checks(self) -> None:
+        from ocppconform.runner16 import register_all, run_case16
+
+        wanted = {"TC_074_CS", "TC_075_1_CS", "TC_075_2_CS", "TC_076_CS", "TC_079_CS"}
+        cases = [case for case in register_all() if case.id in wanted]
+        self.assertEqual(len(cases), 5, "the five security-extension cases")
+        for case in cases:
+            result = await run_case16(case, case_timeout=30)
+            self.assertEqual(result.status, "pass", f"{case.id} failed on {[c.name for c in result.checks if not c.ok]}")
+
+
 class Cases16Test(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

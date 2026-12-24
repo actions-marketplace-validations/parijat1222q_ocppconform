@@ -3861,16 +3861,16 @@ async def tc_076_cs(ctx: Case16Context) -> None:
     await ctx.send("InstallCertificate", {"certificateType": "CentralSystemRootCertificate", "certificate": pem})
     deletion = await ctx.send(
         "DeleteCertificate",
-        {"certificateId": {"certificateType": "CentralSystemRootCertificate",
-                           "certificateHashData": {"issuerNameHash": "configured"}}},
+        {"certificateHashData": {"hashAlgorithm": "SHA256", "issuerNameHash": "configured",
+                                 "issuerKeyHash": "configured", "serialNumber": "01"}},
     )
     ctx.check_equal("the station accepts the deletion", deletion.get("status"), "Accepted")
     listed = await ctx.send("GetInstalledCertificateIds", {"certificateType": "CentralSystemRootCertificate"})
     ctx.check("the certificate is no longer reported", listed.get("status") == "NotFound", f"answer {listed}")
     again = await ctx.send(
         "DeleteCertificate",
-        {"certificateId": {"certificateType": "CentralSystemRootCertificate",
-                           "certificateHashData": {"issuerNameHash": "configured"}}},
+        {"certificateHashData": {"hashAlgorithm": "SHA256", "issuerNameHash": "configured",
+                                 "issuerKeyHash": "configured", "serialNumber": "01"}},
     )
     ctx.check_equal("deleting it again answers NotFound", again.get("status"), "NotFound")
 

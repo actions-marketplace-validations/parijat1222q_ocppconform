@@ -1,0 +1,19 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "id": "urn:ocppconform:1.6security:2020:12:GetInstalledCertificateIds",
+    "title": "GetInstalledCertificateIds",
+    "type": "object",
+    "properties": {
+        "certificateType": {
+            "type": "string",
+            "enum": [
+                "CentralSystemRootCertificate",
+                "ManufacturerRootCertificate"
+            ]
+        }
+    },
+    "additionalProperties": false,
+    "required": [
+        "certificateType"
+    ]
+}

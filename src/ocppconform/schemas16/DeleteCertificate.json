@@ -1,0 +1,44 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "id": "urn:ocppconform:1.6security:2020:12:DeleteCertificate",
+    "title": "DeleteCertificate",
+    "type": "object",
+    "properties": {
+        "certificateHashData": {
+            "type": "object",
+            "properties": {
+                "hashAlgorithm": {
+                    "type": "string",
+                    "enum": [
+                        "SHA256",
+                        "SHA384",
+                        "SHA512"
+                    ]
+                },
+                "issuerNameHash": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "issuerKeyHash": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "serialNumber": {
+                    "type": "string",
+                    "maxLength": 80
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "hashAlgorithm",
+                "issuerNameHash",
+                "issuerKeyHash",
+                "serialNumber"
+            ]
+        }
+    },
+    "additionalProperties": false,
+    "required": [
+        "certificateHashData"
+    ]
+}

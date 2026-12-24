@@ -1,0 +1,25 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "id": "urn:ocppconform:1.6security:2020:12:LogStatusNotification",
+    "title": "LogStatusNotification",
+    "type": "object",
+    "properties": {
+        "status": {
+            "type": "string",
+            "enum": [
+                "Idle",
+                "Uploaded",
+                "UploadFailure",
+                "Uploading",
+                "PermissionDenied"
+            ]
+        },
+        "requestId": {
+            "type": "integer"
+        }
+    },
+    "additionalProperties": false,
+    "required": [
+        "status"
+    ]
+}
