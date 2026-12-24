@@ -103,8 +103,17 @@ Two properties of this table are worth stating rather than leaving to a reader:
   which of the two it is looking at. A case that matters is re-run before it is believed.
   The list has since been swept after every group of fixes, and the numbers moved each time:
   35/18/48/7 at the start of the night, then 43/8/50/6, 45/8/48/6, 49-50/3-4/48/6, and
-  53/1/48/5 at the last head. TC_030 is the one case that has been on both sides of that line:
-  it passed in the run that produced this table and failed in the one before it.
+  53/1/48/5 at the head this table was first taken at, and 53/1/48/5 again at bef5ab8, where the
+  same single fail (TC_045_1) and the same five errors (the security-extension cases TC_074,
+  075_1, 075_2, 076, 079, all `NotImplemented` from the station) came back unchanged: the trust
+  axis, the 1.6 external fixes, the filestore, the ocmf items and the schema items moved no case
+  in either direction. TC_030 is the one case that has been on both sides of that line: it
+  passed in the run that produced this table and failed in the one before it, and it passed in
+  the bef5ab8 sweep.
+- **The sweep found a break in the restore before it found anything else.** At bef5ab8 the first
+  run of one batch died with `KeyError: 'StopTransactionOnPowerLoss'`: a case asked for a key the
+  station never reported, and the restore loop read `baseline[key]` for it. The keys a run puts
+  back are now the ones the station reported and the case changed, and a test pins it.
 - **A long run loses the station.** One run of 54 cases in a single process lost the station at
   case 15; every later case skipped with `the station did not answer the setup for this case`.
   The batches stay at six for that reason, and a skip with that reason means the batch, not the

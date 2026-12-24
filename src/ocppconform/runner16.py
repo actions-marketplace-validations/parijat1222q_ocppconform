@@ -246,11 +246,7 @@ async def run_external16(
             # put back afterwards. They are pushed once, by refresh_configuration below, which
             # names the station's answer when it refuses one; pushing them here as well sent
             # every key over the wire twice.
-            pushed = [
-                key
-                for key, value in _case_configuration16(case).items()
-                if baseline.get(key) != value
-            ]
+            pushed = _keys_to_restore16(case, baseline)
             try:
                 await cp.refresh_configuration()
             except ActionUnavailable as exc:
@@ -344,6 +340,20 @@ async def _read_configuration16(csms) -> dict[str, str]:
         if key:
             held[str(key)] = str(entry.get("value"))
     return held
+
+
+def _keys_to_restore16(case, baseline: dict[str, str]) -> list[str]:
+    """The keys a case changes that this run can put back afterwards.
+
+    A key the station does not report is one the case never set - refresh_configuration skips
+    it and notes it - so there is no baseline value to restore and nothing to restore it to.
+    Including it raised KeyError in the restore loop and ended the sweep mid-run.
+    """
+    return [
+        key
+        for key, value in _case_configuration16(case).items()
+        if key in baseline and baseline.get(key) != value
+    ]
 
 
 def _case_configuration16(case) -> dict[str, str]:
