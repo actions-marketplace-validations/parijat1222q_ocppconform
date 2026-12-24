@@ -705,7 +705,10 @@ others, stated with what was actually done.
   one case at a time, clean and then with the fault, in a detached process.
 - **The whole documents run green in one sweep.** 2.0.1: 423 of 423 cases, 8375 of
   8375 assertions, 38.0 seconds at `--concurrency 8`. 2.1: the 570 cases that do not
-  need minutes of real charging time, all green in one sweep. 1.6: 107 of 107. The
+  need minutes of real charging time, all green in one sweep. 1.6: 107 of 107 cases, once
+  the security extension's message schemas were added - before that the five
+  extension cases failed their schema checks, which is why the nightly 1.6 job
+  was red. The
   same runs pass shuffled (`--shuffle 20261217`), and the seed is recorded in the
   report so a randomised run can be repeated exactly.
 - **Seven 2.1 cases are too slow for one sweep here, so each was run alone.** Each
