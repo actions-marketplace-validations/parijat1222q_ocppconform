@@ -127,8 +127,14 @@ class MultipleOfAndUriTest(unittest.TestCase):
         self.assertEqual(store.validate("TestRequest", {"energy": 1.5}), [])
         self.assertTrue(store.validate("TestRequest", {"energy": 1.55}))
 
+    def test_a_large_multiple_is_exact(self) -> None:
+        # Float division drifted on magnitudes like this and called a multiple a non-multiple.
+        store = self._store({"energy": {"type": "number", "multipleOf": 0.1}})
+        self.assertEqual(store.validate("TestRequest", {"energy": 100000000.0}), [])
+        self.assertEqual(store.validate("TestRequest", {"energy": 1e8}), [])
+
     def test_a_uri_with_no_scheme_is_rejected(self) -> None:
         store = self._store({"location": {"type": "string", "format": "uri"}})
         self.assertEqual(store.validate("TestRequest", {"location": "https://example.test/fw.bin"}), [])
-        for value in ("fw.bin", "/firmware/fw.bin", "example.test/fw.bin", "://x"):
+        for value in ("fw.bin", "/firmware/fw.bin", "example.test/fw.bin", "://x", "http:not a uri", "http://x\r\nHeader: y"):
             self.assertTrue(store.validate("TestRequest", {"location": value}), value)

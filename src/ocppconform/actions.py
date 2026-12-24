@@ -107,6 +107,10 @@ class ActionClient:
     async def disconnect(self) -> dict:
         return await self._call("POST", "/disconnect")
 
+    async def stuck_lock(self, connector_ids: list[int]) -> dict:
+        """Set which connector locks cannot be released; an empty list clears them."""
+        return await self._call("POST", "/stuck-lock", {"connectorIds": list(connector_ids)})
+
     async def local_generation(self, limit: float) -> dict:
         return await self._call("POST", "/local-generation", {"limit": limit})
 

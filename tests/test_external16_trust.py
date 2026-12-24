@@ -12,7 +12,7 @@ import socket
 import unittest
 
 from ocppconform.external import ActionUnavailable
-from ocppconform.runner16 import _restore_station16, register_all, run_external16
+from ocppconform.runner16 import _keys_to_restore16, _restore_station16, register_all, run_external16
 
 
 def _free_url() -> str:
@@ -83,6 +83,12 @@ class SetupPushTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(pushes), 1, pushes)
 
 
+def await_restore(station) -> list[str]:
+    import asyncio
+
+    return asyncio.run(_restore_station16(station))
+
+
 class _StubStation:
     """A driver with the state a restore reads, and a CSMS that answers as the test says."""
 
@@ -123,7 +129,7 @@ class RestoreTest(unittest.IsolatedAsyncioTestCase):
                 "SendLocalList": {"status": "Rejected"},
                 "ChangeAvailability": {"status": "Rejected"},
                 "ClearChargingProfile": {"status": "Rejected"},
-                "ClearCache": {"status": "Rejected"},
+                "ClearCache": {"status": "NotSupported"},
             }
         )
         failures = await _restore_station16(station)
@@ -145,3 +151,28 @@ class RestoreTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _Case:
+    """A case whose cp16_config sets one key away from the suite's defaults."""
+
+    id = "TC_T_01_CS"
+
+    @staticmethod
+    def cp16_config(config) -> None:
+        config.configuration["HeartbeatInterval"] = "120"
+
+
+class RestoreKeysTest(unittest.TestCase):
+    """A key the station never reported is not one the run can put back.
+
+    The sweep found this the hard way: a case asked for StopTransactionOnPowerLoss, the station
+    did not report it, and the restore loop raised KeyError on baseline[key] and ended the run.
+    """
+
+    def test_a_key_the_station_does_not_report_is_left_out(self) -> None:
+        keys = _keys_to_restore16(_Case(), {"HeartbeatInterval": "300"})
+        self.assertEqual(keys, ["HeartbeatInterval"])
+
+    def test_a_key_already_at_the_baseline_is_left_out(self) -> None:
+        self.assertEqual(_keys_to_restore16(_Case(), {"HeartbeatInterval": "120"}), [])

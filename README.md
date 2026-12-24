@@ -705,8 +705,10 @@ others, stated with what was actually done.
   one case at a time, clean and then with the fault, in a detached process.
 - **The whole documents run green in one sweep.** 2.0.1: 423 of 423 cases, 8375 of
   8375 assertions, 38.0 seconds at `--concurrency 8`. 2.1: the 570 cases that do not
-  need minutes of real charging time, all green in one sweep. 1.6: 107 of 107. The
-  same runs pass shuffled (`--shuffle 20261217`), and the seed is recorded in the
+  need minutes of real charging time, all green in one sweep. 1.6: 107 of 107 cases, once
+  the security extension's message schemas were added - before that the five
+  extension cases failed their schema checks, which is why the nightly 1.6 job
+  was red. The same runs pass shuffled (`--shuffle 20261217`), and the seed is recorded in the
   report so a randomised run can be repeated exactly.
 - **Seven 2.1 cases are too slow for one sweep here, so each was run alone.** Each
   needs between 48 and 131 seconds of real charging time and the environment this work
@@ -757,9 +759,11 @@ others, stated with what was actually done.
 - **Certificate chains are verified, signatures included, but only for the algorithms
   implemented here.** A chain is checked for structure, validity window, CA flag and
   host name, and every signature in it is verified: RSA PKCS#1 v1.5 with SHA-1,
-  SHA-256, SHA-384 or SHA-512, and ECDSA over P-256 with SHA-256. A certificate signed
-  with any other algorithm or curve is reported as unverifiable rather than accepted.
-  The fixtures in `src/ocppconform/certs` are generated test certificates.
+  SHA-256, SHA-384 or SHA-512, RSA-PSS with the hash, mask function and salt length read
+  from the certificate's own parameters, and ECDSA over P-256 with SHA-256 or P-384 with
+  SHA-384, the 384-bit arithmetic held to Project Wycheproof's 504 vectors. A certificate
+  signed with any other algorithm or curve is reported as unverifiable rather than
+  accepted. The fixtures in `src/ocppconform/certs` are generated test certificates.
 - **Physical actions are simulated.** Cable in/out, parking bay occupancy, the EV
   suspending energy transfer, a firmware install and a reboot are all driven by the
   reference station's own state machine, or by a rig through the action API.

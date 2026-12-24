@@ -1342,10 +1342,12 @@ class ReferenceChargePoint16:
     async def _on_delete_certificate(self, call: rpc.Call) -> dict[str, Any]:
         payload = call.payload or {}
         self.inbound.append({"action": call.action, "payload": payload})
-        criteria = payload.get("certificateId") or {}
+        # DeleteCertificate names the certificate by its hash data, as the security extension
+        # defines it; there is no certificateType and no certificateId in the request.
+        criteria = payload.get("certificateHashData") or {}
         return await self.delete_certificate(
             str(criteria.get("certificateType", "CentralSystemRootCertificate")),
-            str(criteria.get("certificateHashData", {}).get("issuerNameHash", "")),
+            str(criteria.get("issuerNameHash", "")),
         )
 
     async def _on_get_installed_certificate_ids(self, call: rpc.Call) -> dict[str, Any]:
@@ -1354,9 +1356,19 @@ class ReferenceChargePoint16:
         wanted = str((payload.get("certificateType") or "CentralSystemRootCertificate"))
         if wanted not in self.certificates:
             return {"status": "NotFound"}
+        # The answer lists certificate hash data, one entry per installed certificate of that
+        # type: a hash algorithm, the issuer's name and key hashes, and the serial number.
+        # certificateType is the request's field, not the answer's.
         return {
             "status": "Accepted",
-            "certificateHashData": [{"certificateType": wanted, "issuerNameHash": "configured"}],
+            "certificateHashData": [
+                {
+                    "hashAlgorithm": "SHA256",
+                    "issuerNameHash": "configured",
+                    "issuerKeyHash": "configured",
+                    "serialNumber": "01",
+                }
+            ],
         }
 
     async def _on_certificate_signed(self, call: rpc.Call) -> dict[str, Any]:

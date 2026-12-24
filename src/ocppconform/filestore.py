@@ -84,10 +84,13 @@ class FileServer:
                 return
 
             def _not_found(self) -> None:
+                # Recorded before the answer goes out: a client that has seen the 404 can rely
+                # on the record being there, which is what a case asserts on. Recorded after,
+                # the read raced the answer and CI saw an empty list on one interpreter.
+                server._record(Fetch(self.command, self.path, 404))
                 self.send_response(404)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
-                server._record(Fetch(self.command, self.path, 404))
 
             def do_GET(self) -> None:  # noqa: N802 - the name http.server calls
                 name = self.path.lstrip("/").split("/")[-1]
@@ -96,13 +99,13 @@ class FileServer:
                 if served is None:
                     self._not_found()
                     return
+                server._record(Fetch("GET", self.path, 200, len(served.content)))
                 self.send_response(200)
                 self.send_header("Content-Type", served.content_type)
                 self.send_header("Content-Length", str(len(served.content)))
                 self.send_header("ETag", f'"{served.sha256}"')
                 self.end_headers()
                 self.wfile.write(served.content)
-                server._record(Fetch("GET", self.path, 200, len(served.content)))
 
             def _receive(self) -> None:
                 name = self.path.lstrip("/").split("/")[-1]

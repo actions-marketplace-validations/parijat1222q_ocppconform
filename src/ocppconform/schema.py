@@ -59,6 +59,19 @@ def _type_matches(expected: str, value: Any) -> bool:
 _DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
 
 
+def _is_multiple(value: float, multiple: float) -> bool:
+    """Whether ``value`` is an exact multiple of ``multiple``, in decimal arithmetic."""
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        step = Decimal(str(multiple))
+        if step == 0:
+            return True
+        return Decimal(str(value)) % step == 0
+    except (InvalidOperation, ValueError):
+        return True
+
+
 def _is_uri(value: str) -> bool:
     """Whether a string is an absolute URI: a scheme, then something after the colon.
 
@@ -70,7 +83,11 @@ def _is_uri(value: str) -> bool:
         return False
     if not scheme[0].isalpha():
         return False
-    return all(character.isalnum() or character in "+-." for character in scheme)
+    if not all(character.isalnum() or character in "+-." for character in scheme):
+        return False
+    # No whitespace or control characters anywhere after the colon: a location that carries a
+    # newline is a header-injection shape, and "http:not a valid uri" is not a URI at all.
+    return not any(character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F for character in rest)
 
 
 def _is_datetime(value: str) -> bool:
@@ -170,9 +187,10 @@ def _validate(node: dict, value: Any, path: str, errors: list[str], root: dict, 
         multiple = node.get("multipleOf")
         if multiple:
             # A keyword the vendored schemas do not use today, and one a station's own schema
-            # would: without it a value like 0.15 against multipleOf 0.1 passed silently.
-            quotient = value / multiple
-            if abs(quotient - round(quotient)) > 1e-9:
+            # would: without it a value like 0.15 against multipleOf 0.1 passed silently. The
+            # division is exact decimal, not float: 1e8 with multipleOf 0.1 drifted past a fixed
+            # tolerance and a value that is a multiple came back as one that is not.
+            if not _is_multiple(value, multiple):
                 errors.append(f"{where}: {value!r} is not a multiple of {multiple!r}")
 
 

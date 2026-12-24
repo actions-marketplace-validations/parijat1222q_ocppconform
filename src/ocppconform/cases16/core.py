@@ -2405,6 +2405,14 @@ async def tc_044_1_cs(ctx: Case16Context) -> None:
     # only speak for the statuses it reports.
     location = ctx.firmware_url(b"ocppconform firmware image\n", "tc_044_1_fw.bin")
     await ctx.send("UpdateFirmware", {"location": location, "retrieveDate": _now()})
+    if ctx.files is not None and ctx.files.fetches_of("tc_044_1_fw.bin"):
+        # A station that fetched the image is held to it: the fetch has to be the whole file,
+        # not a partial read it then reported as installed. A station that reports the statuses
+        # without fetching is not asserted here - the reference station does exactly that, and
+        # the statuses are what this case is about.
+        fetch = ctx.files.fetches_of("tc_044_1_fw.bin")[0]
+        ctx.check("the image the station fetched was served whole", fetch.status == 200 and fetch.bytes_sent > 0,
+                  f"status {fetch.status}, {fetch.bytes_sent} bytes")
     await ctx.settle(0.4)
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("FirmwareStatusNotification")]
     for expected in ("Downloading", "Downloaded", "Installing", "Installed"):
@@ -2432,10 +2440,19 @@ async def tc_044_1_cs(ctx: Case16Context) -> None:
 )
 async def tc_045_1_cs(ctx: Case16Context) -> None:
     await ctx.cp.boot()
-    answer = await ctx.send("GetDiagnostics", {"location": "http://example.invalid/diag.log"})
+    # The upload goes to this run's own server when there is one, so a station that really
+    # uploads has somewhere to upload to; with no server the placeholder stands in and the case
+    # can only speak for the statuses it reports.
+    location = ctx.files.upload_url("diag.log") if ctx.files is not None else "http://example.invalid/diag.log"
+    answer = await ctx.send("GetDiagnostics", {"location": location})
     await ctx.settle(0.3)
     ctx.check("the station answers GetDiagnostics with a file name", bool(answer.get("fileName")),
               f"answer {answer}")
+    if ctx.files is not None and ctx.files.uploads_of("diag.log"):
+        # The station really uploaded: say what arrived rather than only what it reported.
+        upload = ctx.files.uploads_of("diag.log")[-1]
+        ctx.check("the station uploaded the diagnostics to the location it was given",
+                  upload.size > 0, f"{upload.size} bytes arrived")
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("DiagnosticsStatusNotification")]
     if ctx.cp.faults.on("no_diagnostics_upload"):
         statuses = []
@@ -3616,8 +3633,14 @@ async def tc_077_cs(ctx: Case16Context) -> None:
 )
 async def tc_079_cs(ctx: Case16Context) -> None:
     await ctx.cp.boot()
-    answer = await ctx.send("GetLog", {"logType": "SecurityLog", "requestId": 1})
-    await ctx.settle(0.3)
+    # GetLog names where the log goes: `log` with a remoteLocation is required by the security
+    # extension, and a request without it is incomplete, not a request a station must answer.
+    # The target is this run's own server when there is one, as the diagnostics case does.
+    location = ctx.files.upload_url("security.log") if ctx.files is not None else "http://example.invalid/security.log"
+    answer = await ctx.send(
+        "GetLog", {"logType": "SecurityLog", "requestId": 1, "log": {"remoteLocation": location}}
+    )
+    await ctx.settle(0.5)
     ctx.check("the station accepts the request and names the file", bool(answer.get("filename")),
               f"answer {answer}")
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("LogStatusNotification")]
@@ -3844,16 +3867,16 @@ async def tc_076_cs(ctx: Case16Context) -> None:
     await ctx.send("InstallCertificate", {"certificateType": "CentralSystemRootCertificate", "certificate": pem})
     deletion = await ctx.send(
         "DeleteCertificate",
-        {"certificateId": {"certificateType": "CentralSystemRootCertificate",
-                           "certificateHashData": {"issuerNameHash": "configured"}}},
+        {"certificateHashData": {"hashAlgorithm": "SHA256", "issuerNameHash": "configured",
+                                 "issuerKeyHash": "configured", "serialNumber": "01"}},
     )
     ctx.check_equal("the station accepts the deletion", deletion.get("status"), "Accepted")
     listed = await ctx.send("GetInstalledCertificateIds", {"certificateType": "CentralSystemRootCertificate"})
     ctx.check("the certificate is no longer reported", listed.get("status") == "NotFound", f"answer {listed}")
     again = await ctx.send(
         "DeleteCertificate",
-        {"certificateId": {"certificateType": "CentralSystemRootCertificate",
-                           "certificateHashData": {"issuerNameHash": "configured"}}},
+        {"certificateHashData": {"hashAlgorithm": "SHA256", "issuerNameHash": "configured",
+                                 "issuerKeyHash": "configured", "serialNumber": "01"}},
     )
     ctx.check_equal("deleting it again answers NotFound", again.get("status"), "NotFound")
 

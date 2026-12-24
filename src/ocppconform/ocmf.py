@@ -232,6 +232,11 @@ def verify(text: str, public_key_der: bytes) -> OcmfCheck:
         ok, why = x509.ecdsa_verify_on(
             curve_oid, point, record.payload_bytes, signature, hash_name, strict_der=False
         )
+        # A payload that will not parse does not make the signature fail: the signature covers
+        # the bytes, and the OCMF conformance suite's own deviation cases (a control character
+        # inside a string) carry exactly that shape and are expected to verify. What the caller
+        # needs is the fact that the fields could not be read, and OcmfRecord.payload_error says
+        # so; failing the signature here would fail the suite's own vectors.
         return OcmfCheck(ok, "" if ok else (why or "the signature does not verify"), record)
     except OcmfError as exc:
         return OcmfCheck(False, str(exc))

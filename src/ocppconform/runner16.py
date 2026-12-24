@@ -246,11 +246,7 @@ async def run_external16(
             # put back afterwards. They are pushed once, by refresh_configuration below, which
             # names the station's answer when it refuses one; pushing them here as well sent
             # every key over the wire twice.
-            pushed = [
-                key
-                for key, value in _case_configuration16(case).items()
-                if baseline.get(key) != value
-            ]
+            pushed = _keys_to_restore16(case, baseline)
             try:
                 await cp.refresh_configuration()
             except ActionUnavailable as exc:
@@ -346,6 +342,20 @@ async def _read_configuration16(csms) -> dict[str, str]:
     return held
 
 
+def _keys_to_restore16(case, baseline: dict[str, str]) -> list[str]:
+    """The keys a case changes that this run can put back afterwards.
+
+    A key the station does not report is one the case never set - refresh_configuration skips
+    it and notes it - so there is no baseline value to restore and nothing to restore it to.
+    Including it raised KeyError in the restore loop and ended the sweep mid-run.
+    """
+    return [
+        key
+        for key, value in _case_configuration16(case).items()
+        if key in baseline and baseline.get(key) != value
+    ]
+
+
 def _case_configuration16(case) -> dict[str, str]:
     """What a case's cp16_config changes from the suite's own defaults."""
     if not getattr(case, "cp16_config", None):
@@ -387,12 +397,21 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
         # Every connector is put back, not just the first: a two-connector station left with a
         # cable in connector 2 handed the next case a station that was not the one it wanted.
         for connector_id in sorted({cid for cid in plugged if cid}):
-            await cp.unplug(connector_id)
+            try:
+                await cp.unplug(connector_id)
+            except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
+                failures.append(
+                    f"could not unplug connector {connector_id}: {type(exc).__name__}: {exc}"
+                )
     except ActionUnavailable:
         pass  # no rig: nothing was plugged in by this run either
     except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
-        failures.append(f"could not unplug connector 1: {type(exc).__name__}: {exc}")
+        failures.append(f"could not read the station's connectors: {type(exc).__name__}: {exc}")
     for transaction_id in list(cp.transactions):
+        # Counted before the request goes out: a station can send StopTransaction before its
+        # RemoteStopTransactionResponse reaches us, and counting afterwards made that stop
+        # invisible, so the wait below timed out on a station that had already stopped.
+        seen = len(cp.csms.calls_of("StopTransaction"))
         try:
             answer = await cp.csms.request("RemoteStopTransaction", {"transactionId": int(transaction_id)})
         except Exception as exc:  # noqa: BLE001 - a restore must never fail the run
@@ -408,7 +427,6 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
             else:
                 # Accepted says the station took the request, not that the transaction ended:
                 # the stop is done when the station sends StopTransaction.
-                seen = len(cp.csms.calls_of("StopTransaction"))
                 try:
                     await cp.csms.wait_for_calls("StopTransaction", count=seen + 1, timeout=10.0)
                 except TimeoutError:
@@ -482,7 +500,10 @@ async def _restore_station16(cp: ExternalChargePoint16) -> list[str]:
         failures.append(f"could not clear the authorization cache: {type(exc).__name__}: {exc}")
     else:
         status = (answer or {}).get("status")
-        if status != "Accepted":
+        # 1.6 defines ClearCache.conf as Accepted or Rejected, and a station with no
+        # authorization cache answers Rejected. Treating that as a restore failure marked a
+        # conformant station untrusted on every case of a run.
+        if status not in ("Accepted", "Rejected"):
             failures.append(
                 f"could not clear the authorization cache: the station answered {status!r}"
             )

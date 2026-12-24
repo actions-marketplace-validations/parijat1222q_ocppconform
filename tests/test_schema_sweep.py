@@ -142,6 +142,47 @@ class WiringTest(unittest.TestCase):
             Case(id="X", title="t", part6="p", purpose="p", run=None, skips_payload_check=True).skips_payload_check
         )
 
+    def test_the_runner_really_skips_the_sweep_for_a_case_that_asks_it_to(self) -> None:
+        """The opt-out is a gate in the runner, not a flag a reader has to trust.
+
+        ``skips_payload_check`` exists for a case whose subject is a malformed message. No
+        2.0.1 case sets it today, so the gate was untested: a case that set it and was swept
+        anyway would fail on the very payload it is testing, and a case that set it because
+        its payloads are deliberately odd would be reported as a station defect.
+        """
+        drifted = [_frame("BootNotification", dict(BOOT_OK, reason="NotAReason"))]
+        opt_out = Case(id="X", title="t", part6="p", purpose="p", run=None, skips_payload_check=True)
+        swept = Case(id="X", title="t", part6="p", purpose="p", run=None)
+
+        skipped = _context(drifted)
+        SuiteRunner()._check_payloads(opt_out, skipped)
+        self.assertEqual(skipped.checks, [], "a case that opts out must not be swept")
+
+        checked = _context(drifted)
+        SuiteRunner()._check_payloads(swept, checked)
+        self.assertEqual(len(checked.checks), 1, checked.checks)
+        self.assertFalse(checked.checks[0].ok)
+        self.assertIn("reason", checked.checks[0].detail)
+
+    def test_a_drifted_payload_fails_the_case_the_runner_ran(self) -> None:
+        """The failure the sweep exists for, through the gate the runner uses.
+
+        A case body that does everything right still fails when one field of one message it
+        carried is not what the document allows: the case's own checks are not the whole
+        verdict any more.
+        """
+        case = Case(id="TC_T_DRIFT_CS", title="t", part6="p", purpose="p", run=None)
+        ctx = _context([
+            _frame("BootNotification", BOOT_OK),
+            _frame("TransactionEvent", {"eventType": "Started", "timestamp": "not-a-date"}, index=1, unique_id="id1"),
+        ])
+        ctx.checks.append(Check(name="the case's own behaviour check", ok=True))
+        SuiteRunner()._check_payloads(case, ctx)
+        schema_checks = [check for check in ctx.checks if "matches the 2.0.1 schema" in check.name]
+        self.assertTrue(schema_checks, ctx.checks)
+        self.assertTrue([check for check in schema_checks if not check.ok], schema_checks)
+        self.assertEqual(ctx.suite_errors, [])
+
 
 class SweepInARealRunTest(unittest.TestCase):
     """One case, run the way a user runs it: the sweep is in the report it writes."""
