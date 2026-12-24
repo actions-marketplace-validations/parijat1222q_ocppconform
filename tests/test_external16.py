@@ -102,6 +102,10 @@ class _RecordingRig:
         self.calls.append(("suspend_charging", evse_id, connector_id))
         return {"done": True}
 
+    async def stuck_lock(self, connector_ids) -> dict:
+        self.calls.append(("stuck_lock", tuple(connector_ids)))
+        return {"stuck": list(connector_ids)}
+
 
 class _RefusingRig:
     """A rig that plugs the cable in and refuses every tag."""
@@ -163,6 +167,11 @@ class External16RigTest(unittest.IsolatedAsyncioTestCase):
         answer = await driver.begin_session(1)
         self.assertEqual(answer, {}, "a refused tag has no transaction to report")
         self.assertEqual(rig.calls, ["plug_in", "present_token"])
+
+    async def test_a_lock_failure_is_set_on_the_rig_and_the_fault_is_waited_for(self) -> None:
+        with self.assertRaises(ActionUnavailable):
+            await self.driver.lock_failure(1)
+        self.assertEqual(self.rig.calls, [("stuck_lock", (1,))], "the lock is a unit condition, set on the rig")
 
     async def test_a_connector_already_in_the_state_answers_without_a_rig_call(self) -> None:
         await self.station.boot()

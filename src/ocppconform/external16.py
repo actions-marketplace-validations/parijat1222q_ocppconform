@@ -358,6 +358,26 @@ class ExternalChargePoint16:
             "StopTransaction", lambda call: True, what="the StopTransaction for a remote stop", since=seen
         )
 
+    async def lock_failure(self, connector_id: int = 1) -> None:
+        """Make the connector's lock physically fail, and wait for the station to say so.
+
+        The lock is a unit condition, so it is set on the rig; the station then tries to lock
+        the connector it is about to use and reports Faulted with ConnectorLockFailure, which
+        is the state the case reads.
+        """
+        await self._flush_configuration()
+        await self.wait_until_online()
+        rig = self._rig("a connector lock that cannot be released")
+        seen = len(self.sent("StatusNotification"))
+        await rig.stuck_lock([int(connector_id)])
+        await self._wait_for(
+            "StatusNotification",
+            lambda call: int(call.get("connectorId") or 0) == int(connector_id)
+            and str(call.get("status") or "") == "Faulted",
+            what=f"connector {connector_id} to report Faulted when its lock fails",
+            since=seen,
+        )
+
     async def reset_connector(self, evse_id: int, connector_id: int) -> None:
         await self._flush_configuration()
         rig = self._rig("resetting a connector between cases")
