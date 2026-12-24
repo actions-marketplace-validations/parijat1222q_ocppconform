@@ -74,6 +74,20 @@ class External16DriverTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.driver.faults.on("any_fault_at_all"))
 
 
+class _StubCSMS:
+    """A CSMS that has already seen a boot and knows whether its link is up."""
+
+    def __init__(self) -> None:
+        self.connected = asyncio.Event()
+        self.calls = [{"action": "BootNotification", "payload": {"status": "Accepted"}}]
+
+    async def wait_for_calls(self, action, count=1, timeout=5.0):
+        if len(self.calls) >= count:
+            return self.calls[:count]
+        await asyncio.sleep(timeout)
+        raise TimeoutError(f"no {action}")
+
+
 class _RecordingRig:
     """A rig that records what it was asked for and causes nothing on the wire."""
 
@@ -129,6 +143,33 @@ class External16RigTest(unittest.IsolatedAsyncioTestCase):
         answer = await self.driver.status_notification(1, "Available")
         self.assertEqual(answer.get("status"), "Available")
         self.assertEqual(self.rig.calls, [], "a state the connector is already in needs no action")
+
+
+class External16ReconnectTest(unittest.IsolatedAsyncioTestCase):
+    """A reconnect waits for the station to be back, not for a boot that already happened."""
+
+    async def test_reconnect_waits_for_the_station_to_come_back(self) -> None:
+        stub = _StubCSMS()
+        driver = ExternalChargePoint16(ChargePoint16Config(), stub)
+        # The boot this run already saw is on the record; the link is down.
+        stub.connected.clear()
+        waiting = asyncio.create_task(driver.reconnect())
+        await asyncio.sleep(0.3)
+        self.assertFalse(
+            waiting.done(),
+            "reconnect() returned while the station was still gone: it waited for a boot the "
+            "run had already seen",
+        )
+        stub.connected.set()
+        await asyncio.wait_for(waiting, timeout=3.0)
+
+    async def test_a_reconnect_that_never_comes_back_says_so(self) -> None:
+        stub = _StubCSMS()
+        driver = ExternalChargePoint16(ChargePoint16Config(), stub)
+        stub.connected.clear()
+        with self.assertRaises(ActionUnavailable) as caught:
+            await driver.wait_for_connection(timeout=0.5)
+        self.assertIn("did not reconnect", str(caught.exception))
 
 
 class External16RunTest(unittest.IsolatedAsyncioTestCase):

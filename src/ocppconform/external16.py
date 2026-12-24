@@ -546,9 +546,32 @@ class ExternalChargePoint16:
             await asyncio.sleep(0.05)
 
     async def wait_for_connection(self, timeout: float = 60.0) -> None:
+        """Wait for the station to be on the wire again.
+
+        The station's first BootNotification is on this run from the start, so waiting for
+        one of them returned at once and a case carried on against a station that was still
+        offline. What a reconnect means is a live link, and the CSMS knows when it has one:
+        it clears its event when the socket goes and sets it when a station dials back in.
+        """
         if self.csms is None:
             raise ActionUnavailable("this run has no CSMS to wait on")
-        await self.csms.wait_for_calls("BootNotification", count=1, timeout=timeout)
+        connected = getattr(self.csms, "connected", None)
+        if connected is None:
+            # A CSMS that does not report its link: the best it can say is that a boot
+            # arrived, which is what this used to wait for.
+            await self.csms.wait_for_calls("BootNotification", count=1, timeout=timeout)
+            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        # The drop reaches the CSMS on its own read loop, so give it a moment to notice
+        # before deciding the link never went away at all.
+        notice = loop.time() + min(2.0, timeout)
+        while connected.is_set() and loop.time() < notice:
+            await asyncio.sleep(0.02)
+        while not connected.is_set():
+            if loop.time() >= deadline:
+                raise ActionUnavailable(f"the station did not reconnect within {timeout:g}s")
+            await asyncio.sleep(0.02)
 
     async def boot(self) -> dict[str, Any]:
         """The station boots itself; a case gets the boot it sent, in order.
