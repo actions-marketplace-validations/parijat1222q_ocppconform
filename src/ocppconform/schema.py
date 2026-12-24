@@ -59,6 +59,20 @@ def _type_matches(expected: str, value: Any) -> bool:
 _DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
 
 
+def _is_uri(value: str) -> bool:
+    """Whether a string is an absolute URI: a scheme, then something after the colon.
+
+    RFC 3986's full grammar is not the point here; a station that sends a bare path or a
+    placeholder with no scheme is, and that is what this refuses.
+    """
+    scheme, _, rest = value.partition(":")
+    if not rest or not scheme:
+        return False
+    if not scheme[0].isalpha():
+        return False
+    return all(character.isalnum() or character in "+-." for character in scheme)
+
+
 def _is_datetime(value: str) -> bool:
     if not _DATETIME.match(value):
         return False
@@ -142,6 +156,8 @@ def _validate(node: dict, value: Any, path: str, errors: list[str], root: dict, 
     if isinstance(value, str):
         if node.get("format") == "date-time" and not _is_datetime(value):
             errors.append(f"{where}: {value!r} is not an RFC 3339 date-time")
+        if node.get("format") == "uri" and not _is_uri(value):
+            errors.append(f"{where}: {value!r} is not an absolute URI")
         if "maxLength" in node and len(value) > node["maxLength"]:
             errors.append(f"{where}: longer than {node['maxLength']} characters")
         if "minLength" in node and len(value) < node["minLength"]:
@@ -151,6 +167,13 @@ def _validate(node: dict, value: Any, path: str, errors: list[str], root: dict, 
             errors.append(f"{where}: below minimum {node['minimum']}")
         if "maximum" in node and value > node["maximum"]:
             errors.append(f"{where}: above maximum {node['maximum']}")
+        multiple = node.get("multipleOf")
+        if multiple:
+            # A keyword the vendored schemas do not use today, and one a station's own schema
+            # would: without it a value like 0.15 against multipleOf 0.1 passed silently.
+            quotient = value / multiple
+            if abs(quotient - round(quotient)) > 1e-9:
+                errors.append(f"{where}: {value!r} is not a multiple of {multiple!r}")
 
 
 class SchemaStore:

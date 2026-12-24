@@ -41,6 +41,21 @@ class Case16Context:
     started: float = field(default_factory=time.perf_counter)
     #: The 1.6J message schemas every payload in this case is checked against.
     schemas: SchemaStore = field(default_factory=lambda: SchemaStore(SCHEMA16_DIR))
+    #: The suite's own HTTP server, so a case can hand the station a firmware location it can
+    #: actually fetch and an upload URL that goes somewhere. None means no server was started
+    #: (a case driven directly by a test), and a case then falls back to a URL nobody serves.
+    files: Any = None
+
+    def firmware_url(self, image: bytes, name: str = "fw.bin") -> str:
+        """The location a firmware case hands the station, served by this run's own server.
+
+        Without a server the URL still has to be one a station can parse, so the old
+        example.invalid placeholder is returned: a case then tests the statuses a station
+        reports, and cannot claim anything about a fetch it could not serve.
+        """
+        if self.files is None:
+            return "http://example.invalid/fw.bin"
+        return self.files.add(name, image, content_type="application/octet-stream")
 
     # ---------------------------------------------------------------- checks
     def check(self, name: str, ok: bool, detail: str = "") -> bool:

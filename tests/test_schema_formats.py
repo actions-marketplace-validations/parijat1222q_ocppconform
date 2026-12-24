@@ -107,3 +107,28 @@ class CombinatorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MultipleOfAndUriTest(unittest.TestCase):
+    """Two keywords the vendored documents do not use, and a station's own schema would.
+
+    The validator ignored both, so a payload with a value that is not a multiple of the step
+    the schema names, or a URI with no scheme, passed as if it were well formed.
+    """
+
+    def _store(self, node: dict) -> SchemaStore:
+        directory = Path(tempfile.mkdtemp())
+        schema = {"$schema": "http://json-schema.org/draft-07/schema#", "type": "object", "properties": node}
+        (directory / "TestRequest.json").write_text(json.dumps(schema), encoding="utf-8")
+        return SchemaStore(directory)
+
+    def test_a_value_that_is_not_a_multiple_is_rejected(self) -> None:
+        store = self._store({"energy": {"type": "number", "multipleOf": 0.1}})
+        self.assertEqual(store.validate("TestRequest", {"energy": 1.5}), [])
+        self.assertTrue(store.validate("TestRequest", {"energy": 1.55}))
+
+    def test_a_uri_with_no_scheme_is_rejected(self) -> None:
+        store = self._store({"location": {"type": "string", "format": "uri"}})
+        self.assertEqual(store.validate("TestRequest", {"location": "https://example.test/fw.bin"}), [])
+        for value in ("fw.bin", "/firmware/fw.bin", "example.test/fw.bin", "://x"):
+            self.assertTrue(store.validate("TestRequest", {"location": value}), value)

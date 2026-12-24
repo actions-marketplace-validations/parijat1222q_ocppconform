@@ -35,14 +35,21 @@ DEFAULT_ALGORITHM = "ECDSA-secp256r1-SHA256"
 #: unverified with the reason.
 SUPPORTED_ALGORITHMS: dict[str, tuple[str, str]] = {
     "ECDSA-secp256r1-SHA256": (x509.OID_EC_P256, "sha256"),
-    "ECDSA-secp384r1-SHA256": (x509.OID_EC_P384, "sha256"),
     "ECDSA-secp256k1-SHA256": (x509.OID_EC_SECP256K1, "sha256"),
+    # A 384-bit curve is named with the hash the record carries. Both spellings are here
+    # because both are in the conformance vectors: the SHA256 one is what the vendored
+    # vectors for these curves say, and the SHA384 one is the pairing the format defines.
+    # Reading only the first left every SHA384 record unverified for a name this table
+    # did not know.
+    "ECDSA-secp384r1-SHA256": (x509.OID_EC_P384, "sha256"),
+    "ECDSA-secp384r1-SHA384": (x509.OID_EC_P384, "sha384"),
     # The spellings OCMF's own suite uses for the brainpool curves. The `brainpoolP256r1`
     # spelling, with the P, is marked there as an algorithm-identifier deviation whose verdict
     # the suite leaves open, so it is deliberately absent: accepting it would pass a case the
     # suite deliberately leaves open, which is a forced pass. Do not add it here.
     "ECDSA-brainpool256r1-SHA256": (x509.OID_EC_BRAINPOOL_P256R1, "sha256"),
     "ECDSA-brainpool384r1-SHA256": (x509.OID_EC_BRAINPOOL_P384R1, "sha256"),
+    "ECDSA-brainpool384r1-SHA384": (x509.OID_EC_BRAINPOOL_P384R1, "sha384"),
 }
 
 
@@ -62,6 +69,11 @@ class OcmfRecord:
     signature: dict
     payload_bytes: bytes
     readings: int
+    #: Why the payload section could not be read as JSON, when it could not. The record is
+    #: still returned - the signature covers the bytes and a deviation record can be signed
+    #: correctly - but a reader is told the fields are missing rather than shown an empty
+    #: payload that looks like a record with nothing in it.
+    payload_error: str | None = None
 
     @property
     def serial(self) -> str:
@@ -124,11 +136,14 @@ def parse(text: str) -> OcmfRecord:
     # The payload is read when it can be read, and the signature is still checked when it
     # cannot: the signature covers the bytes, and a record the suite marks as carrying a
     # deviation (an invalid escape, a control character) can still be signed correctly.
+    payload_error: str | None = None
     try:
         payload = json.loads(payload_text)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
         payload = {}
+        payload_error = f"the payload section is not JSON: {exc}"
     if not isinstance(payload, dict):
+        payload_error = payload_error or "the payload section is not a JSON object"
         payload = {}
     readings = payload.get("RD")
     count = len(readings) if isinstance(readings, list) else 0
@@ -138,6 +153,7 @@ def parse(text: str) -> OcmfRecord:
         signature=signature,
         payload_bytes=payload_text.encode("utf-8"),
         readings=count,
+        payload_error=payload_error,
     )
 
 
@@ -145,16 +161,20 @@ def _as_der(signature: bytes) -> bytes:
     """A DER ECDSA signature, converting a raw R||S pair when that is what arrived."""
     if signature and signature[0] == 0x30:
         return signature
-    if len(signature) == 64:
-        # OCMF's SM names DER, but a signature that is the two 32-byte integers is a
+    if len(signature) in (64, 96):
+        # OCMF's SM names DER, but a signature that is the two curve-sized integers is a
         # deviation a real meter can send (the suite carries one), and it verifies the same.
+        # Two sizes, because a P-384 record carries 48-byte integers: converting only the
+        # 32-byte pair read every P-384 signature as DER and failed a signature that held.
+        half = len(signature) // 2
+
         def integer(chunk: bytes) -> bytes:
             value = chunk.lstrip(b"\x00") or b"\x00"
             if value[0] & 0x80:
                 value = b"\x00" + value
             return b"\x02" + bytes([len(value)]) + value
 
-        body = integer(signature[:32]) + integer(signature[32:])
+        body = integer(signature[:half]) + integer(signature[half:])
         return b"\x30" + bytes([len(body)]) + body
     return signature
 

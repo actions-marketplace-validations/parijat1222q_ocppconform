@@ -9,6 +9,7 @@ from typing import Any
 from .case import Case
 from .runner import CaseResult
 from .case16 import Case16Context, Case16Failed, CASES16
+from .filestore import FileServer
 from . import tls
 from .cp16 import ChargePoint16Config, ReferenceChargePoint16
 from .csms16 import Csms16Config, MockCSMS16
@@ -39,7 +40,10 @@ async def run_case16(case: Case, *, case_timeout: float = 60.0, faults: Faults |
     csms = MockCSMS16(csms_config, tls_options=tls_options)
     cp = ReferenceChargePoint16(cp_config, faults=faults)
     started = time.perf_counter()
-    ctx = Case16Context(cp=cp, csms=csms, case=case)
+    # The suite serves the files its own cases name: a firmware location the station can
+    # really fetch, on loopback, for as long as this case runs.
+    files = FileServer().start()
+    ctx = Case16Context(cp=cp, csms=csms, case=case, files=files)
     status = "pass"
     error: str | None = None
     try:
@@ -72,6 +76,7 @@ async def run_case16(case: Case, *, case_timeout: float = 60.0, faults: Faults |
             await cp.close()
         finally:
             await csms.stop()
+            files.stop()
     duration = time.perf_counter() - started
     if status == "pass" and any(not check.ok for check in ctx.checks):
         status = "fail"
@@ -168,6 +173,9 @@ async def run_external16(
     results: list[CaseResult] = []
     restore_failures: list[str] = []
     station_lost = False
+    # One server for the whole sweep: a station that fetches the image for one case is the
+    # same station for the next, and the record of what it fetched is on this run.
+    files16 = FileServer().start()
     await csms.start()
     try:
         # The station dials in on its own schedule; the run waits rather than telling it to.
@@ -252,7 +260,7 @@ async def run_external16(
                 # cannot be set up, so it is reported as not run, with the reason, and the
                 # sweep carries on to see whether the station comes back.
                 setup_error = f"the station did not answer the setup for this case: {type(exc).__name__}: {exc}" 
-            ctx = Case16Context(cp=cp, csms=csms, case=case)
+            ctx = Case16Context(cp=cp, csms=csms, case=case, files=files16)
             status = "pass"
             error: str | None = None
             case_started = time.perf_counter()
@@ -305,6 +313,7 @@ async def run_external16(
                         )
     finally:
         await csms.stop()
+        files16.stop()
     return SuiteResult(
         cases=results,
         started_at=started_at,
