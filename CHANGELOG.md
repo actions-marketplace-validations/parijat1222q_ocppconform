@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.4.0 - 24 December 2026
+
+### 1.6 external mode
+
+A 1.6 run can be pointed at a station that dials in. The driver answers each case from what a
+CSMS can see: the rig for physical actions, the connection's own record for what the station
+said, and CSMS messages for configuration and certificates. Anything that needs the station's
+internal state is a named skip, never a pass.
+
+- A sweep of all 107 1.6 cases against the independent station in this repository reports 58
+  pass, 0 fail, 49 skip and 0 error, sequentially, six cases per process.
+- The 1.6 slow job is green on Python 3.10, 3.11, 3.12 and 3.13.
+- A station that reconnects keeps what it queued while the link was down, and the rig follows
+  the new connection, so a case after a reset reads the station that is there.
+- A case is told what a station that dials in cannot be asked, rather than being run against
+  defaults it did not ask for.
+
+### The 1.6 security extension
+
+- The five extension cases run end to end: the station installs, reports and deletes root
+  certificates, takes a signed chain as its station certificate, and uploads its log with the
+  Idle, Uploading and Uploaded sequence.
+- The twelve message schemas the extension needs are carried in `schemas16/` and are not
+  vendored from OCA; `NOTICE.md` says so.
+- `GetLog.req` now carries `log.remoteLocation`, which the extension requires and which the
+  case was not sending.
+- A rig action makes a connector's lock stuck, so the unlock-failure case can run against a
+  station that really fails to unlock rather than one that is asked to pretend.
+
+### A run that broke something says so
+
+- A run that lost the station, or could not put the station back the way it found it, exits
+  non-zero instead of reporting a clean pass.
+- A sweep stops when the station never dialled in, rather than turning one fact into a hundred
+  setup failures, and names what the restore could not undo.
+- The keys a run puts back are the ones the station reported and the case changed.
+
+### A filestore for firmware and uploads
+
+- The suite runs a local HTTP server for the files a case hands a station, so a firmware update
+  or a diagnostics upload goes somewhere real.
+- A request is recorded before it is answered, which closes a race on a fast station.
+
+### Schema and protocol fixes
+
+- A schema check validates `multipleOf` and `format: uri`.
+- Two payloads the 1.6 extension cases were sending were wrong: a certificate hash data object
+  sent as a certificate id, and a request without the field the document requires.
+- A 2.1 one-way message goes on the wire as a SEND.
+- A WebSocket close code the standard forbids is a protocol error.
+- An OCMF record whose P-384 signature is the raw pair of 48-byte integers verifies.
+
+### Release
+
+- The release workflow asks the publish workflow to run with the job's own token, so a
+  published release reaches PyPI without a hand-run dispatch. A test pins it.
+
+### Limits that are still real
+
+- **1.6 external mode has not been run against a station in a lab.** The numbers above are
+  against the independent station in this repository, which dials in over a real socket. That
+  is a socket test, not an interoperability test.
+- Signed meter values are verified as OCMF records with the limits the README states: key
+  binding and pagination are not checked.
+- Certificate chains are verified for the algorithms implemented here, as the README lists
+  them.
+
 ## 1.3.0 - 23 December 2026
 
 ### Part 6 Edition 4, and an edition selector

@@ -45,7 +45,7 @@ Run against a real station, with a rig that can answer the physical actions:
 ocppconform run --external ws://0.0.0.0:9000/CP001 --wait 60 --actions http://127.0.0.1:9100
 ```
 
-The wheel for this release is `ocppconform-1.3.0-py3-none-any.whl` on the
+The wheel for this release is `ocppconform-1.4.0-py3-none-any.whl` on the
 [releases page](https://github.com/parijat1222q/ocppconform/releases), if you would
 rather install a fixed file.
 
