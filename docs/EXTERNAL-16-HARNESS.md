@@ -120,7 +120,8 @@ Two properties of this table are worth stating rather than leaving to a reader:
 - **A long run is no longer known to lose the station.** One run of 54 cases in a single
   process lost the station at case 15 at the head this bullet was written at, before the
   reconnect path was fixed; a 54-case single process at the head this table is taken at ran all
-  54 cases in 94 s with the station up throughout, and so did the other 53 in a second process.
+  54 cases in 94 s, measured locally rather than in CI, with the station up throughout, and so
+  did the other 53 in a second process.
   The batches stay at six because a batch that dies takes six cases with it, not because a long
   run is known to lose the station.
 
