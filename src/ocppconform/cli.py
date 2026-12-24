@@ -722,7 +722,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
     suppressed = args.fail_on == "none" and verdict != "green" and not untrusted
     print("")
     gate_note = ""
-    if args.fail_on_mandatory_red and red and not mandatory_red:
+    if args.fail_on_mandatory_red and red and not mandatory_red and not untrusted:
         gate_note = (
             f" (fail-on-mandatory-red: {red} conditional case(s) red, which this gate does not "
             "fail on)"

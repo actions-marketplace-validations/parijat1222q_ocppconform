@@ -2405,15 +2405,22 @@ async def tc_044_1_cs(ctx: Case16Context) -> None:
     # only speak for the statuses it reports.
     location = ctx.firmware_url(b"ocppconform firmware image\n", "tc_044_1_fw.bin")
     await ctx.send("UpdateFirmware", {"location": location, "retrieveDate": _now()})
-    if ctx.files is not None and ctx.files.fetches_of("tc_044_1_fw.bin"):
-        # A station that fetched the image is held to it: the fetch has to be the whole file,
-        # not a partial read it then reported as installed. A station that reports the statuses
-        # without fetching is not asserted here - the reference station does exactly that, and
-        # the statuses are what this case is about.
-        fetch = ctx.files.fetches_of("tc_044_1_fw.bin")[0]
-        ctx.check("the image the station fetched was served whole", fetch.status == 200 and fetch.bytes_sent > 0,
-                  f"status {fetch.status}, {fetch.bytes_sent} bytes")
+    # The fetch is read after the settle window, not before it: a station fetches the image
+    # while it is reporting, and a check taken too early sees nothing and passes.
     await ctx.settle(0.4)
+    fetched = ctx.files.fetches_of("tc_044_1_fw.bin") if ctx.files is not None else []
+    if fetched or (ctx.files is not None and getattr(ctx.cp, "external", False)):
+        # A station that fetched the image is held to it: the fetch has to be the whole file,
+        # not a partial read it then reported as installed. The reference station reports the
+        # statuses without fetching, so for it this stays optional; a station that dials in
+        # has no such excuse, and reporting Installed without moving a byte is exactly what
+        # this case is for.
+        fetch = fetched[0] if fetched else None
+        ctx.check(
+            "the image the station fetched was served whole",
+            fetch is not None and fetch.status == 200 and fetch.bytes_sent > 0,
+            f"status {fetch.status}, {fetch.bytes_sent} bytes" if fetch is not None else "the station never fetched the image",
+        )
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("FirmwareStatusNotification")]
     for expected in ("Downloading", "Downloaded", "Installing", "Installed"):
         ctx.check(f"the station reports {expected}", expected in statuses, f"statuses {statuses}")
@@ -2448,11 +2455,15 @@ async def tc_045_1_cs(ctx: Case16Context) -> None:
     await ctx.settle(0.3)
     ctx.check("the station answers GetDiagnostics with a file name", bool(answer.get("fileName")),
               f"answer {answer}")
-    if ctx.files is not None and ctx.files.uploads_of("diag.log"):
+    uploaded = ctx.files.uploads_of("diag.log") if ctx.files is not None else []
+    if uploaded or (ctx.files is not None and getattr(ctx.cp, "external", False)):
         # The station really uploaded: say what arrived rather than only what it reported.
-        upload = ctx.files.uploads_of("diag.log")[-1]
+        # Optional for the reference station, which reports the statuses without uploading; a
+        # station that dials in has to move the bytes it says it moved.
+        upload = uploaded[-1] if uploaded else None
         ctx.check("the station uploaded the diagnostics to the location it was given",
-                  upload.size > 0, f"{upload.size} bytes arrived")
+                  upload is not None and upload.size > 0,
+                  f"{upload.size} bytes arrived" if upload is not None else "the station never uploaded the file")
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("DiagnosticsStatusNotification")]
     if ctx.cp.faults.on("no_diagnostics_upload"):
         statuses = []
@@ -3643,6 +3654,14 @@ async def tc_079_cs(ctx: Case16Context) -> None:
     await ctx.settle(0.5)
     ctx.check("the station accepts the request and names the file", bool(answer.get("filename")),
               f"answer {answer}")
+    uploaded = ctx.files.uploads_of("security.log") if ctx.files is not None else []
+    if uploaded or (ctx.files is not None and getattr(ctx.cp, "external", False)):
+        # The log the station says it uploaded has to arrive: a station that dials in and
+        # reports Uploaded without moving a byte is the thing this case exists to catch.
+        upload = uploaded[-1] if uploaded else None
+        ctx.check("the station uploaded the security log to the location it was given",
+                  upload is not None and upload.size > 0,
+                  f"{upload.size} bytes arrived" if upload is not None else "the station never uploaded the log")
     statuses = [call["payload"].get("status") for call in ctx.cp_calls("LogStatusNotification")]
     ctx.check("the station reports Idle", "Idle" in statuses, f"statuses {statuses}")
     ctx.check("the station reports Uploading", "Uploading" in statuses, f"statuses {statuses}")
