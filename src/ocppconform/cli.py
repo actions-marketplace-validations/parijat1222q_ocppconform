@@ -338,18 +338,20 @@ def _note_files_host(host: str) -> None:
     )
 
 
-def _refuse_files_host_where_it_does_nothing(args: argparse.Namespace, protocol: str) -> int | None:
-    """A flag that is accepted and then ignored is worse than one that is refused.
+def _refuse_files_host_where_it_does_nothing(host: str | None, protocol: str) -> int | None:
+    """A setting that is accepted and then ignored is worse than one that is refused.
 
     Only the 1.6 cases serve files: the firmware image a station fetches and the log it
-    uploads. The 2.0.1 and 2.1 runs start no file server, so --files-host there would do
-    nothing at all.
+    uploads. The 2.0.1 and 2.1 runs start no file server, so a file-server address there would
+    do nothing at all. The address is read after the configuration file is merged, so the same
+    rule holds whether it came from the flag or from run.files_host.
     """
-    if not getattr(args, "files_host", None) or protocol == "1.6":
+    if not host or host in ("127.0.0.1", "localhost", "::1") or protocol == "1.6":
         return None
     print(
-        f"error: --files-host only applies to the 1.6 cases, and this run is {protocol}: the "
-        "2.0.1 and 2.1 runs serve no files for a station to fetch or upload. Nothing was run.",
+        f"error: the file server address ({host}) only applies to the 1.6 cases, and this run "
+        f"is {protocol}: the 2.0.1 and 2.1 runs serve no files for a station to fetch or "
+        "upload. Nothing was run.",
         file=sys.stderr,
     )
     return 2
@@ -357,9 +359,6 @@ def _refuse_files_host_where_it_does_nothing(args: argparse.Namespace, protocol:
 
 async def _cmd_run(args: argparse.Namespace) -> int:
     protocol = getattr(args, "protocol", "2.0.1")
-    refused = _refuse_files_host_where_it_does_nothing(args, protocol)
-    if refused is not None:
-        return refused
     faults = build(args.fault)
     cfg = config_mod.set_active(
         config_mod.load(
@@ -378,6 +377,9 @@ async def _cmd_run(args: argparse.Namespace) -> int:
         )
     )
     files_host = cfg.get("run", "files_host") or "127.0.0.1"
+    refused = _refuse_files_host_where_it_does_nothing(files_host, protocol)
+    if refused is not None:
+        return refused
     _note_files_host(files_host)
     edition = cfg.get("run", "part6_edition")
     if edition not in coverage_mod.EDITIONS:
@@ -546,9 +548,6 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         )
     )
     protocol = getattr(args, "protocol", "2.0.1")
-    refused = _refuse_files_host_where_it_does_nothing(args, protocol)
-    if refused is not None:
-        return refused
     edition = cfg.get("run", "part6_edition")
     if edition not in coverage_mod.EDITIONS:
         print(
@@ -587,6 +586,9 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
             print(f"no cases in block(s) {', '.join(sorted(wanted))}")
             return 2
     print(config_mod.header(cfg))
+    refused = _refuse_files_host_where_it_does_nothing(cfg.get("run", "files_host"), protocol)
+    if refused is not None:
+        return refused
     if protocol == "1.6":
         cases16 = selected
         files_host = cfg.get("run", "files_host") or "127.0.0.1"

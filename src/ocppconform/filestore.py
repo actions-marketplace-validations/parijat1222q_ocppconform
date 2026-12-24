@@ -16,6 +16,7 @@ listens on, because a station on the LAN cannot reach 127.0.0.1 on this host.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import socket
 import threading
 from dataclasses import dataclass, field
@@ -64,6 +65,14 @@ class Fetch:
     bytes_sent: int = 0
 
 
+def _is_ipv6(value: str) -> bool:
+    """Whether a string is an IPv6 address, rather than something else with a colon in it."""
+    try:
+        return isinstance(ipaddress.ip_address(value.strip("[]")), ipaddress.IPv6Address)
+    except ValueError:
+        return False
+
+
 def _primary_address() -> str:
     """This machine's address on the network, for a server bound to every interface."""
     try:
@@ -86,12 +95,19 @@ class FileServer:
     """
 
     def __init__(self, host: str = "127.0.0.1", port: int = 0, advertise: str | None = None) -> None:
-        if ":" in str(host) or ":" in str(advertise or ""):
-            # The server underneath is IPv4 only, and a host it cannot bind surfaces as a
-            # socket error from three layers down. Say what this is instead.
+        for value in (host, advertise):
+            if not value or ":" not in str(value):
+                continue
+            if _is_ipv6(str(value)):
+                # The server underneath is IPv4 only, and a host it cannot bind surfaces as a
+                # socket error from three layers down. Say what this is instead.
+                raise ValueError(
+                    f"the file server speaks IPv4 only: {value!r} is an IPv6 address. Bind an "
+                    "IPv4 address, or 0.0.0.0 to listen on every IPv4 interface."
+                )
             raise ValueError(
-                f"the file server speaks IPv4 only: {host!r} is an IPv6 address. Bind an IPv4 "
-                "address, or 0.0.0.0 to listen on every IPv4 interface."
+                f"{value!r} is not an address this server takes: it is the bind address, and "
+                "the port is chosen by the server. Pass the address only, such as 192.168.1.10."
             )
         #: The address this server listens on. Loopback unless a run asks for more.
         self.host = host

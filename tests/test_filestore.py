@@ -129,24 +129,40 @@ class FileServerAddressTest(unittest.TestCase):
 
 
 class FilesHostScopeTest(unittest.TestCase):
-    """A flag that is accepted and then ignored is worse than one that is refused."""
+    """A setting that is accepted and then ignored is worse than one that is refused."""
 
-    def _args(self, files_host, protocol):
-        import argparse
-
-        return argparse.Namespace(files_host=files_host, protocol=protocol)
-
-    def test_the_flag_is_refused_on_a_run_that_serves_no_files(self) -> None:
+    def test_the_address_is_refused_on_a_run_that_serves_no_files(self) -> None:
         from ocppconform.cli import _refuse_files_host_where_it_does_nothing
 
+        # The address is the resolved one, so this holds whether it came from the flag or from
+        # run.files_host in a configuration file.
         for protocol in ("2.0.1", "2.1"):
             self.assertEqual(
-                _refuse_files_host_where_it_does_nothing(self._args("192.168.1.10", protocol), protocol),
-                2,
-                protocol,
+                _refuse_files_host_where_it_does_nothing("192.168.1.10", protocol), 2, protocol
             )
-        self.assertIsNone(_refuse_files_host_where_it_does_nothing(self._args("192.168.1.10", "1.6"), "1.6"))
-        self.assertIsNone(_refuse_files_host_where_it_does_nothing(self._args(None, "2.0.1"), "2.0.1"))
+        self.assertIsNone(_refuse_files_host_where_it_does_nothing("192.168.1.10", "1.6"))
+        self.assertIsNone(_refuse_files_host_where_it_does_nothing(None, "2.0.1"))
+        self.assertIsNone(
+            _refuse_files_host_where_it_does_nothing("127.0.0.1", "2.0.1"),
+            "the default is loopback and is not a request for anything",
+        )
+
+    def test_a_configuration_file_setting_is_refused_the_same_way(self) -> None:
+        import contextlib
+        import io
+        import tempfile
+        from pathlib import Path
+
+        from ocppconform import cli
+
+        with tempfile.TemporaryDirectory() as where:
+            path = Path(where) / "ocppconform.toml"
+            path.write_text('[run]\nfiles_host = "192.168.1.10"\n')
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = cli.main(["run", "--protocol", "2.0.1", "--config", str(path), "--quiet"])
+            self.assertEqual(code, 2, err.getvalue())
+            self.assertIn("1.6 cases", err.getvalue())
 
 
 class RunnerFilesHostTest(unittest.TestCase):
