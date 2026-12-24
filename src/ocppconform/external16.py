@@ -587,13 +587,66 @@ class ExternalChargePoint16:
         physical = RIG_STATUS.get(status)
         seen = len(self.sent("StatusNotification"))
         if physical is not None:
-            self._rig(physical)
+            # Getting the rig client and asking it nothing left every case that needs a
+            # cable, a pause or a fault waiting out its budget for a notification nobody had
+            # caused. The rig is what puts the connector in the state; ask it.
+            await self._make_status(self._rig(physical), connector_id, status)
         return await self._wait_for(
             "StatusNotification",
             lambda call: int(call.get("connectorId") or 0) == int(connector_id)
             and str(call.get("status") or "") == status,
             what=f"connector {connector_id} to report {status}",
             since=seen,
+        )
+
+    async def connection_timeout(self, connector_id: int = 1, seconds: float = 0.2) -> None:
+        """The connector frees itself when ConnectionTimeOut passes with no session.
+
+        The timer belongs to the station: nothing a CSMS can send makes a connector leave
+        Preparing, so the driver waits for the notification instead of causing one. A station
+        that never frees the connector is one this case cannot run against, and the wait says
+        so with the state it last reported.
+        """
+        try:
+            await self._wait_for(
+                "StatusNotification",
+                lambda call: int(call.get("connectorId") or 0) == int(connector_id)
+                and str(call.get("status") or "") == "Available",
+                what=f"connector {connector_id} to report Available once ConnectionTimeOut ({seconds:g}s) passed",
+                timeout=max(5.0, seconds + 5.0),
+            )
+        except ActionUnavailable as exc:
+            # The station's own last word is what makes this readable: a connector that went
+            # to Charging instead never reached the timeout, and that is a different thing
+            # from a station that sat in Preparing and ignored it.
+            last = None
+            for call in self.sent("StatusNotification"):
+                payload = call.get("payload") or {}
+                if int(payload.get("connectorId") or 0) == int(connector_id):
+                    last = str(payload.get("status") or "")
+            raise ActionUnavailable(
+                f"{exc}: the connector last reported {last or 'nothing'}, so the timeout this "
+                "case configures never applied"
+            ) from None
+
+    async def _make_status(self, rig: Any, connector_id: int, status: str) -> None:
+        """Ask the rig for the physical thing that puts this connector in this state.
+
+        A connector reaches a state because something happened to it, so a case that waits
+        for one is asking the rig for that thing. Where the action API has no way to cause
+        it, the case is told at once: waiting out its budget would report a case that could
+        not be asked as one that misbehaved.
+        """
+        if status == "Preparing":
+            await rig.plug_in(1, connector_id)
+            return
+        if status == "SuspendedEV":
+            await rig.suspend_charging(1, connector_id)
+            return
+        raise ActionUnavailable(
+            f"a connector reporting {status} is not something this run's action API can cause: "
+            "it can plug a cable in, pull it out and pause the charge, and nothing else puts a "
+            "connector in that state"
         )
 
     async def begin_session(

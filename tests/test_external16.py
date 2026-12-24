@@ -74,6 +74,63 @@ class External16DriverTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.driver.faults.on("any_fault_at_all"))
 
 
+class _RecordingRig:
+    """A rig that records what it was asked for and causes nothing on the wire."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, int, int]] = []
+
+    async def plug_in(self, evse_id: int, connector_id: int) -> dict:
+        self.calls.append(("plug_in", evse_id, connector_id))
+        return {"done": True}
+
+    async def suspend_charging(self, evse_id: int, connector_id: int) -> dict:
+        self.calls.append(("suspend_charging", evse_id, connector_id))
+        return {"done": True}
+
+
+class External16RigTest(unittest.IsolatedAsyncioTestCase):
+    """A case that waits for a connector state is asking the rig for it, not just for a rig."""
+
+    async def asyncSetUp(self) -> None:
+        self.csms = MockCSMS16(Csms16Config())
+        await self.csms.start()
+        self.station = ReferenceChargePoint16(ChargePoint16Config())
+        await self.station.connect(self.csms.url)
+        self.rig = _RecordingRig()
+        self.driver = ExternalChargePoint16(ChargePoint16Config(), self.csms, rig=self.rig)
+        # The recording rig causes no notification, so every wait here is cut by the driver's
+        # own budget rather than sitting out the default.
+        self.driver.case_budget = 2.0
+
+    async def asyncTearDown(self) -> None:
+        await self.station.close()
+        await self.csms.stop()
+
+    async def test_a_connector_state_is_asked_for_on_the_rig(self) -> None:
+        with self.assertRaises(ActionUnavailable):
+            await self.driver.status_notification(1, "Preparing")
+        self.assertEqual(self.rig.calls, [("plug_in", 1, 1)], "the cable is what prepares a connector")
+        self.rig.calls.clear()
+        with self.assertRaises(ActionUnavailable):
+            await self.driver.status_notification(1, "SuspendedEV")
+        self.assertEqual(self.rig.calls, [("suspend_charging", 1, 1)], "a pause is what suspends one")
+
+    async def test_a_state_the_rig_cannot_cause_is_refused_without_asking(self) -> None:
+        for status in ("Faulted", "SuspendedEVSE"):
+            with self.assertRaises(ActionUnavailable) as caught:
+                await self.driver.status_notification(1, status)
+            self.assertIn("action API", str(caught.exception), status)
+        self.assertEqual(self.rig.calls, [], "nothing was asked for that the rig cannot do")
+
+    async def test_a_connector_already_in_the_state_answers_without_a_rig_call(self) -> None:
+        await self.station.boot()
+        await self.station.status_notification(1, "Available")
+        answer = await self.driver.status_notification(1, "Available")
+        self.assertEqual(answer.get("status"), "Available")
+        self.assertEqual(self.rig.calls, [], "a state the connector is already in needs no action")
+
+
 class External16RunTest(unittest.IsolatedAsyncioTestCase):
     """A whole external run, with the reference station standing in for somebody else's."""
 
