@@ -96,6 +96,14 @@ suite's own, and every one of them only got there after the driver defects below
 
 Two properties of this table are worth stating rather than leaving to a reader:
 
+- **This table is one sweep, not a guarantee.** The numbers above are what one run measured on
+  2026-12-24. TC_024_CS is intermittent: it fails in some runs with "the connector reports
+  Preparing before the lock is attempted: statuses []", because the case reads the station's
+  status the moment the RemoteStartTransaction is answered and the station sends Preparing from
+  its own task, so the notification is not always on the wire yet. A repeat sweep can therefore
+  come back 65 pass, 1 fail, 41 skip. The case is not being relaxed to hide this, and the number
+  will not be quoted as stable until the sweep has been repeated clean.
+
 - **A case's status is one run's status.** An earlier sweep of the same list measured 33 pass,
   25 fail, 42 skip, 7 error. Six cases that failed then pass now and two that passed now fail;
   the fix that makes `boot()` answer with the station's most recent boot changes what a case
