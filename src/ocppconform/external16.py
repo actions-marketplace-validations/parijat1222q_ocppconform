@@ -641,6 +641,10 @@ class ExternalChargePoint16:
         # A connector that is already in the state the case asks for has answered: waiting
         # for a second notification of the same state waits for something a station has no
         # reason to send again.
+        # The count is taken before the scan, not after it: a notification that arrives between
+        # the two would be counted as already seen and then never read, and the wait sat out
+        # its budget for a message the station had already sent.
+        seen = len(self.sent("StatusNotification"))
         current = None
         for call in self._all_sent("StatusNotification"):
             payload = call.get("payload") or {}
@@ -650,7 +654,6 @@ class ExternalChargePoint16:
             return current
         await self.wait_until_online()
         physical = RIG_STATUS.get(status)
-        seen = len(self.sent("StatusNotification"))
         if physical is not None:
             # Getting the rig client and asking it nothing left every case that needs a
             # cable, a pause or a fault waiting out its budget for a notification nobody had

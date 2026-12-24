@@ -139,6 +139,13 @@ class MockCSMS16:
             await session.peer.closed.wait()
         except asyncio.CancelledError:
             raise
+        finally:
+            # The link is what `connected` and `session` report, so both are cleared when the
+            # socket goes. Leaving them set told a reconnect that the station was back when it
+            # was not, and a case went on against a station that had dropped.
+            if self.session is session:
+                self.session = None
+                self.connected.clear()
 
     def _basic_auth_ok(self, socket: ws.WebSocket) -> bool:
         import base64
@@ -210,9 +217,20 @@ class MockCSMS16:
         return {}
 
     # ------------------------------------------------------------ CSMS -> CP
-    async def request(self, action: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def request(
+        self, action: str, payload: dict[str, Any] | None = None, *, wait: float | None = None
+    ) -> dict[str, Any]:
         if self.session is None:
-            raise RuntimeError("no charge point is connected")
+            # A station that rebooted or lost power is dialling back in while a case is still
+            # running, and a CSMS that raised at once made that a failure of the case rather
+            # than a reconnect. The wait is bounded by the call timeout, and a station that
+            # never comes back is still an error.
+            timeout = self.cfg.call_timeout if wait is None else wait
+            deadline = asyncio.get_running_loop().time() + max(0.0, timeout)
+            while self.session is None:
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise RuntimeError("no charge point is connected")
+                await asyncio.sleep(0.02)
         record: dict[str, Any] = {"action": action, "payload": payload or {}, "response": None}
         self.requests.append(record)
         response = await self.session.peer.call(action, payload or {})

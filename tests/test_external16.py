@@ -67,6 +67,47 @@ class External16DriverTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("action API", str(caught.exception), status)
             self.assertLess(elapsed, 1.0, f"{status} waited {elapsed:.1f}s instead of refusing")
 
+    async def test_a_dropped_station_is_noticed_on_the_real_csms(self) -> None:
+        # A stub CSMS cannot show this: the link event is the real one, and the bug was that
+        # the real CSMS never cleared it. Connect a real station, drop it, and the driver has
+        # to see that it is gone rather than wait out its notice window and return.
+        await self.station.boot()
+        await self.csms.wait_for_calls("BootNotification", count=1, timeout=10)
+        self.assertTrue(self.csms.connected.is_set())
+        await self.station.close()
+        for _ in range(100):
+            if not self.csms.connected.is_set():
+                break
+            await asyncio.sleep(0.02)
+        self.assertFalse(self.csms.connected.is_set(), "a closed socket is a link that is gone")
+        self.assertIsNone(self.csms.session, "nothing is connected to send to")
+        with self.assertRaises(ActionUnavailable):
+            await self.driver.wait_for_connection(timeout=0.5)
+
+    async def test_a_request_waits_for_a_station_that_is_dialling_back_in(self) -> None:
+        # The other half: clearing the link must not make every request after a reboot fail.
+        # A station that comes back within the call timeout is waited for, not refused.
+        await self.station.boot()
+        await self.csms.wait_for_calls("BootNotification", count=1, timeout=10)
+        await self.station.close()
+        for _ in range(100):
+            if self.csms.session is None:
+                break
+            await asyncio.sleep(0.02)
+
+        async def come_back() -> None:
+            await asyncio.sleep(0.2)
+            again = ReferenceChargePoint16(ChargePoint16Config())
+            await again.connect(self.csms.url)
+            await again.boot()
+            self._again = again
+
+        task = asyncio.create_task(come_back())
+        answer = await self.csms.request("ChangeConfiguration", {"key": "HeartbeatInterval", "value": "30"}, wait=5.0)
+        await task
+        self.assertIsInstance(answer, dict)
+        await self._again.close()
+
     async def test_the_station_s_own_state_is_reported_as_unavailable(self) -> None:
         for name in ("outbox", "security_events", "unlock_events", "socket"):
             with self.assertRaises(StationInternal):
