@@ -368,6 +368,13 @@ in a lab**: it is tested against a station that dials in over a real socket, whi
 same thing as somebody else's hardware, and the report of a first lab run is what would
 change this sentence. `docs/EXTERNAL-16.md` records the mapping and the limits.
 
+**A station on another machine needs an address it can reach.** The firmware and log cases
+hand the station a URL on the suite's own file server, which listens on `127.0.0.1` by default:
+that is this machine only, and nothing is opened on the network unless you ask. A real charger
+on the LAN cannot fetch `127.0.0.1` on your laptop, so pass the address of the interface it can
+reach, for example `--files-host 192.168.1.10`. The run prints one line when the file server is
+not on loopback, so a port opened on a LAN is never silent.
+
 OCPP 2.1 in external mode carries fewer guarantees than 2.0.1. The 2.1 cases run
 through the same mock CSMS as 2.0.1, and the blocks wired to the vendored 2.1 schema
 set validate each message the station sends against it, in all 577 cases. The 2.1 cases that

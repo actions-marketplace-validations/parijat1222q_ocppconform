@@ -52,7 +52,9 @@ def _shuffle_seed(value) -> int | None:
     return random.randrange(1, 2**31 - 1)
 
 
-async def _run16_cases(cases, case_timeout: float, on_case=None, faults=None, shuffle_seed=None):
+async def _run16_cases(
+    cases, case_timeout: float, on_case=None, faults=None, shuffle_seed=None, files_host: str = "127.0.0.1"
+):
     """Run the 1.6 registry and wrap the results in the same report structure."""
     from datetime import datetime, timezone
 
@@ -60,7 +62,9 @@ async def _run16_cases(cases, case_timeout: float, on_case=None, faults=None, sh
 
     started_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     started = time.perf_counter()
-    results = await runner16.run16(cases, case_timeout=case_timeout, on_case=on_case, faults=faults)
+    results = await runner16.run16(
+        cases, case_timeout=case_timeout, on_case=on_case, faults=faults, files_host=files_host
+    )
     finished_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     implemented = [case.id for case in runner16.register_all()]
     return SuiteResult(
@@ -318,6 +322,22 @@ def _other_edition_hint(edition: int, wanted: list[str]) -> str:
     )
 
 
+def _note_files_host(host: str) -> None:
+    """Say once, out loud, when this run's file server is reachable from the network.
+
+    A file server on a LAN address is a port other machines can open. That is the point when
+    a real charger has to fetch a firmware image, and it must never happen by accident: the
+    default keeps it on 127.0.0.1, and a run that moves it says so once.
+    """
+    if host in ("127.0.0.1", "localhost", "::1"):
+        return
+    print(
+        f"files: the file server listens on {host}, not loopback, so anything that can reach "
+        "this machine on the network can fetch the files this run registered (the default "
+        "keeps it on 127.0.0.1)"
+    )
+
+
 async def _cmd_run(args: argparse.Namespace) -> int:
     protocol = getattr(args, "protocol", "2.0.1")
     faults = build(args.fault)
@@ -333,9 +353,12 @@ async def _cmd_run(args: argparse.Namespace) -> int:
                 "run.name": args.name,
                 "run.external_url": getattr(args, "external", None),
                 "run.external_wait": getattr(args, "wait", None),
+                "run.files_host": getattr(args, "files_host", None),
             },
         )
     )
+    files_host = cfg.get("run", "files_host") or "127.0.0.1"
+    _note_files_host(files_host)
     edition = cfg.get("run", "part6_edition")
     if edition not in coverage_mod.EDITIONS:
         print(
@@ -407,11 +430,12 @@ async def _cmd_run(args: argparse.Namespace) -> int:
                 case_timeout=cfg.get("run", "case_timeout"),
                 actions_url=getattr(args, "actions", None) or cfg.get("run", "actions_url"),
                 on_case=None if args.quiet else _print_case,
+                files_host=files_host,
             )
         else:
             result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
                                         on_case=None if args.quiet else _print_case, faults=faults,
-                                        shuffle_seed=shuffle_seed)
+                                        shuffle_seed=shuffle_seed, files_host=files_host)
         summary = result.summary
         print(f"\nmode: {result.mode} ({result.target})")
         print(f"{summary['passed']}/{summary['total']} cases passed, "
@@ -497,6 +521,7 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
                 # job went green off the reference simulator without touching the real one.
                 "run.external_url": getattr(args, "external", None),
                 "run.external_wait": getattr(args, "wait", None),
+                "run.files_host": getattr(args, "files_host", None),
             },
         )
     )
@@ -541,9 +566,11 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
     print(config_mod.header(cfg))
     if protocol == "1.6":
         cases16 = selected
+        files_host = cfg.get("run", "files_host") or "127.0.0.1"
+        _note_files_host(files_host)
         result = await _run16_cases(cases16, cfg.get("run", "case_timeout"),
                                     on_case=None if args.quiet else _print_case, faults=build(args.fault),
-                                    shuffle_seed=shuffle_seed)
+                                    shuffle_seed=shuffle_seed, files_host=files_host)
         out_dir16 = Path(cfg.get("run", "out"))
         out_dir16.mkdir(parents=True, exist_ok=True)
         json_path16 = write_json(result, out_dir16 / f"{cfg.get('run', 'name')}.json")
@@ -1170,6 +1197,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--wait", type=float, default=None, help="seconds to wait for the external charge point to connect")
     run.add_argument(
+        "--files-host",
+        default=None,
+        metavar="ADDR",
+        help=(
+            "the address this run's file server listens on, for a station on another machine "
+            "that has to fetch the firmware image or upload a log (default: 127.0.0.1, this "
+            "machine only)"
+        ),
+    )
+    run.add_argument(
         "--firmware-image",
         default=None,
         metavar="PATH",
@@ -1232,6 +1269,12 @@ def build_parser() -> argparse.ArgumentParser:
     ci_parser.add_argument("--concurrency", type=int, default=None)
     ci_parser.add_argument("--external", metavar="URL", default=None,
                            help="run against a charge point that dials in, e.g. ws://0.0.0.0:9000/CP001")
+    ci_parser.add_argument(
+        "--files-host",
+        default=None,
+        metavar="ADDR",
+        help="the address this run's file server listens on (default: 127.0.0.1, this machine only)",
+    )
     ci_parser.add_argument("--wait", type=float, default=None,
                            help="seconds to wait for the external charge point to connect")
     ci_parser.add_argument("--baseline", default=None, metavar="PATH", help="compare against an earlier suite.json")

@@ -67,5 +67,101 @@ class FileServerTest(unittest.TestCase):
         self.assertEqual(self.server._files["fw.bin"].sha256, __import__("hashlib").sha256(b"abc").hexdigest())
 
 
+class FileServerAddressTest(unittest.TestCase):
+    """Where the server listens, and the address a station is told to fetch from.
+
+    A station on another machine cannot reach 127.0.0.1 on this host, so a run against one has
+    to name an address that machine can open. The default stays on loopback: nothing is
+    reachable from the network unless a run asks for it.
+    """
+
+    def test_the_default_binds_loopback_and_advertises_loopback(self) -> None:
+        server = FileServer().start()
+        try:
+            self.assertEqual(server.host, "127.0.0.1")
+            self.assertEqual(server._server.server_address[0], "127.0.0.1")
+            self.assertEqual(server.advertised_host, "127.0.0.1")
+            self.assertTrue(server.on_loopback)
+            self.assertTrue(server.url("fw.bin").startswith("http://127.0.0.1:"))
+        finally:
+            server.stop()
+
+    def test_an_explicit_address_is_honoured_and_is_the_one_a_case_gets(self) -> None:
+        try:
+            server = FileServer(host="127.0.0.2").start()
+        except OSError:
+            self.skipTest("this machine cannot bind 127.0.0.2")
+        try:
+            self.assertEqual(server._server.server_address[0], "127.0.0.2")
+            self.assertEqual(server.advertised_host, "127.0.0.2")
+            self.assertFalse(server.on_loopback)
+            # The URL a case hands the station is built from the configured address, not from
+            # a hard-coded 127.0.0.1: a station on the LAN fetches this one.
+            self.assertTrue(server.url("fw.bin").startswith("http://127.0.0.2:"))
+            self.assertTrue(server.upload_url("log.txt").startswith("http://127.0.0.2:"))
+        finally:
+            server.stop()
+
+    def test_a_wildcard_bind_advertises_an_address_a_station_can_fetch(self) -> None:
+        server = FileServer(host="0.0.0.0", advertise="192.168.1.10").start()
+        try:
+            self.assertEqual(server._server.server_address[0], "0.0.0.0")
+            self.assertEqual(server.advertised_host, "192.168.1.10")
+            self.assertEqual(server.url("fw.bin"), f"http://192.168.1.10:{server._server.server_address[1]}/files/fw.bin")
+        finally:
+            server.stop()
+
+    def test_a_wildcard_bind_never_advertises_the_wildcard(self) -> None:
+        # "0.0.0.0" in a URL is not an address a charger can fetch, so the server has to name
+        # something else even when nobody told it what to name.
+        server = FileServer(host="0.0.0.0").start()
+        try:
+            self.assertNotIn("0.0.0.0", server.base)
+        finally:
+            server.stop()
+
+
+class RunnerFilesHostTest(unittest.TestCase):
+    """The run command's address reaches the server the cases get."""
+
+    def test_the_runner_starts_its_file_server_on_the_address_it_was_given(self) -> None:
+        import asyncio
+        from unittest import mock
+
+        from ocppconform import runner16
+
+        seen: list[str] = []
+        real = runner16.FileServer
+
+        def recording(*args, **kwargs):
+            seen.append(kwargs.get("host") or (args[0] if args else "127.0.0.1"))
+            return real(*args, **kwargs)
+
+        case = [case for case in runner16.register_all() if case.id == "TC_001_CS"][0]
+        with mock.patch.object(runner16, "FileServer", recording):
+            asyncio.run(runner16.run_case16(case, case_timeout=20, files_host="127.0.0.2"))
+        self.assertEqual(seen, ["127.0.0.2"])
+
+    def test_the_run_command_says_so_once_when_the_file_server_is_not_on_loopback(self) -> None:
+        import contextlib
+        import io
+
+        from ocppconform.cli import _note_files_host
+
+        quiet = io.StringIO()
+        with contextlib.redirect_stdout(quiet):
+            _note_files_host("127.0.0.1")
+            _note_files_host("localhost")
+        self.assertEqual(quiet.getvalue(), "")
+
+        loud = io.StringIO()
+        with contextlib.redirect_stdout(loud):
+            _note_files_host("192.168.1.10")
+        line = loud.getvalue()
+        self.assertIn("192.168.1.10", line)
+        self.assertIn("127.0.0.1", line, "the note says what the default is")
+        self.assertEqual(line.count("\n"), 1, "one line, said once")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,9 @@ from .csms16 import Csms16Config, MockCSMS16
 from .faults import Faults
 
 
-async def run_case16(case: Case, *, case_timeout: float = 60.0, faults: Faults | None = None) -> CaseResult:
+async def run_case16(
+    case: Case, *, case_timeout: float = 60.0, faults: Faults | None = None, files_host: str = "127.0.0.1"
+) -> CaseResult:
     """Run one 1.6 case in isolation and return its result."""
     import asyncio
 
@@ -41,8 +43,9 @@ async def run_case16(case: Case, *, case_timeout: float = 60.0, faults: Faults |
     cp = ReferenceChargePoint16(cp_config, faults=faults)
     started = time.perf_counter()
     # The suite serves the files its own cases name: a firmware location the station can
-    # really fetch, on loopback, for as long as this case runs.
-    files = FileServer().start()
+    # really fetch, on loopback unless the run was told to listen more widely, for as long as
+    # this case runs.
+    files = FileServer(host=files_host).start()
     ctx = Case16Context(cp=cp, csms=csms, case=case, files=files)
     status = "pass"
     error: str | None = None
@@ -84,11 +87,16 @@ async def run_case16(case: Case, *, case_timeout: float = 60.0, faults: Faults |
 
 
 async def run16(
-    cases: list[Case], *, case_timeout: float = 60.0, on_case=None, faults: Faults | None = None
+    cases: list[Case],
+    *,
+    case_timeout: float = 60.0,
+    on_case=None,
+    faults: Faults | None = None,
+    files_host: str = "127.0.0.1",
 ) -> list[CaseResult]:
     results = []
     for case in cases:
-        result = await run_case16(case, case_timeout=case_timeout, faults=faults)
+        result = await run_case16(case, case_timeout=case_timeout, faults=faults, files_host=files_host)
         results.append(result)
         if on_case:
             on_case(result)
@@ -131,6 +139,7 @@ async def run_external16(
     case_timeout: float = 60.0,
     actions_url: str | None = None,
     on_case=None,
+    files_host: str = "127.0.0.1",
 ) -> SuiteResult:
     """Run 1.6 cases against a station that dials in to this suite's CSMS.
 
@@ -175,7 +184,7 @@ async def run_external16(
     station_lost = False
     # One server for the whole sweep: a station that fetches the image for one case is the
     # same station for the next, and the record of what it fetched is on this run.
-    files16 = FileServer().start()
+    files16 = FileServer(host=files_host).start()
     await csms.start()
     try:
         # The station dials in on its own schedule; the run waits rather than telling it to.
