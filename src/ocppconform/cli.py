@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 import hashlib
 import json
 import sys
@@ -28,6 +29,7 @@ from .cases import all_cases, find
 from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
 from .faults import CATALOGUE, PROTOCOLS, build, names as fault_names
+from .ports import free_port
 from .report import (
     red_by_obligation,
     render_fault_matrix_html,
@@ -1082,14 +1084,47 @@ async def _cmd_fault_matrix(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------- standalone CSMS
+#: The port the standalone CSMS tries first. A station's own configuration usually names
+#: 9000, so that is the friendly default; it is also the port another run or a developer's
+#: own station is most likely to hold, which is why it is only a first try.
+DEFAULT_CSMS_PORT = 9000
+
+
+async def _start_csms(config: CsmsConfig, host: str, port: int | None = None) -> MockCSMS:
+    """Start the standalone CSMS, moving off the default port when that port is taken.
+
+    The default port is a convenience, not a promise: 9000 is what a station's own
+    configuration usually names, so it is the one to try first, and it is also the port most
+    likely to be held by another run or by the developer's own station. A raw "address
+    already in use" traceback says nothing about which of those happened, so an explicitly
+    asked-for port is an error and the default one moves to a free port and says so.
+    """
+    wanted = DEFAULT_CSMS_PORT if port is None else port
+    csms = MockCSMS(config, host=host, port=wanted)
+    try:
+        await csms.start()
+        return csms
+    except OSError as exc:
+        if port is not None or getattr(exc, "errno", None) not in (errno.EADDRINUSE, errno.EACCES):
+            raise
+        moved = free_port()
+        print(f"{host}:{wanted} is taken ({exc.strerror}); listening on {moved} instead")
+    moved_csms = MockCSMS(config, host=host, port=moved)
+    await moved_csms.start()
+    return moved_csms
+
+
 async def _cmd_csms(args: argparse.Namespace) -> int:
     config = CsmsConfig(
         boot_status=args.boot_status,
         boot_interval=args.interval,
         valid_id_token=args.valid_id_token,
     )
-    csms = MockCSMS(config, host=args.host, port=args.port)
-    await csms.start()
+    try:
+        csms = await _start_csms(config, args.host, args.port)
+    except OSError as exc:
+        print(f"error: cannot listen on {args.host}:{args.port or DEFAULT_CSMS_PORT}: {exc}", file=sys.stderr)
+        return 1
     print(f"mock CSMS listening on {csms.url}")
     print(f"point a charge point at {csms.url}/<identity> with subprotocol {OCPP_VERSION}")
     session = await csms.wait_for_cp(timeout=args.wait)
@@ -1406,7 +1441,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     csms = sub.add_parser("csms", help="run the mock CSMS standalone (for an external charge point)")
     csms.add_argument("--host", default="127.0.0.1")
-    csms.add_argument("--port", type=int, default=9000)
+    csms.add_argument("--port", type=int, default=None,
+                      help=f"port to listen on (default {DEFAULT_CSMS_PORT}; a free one if that is taken)")
     csms.add_argument("--boot-status", default="Accepted", choices=["Accepted", "Pending", "Rejected"])
     csms.add_argument("--interval", type=int, default=300)
     csms.add_argument("--valid-id-token", default="04A1B2C3D4E5F6")
