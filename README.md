@@ -77,8 +77,10 @@ It ships with two things:
   the cases against itself, so the suite works out of the box and every case is
   demonstrable.
 
-You can point the 2.0.1 and 2.1 cases at your own station instead, in external mode.
-The 1.6 cases are simulated only; see [External mode](#external-mode).
+You can point the 2.0.1, 2.1 and 1.6 cases at your own station instead, in external mode.
+The 1.6 external path exists and runs against a station that dials in over a real socket; it
+has not yet been run against third-party hardware, and the cases a station that dials in
+cannot answer are reported as skips with the reason named. See [External mode](#external-mode).
 
 ## Who it is for
 
