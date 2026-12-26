@@ -29,7 +29,6 @@ from .cases import all_cases, find
 from .cp import ChargePointConfig, ReferenceChargePoint
 from .csms import CsmsConfig, MockCSMS
 from .faults import CATALOGUE, PROTOCOLS, build, names as fault_names
-from .ports import free_port
 from .report import (
     red_by_obligation,
     render_fault_matrix_html,
@@ -348,7 +347,7 @@ def _refuse_files_host_where_it_does_nothing(host: str | None, protocol: str) ->
     do nothing at all. The address is read after the configuration file is merged, so the same
     rule holds whether it came from the flag or from run.files_host.
     """
-    if not host or host in ("127.0.0.1", "localhost", "::1") or protocol == "1.6":
+    if not host or host in ("127.0.0.1", "localhost") or protocol == "1.6":
         return None
     print(
         f"error: the file server address ({host}) only applies to the 1.6 cases, and this run "
@@ -587,10 +586,10 @@ async def _cmd_ci(args: argparse.Namespace) -> int:
         if not selected:
             print(f"no cases in block(s) {', '.join(sorted(wanted))}")
             return 2
-    print(config_mod.header(cfg))
     refused = _refuse_files_host_where_it_does_nothing(cfg.get("run", "files_host"), protocol)
     if refused is not None:
         return refused
+    print(config_mod.header(cfg))
     if protocol == "1.6":
         cases16 = selected
         files_host = cfg.get("run", "files_host") or "127.0.0.1"
@@ -1105,13 +1104,25 @@ async def _start_csms(config: CsmsConfig, host: str, port: int | None = None) ->
         await csms.start()
         return csms
     except OSError as exc:
-        if port is not None or getattr(exc, "errno", None) not in (errno.EADDRINUSE, errno.EACCES):
+        # Only a taken default port moves. A port the caller named is theirs to have, and
+        # EACCES is a policy refusal (SELinux, AppArmor, a container's seccomp profile),
+        # not a collision: moving on either would hide the reason the station cannot be
+        # reached on the address it was told to use.
+        if port is not None or getattr(exc, "errno", None) != errno.EADDRINUSE:
             raise
-        moved = free_port()
-        print(f"{host}:{wanted} is taken ({exc.strerror}); listening on {moved} instead")
-    moved_csms = MockCSMS(config, host=host, port=moved)
-    await moved_csms.start()
-    return moved_csms
+        taken = exc
+    # Ask the kernel for a port on the same host rather than probing for a free one first:
+    # a probe is closed before the real bind, so it races, and a port free on loopback need
+    # not be free on the interface this run was told to listen on.
+    moved = MockCSMS(config, host=host, port=0)
+    await moved.start()
+    # Said only once it is actually listening, and on stderr: a script reading stdout for
+    # the address must not be told about a port that the second bind then failed to take.
+    print(
+        f"{host}:{wanted} is taken ({taken.strerror}); listening on {moved.port} instead",
+        file=sys.stderr,
+    )
+    return moved
 
 
 async def _cmd_csms(args: argparse.Namespace) -> int:
@@ -1123,7 +1134,10 @@ async def _cmd_csms(args: argparse.Namespace) -> int:
     try:
         csms = await _start_csms(config, args.host, args.port)
     except OSError as exc:
-        print(f"error: cannot listen on {args.host}:{args.port or DEFAULT_CSMS_PORT}: {exc}", file=sys.stderr)
+        # The port actually asked for: `args.port or DEFAULT` turned an explicit --port 0
+        # into a message about 9000, which named an address nobody had asked for.
+        wanted = DEFAULT_CSMS_PORT if args.port is None else args.port
+        print(f"error: cannot listen on {args.host}:{wanted}: {exc}", file=sys.stderr)
         return 1
     print(f"mock CSMS listening on {csms.url}")
     print(f"point a charge point at {csms.url}/<identity> with subprotocol {OCPP_VERSION}")
